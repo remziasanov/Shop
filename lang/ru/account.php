@@ -17,6 +17,8 @@ return [
         'email' => 'Email',
         'phone' => 'Телефон',
         'password' => 'Пароль',
+        'show_password' => 'Показать пароль',
+        'hide_password' => 'Скрыть пароль',
         'password_confirmation' => 'Повторите пароль',
         'new_password' => 'Новый пароль',
         'current_password' => 'Текущий пароль',

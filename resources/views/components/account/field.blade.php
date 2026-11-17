@@ -12,10 +12,29 @@
             <span class="text-danger" aria-hidden="true">*</span>
         @endif
     </label>
-    <input id="{{ $id }}" name="{{ $name }}" type="{{ $type }}" @if ($type !== 'password') value="{{ $active ? old($name, $value) : $value }}" @endif
-           @if ($required) required aria-required="true" @endif
-           @if ($hasError) aria-invalid="true" @endif @if ($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif
-           {{ $attributes->merge(['class' => 'w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid']) }}>
+    @if ($type === 'password')
+        {{-- «Показать пароль»: the field is rendered as a password, Alpine only switches its type. Without JavaScript the
+             button stays hidden (x-cloak) and the field works as before. --}}
+        <div class="relative" x-data="{ shown: false }">
+            <input id="{{ $id }}" name="{{ $name }}" type="password" x-bind:type="shown ? 'text' : 'password'"
+                   @if ($required) required aria-required="true" @endif
+                   @if ($hasError) aria-invalid="true" @endif @if ($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif
+                   {{ $attributes->merge(['class' => 'w-full rounded-btn border border-line-strong py-2 pl-3 pr-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid']) }}>
+            <button type="button" x-cloak x-on:click="shown = ! shown" aria-controls="{{ $id }}" x-bind:aria-pressed="shown.toString()"
+                    x-bind:aria-label="shown ? @js(__('account.fields.hide_password')) : @js(__('account.fields.show_password'))"
+                    x-bind:title="shown ? @js(__('account.fields.hide_password')) : @js(__('account.fields.show_password'))"
+                    class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-btn text-muted hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    data-password-toggle>
+                <svg x-show="! shown" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 15a3 3 0 100-6 3 3 0 000 6z"/></svg>
+                <svg x-show="shown" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 9.5 7 9.5 7a17 17 0 01-3.2 4.2M6.6 6.6C3.9 8.4 2.5 12 2.5 12S6 19 12 19a9.6 9.6 0 005.4-1.6M9.9 9.9a3 3 0 004.2 4.2"/></svg>
+            </button>
+        </div>
+    @else
+        <input id="{{ $id }}" name="{{ $name }}" type="{{ $type }}" value="{{ $active ? old($name, $value) : $value }}"
+               @if ($required) required aria-required="true" @endif
+               @if ($hasError) aria-invalid="true" @endif @if ($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif
+               {{ $attributes->merge(['class' => 'w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid']) }}>
+    @endif
     @if ($hint)
         <p id="{{ $id }}-hint" class="mt-1 text-xs text-muted">{{ $hint }}</p>
     @endif
