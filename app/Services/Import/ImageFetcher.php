@@ -238,7 +238,17 @@ final class ImageFetcher
 
         if (function_exists('idn_to_ascii') && preg_match('/[^\x20-\x7e]/', $host) === 1) {
             $ascii = idn_to_ascii($host);
-            $host = $ascii !== false ? $ascii : $host;
+
+            if ($ascii !== false) {
+                $host = $ascii;
+                // guzzlehttp/psr7 deprecates non-ASCII hosts (psr7 4.0 rejects them): the request goes to the punycode
+                // host the DNS check and the IP pin already use; scheme, port, path, query and fragment stay as they were.
+                $url = $scheme.'://'.$ascii
+                    .(isset($parts['port']) ? ':'.$parts['port'] : '')
+                    .($parts['path'] ?? '')
+                    .(isset($parts['query']) ? '?'.$parts['query'] : '')
+                    .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
+            }
         }
 
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);

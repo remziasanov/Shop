@@ -15,6 +15,7 @@ use App\Services\Catalog\AttributeService;
 use App\Services\Catalog\AttributeSyncService;
 use App\Services\Catalog\JsonAttributeMigrator;
 use App\Settings\CatalogSettings;
+use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -249,6 +250,20 @@ describe('migration', function (): void {
         $again = collect(explode("\n", trim(Storage::disk('local')->get(Storage::disk('local')->files(AttributeJsonBackup::DIRECTORY)[0]))));
         expect($again)->toHaveCount(42);
     });
+
+    it('refuses a non-numeric or non-positive --product and restores nothing', function (string $value): void {
+        $product = Product::factory()->create(['attributes' => [['name' => 'Вес, кг', 'value' => 'около тонны']]]);
+        attrMigrator()->run();
+        $rows = ProductAttributeValue::query()->count();
+        $json = DB::table('products')->where('id', $product->id)->value('attributes');
+
+        $this->artisan('shop:attributes-restore-json', ['--product' => $value])
+            ->expectsOutputToContain(__('attributes.migration.restore.bad_product'))
+            ->assertExitCode(Command::INVALID);
+
+        expect(ProductAttributeValue::query()->count())->toBe($rows)
+            ->and(DB::table('products')->where('id', $product->id)->value('attributes'))->toBe($json);
+    })->with(['abc', '0']);
 
     it('never overwrites a backed up product: the first original wins across runs', function (): void {
         $product = attrJsonProduct([['Цвет', 'Красный']]);

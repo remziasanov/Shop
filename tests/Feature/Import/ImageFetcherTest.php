@@ -166,6 +166,35 @@ it('requests the original URL (the pin only affects name resolution)', function 
     Http::assertSent(fn (Request $request) => $request->url() === 'https://img.test:8443/a.jpg');
 });
 
+it('requests a punycode host for a non-ASCII domain, keeping port, path and query, without a deprecation', function () {
+    Http::fake(['*' => jpegResponse()]);
+    $deprecations = [];
+    $previous = set_error_handler(function (int $level, string $message) use (&$deprecations): bool {
+        if (in_array($level, [E_DEPRECATED, E_USER_DEPRECATED], true)) {
+            $deprecations[] = $message;
+        }
+
+        return true;
+    });
+
+    try {
+        ($this->bind)()->fetch('https://фото.рф:8443/dir/a.jpg?size=1', $this->target);
+    } finally {
+        set_error_handler($previous);
+    }
+
+    Http::assertSent(fn (Request $request) => $request->url() === 'https://xn--n1aalg.xn--p1ai:8443/dir/a.jpg?size=1');
+    expect($deprecations)->toBe([]);
+});
+
+it('still blocks a non-ASCII domain that resolves to a private address', function () {
+    Http::fake();
+
+    expect(fn () => ($this->bind)(['xn--n1aalg.xn--p1ai' => ['10.0.0.5']])->fetch('https://фото.рф/a.jpg', $this->target))
+        ->toThrow(ImageFetchException::class);
+    Http::assertNothingSent();
+});
+
 it('rejects non-image content types, svg and bodies that are not images', function (string $type, string $body) {
     Http::fake(['*' => Http::response($body, 200, ['Content-Type' => $type])]);
 

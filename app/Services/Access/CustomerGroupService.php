@@ -9,6 +9,7 @@ use App\Enums\CategoryAccessMode;
 use App\Exceptions\CustomerGroupException;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
+use App\Models\Order;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +99,8 @@ final class CustomerGroupService
 
         DB::transaction(function () use ($group, $target): void {
             $moved = Customer::query()->where('customer_group_id', $group->id)->update(['customer_group_id' => $target->id]);
+            // Order snapshots keep `customer_group_name`; the id (no foreign key) must not point at a deleted group.
+            Order::query()->where('customer_group_id', $group->id)->update(['customer_group_id' => null]);
             $group->delete();
             $this->audit->record(AuditAction::CustomerGroupDeleted, null, $group, ['code' => $group->code, 'moved_to' => $target->id, 'customers_moved' => $moved]);
         });

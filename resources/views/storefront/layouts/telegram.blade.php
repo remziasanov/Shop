@@ -31,6 +31,7 @@
     {!! $__env->yieldPushContent('head') !!}
     @includeIf('storefront.partials.theme-head')
     @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/telegram.js'])
+    @include('shared.livewire-reload-guard')
     @livewireStyles
 </head>
 @php($noBottomNav = $__env->hasSection('no_bottom_nav') || $__env->hasSection('bare'))

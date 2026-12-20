@@ -66,6 +66,8 @@ class AdminPanelProvider extends PanelProvider
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             // PR-05: price recalculation progress above the page content.
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => Blade::render('@livewire($banner)', ['banner' => PriceRecalcBanner::class]))
+            // D-212: reload once when a tab left open during a deploy gets a 404 from its first Livewire update.
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('shared.livewire-reload-guard')->render())
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
