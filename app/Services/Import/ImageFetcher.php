@@ -236,19 +236,22 @@ final class ImageFetcher
             throw new ImageFetchException(__('import_process.fetch.invalid_url'));
         }
 
-        if (function_exists('idn_to_ascii') && preg_match('/[^\x20-\x7e]/', $host) === 1) {
-            $ascii = idn_to_ascii($host);
+        if (preg_match('/[^\x20-\x7e]/', $host) === 1) {
+            $host = $this->toAsciiHost($host);
+            // guzzlehttp/psr7 deprecates non-ASCII hosts (psr7 4.0 rejects them): the request goes to the punycode
+            // host the DNS check and the IP pin already use; scheme, port, path, query and fragment stay as they were.
+            $url = $scheme.'://'.(str_contains($host, ':') ? '['.$host.']' : $host)
+                .(isset($parts['port']) ? ':'.$parts['port'] : '')
+                .($parts['path'] ?? '')
+                .(isset($parts['query']) ? '?'.$parts['query'] : '')
+                .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
+        }
 
-            if ($ascii !== false) {
-                $host = $ascii;
-                // guzzlehttp/psr7 deprecates non-ASCII hosts (psr7 4.0 rejects them): the request goes to the punycode
-                // host the DNS check and the IP pin already use; scheme, port, path, query and fragment stay as they were.
-                $url = $scheme.'://'.$ascii
-                    .(isset($parts['port']) ? ':'.$parts['port'] : '')
-                    .($parts['path'] ?? '')
-                    .(isset($parts['query']) ? '?'.$parts['query'] : '')
-                    .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
-            }
+        // The host that is checked and pinned must be exactly the host that is requested.
+        $requested = parse_url($url);
+
+        if ($requested === false || strtolower(rtrim(trim((string) ($requested['host'] ?? ''), '[]'), '.')) !== $host || isset($requested['user']) || isset($requested['pass'])) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
         }
 
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
@@ -266,6 +269,38 @@ final class ImageFetcher
         }
 
         return ['url' => $url, 'host' => $host, 'port' => $port, 'ip' => $addresses[0], 'literal' => $literal];
+    }
+
+    /**
+     * Strict IDNA conversion of a non-ASCII host: STD3 rules keep full-width delimiters (／ ＃ ？ ＠ ：) from turning into
+     * ASCII ones, so the result is always a plain host name.
+     *
+     * @throws ImageFetchException
+     */
+    private function toAsciiHost(string $host): string
+    {
+        if (! function_exists('idn_to_ascii')) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
+        }
+
+        $flags = IDNA_USE_STD3_RULES | IDNA_NONTRANSITIONAL_TO_ASCII | IDNA_CHECK_BIDI | IDNA_CHECK_CONTEXTJ;
+        $info = [];
+        $ascii = idn_to_ascii($host, $flags, INTL_IDNA_VARIANT_UTS46, $info);
+
+        if ($ascii === false || ($info['errors'] ?? 1) !== 0 || ! self::isPlainHostname(strtolower($ascii))) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
+        }
+
+        return strtolower($ascii);
+    }
+
+    /**
+     * Dot-separated labels of [a-z0-9-], 1-63 characters each, no leading or trailing hyphen, 253 characters at most.
+     */
+    private static function isPlainHostname(string $host): bool
+    {
+        return strlen($host) <= 253
+            && preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $host) === 1;
     }
 
     /**
@@ -339,7 +374,8 @@ final class ImageFetcher
      */
     private function curlOptions(array $target): array
     {
-        $options = [CURLOPT_PROXY => ''];
+        // No CURLOPT_PROXY here: Guzzle rejects it in the `curl` option; `'proxy' => ''` in request() disables every proxy.
+        $options = [];
 
         if (! $target['literal'] && $target['ip'] !== null) {
             $ip = str_contains($target['ip'], ':') ? '['.$target['ip'].']' : $target['ip'];

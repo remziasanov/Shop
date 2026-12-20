@@ -113,6 +113,23 @@ class PromoCode extends Model
     }
 
     /**
+     * Keeps only the ids of groups that still exist (a stored template can name a deleted group).
+     *
+     * @param  array<int, mixed>  $ids
+     * @return list<int>
+     */
+    public static function existingGroupIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return CustomerGroup::query()->whereIn('id', $ids)->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    /**
      * Ids of the groups a new code is available to by default (PM-04): «Гость» and «Розница».
      *
      * @return list<int>

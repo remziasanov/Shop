@@ -1,27 +1,50 @@
-{{-- D-212: a tab left open during a deploy sends a Livewire snapshot the new release rejects with 404 (memo.origin / memo.route). The first such failure reloads the page once; a repeat within 30 s on the same page (a real 404, e.g. a deleted model) shows the normal Livewire error. Shared by the storefront, the Mini App and the admin panel. --}}
+{{-- D-212: a tab left open during a deploy sends a Livewire snapshot the new release rejects with 404 (memo.origin / memo.route). The first such failure reloads the page once; a flag in sessionStorage is cleared only by a successful Livewire update, so a lasting 404 (also under a wire:poll) shows the normal Livewire error instead of reloading in a loop. If the user changed a field since the page loaded, the reload is confirmed first. Shared by the storefront, the Mini App and the admin panel. --}}
 <script>
 (function () {
-    var WINDOW_MS = 30000;
     var key = 'shop:lw-reload:' + window.location.pathname;
+    var dirty = false;
+    var dirtyMessage = @js(__('shop.reload_guard.dirty_confirm'));
+
+    function markDirty(event) {
+        var el = event.target;
+
+        if (event.isTrusted && el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
+            dirty = true;
+        }
+    }
+
+    document.addEventListener('input', markDirty, true);
+    document.addEventListener('change', markDirty, true);
 
     function register() {
         window.Livewire.interceptRequest(function (ctx) {
+            ctx.onSuccess(function () {
+                try {
+                    window.sessionStorage.removeItem(key);
+                } catch (e) {
+                    // No sessionStorage: nothing to clear.
+                }
+            });
+
             ctx.onError(function (event) {
                 if (!event.response || event.response.status !== 404) {
                     return;
                 }
 
                 try {
-                    var last = parseInt(window.sessionStorage.getItem(key) || '0', 10) || 0;
-                    var now = Date.now();
-
-                    if (now - last < WINDOW_MS) {
+                    if (window.sessionStorage.getItem(key) !== null) {
                         return;
                     }
 
-                    window.sessionStorage.setItem(key, String(now));
+                    window.sessionStorage.setItem(key, '1');
                 } catch (e) {
                     // No sessionStorage (private mode): never reload without the loop guard.
+                    return;
+                }
+
+                if (dirty && !window.confirm(dirtyMessage)) {
+                    // Declined: keep the page and the typed text (the flag stays, so no second question until an update
+                    // succeeds); Livewire shows its normal error.
                     return;
                 }
 

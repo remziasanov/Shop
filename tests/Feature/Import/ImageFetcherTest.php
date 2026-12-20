@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\ImageFetchException;
 use App\Services\Import\HostResolver;
 use App\Services\Import\ImageFetcher;
+use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -194,6 +195,59 @@ it('still blocks a non-ASCII domain that resolves to a private address', functio
         ->toThrow(ImageFetchException::class);
     Http::assertNothingSent();
 });
+
+it('refuses a host that IDNA would turn into URL delimiters, and sends nothing (D-212)', function (string $url) {
+    Http::fake();
+
+    // A resolver that answers a public address for any name, as an attacker-owned zone would.
+    expect(fn () => ($this->bind)()->fetch($url, $this->target))->toThrow(ImageFetchException::class);
+    Http::assertNothingSent();
+})->with([
+    'full-width slash' => ["http://127.0.0.1\u{FF0F}.attacker.test/a.jpg"],
+    'full-width hash' => ["http://169.254.169.254\u{FF03}.attacker.test/a.jpg"],
+    'full-width question mark' => ["http://10.0.0.5\u{FF1F}.attacker.test/a.jpg"],
+    'full-width colon and slash' => ["http://127.0.0.1\u{FF1A}8080\u{FF0F}.attacker.test/a.jpg"],
+    'full-width at' => ["http://127.0.0.1\u{FF20}x.attacker.test/a.jpg"],
+    'ideographic full stops in an IP' => ["http://127\u{3002}0\u{3002}0\u{3002}1/a.jpg"],
+    'userinfo' => ['http://user:pass@img.test/a.jpg'],
+    'userinfo with a non-ASCII host' => ["http://user@\u{0444}\u{043E}\u{0442}\u{043E}.\u{0440}\u{0444}/a.jpg"],
+    'port out of range' => ['http://img.test:99999/a.jpg'],
+]);
+
+it('requests exactly the punycode host that was checked for an ordinary IDN', function () {
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)()->fetch("https://\u{0424}\u{041E}\u{0422}\u{041E}.\u{0440}\u{0444}./dir/\u{0444}.jpg", $this->target);
+
+    Http::assertSent(fn (Request $request) => parse_url($request->url(), PHP_URL_HOST) === 'xn--n1aalg.xn--p1ai');
+});
+
+it('builds request options the real Guzzle curl handler accepts (no CURLOPT_PROXY in the curl option)', function () {
+    // The options ImageFetcher really passes (captured below the Http facade) go through Guzzle's own curl option
+    // handling: CurlFactory::create() builds the easy handle and validates them, but nothing is sent (no network).
+    $captured = [];
+    Http::globalMiddleware(function (callable $handler) use (&$captured): callable {
+        return function ($request, array $options) use ($handler, &$captured) {
+            $captured[] = [$request, $options];
+
+            return $handler($request, $options);
+        };
+    });
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)(['real.test' => ['93.184.216.34']])->fetch('http://real.test/a.jpg', $this->target);
+
+    expect($captured)->toHaveCount(1);
+    [$request, $options] = $captured[0];
+    expect($options['curl'])->toHaveKey(CURLOPT_RESOLVE);
+
+    $factory = new CurlFactory(1);
+    $easy = $factory->create($request, $options);
+    $factory->release($easy);
+
+    // Reaching this line means no InvalidArgumentException: the curl option holds no Guzzle-managed constant.
+    expect($options['curl'])->not->toHaveKey(CURLOPT_PROXY);
+})->skip(fn () => ! extension_loaded('curl'), 'needs ext-curl');
 
 it('rejects non-image content types, svg and bodies that are not images', function (string $type, string $body) {
     Http::fake(['*' => Http::response($body, 200, ['Content-Type' => $type])]);

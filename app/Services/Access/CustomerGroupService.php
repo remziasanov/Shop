@@ -10,9 +10,12 @@ use App\Exceptions\CustomerGroupException;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Order;
+use App\Models\PromoCodeBatch;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Pricing\PriceListBuilder;
 use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Saves and deletes customer groups together with their category selection (CG-01, CG-05, CG-25). Saving moves the
@@ -101,10 +104,36 @@ final class CustomerGroupService
             $moved = Customer::query()->where('customer_group_id', $group->id)->update(['customer_group_id' => $target->id]);
             // Order snapshots keep `customer_group_name`; the id (no foreign key) must not point at a deleted group.
             Order::query()->where('customer_group_id', $group->id)->update(['customer_group_id' => null]);
+            $this->stripFromBatchTemplates($group->id);
             $group->delete();
+            $priceList = app(PriceListBuilder::class)->path($group);
+            // The built price list of the group must not outlive it: an id can be reused on MySQL 5.7 after a restart.
+            DB::afterCommit(fn () => Storage::disk(PriceListBuilder::DISK)->delete($priceList));
             $this->audit->record(AuditAction::CustomerGroupDeleted, null, $group, ['code' => $group->code, 'moved_to' => $target->id, 'customers_moved' => $moved]);
         });
 
         CatalogVersion::bump();
+    }
+
+    /**
+     * Removes the group id from `promo_code_batches.template.group_ids` (a JSON column without a foreign key). Done in
+     * PHP in chunks: JSON SQL functions differ between MySQL 5.7 and SQLite.
+     */
+    private function stripFromBatchTemplates(int $groupId): void
+    {
+        PromoCodeBatch::query()->whereNotNull('template')->chunkById(200, function ($batches) use ($groupId): void {
+            foreach ($batches as $batch) {
+                $template = $batch->template ?? [];
+                $ids = $template['group_ids'] ?? null;
+
+                if (! is_array($ids) || ! in_array($groupId, array_map('intval', $ids), true)) {
+                    continue;
+                }
+
+                $template['group_ids'] = array_values(array_filter(array_map('intval', $ids), fn (int $id): bool => $id !== $groupId));
+                $batch->template = $template;
+                $batch->save();
+            }
+        });
     }
 }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Js;
 
 /**
  * D-212: the guard that reloads a tab once when a Livewire update answers 404 after a deploy is on the admin panel and
@@ -21,4 +22,18 @@ it('puts the reload guard on the storefront', function (): void {
     $this->withoutVite();
 
     $this->get('/')->assertOk()->assertSee('shop:lw-reload:', false)->assertSee('sessionStorage', false);
+});
+
+it('guards against a reload loop with a flag cleared only by a successful update (D-212)', function (): void {
+    $this->withoutVite();
+
+    $html = $this->get('/')->assertOk()->getContent();
+
+    expect($html)
+        ->toContain('ctx.onSuccess')
+        ->toContain('sessionStorage.removeItem(key)')
+        ->toContain('sessionStorage.getItem(key) !== null')
+        ->not->toContain('WINDOW_MS')
+        ->toContain('window.confirm(dirtyMessage)')
+        ->toContain((string) Js::from(__('shop.reload_guard.dirty_confirm')));
 });

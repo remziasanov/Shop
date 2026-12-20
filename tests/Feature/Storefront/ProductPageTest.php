@@ -82,13 +82,16 @@ it('hides the price for price-on-request products (SF-36)', function () {
         ->assertSeeText('Цена по запросу')
         ->assertSeeText('Оставить заявку')
         ->assertDontSee(Money::format(7777700))
+        ->assertDontSee('77777.00', false)
+        ->assertDontSee('tierPrice(7777700', false)
         ->assertDontSeeText('В корзину');
 
     $category = Category::factory()->create();
     Product::factory()->inCategory($category)->priceOnRequest()->create(['base_price' => '88888.00']);
     $this->get(route('catalog.category', $category->slug))
         ->assertSeeText('Цена по запросу')
-        ->assertDontSee(Money::format(8888800));
+        ->assertDontSee(Money::format(8888800))
+        ->assertDontSee('88888.00', false);
 });
 
 it('shows availability by stock settings (SF-32)', function () {

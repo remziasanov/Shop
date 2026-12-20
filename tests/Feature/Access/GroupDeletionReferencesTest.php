@@ -12,9 +12,13 @@ use App\Models\PriceRule;
 use App\Models\Product;
 use App\Models\ProductPriceTier;
 use App\Models\PromoCode;
+use App\Models\PromoCodeBatch;
 use App\Models\WholesaleApplication;
 use App\Services\Access\CustomerGroupService;
+use App\Services\Promo\PromoBatchService;
+use App\Services\Promo\PromoCodeSaver;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * CG-25: after a group is deleted no table keeps its id (foreign keys cascade / set null, the service and the observer
@@ -75,4 +79,52 @@ it('allows deleting the default wholesale group; nothing is preselected afterwar
     app(CustomerGroupService::class)->delete($group);
 
     expect(CustomerGroup::query()->where('is_wholesale_default', true)->exists())->toBeFalse();
+});
+
+it('removes a deleted group from promo batch templates, so the template still applies (CG-25)', function (): void {
+    $keep = CustomerGroup::factory()->create();
+    $gone = CustomerGroup::factory()->create();
+    $only = CustomerGroup::factory()->create();
+    $batch = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [$gone->id, $keep->id]]]);
+    $goneOnly = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [$gone->id]]]);
+    $other = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [$only->id]]]);
+    $code = PromoCode::factory()->create(['batch_id' => $batch->id]);
+
+    app(CustomerGroupService::class)->delete($gone);
+
+    expect($batch->fresh()->template['group_ids'])->toBe([$keep->id])
+        ->and($goneOnly->fresh()->template['group_ids'])->toBe([])
+        ->and($other->fresh()->template['group_ids'])->toBe([$only->id]);
+
+    app(PromoBatchService::class)->applyTemplate($batch);
+    expect($code->groups()->pluck('customer_groups.id')->all())->toBe([$keep->id]);
+
+    // An empty template falls back to «Гость» and «Розница».
+    app(PromoBatchService::class)->applyTemplate($goneOnly);
+    expect(app(PromoCodeSaver::class)->templateToState($goneOnly->fresh()->template)['group_ids'])->toBe(PromoCode::defaultGroupIds());
+});
+
+it('applies a template that still names a deleted group without a foreign key error (belt and braces)', function (): void {
+    $keep = CustomerGroup::factory()->create();
+    $batch = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [987654, $keep->id]]]);
+    $code = PromoCode::factory()->create(['batch_id' => $batch->id]);
+
+    expect(app(PromoCodeSaver::class)->templateToState($batch->template)['group_ids'])->toBe([$keep->id]);
+
+    app(PromoBatchService::class)->applyTemplate($batch);
+
+    expect($code->groups()->pluck('customer_groups.id')->all())->toBe([$keep->id]);
+});
+
+it('deletes the built price list of a deleted group (CG-25)', function (): void {
+    Storage::fake('local');
+    $gone = CustomerGroup::factory()->create();
+    $keep = CustomerGroup::factory()->create();
+    Storage::disk('local')->put('price-lists/'.$gone->id.'.xlsx', 'x');
+    Storage::disk('local')->put('price-lists/'.$keep->id.'.xlsx', 'x');
+
+    app(CustomerGroupService::class)->delete($gone);
+
+    Storage::disk('local')->assertMissing('price-lists/'.$gone->id.'.xlsx');
+    Storage::disk('local')->assertExists('price-lists/'.$keep->id.'.xlsx');
 });
