@@ -21,6 +21,7 @@ use App\Settings\TelegramSettings;
 use App\Support\TelegramMode;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
@@ -31,6 +32,8 @@ use Livewire\Livewire;
 beforeEach(function (): void {
     $this->withoutVite();
     staffBot();
+    // A status change notifies the work chat (the bot is connected here): answer it instead of calling Telegram.
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
 });
 
 function staffEntry(array $extra = [], array $post = [], int $userId = 555, ?int $authDate = null): TestResponse
