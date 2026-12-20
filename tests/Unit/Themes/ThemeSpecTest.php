@@ -201,9 +201,9 @@ it('does not use display-only fonts as body fonts and picks display weights the 
         }
     }
 
-    if ($violations !== []) {
-        $this->markTestSkipped("Spec inconsistencies (data is owner-approved, not changed):\n".implode("\n", $violations));
-    }
+    // The theme data is owner-approved and is not changed by code (CLAUDE.md): an inconsistency the owner accepts is
+    // listed here verbatim; any other one fails the test.
+    $approvedExceptions = [];
 
-    expect($violations)->toBe([]);
+    expect(array_values(array_diff($violations, $approvedExceptions)))->toBe([]);
 });

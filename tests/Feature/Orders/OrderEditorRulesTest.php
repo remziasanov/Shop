@@ -6,6 +6,7 @@ require_once __DIR__.'/../../Support/order_edit.php';
 
 use App\Enums\CustomerNotificationType;
 use App\Enums\OrderChangeKind;
+use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PriceSource;
@@ -26,6 +27,8 @@ use App\Models\OrderItem;
 use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoRedemption;
+use App\Models\TelegramAccount;
+use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
@@ -36,6 +39,7 @@ use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 
@@ -687,4 +691,40 @@ it('allocates the number of the order from an inquiry after the stock is locked 
     $order = app(OrderEditor::class)->createFromInquiry($inquiry->refresh(), (int) $inquiry->version, $data, $actor);
 
     expect($order->number)->toStartWith('Z-')->and($order->number)->not->toContain('tmp');
+});
+
+// ------------------------------------------------------------------ PV-13, OE-12
+
+it('drops the phone verification when staff change the number and keeps it for the same number (PV-13)', function (): void {
+    $product = sellable(['stock_qty' => 10]);
+    $order = editableOrder([[$product, 1]]);
+    $order->forceFill(['customer_phone' => '+79001112233', 'phone_verified' => true])->save();
+    $editor = app(OrderEditor::class);
+    $manager = editManager();
+    $order->refresh()->load('items');
+
+    // The same number typed differently normalizes to the stored one.
+    $editor->apply($order->id, (int) $order->version, EditData::fromOrder($order)->with(['customerPhone' => '8 (900) 111-22-33', 'customerName' => 'Новое имя']), $manager);
+    expect($order->refresh()->phone_verified)->toBeTrue()->and($order->customer_phone)->toBe('+79001112233');
+
+    $order->load('items');
+    $editor->apply($order->id, (int) $order->version, EditData::fromOrder($order)->with(['customerPhone' => '+7 900 999-88-77']), $manager);
+    expect($order->refresh()->phone_verified)->toBeFalse()->and($order->customer_phone)->toBe('+79009998877');
+});
+
+it('takes the channel and the Telegram chat of the inquiry over to the order and messages that chat (OE-12, TN-01)', function (): void {
+    connectTelegramBot();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 5]])]);
+    $account = TelegramAccount::factory()->chatStarted()->create();
+    $product = sellable(['stock_qty' => 10]);
+    $inquiry = openInquiry([[$product, 1]], ['channel' => OrderChannel::Telegram, 'telegram_account_id' => $account->id]);
+
+    $order = app(OrderService::class)->createFromInquiry($inquiry->refresh(), (int) $inquiry->version, inquiryForm($inquiry, [[$product, 1]]), editManager());
+
+    expect($order->refresh()->channel)->toBe(OrderChannel::Telegram)
+        ->and($order->telegram_account_id)->toBe($account->id);
+
+    app(OrderService::class)->changeStatus($order, OrderStatus::Confirmed, editManager());
+
+    expect(TelegramMessage::query()->where('telegram_account_id', $account->id)->where('order_id', $order->id)->exists())->toBeTrue();
 });

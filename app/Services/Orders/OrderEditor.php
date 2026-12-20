@@ -353,6 +353,9 @@ final class OrderEditor
             $order->payer_snapshot = $locked->payer_snapshot
                 ?? ($locked->customer_id === null ? null : ($locked->customer === null ? null : PayerSnapshot::for($locked->customer)));
             $order->promo_link_id = $locked->promo_link_id;
+            // OE-12 / TN-01: the channel and the Telegram chat decide where status messages go and how the order is counted.
+            $order->channel = $locked->channel;
+            $order->telegram_account_id = $locked->telegram_account_id;
             $order->source_order_id = $locked->id;
             $order->updated_by_user_id = $actor->id;
             // The flag of OE-04: the stock of the new order is counted when the shop counts stock at all.
@@ -820,6 +823,11 @@ final class OrderEditor
 
             if ($creating || $old !== $new) {
                 $plan->orderFields[$column] = $new;
+            }
+
+            // PV-13: the verification belonged to the old number; a number that normalizes the same keeps it.
+            if (! $creating && $column === 'customer_phone' && $old !== $new) {
+                $plan->orderFields['phone_verified'] = false;
             }
 
             if (! $creating && $old !== $new) {

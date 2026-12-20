@@ -28,7 +28,7 @@ final class EditPlan
     /** @var list<StockEffect> */
     public array $effects = [];
 
-    /** @var array<string, string|null> order column => new value (only columns that differ from the stored ones) */
+    /** @var array<string, string|bool|null> order column => new value (only columns that differ from the stored ones) */
     public array $orderFields = [];
 
     /** @var list<PlannedChange> */

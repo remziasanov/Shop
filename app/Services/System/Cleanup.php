@@ -35,15 +35,16 @@ final class Cleanup
         private readonly CartService $carts,
         private readonly ExportManager $exports,
         private readonly CustomerExportService $customerExports,
+        private readonly FileCachePurger $fileCache,
     ) {}
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, file_cache: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'file_cache' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -59,6 +60,8 @@ final class Cleanup
             'customer_notifications' => fn (): int => app(CustomerNotificationService::class)->purgeOlderThan(deadline: $deadline),
             // PV-08: phone verification records are kept 90 days.
             'phone_verifications' => fn (): int => app(PhoneVerificationService::class)->purgeOlderThan(deadline: $deadline),
+            // Expired files of the file cache are never read again, so Laravel never removes them itself.
+            'file_cache' => fn (): int => $this->fileCache->purge($deadline),
         ];
 
         if ($exportsOnly) {

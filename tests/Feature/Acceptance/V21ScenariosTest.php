@@ -421,6 +421,7 @@ it('26. site to Telegram: reservation, «Получать статус в Telegr
 // ---------------------------------------------------------------------------------------------
 
 it('27. manager in the work chat: confirm redraws the message and tells the buyer, cancel needs two taps and returns the stock, no right means refusal, an old button changes nothing', function (): void {
+    $this->freezeTime();
     [$manager] = linkedStaff(['orders.view', 'orders.update'], 555, 'Иванов');
     $viewer = linkedStaff(['orders.view'], 556, 'Смотрящий')[0];
     $buyer = TelegramAccount::factory()->chatStarted()->create(['telegram_user_id' => 777]);

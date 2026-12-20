@@ -150,6 +150,7 @@ describe('who may press (TS-03)', function (): void {
 
 describe('the actions (TS-03, TS-07)', function (): void {
     it('confirms an order: popup, status, history and audit with the source telegram, the message is redrawn', function (): void {
+        $this->freezeTime();
         [$user] = linkedStaff();
         $order = Order::factory()->order()->create();
 

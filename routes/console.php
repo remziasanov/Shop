@@ -35,7 +35,8 @@ Schedule::command('shop:build-price-lists')->dailyAt('04:30')->withoutOverlappin
 Schedule::command('shop:cleanup')->dailyAt('04:40')->withoutOverlapping(10);
 
 // Customer accounts (stage 9): anonymization after the cancel period (CA-16), accounts that never confirmed their
-// address (CA-24), expired e-mail codes (CA-04). Staggered between the heavy tasks above, each well under 40 s.
+// address (CA-24), expired e-mail codes (CA-04). Staggered between the heavy tasks above, each well under 40 s; the
+// times differ from the table in TZ section 8 on purpose (D-215).
 Schedule::command('shop:anonymize-customers')->dailyAt('03:30')->withoutOverlapping(10);
 Schedule::command('shop:purge-unverified-customers')->dailyAt('03:50')->withoutOverlapping(10);
 Schedule::command('shop:purge-customer-codes')->dailyAt('04:05')->withoutOverlapping(10);

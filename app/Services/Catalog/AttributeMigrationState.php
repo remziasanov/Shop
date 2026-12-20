@@ -27,11 +27,38 @@ final class AttributeMigrationState
     }
 
     /**
-     * Some product still keeps characteristics in JSON and the migration has not finished (banner, shop:doctor).
+     * Some product keeps characteristics ONLY in JSON (no rows in the attribute tables) and the migration has not
+     * finished (banner, shop:doctor, bulk actions). In v2 `products.attributes` is a cache rebuilt from the tables, so
+     * «has JSON» alone would flag every new shop after its first v2 characteristic. The candidates come from an
+     * anti-join on the indexed `product_attribute_values.product_id` (a v2 shop yields almost none, no per-row PHP
+     * work); only those are decoded, in chunks, and the scan stops at the first product with real specs. A one-time
+     * settings migration was avoided on purpose: it cannot know about data imported later by an old export.
      */
     public function isPending(): bool
     {
-        return ! $this->isMigrated() && $this->jsonProductCount(true) > 0;
+        if ($this->isMigrated()) {
+            return false;
+        }
+
+        $found = false;
+
+        DB::table('products')
+            ->whereNotNull('attributes')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('product_attribute_values')->whereColumn('product_attribute_values.product_id', 'products.id'))
+            ->select(['products.id', 'products.attributes'])
+            ->chunkById(self::SCAN_CHUNK, function ($rows) use (&$found): bool {
+                foreach ($rows as $row) {
+                    if (self::hasSpecs($row->attributes)) {
+                        $found = true;
+
+                        return false;
+                    }
+                }
+
+                return true;
+            }, 'products.id', 'id');
+
+        return $found;
     }
 
     /**
