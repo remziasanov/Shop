@@ -251,10 +251,13 @@ it('renders the arrow titles and the keyboard wiring of the overlay without raw 
     $html = Livewire::test(ManageAppearanceSettings::class)->html();
 
     expect($html)->not->toContain('@js(')
-        ->toContain(__('themes.overlay.prev'))->toContain(__('themes.overlay.next'))
+        ->toContain('title="'.__('themes.overlay.prev').'"')->toContain('title="'.__('themes.overlay.next').'"')
         ->toContain('x-bind:aria-disabled="busy"')
+        ->toContain('x-bind:disabled="active"')
         ->toContain('step(n) { if (this.busy) return;')
         ->toContain('tabindex="0" data-theme-preview-frame')
         ->toContain('title="'.__('themes.overlay.frame_title').'"');
     expect(preg_match_all('/:title="[^"]*themes\.overlay\./', $html))->toBe(0);
+    expect(substr_count($html, 'x-bind:aria-disabled="busy"'))->toBe(3);
+    expect(preg_match('/x-on:click="step\(-?1\)"[^>]*x-bind:disabled/', $html))->toBe(0);
 });

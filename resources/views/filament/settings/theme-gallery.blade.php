@@ -127,18 +127,29 @@
             x-data="{
                 open: false, id: '', name: '', index: 0, total: 0, active: false, url: '', mode: 'desktop', busy: false,
                 show(d) {
+                    // The overlay was closed while a step was in flight: do not reopen it after the preview ended.
+                    if (! this.open && this.busy) { this.busy = false; return; }
                     this.id = d.id; this.name = d.name; this.index = d.index; this.total = d.total; this.active = d.active; this.url = d.url; this.busy = false;
                     if (! this.open) { this.mode = 'desktop'; this.open = true; this.$nextTick(() => { this.$refs.frame.src = this.url; }); return; }
                     try { this.$refs.frame.contentWindow.location.replace(this.url); } catch (e) { this.$refs.frame.src = this.url; }
                 },
-                step(n) { if (this.busy) return; this.busy = true; $wire.previewStep(n).finally(() => { this.busy = false; }); },
-                apply() { if (this.busy) return; this.busy = true; $wire.applyPreview(this.id).finally(() => { this.busy = false; }); },
+                step(n) { if (this.busy) return; this.busy = true; $wire.previewStep(n).catch(() => {}).finally(() => { this.busy = false; }); },
+                apply() { if (this.busy) return; this.busy = true; $wire.applyPreview(this.id).catch(() => {}).finally(() => { this.busy = false; }); },
                 watchFrame() {
                     // Capture phase: runs before the storefront's own Escape handlers. While a storefront layer is open
                     // (modal, sheet, photo gallery, mobile menu) Escape closes that layer, not the preview window.
                     try {
                         const win = this.$refs.frame.contentWindow;
                         win.addEventListener('keydown', (e) => {
+                            if (e.key === 'Tab' && ! e.shiftKey) {
+                                // Forward Tab from the frame's last tabbable element returns to the bar (first button).
+                                const last = this.$focus.within(win.document.body).getLast();
+                                if (last && win.document.activeElement === last) {
+                                    e.preventDefault();
+                                    this.$root.querySelector('.shop-tg-ov-bar button')?.focus();
+                                }
+                                return;
+                            }
                             if (e.key !== 'Escape') return;
                             const layers = win.document.querySelectorAll('[aria-modal=true], [x-overlay], #mobile-menu');
                             if (! Array.from(layers).some((el) => el.getClientRects().length > 0)) this.close();
@@ -164,7 +175,7 @@
                             <x-filament::button size="sm" color="gray" type="button" x-on:click="mode = 'desktop'" x-bind:aria-pressed="mode === 'desktop'" x-bind:class="mode === 'desktop' ? 'shop-tg-ov-on' : ''">{{ __('themes.overlay.desktop') }}</x-filament::button>
                             <x-filament::button size="sm" color="gray" type="button" x-on:click="mode = 'phone'" x-bind:aria-pressed="mode === 'phone'" x-bind:class="mode === 'phone' ? 'shop-tg-ov-on' : ''">{{ __('themes.overlay.phone') }}</x-filament::button>
                         </span>
-                        <x-filament::button size="sm" type="button" x-on:click="apply()" x-bind:disabled="busy || active">{{ __('themes.overlay.select') }}</x-filament::button>
+                        <x-filament::button size="sm" type="button" x-on:click="apply()" x-bind:disabled="active" x-bind:aria-disabled="busy">{{ __('themes.overlay.select') }}</x-filament::button>
                         <x-filament::button size="sm" color="gray" type="button" x-on:click="close()" :aria-label="__('themes.overlay.close')" :title="__('themes.overlay.close')">✕</x-filament::button>
                     </div>
                     <div class="shop-tg-ov-body" x-bind:class="mode === 'phone' ? 'is-phone' : ''">
