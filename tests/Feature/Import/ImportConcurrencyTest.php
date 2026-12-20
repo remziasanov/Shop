@@ -184,7 +184,7 @@ it('never uses a proxy from the environment for photo downloads', function () {
 
     expect($options)->toHaveCount(1)
         ->and($options[0]['proxy'])->toBe('')
-        ->and($options[0]['curl'][CURLOPT_PROXY])->toBe('')
+        ->and($options[0]['curl'])->not->toHaveKey(CURLOPT_PROXY)
         ->and($options[0]['curl'][CURLOPT_RESOLVE])->toBe(['img.test:443:93.184.216.34']);
 });
 

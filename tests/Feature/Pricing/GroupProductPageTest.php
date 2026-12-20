@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Services\Pricing\GroupPriceRecalculator;
+use App\Support\Money;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -41,7 +42,7 @@ it('has no tier table for a group without tiers or for a guest (GP-10)', functio
     $this->get(route('product.show', $this->product->slug))->assertOk()->assertDontSee('data-tier-table', false)->assertDontSee('tierPrice(', false);
 
     gpSignInAs($this, $other);
-    $this->get(route('product.show', $this->product->slug))->assertOk()->assertDontSee('data-tier-table', false)->assertDontSee('80000', false);
+    $this->get(route('product.show', $this->product->slug))->assertOk()->assertDontSee('data-tier-table', false)->assertDontSee(Money::format(80000))->assertDontSee('tierPrice(', false)->assertDontSee('[10,80000]', false)->assertDontSee('800.00', false);
 });
 
 it('never puts the tiers of another group into the page (21.7)', function (): void {

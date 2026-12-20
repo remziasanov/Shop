@@ -199,7 +199,7 @@ final class PromoCodeSaver
             'applies_to_discounted' => (bool) ($template['applies_to_discounted'] ?? false),
             'stackable_with_promotions' => (bool) ($template['stackable_with_promotions'] ?? false),
             'is_active' => (bool) ($template['is_active'] ?? true),
-            'group_ids' => array_map('intval', $template['group_ids'] ?? []) ?: PromoCode::defaultGroupIds(),
+            'group_ids' => PromoCode::existingGroupIds($template['group_ids'] ?? []) ?: PromoCode::defaultGroupIds(),
         ];
     }
 

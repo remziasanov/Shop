@@ -210,7 +210,7 @@ final class PromoBatchService
         DB::table('promo_code_targets')->whereIn('promo_code_id', $codeIds)->delete();
 
         $groups = $template['group_ids'] ?? [];
-        $groups = $groups === [] ? PromoCode::defaultGroupIds() : array_values(array_unique(array_map('intval', $groups)));
+        $groups = PromoCode::existingGroupIds($groups) ?: PromoCode::defaultGroupIds();
         $groupRows = [];
         $targetRows = [];
 

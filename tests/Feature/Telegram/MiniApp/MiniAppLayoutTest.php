@@ -184,3 +184,12 @@ it('shows the age gate in the Telegram layout and accepts the answer with the co
 
     expect($cookie)->not->toBeNull()->and($cookie->getValue())->toBe('18');
 });
+
+it('carries the Livewire reload guard in the Telegram layout (D-212)', function (): void {
+    tgVisitor();
+
+    $this->get('/')->assertOk()
+        ->assertSee('data-tg-topbar', false)
+        ->assertSee('shop:lw-reload:', false)
+        ->assertSee('interceptRequest', false);
+});

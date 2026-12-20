@@ -230,5 +230,11 @@ it('prefills the e-mail from the order remembered by the thank-you page, never f
     $this->get(route('customer.register'))->assertDontSee('guest.order@example.com', false);
     $this->get(route('order.thanks', $order->uuid))->assertOk();
     $this->get(route('customer.register'))->assertSee('value="guest.order@example.com"', false);
-    $this->get(route('customer.register', ['email' => '"><script>']))->assertDontSee('<script>', false);
+    // Never from the URL: the payload is neither echoed raw nor escaped, and the field keeps the remembered order e-mail.
+    $this->get(route('customer.register', ['email' => '"><script>alert(1)</script>']))
+        ->assertOk()
+        ->assertDontSee('"><script>alert(1)', false)
+        ->assertDontSee('&quot;&gt;&lt;script&gt;', false)
+        ->assertDontSee('alert(1)', false)
+        ->assertSee('value="guest.order@example.com"', false);
 });

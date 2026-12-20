@@ -39,6 +39,7 @@
     {{-- TH-05: the :root tokens (theme + overrides) and the @font-face rules. Defaults live in resources/css/app.css, so the page still renders if the partial is absent. --}}
     @includeIf('storefront.partials.theme-head')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('shared.livewire-reload-guard')
     @livewireStyles
 </head>
 {{-- MB-03: a page may drop the bottom bar (@section('no_bottom_nav')); MB-04, MB-08: a page with a sticky bar says so (@section('sticky_bar')). --}}
