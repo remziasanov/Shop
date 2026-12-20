@@ -66,7 +66,7 @@ flowchart TB
         web["Витрина<br/>Blade · Tailwind CSS 4<br/>Alpine.js · Livewire 4"]
         admin["Админ-панель<br/>Filament 5"]
         hook["Вебхук бота<br/>POST /telegram/webhook"]
-        services["Бизнес-логика app/Services<br/>Pricing · Sales · Cart · Orders<br/>Stock · Promo · Customers<br/>Catalog · Import · Export<br/>Themes · Telegram<br/>PhoneVerification · Notifications"]
+        services["Бизнес-логика app/Services<br/>Pricing · Sales · Cart<br/>Orders · Stock · Promo<br/>Customers · Catalog<br/>Import · Export · Themes<br/>Telegram · Notifications<br/>PhoneVerification"]
     end
 
     db[("MySQL 8.0<br/>данные и очередь jobs")]
@@ -95,13 +95,13 @@ flowchart LR
     cron["CronTab Beget<br/>каждую минуту"] --> schedule["schedule:run<br/>задачи по расписанию"]
     cron --> worker["queue:work<br/>--stop-when-empty<br/>--max-time=50"]
     schedule -- "новые задачи" --> queue[("MySQL<br/>таблица jobs")]
-    schedule -- "команды: резервы,<br/>очистка, sitemap,<br/>обезличивание" --> store[("MySQL и файлы")]
+    schedule -- "команды: резервы,<br/>очистка, sitemap,<br/>обезличивание" --> scheduleStore[("MySQL и файлы")]
     schedule -- "проверка<br/>баланса" --> sms["SMS Aero"]
     queue --> worker
     worker -- "письма" --> smtp["Почта, SMTP"]
     worker -- "сообщения покупателям,<br/>сотрудникам<br/>и в рабочий чат" --> tg["Telegram Bot API"]
     worker -- "фото по ссылке:<br/>проверка DNS<br/>и закрепление IP" --> photoHosts["Сайты с фото"]
-    worker -- "импорт, выгрузки,<br/>прайс-листы,<br/>пересчёт цен" --> store
+    worker -- "импорт, выгрузки,<br/>прайс-листы,<br/>пересчёт цен" --> workerStore[("MySQL и файлы")]
 ```
 
 ### Главные правила
@@ -110,8 +110,8 @@ flowchart LR
 
 - **Цены и деньги** хранятся в `decimal(12,2)` и считаются в копейках или через bcmath, без чисел с плавающей точкой.
 - **Остатки** меняет только `StockService`, внутри транзакции с `lockForUpdate()`.
-- **Каждая фоновая задача** укладывается в 40 секунд. Тяжёлую работу — импорт, пересчёт цен, прайс-листы, прогрев фильтров — она делит на части и продолжает следующей задачей.
-- **Лимиты** входа, кодов из писем и SMS, форм, промокодов и выгрузок считаются атомарно и на файловом кэше: `App\Support\AtomicRateLimiter` (D-194). Лимиты `throttle:` у маршрутов — стандартный ограничитель Laravel.
+- **Каждая фоновая задача** укладывается в 40 секунд. Тяжёлую работу — импорт, пересчёт цен, прайс-листы, прогрев фильтров — делят на части, и каждую часть выполняет отдельная задача.
+- **Лимиты** входа покупателей, кодов из писем и SMS, форм, промокодов и выгрузок считаются атомарно и на файловом кэше: `App\Support\AtomicRateLimiter` (D-194). Лимиты `throttle:` у маршрутов и вход в админ-панель (Filament) — стандартный ограничитель Laravel.
 - **Права сотрудников** проверяет только `PermissionService`. Покупатели хранятся в отдельной таблице `customers` со своим guard.
 
 ### Разработка и деплой
@@ -122,7 +122,8 @@ flowchart LR
     ci --> review["Ревью<br/>и squash в main"]
     review --> deploy["GitHub Actions: Deploy<br/>запуск вручную"]
     deploy -- "composer install --no-dev<br/>npm run build" --> release["Сборка релиза<br/>public/build внутри"]
-    release -- "SSH с закреплённым<br/>ключом сервера, rsync или tar" --> server["Beget<br/>artisan down, файлы<br/>migrate --force<br/>optimize, filament:optimize<br/>queue:restart, up<br/>проверка /up"]
+    release -- "SSH с закреплённым<br/>ключом сервера, rsync или tar" --> server["Beget<br/>artisan down, файлы<br/>migrate --force<br/>optimize, filament:optimize<br/>queue:restart, up"]
+    server -- "затем" --> health["GitHub Actions<br/>проверка /up"]
 ```
 
 Node.js нужен только в GitHub Actions: CI проверяет сборку, а Deploy собирает фронтенд через Vite, и готовая папка `public/build` уходит на сервер вместе с релизом. Если проверка `/up` после деплоя не проходит, сайт всё равно выводится из режима обслуживания, а деплой отмечается ошибкой. Подробности — в [docs/DEPLOY_BEGET.md](docs/DEPLOY_BEGET.md).
@@ -298,4 +299,4 @@ DB_CONNECTION=mysql php artisan migrate:fresh --seed
 | `shop:sitemap` | Создание `public/sitemap.xml` (SF-82) | — |
 | `shop:telegram-prune` | Удаление старых обновлений Telegram, использованных и просроченных токенов привязки, старых сообщений и брошенных аккаунтов (TG-12) | — |
 | `shop:variants-rollup` | Пересчёт агрегатов остатков и цен карточек с модификациями, расхождения пишутся в журнал (VR-06) | — |
-| `shop:warm-facets` | Прогрев фильтров крупных категорий без выбранных фильтров (FL-11, FL-12, D-165); по расписанию запускает работу, только когда каталог не менялся 3 минуты и кэш устарел | `--now` (прогреть в этом процессе, без условий запуска) |
+| `shop:warm-facets` | Прогрев фильтров крупных категорий без выбранных фильтров (FL-11, FL-12, D-165); по расписанию запускает работу, только когда кэш фильтров включён, каталог не менялся 3 минуты, кэш устарел и не идёт импорт | `--now` (прогреть в этом процессе, без условий запуска) |
