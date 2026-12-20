@@ -17,7 +17,9 @@ abstract class TestCase extends BaseTestCase
         // The catalog version is memoized in a static: every test starts without the previous test's token.
         CatalogVersion::reset();
 
-        // No test may reach the network: an unfaked outgoing request fails the test instead of passing silently.
+        // No test may reach the network: every unfaked outgoing request is blocked with a StrayRequestException. Code
+        // that catches exceptions (the notification listeners' safely(), ImageFetcher) only logs it, so such a test still
+        // passes: look for StrayRequestException in storage/logs. Tests that swap the HTTP factory call this again.
         Http::preventStrayRequests();
     }
 }

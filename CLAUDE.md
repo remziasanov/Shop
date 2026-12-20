@@ -72,7 +72,7 @@ See TZ 3.1: `app/Enums`, `app/Models`, `app/Services/{Pricing,Sales,Cart,Orders,
 6. Review by a separate Opus agent: give it the PR number, `git diff main...HEAD`, stage requirement IDs; it reads TZ/CLAUDE.md itself and runs the tests, does not edit code. Checks: requirement coverage, Beget limits (section 2), security (NF-10…15), SQLite/MySQL migration portability, no secrets, test and code quality. Verdict APPROVE / REQUEST_CHANGES, findings marked blocker / major / minor with file:line. Post as a PR comment: `gh api repos/remziasanov/Shop/issues/<N>/comments -F body=@review.md`.
 7. Fix blocker and major via agents and re-review — max 3 rounds. Minor findings go to "Техдолг" in `docs/PROGRESS.md`.
 8. Wait for CI: `gh api repos/remziasanov/Shop/commits/<sha>/check-runs`, poll every 30–60 s, max 20 min. Red → fix and go back to step 3. If no checks appear (Actions not running) — note it in the PR and rely on local checks.
-9. Merge: `gh api -X PUT repos/remziasanov/Shop/pulls/<N>/merge -f merge_method=squash`, then `git checkout main && git pull`.
+9. Merge: `gh api -X PUT repos/remziasanov/Shop/pulls/<N>/merge -f merge_method=squash -f commit_title='<title> (#<N>)' -f commit_message='<summary>'` (always a non-empty `commit_message`, see «No attribution lines»), then `git checkout main && git pull`.
 10. Next stage.
 
 ### Merge rules

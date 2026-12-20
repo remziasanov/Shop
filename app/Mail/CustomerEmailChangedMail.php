@@ -23,6 +23,9 @@ class CustomerEmailChangedMail extends Mailable implements ShouldQueue
 
     public int $tries = 3;
 
+    /** Every queued job finishes within 40 s (TZ section 2); without it the worker default of 60 s would apply. */
+    public int $timeout = 30;
+
     public function __construct(public readonly string $maskedNewEmail) {}
 
     public function envelope(): Envelope

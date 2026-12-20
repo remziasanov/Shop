@@ -340,6 +340,7 @@ describe('the redraw (TS-04, NF-60)', function (): void {
     it('queues the redraw when the edit fails or times out, the answer is still sent', function (): void {
         Queue::fake();
         Http::swap(new HttpFactory); // drop the stub of beforeEach: the first matching stub wins
+        Http::preventStrayRequests();
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => false, 'error_code' => 502, 'description' => 'Bad Gateway'], 502)]);
         linkedStaff();
         $order = Order::factory()->order()->create();
@@ -356,6 +357,7 @@ describe('the redraw (TS-04, NF-60)', function (): void {
     it('queues the redraw when the connection times out inside the webhook', function (): void {
         Queue::fake();
         Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
         Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
         linkedStaff();
         $order = Order::factory()->order()->create();
@@ -368,6 +370,7 @@ describe('the redraw (TS-04, NF-60)', function (): void {
     it('does not retry a redraw that Telegram refused for good (the message is gone)', function (): void {
         Queue::fake();
         Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => false, 'error_code' => 400, 'description' => 'Bad Request: message to edit not found'], 400)]);
         linkedStaff();
         $order = Order::factory()->order()->create();
@@ -393,6 +396,7 @@ describe('the redraw (TS-04, NF-60)', function (): void {
     it('the token never reaches a queued redraw job (NF-61)', function (): void {
         Queue::fake();
         Http::swap(new HttpFactory);
+        Http::preventStrayRequests();
         Http::fake(['api.telegram.org/*' => Http::response([], 500)]);
         linkedStaff();
         $order = Order::factory()->order()->create();

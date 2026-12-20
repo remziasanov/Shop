@@ -27,6 +27,7 @@ function smsAeroFixture(string $name): string
 function smsAeroFake(mixed $response): void
 {
     Http::swap(new Factory);
+    Http::preventStrayRequests(); // the swapped-in factory does not inherit the guard of TestCase
     Http::fake(['gate.smsaero.ru/*' => $response]);
 }
 

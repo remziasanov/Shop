@@ -74,6 +74,7 @@ function tnFakeApi(mixed $response): void
 {
     app()->forgetInstance(Factory::class);
     Http::clearResolvedInstances();
+    Http::preventStrayRequests(); // the new factory does not inherit the guard of TestCase
     Http::fake(['api.telegram.org/*' => $response]);
 }
 

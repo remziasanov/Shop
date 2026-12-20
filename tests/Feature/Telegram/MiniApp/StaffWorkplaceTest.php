@@ -32,7 +32,8 @@ use Livewire\Livewire;
 beforeEach(function (): void {
     $this->withoutVite();
     staffBot();
-    // A status change notifies the work chat (the bot is connected here): answer it instead of calling Telegram.
+    // The bot and a work chat are connected here, so a new order (e.g. createReservation in the TS-06 test) sends a
+    // sendMessage to the work chat: answer it instead of calling Telegram.
     Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
 });
 
