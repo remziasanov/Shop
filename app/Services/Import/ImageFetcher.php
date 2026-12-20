@@ -265,6 +265,13 @@ final class ImageFetcher
             throw new ImageFetchException(__('import_process.fetch.invalid_url'));
         }
 
+        // A host name may only consist of letters, digits, dots, hyphens and underscores (after the IDN conversion
+        // above). curl decodes percent-encoding (127%2e0%2e0%2e1) and other forms in the URL host but not in the
+        // CURLOPT_RESOLVE pin, so such a host would connect around the pin (security audit SEC2-02, D-213).
+        if (! $literal && preg_match('/^[a-z0-9_.-]+$/', $host) !== 1) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
+        }
+
         $addresses = $this->resolver->resolve($host);
 
         if ($addresses === []) {

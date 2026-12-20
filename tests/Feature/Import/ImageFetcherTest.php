@@ -238,6 +238,29 @@ it('refuses a host in a legacy numeric form that curl would read as another IPv4
     'with a port' => ['http://0x7f000001:8080/a.jpg'],
 ]);
 
+it('refuses a percent-encoded or otherwise unusual host that curl would decode around the IP pin (SEC2-02)', function (string $url) {
+    Http::fake();
+
+    expect(fn () => ($this->bind)()->fetch($url, $this->target))
+        ->toThrow(ImageFetchException::class, __('import_process.fetch.invalid_url'));
+    Http::assertNothingSent();
+})->with([
+    'percent-encoded dots' => ['http://127%2e0%2e0%2e1/a.jpg'],
+    'percent-encoded name' => ['http://img%2etest/a.jpg'],
+    'percent-encoded letter' => ['http://%69mg.test/a.jpg'],
+    'percent sign alone' => ['http://img%.test/a.jpg'],
+    'backslash' => ['http://img\\test/a.jpg'],
+    'exclamation mark' => ['http://img!.test/a.jpg'],
+]);
+
+it('still fetches from a host with an underscore (SEC2-02)', function () {
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)()->fetch('https://cdn_1.img-test.example/a.jpg', $this->target);
+
+    Http::assertSentCount(1);
+});
+
 it('still fetches from a canonical public IP literal and a name that only contains digits (D-213)', function (string $url) {
     Http::fake(['*' => jpegResponse()]);
 
