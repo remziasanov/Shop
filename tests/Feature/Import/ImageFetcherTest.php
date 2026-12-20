@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\ImageFetchException;
+use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
 use App\Services\Import\ImageFetcher;
 use GuzzleHttp\Handler\CurlFactory;
@@ -213,6 +214,73 @@ it('refuses a host that IDNA would turn into URL delimiters, and sends nothing (
     'userinfo with a non-ASCII host' => ["http://user@\u{0444}\u{043E}\u{0442}\u{043E}.\u{0440}\u{0444}/a.jpg"],
     'port out of range' => ['http://img.test:99999/a.jpg'],
 ]);
+
+it('refuses a host in a legacy numeric form that curl would read as another IPv4 address, and sends nothing (D-213)', function (string $url) {
+    Http::fake();
+
+    // The resolver answers a public address for any name, as an attacker-owned zone would; curl would still connect to
+    // the address it reads from the numeric host itself (127.0.0.1 for all of the loopback forms below).
+    expect(fn () => ($this->bind)()->fetch($url, $this->target))
+        ->toThrow(ImageFetchException::class, __('import_process.fetch.invalid_url'));
+    Http::assertNothingSent();
+})->with([
+    'hex' => ['http://0x7f000001/a.jpg'],
+    'hex upper case' => ['http://0X7F000001/a.jpg'],
+    'hex dotted' => ['http://0x7f.1/a.jpg'],
+    'short form' => ['http://127.1/a.jpg'],
+    'short form with a trailing dot' => ['http://127.1./a.jpg'],
+    'single decimal number' => ['http://2130706433/a.jpg'],
+    'octal' => ['http://0177.0.0.1/a.jpg'],
+    'zero-padded' => ['http://127.000.000.001/a.jpg'],
+    'five parts' => ['http://1.2.3.4.5/a.jpg'],
+    'numeric last label' => ['https://img.example.123/a.jpg'],
+    'hex last label' => ['https://img.0x1/a.jpg'],
+    'with a port' => ['http://0x7f000001:8080/a.jpg'],
+]);
+
+it('refuses a percent-encoded or otherwise unusual host that curl would decode around the IP pin (SEC2-02)', function (string $url) {
+    Http::fake();
+
+    expect(fn () => ($this->bind)()->fetch($url, $this->target))
+        ->toThrow(ImageFetchException::class, __('import_process.fetch.invalid_url'));
+    Http::assertNothingSent();
+})->with([
+    'percent-encoded dots' => ['http://127%2e0%2e0%2e1/a.jpg'],
+    'percent-encoded name' => ['http://img%2etest/a.jpg'],
+    'percent-encoded letter' => ['http://%69mg.test/a.jpg'],
+    'percent sign alone' => ['http://img%.test/a.jpg'],
+    'backslash' => ['http://img\\test/a.jpg'],
+    'exclamation mark' => ['http://img!.test/a.jpg'],
+]);
+
+it('still fetches from a host with an underscore (SEC2-02)', function () {
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)()->fetch('https://cdn_1.img-test.example/a.jpg', $this->target);
+
+    Http::assertSentCount(1);
+});
+
+it('still fetches from a canonical public IP literal and a name that only contains digits (D-213)', function (string $url) {
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)()->fetch($url, $this->target);
+
+    Http::assertSentCount(1);
+})->with([
+    'public IPv4 literal' => ['http://93.184.216.34/a.jpg'],
+    'digits inside a name' => ['https://1.2.3.4.nip-io.test/a.jpg'],
+    'hex-looking first label' => ['https://0x7f.example.com/a.jpg'],
+]);
+
+it('does not resolve a legacy numeric host through the system DNS (D-213)', function () {
+    $resolver = new DnsHostResolver;
+
+    expect($resolver->resolve('0x7f000001'))->toBe([])
+        ->and($resolver->resolve('127.1'))->toBe([])
+        ->and($resolver->resolve('2130706433'))->toBe([])
+        ->and($resolver->resolve('93.184.216.34'))->toBe(['93.184.216.34']);
+});
 
 it('requests exactly the punycode host that was checked for an ordinary IDN', function () {
     Http::fake(['*' => jpegResponse()]);

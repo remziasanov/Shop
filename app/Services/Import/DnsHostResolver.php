@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Support\NumericHost;
+
 /**
  * System DNS: A records through gethostbynamel() and AAAA records through dns_get_record().
  */
@@ -15,9 +17,14 @@ final class DnsHostResolver implements HostResolver
             return [$host];
         }
 
+        // A numeric-looking host that is not a canonical IP literal (0x7f000001, 127.1, 2130706433) is not resolved:
+        // gethostbynamel() and curl do not read all legacy forms the same way (D-213). ImageFetcher refuses it first.
+        if (NumericHost::isLegacyNumeric($host)) {
+            return [];
+        }
+
         $addresses = [];
 
-        // gethostbynamel() also understands legacy numeric forms (2130706433, 0x7f.1): the result is validated.
         $v4 = @gethostbynamel($host);
 
         if (is_array($v4)) {

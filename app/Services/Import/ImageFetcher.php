@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Exceptions\ImageFetchDeadlineException;
 use App\Exceptions\ImageFetchException;
+use App\Support\NumericHost;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -256,6 +257,21 @@ final class ImageFetcher
 
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
         $literal = filter_var($host, FILTER_VALIDATE_IP) !== false;
+
+        // curl reads a host that ends in a number as an IPv4 address in a legacy form (0x7f000001, 127.1, 2130706433,
+        // 0177.0.0.1): it would connect there instead of to the checked and pinned address. Only a canonical IP literal
+        // may be numeric (D-213).
+        if (NumericHost::isLegacyNumeric($host)) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
+        }
+
+        // A host name may only consist of letters, digits, dots, hyphens and underscores (after the IDN conversion
+        // above). curl decodes percent-encoding (127%2e0%2e0%2e1) and other forms in the URL host but not in the
+        // CURLOPT_RESOLVE pin, so such a host would connect around the pin (security audit SEC2-02, D-213).
+        if (! $literal && preg_match('/^[a-z0-9_.-]+$/', $host) !== 1) {
+            throw new ImageFetchException(__('import_process.fetch.invalid_url'));
+        }
+
         $addresses = $this->resolver->resolve($host);
 
         if ($addresses === []) {
