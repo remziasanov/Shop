@@ -50,38 +50,36 @@
 ### Запросы
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph users["Пользователи"]
-        direction TB
+        direction LR
         buyer["Покупатель<br/>браузер или PWA"]
-        tgBuyer["Покупатель в Telegram<br/>Mini App"]
         staff["Сотрудник<br/>админ-панель"]
-        tgStaff["Сотрудник в Telegram<br/>рабочий чат, «Рабочее место»"]
+        tgBuyer["Покупатель в Telegram<br/>Mini App и бот"]
+        tgStaff["Сотрудник в Telegram<br/>рабочий чат,<br/>«Рабочее место»"]
     end
 
     tgApi["Telegram Bot API"]
 
-    subgraph app["Laravel 13 на Beget: Apache + PHP-FPM 8.3"]
-        direction TB
+    subgraph app["Laravel 13 на Beget: nginx → Apache, PHP 8.3"]
+        direction LR
         web["Витрина<br/>Blade · Tailwind CSS 4<br/>Alpine.js · Livewire 4"]
         admin["Админ-панель<br/>Filament 5"]
         hook["Вебхук бота<br/>POST /telegram/webhook"]
         services["Бизнес-логика app/Services<br/>Pricing · Sales · Cart · Orders<br/>Stock · Promo · Customers<br/>Catalog · Import · Export<br/>Themes · Telegram<br/>PhoneVerification · Notifications"]
     end
 
-    subgraph data["Хранилища"]
-        direction TB
-        db[("MySQL 8.0<br/>данные и очередь jobs")]
-        files[("Файлы<br/>кэш и сессии, фото,<br/>импорт и выгрузки")]
-    end
-
+    db[("MySQL 8.0<br/>данные и очередь jobs")]
+    files[("Файлы<br/>кэш и сессии, фото,<br/>импорт и выгрузки")]
     sms["SMS Aero<br/>коды подтверждения"]
 
     buyer --> web
-    tgBuyer -- "/tg, режим Telegram" --> web
+    tgBuyer -- "/tg" --> web
+    tgStaff -- "/tg/staff" --> web
     staff --> admin
-    tgStaff --> tgApi
-    tgApi -- "обновления бота" --> hook
+    tgBuyer -- "команды бота" --> tgApi
+    tgStaff -- "кнопки рабочего чата" --> tgApi
+    tgApi <-- "обновления бота<br/>и ответы на них" --> hook
     web --> services
     admin --> services
     hook --> services
@@ -96,34 +94,38 @@ flowchart LR
 flowchart LR
     cron["CronTab Beget<br/>каждую минуту"] --> schedule["schedule:run<br/>задачи по расписанию"]
     cron --> worker["queue:work<br/>--stop-when-empty<br/>--max-time=50"]
-    schedule -- "ставит задачи" --> queue[("MySQL<br/>таблица jobs")]
+    schedule -- "новые задачи" --> queue[("MySQL<br/>таблица jobs")]
+    schedule -- "команды: резервы,<br/>очистка, sitemap,<br/>обезличивание" --> store[("MySQL и файлы")]
+    schedule -- "проверка<br/>баланса" --> sms["SMS Aero"]
     queue --> worker
     worker -- "письма" --> smtp["Почта, SMTP"]
-    worker -- "сообщения покупателям<br/>и в рабочий чат" --> tg["Telegram Bot API"]
-    worker -- "фото по ссылке: проверка DNS<br/>и закрепление IP" --> photoHosts["Сайты с фото"]
-    worker -- "импорт, выгрузки, прайс-листы,<br/>sitemap, пересчёт цен" --> files[("Файлы и MySQL")]
+    worker -- "сообщения покупателям,<br/>сотрудникам<br/>и в рабочий чат" --> tg["Telegram Bot API"]
+    worker -- "фото по ссылке:<br/>проверка DNS<br/>и закрепление IP" --> photoHosts["Сайты с фото"]
+    worker -- "импорт, выгрузки,<br/>прайс-листы,<br/>пересчёт цен" --> store
 ```
 
-Главные правила, они действуют в любом коде проекта:
+### Главные правила
 
-- **Цены и деньги** хранятся в `decimal(12,2)` и считаются в копейках, без чисел с плавающей точкой.
+Они действуют во всём коде проекта:
+
+- **Цены и деньги** хранятся в `decimal(12,2)` и считаются в копейках или через bcmath, без чисел с плавающей точкой.
 - **Остатки** меняет только `StockService`, внутри транзакции с `lockForUpdate()`.
-- **Каждая фоновая задача** укладывается в 40 секунд. Тяжёлую работу, например импорт, выгрузки и прогрев фильтров, задача делит на части.
-- **Лимиты запросов** считаются атомарно и на файловом кэше: `App\Support\AtomicRateLimiter`.
+- **Каждая фоновая задача** укладывается в 40 секунд. Тяжёлую работу — импорт, пересчёт цен, прайс-листы, прогрев фильтров — она делит на части и продолжает следующей задачей.
+- **Лимиты** входа, кодов из писем и SMS, форм, промокодов и выгрузок считаются атомарно и на файловом кэше: `App\Support\AtomicRateLimiter` (D-194). Лимиты `throttle:` у маршрутов — стандартный ограничитель Laravel.
 - **Права сотрудников** проверяет только `PermissionService`. Покупатели хранятся в отдельной таблице `customers` со своим guard.
 
 ### Разработка и деплой
 
 ```mermaid
 flowchart LR
-    branch["Ветка и<br/>pull request"] --> ci["Проверки GitHub<br/>CI: Pint · Larastan<br/>Pest на SQLite и MySQL 8.0<br/>совместимость с PHP 8.4 и 8.5<br/>CodeQL"]
+    branch["Ветка и<br/>pull request"] --> ci["Проверки GitHub<br/>CI: Pint · Larastan<br/>Pest на SQLite<br/>и MySQL 8.0<br/>совместимость<br/>с PHP 8.4 и 8.5<br/>CodeQL: JS и workflows"]
     ci --> review["Ревью<br/>и squash в main"]
     review --> deploy["GitHub Actions: Deploy<br/>запуск вручную"]
     deploy -- "composer install --no-dev<br/>npm run build" --> release["Сборка релиза<br/>public/build внутри"]
-    release -- "SSH с закреплённым<br/>ключом сервера, rsync или tar" --> server["Beget<br/>artisan down → файлы →<br/>migrate --force → optimize → up"]
+    release -- "SSH с закреплённым<br/>ключом сервера, rsync или tar" --> server["Beget<br/>artisan down, файлы<br/>migrate --force<br/>optimize, filament:optimize<br/>queue:restart, up<br/>проверка /up"]
 ```
 
-Node.js нужен только в CI: Vite собирает фронтенд, и готовая папка `public/build` уходит на сервер вместе с релизом. Подробности — в [docs/DEPLOY_BEGET.md](docs/DEPLOY_BEGET.md).
+Node.js нужен только в GitHub Actions: CI проверяет сборку, а Deploy собирает фронтенд через Vite, и готовая папка `public/build` уходит на сервер вместе с релизом. Если проверка `/up` после деплоя не проходит, сайт всё равно выводится из режима обслуживания, а деплой отмечается ошибкой. Подробности — в [docs/DEPLOY_BEGET.md](docs/DEPLOY_BEGET.md).
 
 ## Оформление витрины (для администратора)
 
@@ -288,9 +290,12 @@ DB_CONNECTION=mysql php artisan migrate:fresh --seed
 | `shop:make-template` | Создание шаблона импорта товаров (.xlsx) | `--path=examples/import-template.xlsx` |
 | `shop:make-variants-example` | Создание примера импорта с модификациями (футболка «Цвет × Размер» и обычный товар) | `--path=examples/import-variants.xlsx` |
 | `shop:notify-expiring-reservations` | Telegram-предупреждение о резервах, истекающих в течение 6 часов, один раз на резерв (AD-10) | — |
+| `shop:phone-verification-balance` | Проверка баланса сервиса подтверждения телефона и предупреждение магазину, если он низкий (PV-09) | — |
 | `shop:purge-customer-codes` | Удаление просроченных кодов из писем покупателям (CA-04) | — |
 | `shop:purge-unverified-customers` | Удаление аккаунтов, не подтвердивших email за срок хранения (CA-24) | — |
 | `shop:rebuild-attribute-cache` | Пересборка JSON-кэша характеристик `products.attributes` из таблиц (FL-04) | — |
 | `shop:recalc-prices` | Пересчёт цен товаров в фоне (PR-02) | `--all` (все товары), `--boundaries` (правила, начавшиеся или закончившиеся), `--sync` (сразу, без очереди) |
 | `shop:sitemap` | Создание `public/sitemap.xml` (SF-82) | — |
+| `shop:telegram-prune` | Удаление старых обновлений Telegram, использованных и просроченных токенов привязки, старых сообщений и брошенных аккаунтов (TG-12) | — |
 | `shop:variants-rollup` | Пересчёт агрегатов остатков и цен карточек с модификациями, расхождения пишутся в журнал (VR-06) | — |
+| `shop:warm-facets` | Прогрев фильтров крупных категорий без выбранных фильтров (FL-11, FL-12, D-165); по расписанию запускает работу, только когда каталог не менялся 3 минуты и кэш устарел | `--now` (прогреть в этом процессе, без условий запуска) |
