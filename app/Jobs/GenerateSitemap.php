@@ -22,6 +22,9 @@ class GenerateSitemap implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public int $tries = 5;
 
+    // TZ section 2: a job runs at most 40 s (the worker default of 60 s would apply otherwise).
+    public int $timeout = 40;
+
     /**
      * Seconds to wait before the next attempt after an exception (the generator failing must not retry at once).
      * A busy lock is released with its own 120 s delay in handle().

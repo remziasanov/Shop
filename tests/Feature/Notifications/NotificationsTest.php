@@ -12,53 +12,15 @@ use App\Mail\NewRequestShopMail;
 use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Services\Notifications\TelegramException;
 use App\Services\Notifications\TelegramNotifier;
 use App\Services\Orders\OrderService;
-use App\Settings\NotificationSettings;
-use App\Settings\TelegramSettings;
 use App\Support\PiiMask;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
-
-/**
- * @param  array<string, mixed>  $values
- */
-function notif(array $values = []): NotificationSettings
-{
-    $settings = app(NotificationSettings::class);
-    $settings->notify_emails = ['shop@example.com'];
-    $telegram = app(TelegramSettings::class);
-    $telegram->enabled = true;
-    $telegram->bot_token = '123456:SECRET-token_abc';
-    $telegram->work_chat_id = '-1001';
-    $telegram->save();
-
-    foreach (['notify_shop_email', 'notify_shop_telegram', 'notify_customer_new', 'notify_customer_status', 'notify_reservation_expiring', 'notify_reservation_expired', 'notify_event_order', 'notify_event_reservation', 'notify_event_inquiry'] as $toggle) {
-        $settings->{$toggle} = true;
-    }
-
-    foreach ($values as $key => $value) {
-        $settings->{$key} = $value;
-    }
-
-    $settings->save();
-
-    return $settings;
-}
-
-function newOrder(array $attributes = [], string $state = 'order'): Order
-{
-    $order = Order::factory()->{$state}()->create(array_merge(['customer_email' => 'buyer@example.com'], $attributes));
-    OrderItem::factory()->create(['order_id' => $order->id, 'name' => 'Чайник', 'qty' => 2, 'price' => '500.00', 'total' => '1000.00']);
-    $order->forceFill(['items_total' => '1000.00', 'total' => '1000.00'])->save();
-
-    return $order;
-}
 
 it('queues the notification job when a request is created, after commit (NT-01)', function (): void {
     Queue::fake();

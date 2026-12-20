@@ -192,9 +192,10 @@ it('releases the queued job back when the lock is busy, so it runs again later (
     expect($job->releasedFor)->toBeNull()->and(file_exists($this->dir.'/sitemap.xml'))->toBeTrue();
 });
 
-it('retries the sitemap job with a growing backoff after an exception (SF-82)', function () {
+it('retries the sitemap job with a growing backoff after an exception and keeps the 40 s job limit (SF-82, D-214)', function () {
     expect((new GenerateSitemap)->backoff)->toBe([60, 120, 300, 600])
-        ->and((new GenerateSitemap)->tries)->toBe(5);
+        ->and((new GenerateSitemap)->tries)->toBe(5)
+        ->and((new GenerateSitemap)->timeout)->toBe(40);
 });
 
 it('holds the sitemap cache lock for sitemap_lock_seconds (D-056)', function () {

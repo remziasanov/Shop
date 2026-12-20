@@ -162,6 +162,7 @@ it('23. connect the bot: every step is green, commands and the «Магазин�
 
     $token = '888:NEW-bot-token_xyz';
     Http::swap(new Factory);
+    Http::preventStrayRequests(); // the swapped-in factory does not inherit the guard of TestCase
     Http::fake([
         'api.telegram.org/*/getMe' => Http::response(['ok' => true, 'result' => ['id' => 888, 'is_bot' => true, 'username' => 'new_shop_bot']]),
         'api.telegram.org/*' => Http::response(['ok' => true, 'result' => true]),

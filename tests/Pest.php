@@ -21,6 +21,9 @@ require_once __DIR__.'/Support/reservation_cart.php';
 require_once __DIR__.'/Support/pdf.php';
 require_once __DIR__.'/Support/telegram.php';
 require_once __DIR__.'/Support/phone_verification.php';
+require_once __DIR__.'/Support/notifications.php';
+require_once __DIR__.'/Support/pwa.php';
+require_once __DIR__.'/Support/price_calculator.php';
 
 // CI runs the suites without a Vite build: storefront pages must not need public/build in tests.
 pest()->extend(TestCase::class)

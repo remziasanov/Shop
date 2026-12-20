@@ -24,6 +24,9 @@ class WholesaleDecisionMail extends Mailable implements ShouldQueue
 
     public int $tries = 3;
 
+    /** Every queued job finishes within 40 s (TZ section 2); without it the worker default of 60 s would apply. */
+    public int $timeout = 30;
+
     /**
      * @param  list<string>  $available  what the granted group offers (approved only)
      */
