@@ -192,6 +192,8 @@ class ManageAppearanceSettings extends SettingsPage
     {
         $this->authorizePreview();
         $this->openPreview($id);
+        // The overlay is wire:ignore and gets its state from the event; the 50-card gallery needs no re-render.
+        $this->skipRender();
     }
 
     /**

@@ -84,6 +84,7 @@ use App\Settings\CatalogSettings;
 use App\Settings\CustomerSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\TelegramSettings;
+use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
@@ -179,7 +180,7 @@ it('11. wholesale path: registration, requisites, application, approval, group p
     configureGuest(['price_display' => PriceDisplayMode::Login], CategoryAccessMode::AllExcept, [$sets]);
 
     // The guest: prices are hidden, the wholesale category does not exist.
-    $this->get('/product/'.$mug->slug)->assertOk()->assertSee('Войдите, чтобы увидеть цену')->assertDontSeeText('1200');
+    $this->get('/product/'.$mug->slug)->assertOk()->assertSee('Войдите, чтобы увидеть цену')->assertDontSee(Money::format(120000));
     $this->get('/catalog/'.$sets->slug)->assertNotFound();
 
     // Registration with the e-mail code (CA-02..04).

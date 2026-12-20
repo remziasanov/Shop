@@ -131,8 +131,8 @@
                     if (! this.open) { this.mode = 'desktop'; this.open = true; this.$nextTick(() => { this.$refs.frame.src = this.url; }); return; }
                     try { this.$refs.frame.contentWindow.location.replace(this.url); } catch (e) { this.$refs.frame.src = this.url; }
                 },
-                step(n) { this.busy = true; $wire.previewStep(n).finally(() => { this.busy = false; }); },
-                apply() { this.busy = true; $wire.applyPreview(this.id).finally(() => { this.busy = false; }); },
+                step(n) { if (this.busy) return; this.busy = true; $wire.previewStep(n).finally(() => { this.busy = false; }); },
+                apply() { if (this.busy) return; this.busy = true; $wire.applyPreview(this.id).finally(() => { this.busy = false; }); },
                 watchFrame() {
                     // Capture phase: runs before the storefront's own Escape handlers. While a storefront layer is open
                     // (modal, sheet, photo gallery, mobile menu) Escape closes that layer, not the preview window.
@@ -158,8 +158,8 @@
                             <span class="shop-tg-ov-name" x-text="name"></span>
                             <span class="shop-tg-ov-count" x-text="@js(__('themes.overlay.counter', ['index' => ':i', 'total' => ':t'])).replace(':i', index + 1).replace(':t', total)"></span>
                         </div>
-                        <x-filament::button size="sm" color="gray" type="button" x-on:click="step(-1)" x-bind:disabled="busy" x-bind:title="@js(__('themes.overlay.prev'))" :aria-label="__('themes.overlay.prev')">←</x-filament::button>
-                        <x-filament::button size="sm" color="gray" type="button" x-on:click="step(1)" x-bind:disabled="busy" x-bind:title="@js(__('themes.overlay.next'))" :aria-label="__('themes.overlay.next')">→</x-filament::button>
+                        <x-filament::button size="sm" color="gray" type="button" x-on:click="step(-1)" x-bind:aria-disabled="busy" :title="__('themes.overlay.prev')" :aria-label="__('themes.overlay.prev')">←</x-filament::button>
+                        <x-filament::button size="sm" color="gray" type="button" x-on:click="step(1)" x-bind:aria-disabled="busy" :title="__('themes.overlay.next')" :aria-label="__('themes.overlay.next')">→</x-filament::button>
                         <span class="shop-tg-ov-switch" role="group" aria-label="{{ __('themes.overlay.device') }}" style="gap: .25rem">
                             <x-filament::button size="sm" color="gray" type="button" x-on:click="mode = 'desktop'" x-bind:aria-pressed="mode === 'desktop'" x-bind:class="mode === 'desktop' ? 'shop-tg-ov-on' : ''">{{ __('themes.overlay.desktop') }}</x-filament::button>
                             <x-filament::button size="sm" color="gray" type="button" x-on:click="mode = 'phone'" x-bind:aria-pressed="mode === 'phone'" x-bind:class="mode === 'phone' ? 'shop-tg-ov-on' : ''">{{ __('themes.overlay.phone') }}</x-filament::button>
@@ -168,7 +168,7 @@
                         <x-filament::button size="sm" color="gray" type="button" x-on:click="close()" :aria-label="__('themes.overlay.close')" :title="__('themes.overlay.close')">✕</x-filament::button>
                     </div>
                     <div class="shop-tg-ov-body" x-bind:class="mode === 'phone' ? 'is-phone' : ''">
-                        <iframe x-ref="frame" x-on:load="watchFrame()" class="shop-tg-ov-frame" title="{{ __('themes.overlay.frame_title') }}" data-theme-preview-frame></iframe>
+                        <iframe x-ref="frame" x-on:load="watchFrame()" class="shop-tg-ov-frame" title="{{ __('themes.overlay.frame_title') }}" tabindex="0" data-theme-preview-frame></iframe>
                     </div>
                 </div>
             </div>
