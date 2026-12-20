@@ -43,6 +43,91 @@
 
 - **Темы оформления (TH):** 51 вариант витрины — «По умолчанию» и 50 тем по типам магазинов; в каждой теме пять цветов и два шрифта (60 семейств с кириллицей), предпросмотр только для сотрудника до включения; контраст текста проверяется с предупреждением (ниже 4,5:1), сохранение при этом не блокируется.
 
+## Архитектура
+
+Монолит на Laravel 13 для виртуального хостинга Beget. Витрина, админ-панель и Telegram работают в одном приложении и используют общую бизнес-логику в `app/Services`. На сервере нет демонов, Redis и Node.js. Фоновую работу выполняет CronTab: раз в минуту он запускает планировщик и обработчик очереди, а очередь хранится в MySQL. Кэш и сессии лежат в файлах.
+
+### Запросы
+
+```mermaid
+flowchart TB
+    subgraph users["Пользователи"]
+        direction LR
+        buyer["Покупатель<br/>браузер или PWA"]
+        staff["Сотрудник<br/>админ-панель"]
+        tgBuyer["Покупатель в Telegram<br/>Mini App и бот"]
+        tgStaff["Сотрудник в Telegram<br/>рабочий чат,<br/>«Рабочее место»"]
+    end
+
+    tgApi["Telegram Bot API"]
+
+    subgraph app["Laravel 13 на Beget: nginx → Apache, PHP 8.3"]
+        direction LR
+        web["Витрина<br/>Blade · Tailwind CSS 4<br/>Alpine.js · Livewire 4"]
+        admin["Админ-панель<br/>Filament 5"]
+        hook["Вебхук бота<br/>POST /telegram/webhook"]
+        services["Бизнес-логика app/Services<br/>Pricing · Sales · Cart<br/>Orders · Stock · Promo<br/>Customers · Catalog<br/>Import · Export · Themes<br/>Telegram · Notifications<br/>PhoneVerification"]
+    end
+
+    db[("MySQL 8.0<br/>данные и очередь jobs")]
+    files[("Файлы<br/>кэш и сессии, фото,<br/>импорт и выгрузки")]
+    sms["SMS Aero<br/>коды подтверждения"]
+
+    buyer --> web
+    tgBuyer -- "/tg" --> web
+    tgStaff -- "/tg/staff" --> web
+    staff --> admin
+    tgBuyer -- "команды бота" --> tgApi
+    tgStaff -- "кнопки рабочего чата" --> tgApi
+    tgApi <-- "обновления бота<br/>и ответы на них" --> hook
+    web --> services
+    admin --> services
+    hook --> services
+    services -- "данные и новые задачи" --> db
+    services --> files
+    services -- "код по SMS или звонку" --> sms
+```
+
+### Фоновые задачи
+
+```mermaid
+flowchart LR
+    cron["CronTab Beget<br/>каждую минуту"] --> schedule["schedule:run<br/>задачи по расписанию"]
+    cron --> worker["queue:work<br/>--stop-when-empty<br/>--max-time=50"]
+    schedule -- "новые задачи" --> queue[("MySQL<br/>таблица jobs")]
+    schedule -- "команды: резервы,<br/>очистка, sitemap,<br/>обезличивание" --> scheduleStore[("MySQL и файлы")]
+    schedule -- "проверка<br/>баланса" --> sms["SMS Aero"]
+    queue --> worker
+    worker -- "письма" --> smtp["Почта, SMTP"]
+    worker -- "сообщения покупателям,<br/>сотрудникам<br/>и в рабочий чат" --> tg["Telegram Bot API"]
+    worker -- "фото по ссылке:<br/>проверка DNS<br/>и закрепление IP" --> photoHosts["Сайты с фото"]
+    worker -- "импорт, выгрузки,<br/>прайс-листы,<br/>пересчёт цен" --> workerStore[("MySQL и файлы")]
+```
+
+### Главные правила
+
+Они действуют во всём коде проекта:
+
+- **Цены и деньги** хранятся в `decimal(12,2)` и считаются в копейках или через bcmath, без чисел с плавающей точкой.
+- **Остатки** меняет только `StockService`, внутри транзакции с `lockForUpdate()`.
+- **Каждая фоновая задача** укладывается в 40 секунд. Тяжёлую работу — импорт, пересчёт цен, прайс-листы, прогрев фильтров — делят на части, и каждую часть выполняет отдельная задача.
+- **Лимиты** входа покупателей, кодов из писем и SMS, форм, промокодов и выгрузок считаются атомарно и на файловом кэше: `App\Support\AtomicRateLimiter` (D-194). Лимиты `throttle:` у маршрутов и вход в админ-панель (Filament) — стандартный ограничитель Laravel.
+- **Права сотрудников** проверяет только `PermissionService`. Покупатели хранятся в отдельной таблице `customers` со своим guard.
+
+### Разработка и деплой
+
+```mermaid
+flowchart LR
+    branch["Ветка и<br/>pull request"] --> ci["Проверки GitHub<br/>CI: Pint · Larastan<br/>Pest на SQLite<br/>и MySQL 8.0<br/>совместимость<br/>с PHP 8.4 и 8.5<br/>CodeQL: JS и workflows"]
+    ci --> review["Ревью<br/>и squash в main"]
+    review --> deploy["GitHub Actions: Deploy<br/>запуск вручную"]
+    deploy -- "composer install --no-dev<br/>npm run build" --> release["Сборка релиза<br/>public/build внутри"]
+    release -- "SSH с закреплённым<br/>ключом сервера, rsync или tar" --> server["Beget<br/>artisan down, файлы<br/>migrate --force<br/>optimize, filament:optimize<br/>queue:restart, up"]
+    server -- "затем" --> health["GitHub Actions<br/>проверка /up"]
+```
+
+Node.js нужен только в GitHub Actions: CI проверяет сборку, а Deploy собирает фронтенд через Vite, и готовая папка `public/build` уходит на сервер вместе с релизом. Если проверка `/up` после деплоя не проходит, сайт всё равно выводится из режима обслуживания, а деплой отмечается ошибкой. Подробности — в [docs/DEPLOY_BEGET.md](docs/DEPLOY_BEGET.md).
+
 ## Оформление витрины (для администратора)
 
 Темы меняются в админ-панели: «Настройки → Оформление» (`/admin`). Страница доступна сотрудникам с правом просмотра или изменения раздела «Оформление». Каждое изменение темы, цветов и шрифтов записывается в журнал действий.
@@ -157,7 +242,7 @@ DB_CONNECTION=mysql php artisan migrate:fresh --seed
 
 - `app/Enums` — перечисления (статусы заказов, режимы продаж и т. д.), хранятся в базе как строки.
 - `app/Models` — модели Eloquent.
-- `app/Services` — бизнес-логика по направлениям: `Pricing`, `Sales`, `Cart`, `Orders`, `Stock`, `Import`, `Export`, `Media`, `Notifications`, `Access`, `Customers`, `Promo`, `Variants`, `Catalog`, `Age`, `Users`. Блокировка и изменение остатков — только через `StockService`.
+- `app/Services` — бизнес-логика по направлениям: `Pricing`, `Sales`, `Cart`, `Orders`, `Stock`, `Promo`, `Customers`, `Access`, `Catalog`, `Variants`, `Search`, `Import`, `Export`, `Media`, `Content`, `Home`, `Seo`, `Notifications`, `Telegram`, `PhoneVerification`, `Themes`, `Pwa`, `Age`, `Dashboard`, `System`, `Users`, `Demo`. Блокировка и изменение остатков — только через `StockService`.
 - `app/Jobs` — задачи очереди.
 - `app/Settings` — настройки магазина (spatie/laravel-settings), значения по умолчанию — в миграциях настроек.
 - `app/Filament` — ресурсы и страницы админ-панели.
@@ -206,9 +291,12 @@ DB_CONNECTION=mysql php artisan migrate:fresh --seed
 | `shop:make-template` | Создание шаблона импорта товаров (.xlsx) | `--path=examples/import-template.xlsx` |
 | `shop:make-variants-example` | Создание примера импорта с модификациями (футболка «Цвет × Размер» и обычный товар) | `--path=examples/import-variants.xlsx` |
 | `shop:notify-expiring-reservations` | Telegram-предупреждение о резервах, истекающих в течение 6 часов, один раз на резерв (AD-10) | — |
+| `shop:phone-verification-balance` | Проверка баланса сервиса подтверждения телефона и предупреждение магазину, если он низкий (PV-09) | — |
 | `shop:purge-customer-codes` | Удаление просроченных кодов из писем покупателям (CA-04) | — |
 | `shop:purge-unverified-customers` | Удаление аккаунтов, не подтвердивших email за срок хранения (CA-24) | — |
 | `shop:rebuild-attribute-cache` | Пересборка JSON-кэша характеристик `products.attributes` из таблиц (FL-04) | — |
 | `shop:recalc-prices` | Пересчёт цен товаров в фоне (PR-02) | `--all` (все товары), `--boundaries` (правила, начавшиеся или закончившиеся), `--sync` (сразу, без очереди) |
 | `shop:sitemap` | Создание `public/sitemap.xml` (SF-82) | — |
+| `shop:telegram-prune` | Удаление старых обновлений Telegram, использованных и просроченных токенов привязки, старых сообщений и брошенных аккаунтов (TG-12) | — |
 | `shop:variants-rollup` | Пересчёт агрегатов остатков и цен карточек с модификациями, расхождения пишутся в журнал (VR-06) | — |
+| `shop:warm-facets` | Прогрев фильтров крупных категорий без выбранных фильтров (FL-11, FL-12, D-165); по расписанию запускает работу, только когда кэш фильтров включён, каталог не менялся 3 минуты, кэш устарел и не идёт импорт | `--now` (прогреть в этом процессе, без условий запуска) |
