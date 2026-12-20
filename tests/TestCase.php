@@ -18,8 +18,9 @@ abstract class TestCase extends BaseTestCase
         CatalogVersion::reset();
 
         // No test may reach the network: every unfaked outgoing request is blocked with a StrayRequestException. Code
-        // that catches exceptions (the notification listeners' safely(), ImageFetcher) only logs it, so such a test still
-        // passes: look for StrayRequestException in storage/logs. Tests that swap the HTTP factory call this again.
+        // that catches exceptions may still let such a test pass: the notification listeners' safely() logs it (look in
+        // storage/logs), ImageFetcher turns it into an import warning, StaffMessageSync drops it. Tests that swap the
+        // HTTP factory call this again.
         Http::preventStrayRequests();
     }
 }
