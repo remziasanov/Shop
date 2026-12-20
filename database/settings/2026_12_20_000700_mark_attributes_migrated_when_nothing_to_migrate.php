@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-use App\Services\Catalog\AttributeMigrationState;
 use Illuminate\Support\Facades\DB;
 use Spatie\LaravelSettings\Migrations\SettingsMigration;
+use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 
 /**
  * FL-04: «nothing to migrate» equals «migrated». The flag `catalog.attributes_migrated_at` used to be set only by the
  * JSON migrator, so a brand-new (or v2-only) shop kept it null and the storefront never showed attribute filters.
  * It is set here when no product keeps characteristics ONLY in JSON (the same rule as
- * AttributeMigrationState::isPending()). Shops that still hold v1 JSON-only products keep null and the banner.
+ * AttributeMigrationState::isPending(); the JSON check is inlined so that the migration does not depend on application
+ * classes). Shops that still hold v1 JSON-only products keep null and the banner (D-217).
  */
 return new class extends SettingsMigration
 {
@@ -24,6 +25,12 @@ return new class extends SettingsMigration
 
         // An already set flag keeps its value.
         $this->migrator->update('catalog.attributes_migrated_at', fn (?string $value): string => $value ?? now()->toIso8601String());
+
+        // Settings migrations do not touch the settings cache: a warm cache would keep the null flag (and a save of
+        // any catalog setting would write it back) until the cache is cleared.
+        foreach (app(SettingsCacheFactory::class)->all() as $cache) {
+            $cache->clear();
+        }
     }
 
     /**
@@ -45,7 +52,9 @@ return new class extends SettingsMigration
             ->select(['products.id', 'products.attributes'])
             ->chunkById(self::SCAN_CHUNK, function ($rows) use (&$found): bool {
                 foreach ($rows as $row) {
-                    if (AttributeMigrationState::hasSpecs($row->attributes)) {
+                    $decoded = is_string($row->attributes) ? json_decode($row->attributes, true) : $row->attributes;
+
+                    if (is_array($decoded) && $decoded !== []) {
                         $found = true;
 
                         return false;
