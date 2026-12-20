@@ -403,7 +403,7 @@ class EditOrderContents extends Page
         $listed = app(OrderEditor::class)->listPrice(
             $this->order(),
             (int) $row['product_id'],
-            ($row['variant_id'] ?? '') === '' || ($row['variant_id'] ?? null) === null ? null : (int) $row['variant_id'],
+            ($row['variant_id'] ?? '') === '' ? null : (int) $row['variant_id'],
             max(1, $qty),
         );
 
@@ -630,7 +630,7 @@ class EditOrderContents extends Page
             foreach ($state['items'] ?? [] as $row) {
                 $price = $canPrices ? Money::fromRubles((string) ($row['price'] ?? '0')) : null;
                 $recalc = $canPrices && filter_var($row['recalc'] ?? false, FILTER_VALIDATE_BOOLEAN)
-                    && $price !== null && (string) $price === (string) ($row['recalc_price'] ?? '');
+                    && (string) $price === (string) ($row['recalc_price'] ?? '');
                 $itemId = ($row['item_id'] ?? null) === null || $row['item_id'] === '' ? null : (int) $row['item_id'];
 
                 // A new row that still carries the auto-filled list price sends no price: the service resolves it for the final quantity.
