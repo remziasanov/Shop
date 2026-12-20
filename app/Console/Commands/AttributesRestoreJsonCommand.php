@@ -28,7 +28,7 @@ class AttributesRestoreJsonCommand extends Command
         $option = $this->option('product');
         $productId = $option !== null && $option !== '' ? (int) $option : null;
 
-        if ($option !== null && $option !== '' && ($productId === null || $productId < 1 || ! ctype_digit((string) $option))) {
+        if ($productId !== null && ($productId < 1 || ! ctype_digit((string) $option))) {
             $this->error(__('attributes.migration.restore.bad_product'));
 
             return self::INVALID;

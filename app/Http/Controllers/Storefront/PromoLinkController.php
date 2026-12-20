@@ -38,10 +38,10 @@ class PromoLinkController extends Controller
     public function __invoke(Request $request, string $slug, PromoLinkResolver $resolver, PromoLinkStats $stats, ViewerContext $viewer): RedirectResponse
     {
         $link = PromoLink::query()->with('promoCode')->where('slug', $slug)->first();
-        $resolution = $link !== null ? $resolver->resolve($link, $viewer->group()) : null;
+        $resolution = $link === null ? null : $resolver->resolve($link, $viewer->group());
 
         // Belt and braces: whatever the resolver says, only a site-local path is ever used as the target.
-        if ($link === null || $resolution === null || ! $resolution->ok || $resolution->url === null || ! PromoLinkResolver::isInternalPath($resolution->url)) {
+        if ($resolution === null || ! $resolution->ok || $resolution->url === null || ! PromoLinkResolver::isInternalPath($resolution->url)) {
             return $this->noindex(redirect()->route('catalog.index', [], 302)->with('promo_link_notice', __('promo.link_notice')));
         }
 
