@@ -89,10 +89,14 @@ it('removes a deleted group from promo batch templates, so the template still ap
     $goneOnly = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [$gone->id]]]);
     $other = PromoCodeBatch::factory()->create(['template' => ['type' => 'percent', 'value' => '10.00', 'group_ids' => [$only->id]]]);
     $code = PromoCode::factory()->create(['batch_id' => $batch->id]);
+    $touched = $batch->fresh()->updated_at;
+    $this->travel(10)->minutes();
 
     app(CustomerGroupService::class)->delete($gone);
 
-    expect($batch->fresh()->template['group_ids'])->toBe([$keep->id])
+    // Cleaning the template is not batch activity: updated_at (the stuck-batch check, TD-19) stays.
+    expect($batch->fresh()->updated_at->equalTo($touched))->toBeTrue()
+        ->and($batch->fresh()->template['group_ids'])->toBe([$keep->id])
         ->and($goneOnly->fresh()->template['group_ids'])->toBe([])
         ->and($other->fresh()->template['group_ids'])->toBe([$only->id]);
 

@@ -132,7 +132,8 @@ final class CustomerGroupService
 
                 $template['group_ids'] = array_values(array_filter(array_map('intval', $ids), fn (int $id): bool => $id !== $groupId));
                 $batch->template = $template;
-                $batch->save();
+                // updated_at drives the stuck-batch resume check (TD-19): cleaning a template is not batch activity.
+                PromoCodeBatch::withoutTimestamps(fn (): bool => $batch->save());
             }
         });
     }

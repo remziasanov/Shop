@@ -3,6 +3,15 @@
 (function () {
     var key = 'shop:lw-reload:' + window.location.pathname;
     var dirty = false;
+    // A page load that began right after a guarded reload never reloads again, even if another component's update
+    // succeeds meanwhile and clears the flag (one component may keep answering 404 while a poll works).
+    var startedAfterReload = false;
+
+    try {
+        startedAfterReload = window.sessionStorage.getItem(key) !== null;
+    } catch (e) {
+        // No sessionStorage: the reload below is never attempted either.
+    }
     var dirtyMessage = @js(__('shop.reload_guard.dirty_confirm'));
 
     function markDirty(event) {
@@ -27,7 +36,7 @@
             });
 
             ctx.onError(function (event) {
-                if (!event.response || event.response.status !== 404) {
+                if (!event.response || event.response.status !== 404 || startedAfterReload) {
                     return;
                 }
 

@@ -33,6 +33,8 @@ it('guards against a reload loop with a flag cleared only by a successful update
         ->toContain('ctx.onSuccess')
         ->toContain('sessionStorage.removeItem(key)')
         ->toContain('sessionStorage.getItem(key) !== null')
+        ->toContain('startedAfterReload = window.sessionStorage.getItem(key) !== null')
+        ->toContain('|| startedAfterReload')
         ->not->toContain('WINDOW_MS')
         ->toContain('window.confirm(dirtyMessage)')
         ->toContain((string) Js::from(__('shop.reload_guard.dirty_confirm')));
