@@ -66,6 +66,7 @@ beforeEach(function (): void {
 });
 
 it('writes the canonical template headers that map back to the right fields', function (): void {
+    attrNotMigrated();
     Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
 
     $rows = runExport();
@@ -86,6 +87,7 @@ it('writes the canonical template headers that map back to the right fields', fu
 });
 
 it('formats values like the import template', function (): void {
+    attrNotMigrated();
     $root = Category::factory()->create(['name' => 'Электроника']);
     $mid = Category::factory()->childOf($root)->create(['name' => 'Телефоны']);
     $leaf = Category::factory()->childOf($mid)->create(['name' => 'Смартфоны']);
@@ -193,6 +195,7 @@ it('keeps price cells numeric', function (): void {
 });
 
 it('exports characteristic columns in a stable sorted order', function (): void {
+    attrNotMigrated();
     Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Белый'], ['name' => 'Вес', 'value' => '2 кг']]]);
     Product::factory()->create(['attributes' => [['name' => 'Бренд', 'value' => 'X'], ['name' => 'Цвет', 'value' => 'Синий']]]);
 

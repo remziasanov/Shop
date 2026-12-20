@@ -289,6 +289,7 @@ describe('bulk actions (FL-18)', function (): void {
 
 describe('bulk actions before the JSON migration is finished (FL-04)', function (): void {
     it('are disabled while some product only has JSON characteristics and do not touch the JSON', function (): void {
+        attrNotMigrated();
         actingAs(User::factory()->admin()->create());
         $color = Attribute::factory()->create(['name' => 'Цвет']);
         $legacy = Product::factory()->create(['attributes' => [['name' => 'Вес', 'value' => '2 кг']]]);

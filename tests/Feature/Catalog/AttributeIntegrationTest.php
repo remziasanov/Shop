@@ -28,14 +28,26 @@ function attrDoctorCheck(): CheckResult
 }
 
 describe('shop:doctor', function (): void {
-    it('is fine when no product has JSON characteristics', function (): void {
+    it('is fine on a fresh shop: the migrations set the flag because nothing is left to migrate', function (): void {
         Product::factory()->create(['attributes' => null]);
 
         expect(attrDoctorCheck()->status)->toBe(CheckStatus::Ok)
-            ->and(attrDoctorCheck()->value)->toBe('не требуется');
+            ->and(attrDoctorCheck()->value)->toBe('Миграция характеристик завершена');
+    });
+
+    it('still warns while the flag is null, even when no product keeps JSON characteristics', function (): void {
+        attrNotMigrated();
+        Product::factory()->create(['attributes' => null]);
+
+        expect(attrDoctorCheck()->status)->toBe(CheckStatus::Warning)
+            ->and(attrDoctorCheck()->value)->not->toContain('не требуется');
+
+        attrMigrated();
+        expect(attrDoctorCheck()->status)->toBe(CheckStatus::Ok);
     });
 
     it('warns while products have JSON characteristics and the migration is not finished', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
 
         expect(attrDoctorCheck()->status)->toBe(CheckStatus::Warning)
@@ -46,6 +58,7 @@ describe('shop:doctor', function (): void {
     });
 
     it('shows the progress of a running migration', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         app(AttributeMigrationState::class)->begin(10, 0);
         app(AttributeMigrationState::class)->advance(5, 4, 0);
@@ -54,6 +67,7 @@ describe('shop:doctor', function (): void {
     });
 
     it('is fine after the migration finished', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         attrMigrated();
 
@@ -61,6 +75,7 @@ describe('shop:doctor', function (): void {
     });
 
     it('is fine after the real migration', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         $this->artisan('shop:attributes-migrate')->assertSuccessful();
 
@@ -70,6 +85,7 @@ describe('shop:doctor', function (): void {
 
 describe('dashboard notice', function (): void {
     it('shows «Миграция характеристик не завершена» to staff who may edit attributes', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         $this->actingAs(User::factory()->admin()->create());
 
@@ -80,6 +96,7 @@ describe('dashboard notice', function (): void {
     });
 
     it('shows the progress while the job runs', function (): void {
+        attrNotMigrated();
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         app(AttributeMigrationState::class)->begin(10, 0);
         app(AttributeMigrationState::class)->advance(5, 4, 0);
@@ -88,9 +105,12 @@ describe('dashboard notice', function (): void {
         Livewire::test(AttributeMigrationWidget::class)->assertSee('Перенесено 4 из 10 товаров');
     });
 
-    it('is hidden when nothing is pending, after the migration and without the right', function (): void {
+    it('is hidden on a fresh shop, after the migration and without the right', function (): void {
         $this->actingAs(User::factory()->admin()->create());
         expect(AttributeMigrationWidget::canView())->toBeFalse();
+
+        attrNotMigrated();
+        expect(AttributeMigrationWidget::canView())->toBeTrue();
 
         Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Красный']]]);
         expect(AttributeMigrationWidget::canView())->toBeTrue();
@@ -99,6 +119,18 @@ describe('dashboard notice', function (): void {
         expect(AttributeMigrationWidget::canView())->toBeFalse();
 
         $this->actingAs(User::factory()->admin()->create());
+        attrMigrated();
+        expect(AttributeMigrationWidget::canView())->toBeFalse();
+    });
+});
+
+describe('dashboard notice without JSON-only products', function (): void {
+    it('is shown while the flag is null and hidden once it is set', function (): void {
+        attrNotMigrated();
+        $this->actingAs(User::factory()->admin()->create());
+
+        expect(AttributeMigrationWidget::canView())->toBeTrue();
+
         attrMigrated();
         expect(AttributeMigrationWidget::canView())->toBeFalse();
     });

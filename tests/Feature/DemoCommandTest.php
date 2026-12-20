@@ -10,6 +10,7 @@ use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\PriceHistory;
 use App\Models\Product;
+use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductPriceTier;
 use App\Models\ProductVariant;
@@ -85,7 +86,9 @@ it('adds the data of version 2.0: wholesale tiers, variants, filters, a promo co
         ->and(PromoLink::query()->where('slug', 'demo-futbolka')->firstOrFail()->promo_code_id)->toBe(PromoCode::query()->where('code', 'DEMO10')->value('id'))
         ->and(Attribute::query()->where('name', 'Мощность')->exists())->toBeTrue()
         ->and(CategoryFilter::query()->count())->toBeGreaterThan(5)
-        ->and(app(AttributeMigrationState::class)->isMigrated())->toBeTrue();
+        ->and(app(AttributeMigrationState::class)->isMigrated())->toBeTrue()
+        // Characteristics go through the tables on a migrated shop, not only into the JSON.
+        ->and(ProductAttributeValue::query()->where('product_id', $mug->id)->count())->toBeGreaterThanOrEqual(4);
 
     // The wholesale category is hidden from the guest, not from the wholesaler.
     $this->get('/catalog/demo-opt-nabory')->assertNotFound();

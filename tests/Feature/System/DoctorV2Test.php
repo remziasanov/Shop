@@ -69,6 +69,9 @@ it('needs an active administrator and a role for every user (RB-14)', function (
 it('warns while the characteristics are still in JSON and is ok after the migration (FL-04)', function (): void {
     expect(v2Check('attribute_migration')->status)->toBe(CheckStatus::Ok);
 
+    attrNotMigrated();
+    expect(v2Check('attribute_migration')->status)->toBe(CheckStatus::Warning);
+
     Product::factory()->create(['attributes' => [['name' => 'Цвет', 'value' => 'Белый']]]);
     expect(v2Check('attribute_migration')->status)->toBe(CheckStatus::Warning);
 

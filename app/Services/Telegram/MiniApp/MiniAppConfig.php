@@ -82,13 +82,14 @@ final class MiniAppConfig
     /**
      * «Открыть в Telegram» on the site (TM-09): the Mini App is on and the startapp links were verified (TG-03). A site
      * page must not read the settings table for it (NF-02), so the base address is kept in the cache and rewritten
-     * whenever the Telegram settings are saved ({@see self::rememberSiteLinkBase()}); without the entry there is no link.
+     * whenever the Telegram settings are saved ({@see self::rememberSiteLinkBase()}). A cache hit never touches the
+     * settings; on a miss (e.g. after the deploy's `optimize:clear`) the base is recomputed once and stored again.
      */
     public function siteLinkFor(string $param): ?string
     {
-        $base = Cache::get(self::SITE_LINK_CACHE_KEY);
+        $base = Cache::rememberForever(self::SITE_LINK_CACHE_KEY, fn (): string => $this->computeSiteLinkBase());
 
-        return $base !== null && $base !== '' ? $base.'?startapp='.rawurlencode($param) : null;
+        return $base !== '' ? $base.'?startapp='.rawurlencode($param) : null;
     }
 
     /**
@@ -96,8 +97,13 @@ final class MiniAppConfig
      */
     public function rememberSiteLinkBase(): void
     {
+        Cache::forever(self::SITE_LINK_CACHE_KEY, $this->computeSiteLinkBase());
+    }
+
+    private function computeSiteLinkBase(): string
+    {
         $verified = $this->enabled() && $this->startappVerified();
 
-        Cache::forever(self::SITE_LINK_CACHE_KEY, $verified ? (string) $this->botUrl() : '');
+        return $verified ? (string) $this->botUrl() : '';
     }
 }

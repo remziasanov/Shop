@@ -161,6 +161,7 @@ it('sends the plain v2.0 message without a keyboard while the buttons are off (N
 });
 
 it('writes «Подтвердил Иванов 14:32» under a message after a staff change (TS-03)', function (): void {
+    $this->freezeTime();
     [$staff] = linkedStaff();
     $order = Order::factory()->order()->create();
     app(OrderService::class)->changeStatus($order, OrderStatus::Confirmed, $staff);

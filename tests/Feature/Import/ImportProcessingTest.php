@@ -226,6 +226,7 @@ it('keeps blank cells with the "keep" policy and clears nullable fields with "cl
 });
 
 it('merges characteristics: existing order kept, new ones appended in column order', function () {
+    attrNotMigrated();
     $product = Product::factory()->create(['sku' => 'A-1', 'attributes' => [
         ['name' => 'Материал', 'value' => 'Дерево'], ['name' => 'Цвет', 'value' => 'Белый'], ['name' => 'Вес', 'value' => '5 кг'],
     ]]);

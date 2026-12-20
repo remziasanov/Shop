@@ -12,6 +12,7 @@ use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\FacetService;
 use App\Services\Catalog\FacetWarmer;
+use App\Services\Telegram\MiniApp\MiniAppConfig;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,6 +32,9 @@ use Illuminate\Support\Facades\DB;
 beforeEach(function (): void {
     $this->withoutVite();
     attrMigrated();
+    // The facet cache goes cold on every catalog change, the «Открыть в Telegram» base only after a cache clear
+    // (deploy); a cold base costs one settings query once (FR-01), so it is warm here as it is between deploys.
+    app(MiniAppConfig::class)->rememberSiteLinkBase();
 
     $this->total = max(100, (int) (getenv('FACET_PERF_PRODUCTS') ?: 2000));
     $this->root = Category::factory()->create(['slug' => 'big']);

@@ -22,6 +22,9 @@ beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
     Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    // Factory products carry v1 JSON characteristics: the round trip of a shop before the migration (FL-04, D-217);
+    // the v2 round trip through the tables is covered by AttributeImportTest.
+    attrNotMigrated();
 });
 
 /**

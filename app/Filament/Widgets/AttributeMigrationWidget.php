@@ -10,8 +10,8 @@ use App\Services\Users\PermissionService;
 use Filament\Widgets\Widget;
 
 /**
- * Banner «Миграция характеристик не завершена» (FL-04): products still keep characteristics in JSON, there are no
- * filters by them yet. Shows the progress «N из M» while the background job runs.
+ * Banner «Миграция характеристик не завершена» (FL-04): while the migration flag is not set the storefront has no
+ * filters by characteristics (also when nothing is left in JSON). Shows the progress «N из M» while the background job runs.
  */
 class AttributeMigrationWidget extends Widget
 {
@@ -29,7 +29,7 @@ class AttributeMigrationWidget extends Widget
 
         return $user instanceof User
             && app(PermissionService::class)->allows($user, 'attributes.update')
-            && app(AttributeMigrationState::class)->isPending();
+            && app(AttributeMigrationState::class)->isMigrated() === false;
     }
 
     /**

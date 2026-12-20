@@ -13,6 +13,7 @@ use App\Models\CustomerCompany;
 use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
+use App\Models\OrderChange;
 use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
@@ -39,6 +40,9 @@ final class CustomerAnonymizer
     public const DELETED_NAME = 'Удалённый покупатель';
 
     public const EMAIL_DOMAIN = 'anonymous.invalid';
+
+    /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -80,7 +84,21 @@ final class CustomerAnonymizer
                 'user_agent' => null,
                 'consent_ip' => self::NO_IP,
                 'payer_snapshot' => null,
+                // OE-08: an edit form opened before the wipe must not write the old contacts back.
+                'version' => DB::raw('version + 1'),
             ]);
+
+            // CA-17: the change journal copies old and new values of the contact fields; the rows stay (who, what, when).
+            // The ids are read first and updated in chunks: on MySQL 5.7 a subquery in a single-table UPDATE is a
+            // dependent subquery (a scan of the whole journal per customer inside the transaction).
+            $orderIds = Order::withTrashed()->where('customer_id', $locked->id)->pluck('id')->all();
+
+            foreach (array_chunk($orderIds, 500) as $chunk) {
+                OrderChange::query()
+                    ->whereIn('field', self::JOURNAL_PERSONAL_FIELDS)
+                    ->whereIn('order_id', $chunk)
+                    ->update(['old_value' => null, 'new_value' => null]);
+            }
 
             CustomerAddress::query()->where('customer_id', $locked->id)->delete();
             CustomerCompany::query()->where('customer_id', $locked->id)->delete();

@@ -476,13 +476,13 @@ class EnvironmentChecker
     }
 
     /**
-     * FL-04: a warning while products keep characteristics in JSON and the migration to the tables is not finished.
+     * FL-04: a warning while the migration flag is not set (storefront filters are off), even if nothing is left in JSON.
      */
     private function attributeMigration(): CheckResult
     {
         $state = app(AttributeMigrationState::class);
 
-        if ($state->isPending()) {
+        if (! $state->isMigrated()) {
             $progress = $state->current();
             $value = $progress !== null
                 ? __('attributes.migration.pending').' ('.__('attributes.migration.progress', ['done' => $progress['done'], 'total' => $progress['total']]).')'
@@ -491,7 +491,7 @@ class EnvironmentChecker
             return $this->result('attribute_migration', CheckStatus::Warning, $value, __('system.hints.attribute_migration'));
         }
 
-        return $this->result('attribute_migration', CheckStatus::Ok, $state->isMigrated() ? __('attributes.migration.done') : __('attributes.migration.not_needed'));
+        return $this->result('attribute_migration', CheckStatus::Ok, __('attributes.migration.done'));
     }
 
     /**
