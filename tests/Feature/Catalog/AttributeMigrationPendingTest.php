@@ -27,6 +27,7 @@ function v2ProductWithCharacteristic(): Product
 }
 
 it('is not pending on a fresh shop after the first v2 characteristic is set', function (): void {
+    attrNotMigrated();
     $state = app(AttributeMigrationState::class);
     expect($state->isPending())->toBeFalse();
 
@@ -39,6 +40,7 @@ it('is not pending on a fresh shop after the first v2 characteristic is set', fu
 });
 
 it('is pending while a product has v1 characteristics only in JSON', function (): void {
+    attrNotMigrated();
     v2ProductWithCharacteristic();
     expect(app(AttributeMigrationState::class)->isPending())->toBeFalse();
 
@@ -48,6 +50,7 @@ it('is pending while a product has v1 characteristics only in JSON', function ()
 });
 
 it('is not pending when the JSON is empty or the flag is set', function (): void {
+    attrNotMigrated();
     Product::factory()->create(['attributes' => []]);
     $state = app(AttributeMigrationState::class);
     expect($state->isPending())->toBeFalse();

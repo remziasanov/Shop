@@ -180,6 +180,7 @@ describe('catalog settings', function (): void {
             ->and($settings->facets_cache_minutes)->toBe(10)
             ->and($settings->seo_single_value_min_products)->toBe(3)
             ->and($settings->create_attributes_on_import)->toBeTrue()
-            ->and($settings->attributes_migrated_at)->toBeNull();
+            // The settings migration marks a shop without JSON-only products as migrated.
+            ->and($settings->attributes_migrated_at)->not->toBeNull();
     });
 });

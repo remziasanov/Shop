@@ -63,13 +63,18 @@ final class FileCachePurger
             return 0;
         }
 
+        $entries = array_values(array_diff($entries, ['.', '..']));
+
+        // The first level starts at a random entry and wraps around: when one night's budget runs out, the next night
+        // does not re-read the same head of the list while the tail starves.
+        if ($isRoot && count($entries) > 1) {
+            $offset = random_int(0, count($entries) - 1);
+            $entries = array_merge(array_slice($entries, $offset), array_slice($entries, 0, $offset));
+        }
+
         $deleted = 0;
 
         foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-
             if (microtime(true) >= $deadline) {
                 return $deleted;
             }
@@ -82,7 +87,7 @@ final class FileCachePurger
 
             if (is_dir($path)) {
                 $deleted += $this->walk($path, $deadline, false);
-            } elseif ($this->isExpired($path) && @unlink($path)) {
+            } elseif ($this->purgeIfExpired($path)) {
                 $deleted++;
             }
         }
@@ -97,10 +102,14 @@ final class FileCachePurger
 
     /**
      * The file starts with 10 digits in the past. Anything else (a partial write, `.gitignore`) is left alone.
-     * A writer that re-creates the same expired key between this read and the unlink loses its fresh entry (a counter
-     * or a lock starts over early); the purge runs once a night (shop:cleanup, 04:40), so the window is accepted.
+     *
+     * The expiry is read and the file is removed under an exclusive non-blocking flock, the same lock FileStore takes
+     * in put(), add() and get(): a file that is being written or read is skipped. Residual race: a writer that opened
+     * the file before the unlink and waits for the lock writes into the removed file, so its fresh entry is lost (a
+     * counter or a lock starts over early); the purge runs once a night (shop:cleanup, 04:40), so this is accepted.
+     * Where an open file cannot be unlinked (Windows dev machines) the file is simply skipped.
      */
-    private function isExpired(string $path): bool
+    private function purgeIfExpired(string $path): bool
     {
         $handle = @fopen($path, 'rb');
 
@@ -108,13 +117,20 @@ final class FileCachePurger
             return false;
         }
 
-        $head = fread($handle, self::EXPIRY_LENGTH);
-        fclose($handle);
+        try {
+            if (! flock($handle, LOCK_EX | LOCK_NB)) {
+                return false;
+            }
 
-        if ($head === false || strlen($head) !== self::EXPIRY_LENGTH || ! ctype_digit($head)) {
-            return false;
+            $head = fread($handle, self::EXPIRY_LENGTH);
+
+            if ($head === false || strlen($head) !== self::EXPIRY_LENGTH || ! ctype_digit($head) || time() < (int) $head) {
+                return false;
+            }
+
+            return @unlink($path);
+        } finally {
+            fclose($handle);
         }
-
-        return time() >= (int) $head;
     }
 }

@@ -363,6 +363,11 @@ final class OrderEditor
             $order->save();
 
             $plan = $this->build($order, $data, $actor, true);
+            // PV-13 (г): the confirmation of the inquiry carries over only while the form still holds the confirmed number.
+            $newPhone = (string) ($plan->orderFields['customer_phone'] ?? '');
+            $plan->orderFields['phone_verified'] = $locked->phone_verified
+                && $newPhone !== ''
+                && $newPhone === (PhoneNormalizer::normalize((string) $locked->customer_phone) ?? $locked->customer_phone);
             $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges);
             $order->number = $this->numbers->next(OrderType::Order);
             $order->save();

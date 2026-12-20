@@ -74,3 +74,20 @@ it('is a step of shop:cleanup and is reported in its output', function (): void 
 
     $this->artisan('shop:cleanup')->expectsOutput(__('cleanup.file_cache', ['count' => 1]))->assertSuccessful();
 });
+
+it('skips a file that another handle holds locked', function (): void {
+    $busy = cacheFile($this->cacheRoot, 'ssttbusy', (time() - 5).'s:1:"x";');
+    $free = cacheFile($this->cacheRoot, 'uuvvfree', (time() - 5).'s:1:"x";');
+    $writer = fopen($busy, 'cb');
+    flock($writer, LOCK_EX);
+
+    expect(app(FileCachePurger::class)->purge(microtime(true) + 30))->toBe(1)
+        ->and(file_exists($busy))->toBeTrue()
+        ->and(file_exists($free))->toBeFalse();
+
+    flock($writer, LOCK_UN);
+    fclose($writer);
+
+    expect(app(FileCachePurger::class)->purge(microtime(true) + 30))->toBe(1)
+        ->and(file_exists($busy))->toBeFalse();
+});

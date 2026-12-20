@@ -597,6 +597,25 @@ it('creates an order from an inquiry: stock, number, link, price list prices, an
     Queue::assertPushed(SendMailNotification::class, fn (SendMailNotification $job): bool => $job->kind === SendMailNotification::CUSTOMER_PLACED && $job->orderId === $order->id);
 });
 
+it('carries the verified phone of an inquiry over only while the form keeps the same number (PV-13)', function (bool $verified, ?string $formPhone, bool $expected): void {
+    $product = sellable(['stock_qty' => 10]);
+    $inquiry = openInquiry([[$product, 1]], ['customer_phone' => '+79001112233', 'phone_verified' => $verified]);
+    $form = inquiryForm($inquiry, [[$product, 1]]);
+
+    if ($formPhone !== null) {
+        $form = $form->with(['customerPhone' => $formPhone]);
+    }
+
+    $order = app(OrderService::class)->createFromInquiry($inquiry->refresh(), (int) $inquiry->version, $form, editManager());
+
+    expect($order->phone_verified)->toBe($expected);
+})->with([
+    'same phone' => [true, null, true],
+    'same phone typed differently' => [true, '8 900 111-22-33', true],
+    'changed phone' => [true, '+7 900 999-88-77', false],
+    'unverified inquiry' => [false, null, false],
+]);
+
 it('takes the group and the account of the inquiry over to the order', function (): void {
     $group = CustomerGroup::factory()->create(['name' => 'Опт']);
     $customer = Customer::factory()->create();

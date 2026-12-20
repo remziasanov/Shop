@@ -420,6 +420,7 @@ describe('copying values', function (): void {
 
 describe('bulk writers before the JSON migration is finished (FL-04)', function (): void {
     it('refuses to set or remove a characteristic on a JSON-only product and keeps its JSON', function (): void {
+        attrNotMigrated();
         $color = Attribute::factory()->create(['name' => 'Цвет']);
         $legacy = Product::factory()->create(['attributes' => [['name' => 'Вес', 'value' => '2 кг']]]);
         $plain = Product::factory()->create(['attributes' => null]);

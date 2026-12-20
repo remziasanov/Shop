@@ -21,7 +21,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
-beforeEach(fn () => Storage::fake('local'));
+beforeEach(function (): void {
+    Storage::fake('local');
+    // Migrations set the flag on a fresh DB (nothing to migrate); these tests need the unmigrated state.
+    attrNotMigrated();
+});
 
 /**
  * FL-04: migration of the v1 JSON characteristics into the tables.

@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Demo;
 
 use App\Enums\AgeRestriction;
+use App\Enums\AttributeType;
 use App\Enums\SalesMode;
+use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Catalog\AttributeService;
 use App\Services\Media\ImageProcessor;
 use Throwable;
 
@@ -306,14 +309,18 @@ final class DemoCatalogSeeder
             'sort_order' => $index,
         ]);
 
-        // Characteristics live in the tables once the migration from JSON has run (FL-04); the JSON is a mirror then.
-        if (! app(AttributeMigrationState::class)->isMigrated()) {
-            $product->setAttribute('attributes', [
-                ['name' => 'Цвет', 'value' => self::COLORS[$index % count(self::COLORS)]],
-                ['name' => 'Материал', 'value' => $material],
-                ['name' => 'Размер', 'value' => 'M'.(($index % 4) + 1)],
-                ['name' => 'Гарантия', 'value' => (($index % 3) + 1).' '.(($index % 3) === 0 ? 'год' : 'года')],
-            ]);
+        // Characteristics live in the tables once the migration from JSON is finished (FL-04, also on a fresh shop):
+        // then they are written through the tables, otherwise as v1 JSON for the migration to pick up.
+        $characteristics = [
+            'Цвет' => self::COLORS[$index % count(self::COLORS)],
+            'Материал' => $material,
+            'Размер' => 'M'.(($index % 4) + 1),
+            'Гарантия' => (($index % 3) + 1).' '.(($index % 3) === 0 ? 'год' : 'года'),
+        ];
+        $migrated = app(AttributeMigrationState::class)->isMigrated();
+
+        if (! $migrated) {
+            $product->setAttribute('attributes', array_map(fn (string $name, string $value): array => ['name' => $name, 'value' => $value], array_keys($characteristics), $characteristics));
         }
 
         if ($product->trashed()) {
@@ -321,9 +328,32 @@ final class DemoCatalogSeeder
         }
 
         $product->save();
+
+        if ($migrated) {
+            $this->writeCharacteristics($product, $characteristics);
+        }
+
         $report[$isNew ? 'products_created' : 'products_updated']++;
 
         return $product;
+    }
+
+    /**
+     * Writes the characteristics through the attribute tables (list attributes are created on first use).
+     *
+     * @param  array<string, string>  $characteristics  attribute name => value
+     */
+    private function writeCharacteristics(Product $product, array $characteristics): void
+    {
+        $service = app(AttributeService::class);
+        $items = [];
+
+        foreach ($characteristics as $name => $value) {
+            $attribute = Attribute::query()->where('name', $name)->first() ?? $service->createAttribute(['name' => $name, 'type' => AttributeType::List]);
+            $items[] = ['attribute_id' => $attribute->id, 'values' => $value];
+        }
+
+        $service->setProductValues($product, $items, false, false);
     }
 
     /**

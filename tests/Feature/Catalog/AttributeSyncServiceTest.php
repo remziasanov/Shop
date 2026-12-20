@@ -65,6 +65,7 @@ it('keeps Product::specs() reading the JSON', function (): void {
 });
 
 it('does not wipe JSON-only products before the migration is finished, unless forced', function (): void {
+    attrNotMigrated();
     $jsonOnly = Product::factory()->create(['attributes' => [['name' => 'Материал', 'value' => 'Дерево']]]);
 
     expect(attrSync()->syncProducts([$jsonOnly->id]))->toBe(0)

@@ -201,8 +201,8 @@ it('does not use display-only fonts as body fonts and picks display weights the 
         }
     }
 
-    // The theme data is owner-approved and is not changed by code (CLAUDE.md): an inconsistency the owner accepts is
-    // listed here verbatim; any other one fails the test.
+    // The theme data in docs/themes/*.json is owner-approved and is not changed by code (D-160: «Значения themes.json
+    // не меняются»): an inconsistency the owner accepts is listed here verbatim; any other one fails the test.
     $approvedExceptions = [];
 
     expect(array_values(array_diff($violations, $approvedExceptions)))->toBe([]);

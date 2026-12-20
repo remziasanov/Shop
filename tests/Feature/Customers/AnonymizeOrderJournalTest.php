@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\ConcurrentEditException;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderChange;
@@ -61,4 +62,22 @@ it('erases the journal of a soft-deleted order too', function (): void {
     app(CustomerAnonymizer::class)->anonymize($customer);
 
     expect(OrderChange::query()->where('order_id', $order->id)->where('field', 'customer_email')->value('new_value'))->toBeNull();
+});
+
+it('rejects an edit form opened before the anonymization and keeps the wiped contacts (OE-08)', function (): void {
+    $customer = Customer::factory()->create();
+    $order = journaledOrder($customer);
+    $order->load('items');
+    $stale = EditData::fromOrder($order);
+    $version = (int) $order->version;
+
+    app(CustomerAnonymizer::class)->anonymize($customer);
+
+    expect(fn () => app(OrderEditor::class)->apply($order->id, $version, $stale->with(['managerComment' => 'late']), editManager()))
+        ->toThrow(ConcurrentEditException::class);
+
+    $order->refresh();
+    expect($order->customer_phone)->toBe('')
+        ->and($order->customer_email)->toBeNull()
+        ->and((int) $order->version)->toBe($version + 1);
 });

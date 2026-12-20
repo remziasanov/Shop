@@ -23,6 +23,16 @@ function attrMigrated(): void
     $settings->save();
 }
 
+/**
+ * Resets the flag: migrations set it on a fresh DB (nothing to migrate), the legacy JSON branches need it null.
+ */
+function attrNotMigrated(): void
+{
+    $settings = app(CatalogSettings::class);
+    $settings->attributes_migrated_at = null;
+    $settings->save();
+}
+
 function attrValuesOf(Product $product, Attribute $attribute): array
 {
     return ProductAttributeValue::query()->where('product_id', $product->id)->where('attribute_id', $attribute->id)->get()->all();
