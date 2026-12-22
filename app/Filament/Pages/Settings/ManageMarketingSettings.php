@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Pages\Settings;
+
+use App\Enums\FeedAdultMode;
+use App\Enums\FeedCategoryMode;
+use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Pages\Settings\Sections\Marketing\FeedTab;
+use App\Filament\Pages\Settings\Sections\Marketing\IndexNowTab;
+use App\Filament\Pages\Settings\Sections\Marketing\MetrikaTab;
+use App\Filament\Pages\Settings\Sections\Marketing\SearchTab;
+use App\Filament\Pages\Settings\Sections\Marketing\SourceTab;
+use App\Settings\MarketingSettings;
+use BackedEnum;
+use Filament\Pages\SettingsPage;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
+
+/**
+ * Settings → «Продвижение» (NF-73). Every tab is a class of its own in Sections/Marketing. A tab stays hidden until its
+ * feature exists (stored values are kept: hidden fields are not saved).
+ */
+class ManageMarketingSettings extends SettingsPage
+{
+    use AdminOnlySettingsPage;
+
+    protected static string $settings = MarketingSettings::class;
+
+    protected static string $translationKey = 'marketing';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;
+
+    protected static ?int $navigationSort = 65;
+
+    public static function getNavigationLabel(): string
+    {
+        return __('marketing.title');
+    }
+
+    public function getTitle(): string
+    {
+        return __('marketing.title');
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Tabs::make('marketing')->tabs([
+                FeedTab::make(),
+                IndexNowTab::make(),
+                SearchTab::make(),
+                MetrikaTab::make(),
+                SourceTab::make(),
+            ]),
+        ])->columns(1);
+    }
+
+    /**
+     * Empty text fields are stored as null. Only the fields of visible tabs are in the data.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        foreach (['feed_sales_notes', 'feed_company_name', 'llms_intro', 'metrika_counter_id'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = filled($data[$key]) ? trim((string) $data[$key]) : null;
+            }
+        }
+
+        if (array_key_exists('feed_category_ids', $data)) {
+            $data['feed_category_ids'] = array_values(array_map(intval(...), (array) $data['feed_category_ids']));
+        }
+
+        // The select fields give strings, the settings properties are enums and an integer.
+        foreach (['feed_category_mode' => FeedCategoryMode::class, 'feed_adult_mode' => FeedAdultMode::class] as $key => $enum) {
+            if (is_string($data[$key] ?? null)) {
+                $data[$key] = $enum::from($data[$key]);
+            }
+        }
+
+        if (array_key_exists('feed_interval_hours', $data)) {
+            $data['feed_interval_hours'] = (int) $data['feed_interval_hours'];
+        }
+
+        return $data;
+    }
+}

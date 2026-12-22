@@ -52,6 +52,19 @@ class OrderFactory extends Factory
         ];
     }
 
+    /**
+     * AN-16: the request with a traffic source.
+     */
+    public function withSource(string $source = 'yandex', ?string $medium = 'cpc'): static
+    {
+        return $this->state(fn (): array => [
+            'utm_source' => $source,
+            'utm_medium' => $medium,
+            'landing_path' => '/',
+            'source_seen_at' => now(),
+        ]);
+    }
+
     public function channel(OrderChannel $channel): static
     {
         return $this->state(fn (): array => ['channel' => $channel]);

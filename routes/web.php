@@ -81,6 +81,8 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/robots.txt', RobotsController::class)->name('robots')->withoutMiddleware($statelessMiddleware);
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
+// Stage 25 T2: /feeds/yml.xml (FD-11), /llms.txt (FD-26) and, after them, /{key}.txt (FD-16) go here.
+
 // MB-20: the web app manifest of the installable shop (404 while the setting is off).
 Route::get('/manifest.webmanifest', ManifestController::class)->name('pwa.manifest')->withoutMiddleware($statelessMiddleware);
 
@@ -264,6 +266,8 @@ Route::middleware([FilamentAuthenticate::class])
         // CX-13: the same document as the cabinet blank (invoice or blank), as a PDF file.
         Route::get('/orders/{order}/pdf', OrderPdfController::class)->name('admin.orders.pdf');
     });
+
+// Stage 25 T4 (PM-31): the promo link QR download route goes here, in its own group.
 
 // AD-11: cron setup instructions linked from the scheduler warning; administrators and managers.
 Route::middleware([FilamentAuthenticate::class])

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\FeedAdultMode;
+use App\Enums\FeedCategoryMode;
 use App\Enums\RoundingDirection;
 use App\Enums\RoundingScope;
 use App\Enums\RoundingStep;
@@ -11,6 +13,7 @@ use App\Settings\AppearanceSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
+use App\Settings\MarketingSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\PricingSettings;
 use App\Settings\SalesSettings;
@@ -59,6 +62,38 @@ it('loads defaults of every settings group after migrations', function () {
     expect(app(SeoSettings::class)->robots_txt)->toContain('User-agent: *')
         ->and(app(LegalSettings::class)->cookie_banner_enabled)->toBeTrue()
         ->and(app(HomePageSettings::class)->blocks)->toBe([]);
+
+    // NF-73: after an update only remembering the source and llms.txt are on.
+    $marketing = app(MarketingSettings::class);
+    expect([$marketing->feed_enabled, $marketing->indexnow_enabled, $marketing->metrika_enabled, $marketing->metrika_webvisor])->each->toBeFalse()
+        ->and([$marketing->llms_enabled, $marketing->source_enabled])->each->toBeTrue()
+        ->and($marketing->feed_category_mode)->toBe(FeedCategoryMode::All)
+        ->and($marketing->feed_category_ids)->toBe([])
+        ->and([$marketing->feed_in_stock_only, $marketing->feed_with_photo_only, $marketing->feed_delivery, $marketing->feed_pickup])->each->toBeTrue()
+        ->and($marketing->feed_adult_mode)->toBe(FeedAdultMode::Skip)
+        ->and($marketing->feed_interval_hours)->toBe(6)
+        ->and([$marketing->metrika_ecommerce, $marketing->metrika_miniapp, $marketing->metrika_require_consent])->each->toBeTrue()
+        ->and([$marketing->feed_sales_notes, $marketing->feed_company_name, $marketing->indexnow_key, $marketing->llms_intro, $marketing->metrika_counter_id])->each->toBeNull();
+});
+
+it('mentions analytics in the default cookie banner but keeps an edited text (NF-78)', function () {
+    $new = 'Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений (Яндекс Метрика).';
+    expect(app(LegalSettings::class)->cookie_banner_text)->toBe($new);
+
+    $migration = require database_path('settings/2026_12_22_000830_update_cookie_banner_text.php');
+    $migration->down();
+    // A settings migration writes past the settings cache (a deploy clears it).
+    Cache::flush();
+    app()->forgetInstance(LegalSettings::class);
+    expect(app(LegalSettings::class)->cookie_banner_text)->toBe('Мы используем cookie, чтобы сайт работал лучше.');
+
+    $settings = app(LegalSettings::class);
+    $settings->cookie_banner_text = 'Свой текст';
+    $settings->save();
+    $migration->up();
+    Cache::flush();
+    app()->forgetInstance(LegalSettings::class);
+    expect(app(LegalSettings::class)->cookie_banner_text)->toBe('Свой текст');
 });
 
 it('stores the telegram token encrypted', function () {

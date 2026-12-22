@@ -8,6 +8,7 @@ use App\Settings\CustomerSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
+use App\Settings\MarketingSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\PhoneVerificationSettings;
 use App\Settings\PricingSettings;
@@ -41,6 +42,7 @@ return [
         PromoSettings::class,
         TelegramSettings::class,
         PhoneVerificationSettings::class,
+        MarketingSettings::class,
     ],
 
     /*
