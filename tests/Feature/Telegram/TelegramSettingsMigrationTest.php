@@ -35,6 +35,8 @@ it('keeps the token, work chat and switch through down() and up() without decryp
     // Later migrations of the group (TN-02 events) are undone first and redone after the round trip.
     $events = require database_path('settings/2026_11_24_000510_add_telegram_customer_events.php');
     $events->down();
+    $backInStock = require database_path('settings/2026_12_22_000810_add_back_in_stock_telegram_event.php');
+    $backInStock->down();
     telegramSettingsMigration()->down();
 
     // Back in the notifications group, byte for byte.
@@ -45,6 +47,7 @@ it('keeps the token, work chat and switch through down() and up() without decryp
 
     telegramSettingsMigration()->up();
     $events->up();
+    $backInStock->up();
     app()->forgetInstance(TelegramSettings::class);
 
     $restored = app(TelegramSettings::class);

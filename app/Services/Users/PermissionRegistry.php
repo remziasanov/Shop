@@ -46,6 +46,9 @@ final class PermissionRegistry
         'customer_groups.view',
         'promo_codes.view',
         'promo_links.view',
+        'stock_subscriptions.view', 'stock_subscriptions.delete',
+        'search_synonyms.view', 'search_synonyms.create', 'search_synonyms.update', 'search_synonyms.delete',
+        'search_misses.view', 'search_misses.delete',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -71,6 +74,9 @@ final class PermissionRegistry
             'categories' => self::CRUD,
             'attributes' => self::CRUD,
             'option_types' => self::CRUD,
+            'stock_subscriptions' => ['view', 'delete'],
+            'search_synonyms' => self::CRUD,
+            'search_misses' => ['view', 'delete'],
             'imports' => ['view', 'run', 'full_sync'],
             'exports' => ['view', 'create'],
             'prices' => ['bulk'],

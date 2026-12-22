@@ -16,6 +16,7 @@ use App\Models\CustomerGroup;
 use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
+use App\Services\Wishlist\WishlistMerger;
 use App\Settings\CustomerSettings;
 use App\Support\AtomicRateLimiter;
 use App\Support\ClientIpKey;
@@ -95,6 +96,7 @@ final class CustomerAuthService
         private readonly CustomerSettings $settings,
         private readonly CartMerger $cartMerger,
         private readonly OrderLinker $orderLinker,
+        private readonly WishlistMerger $wishlistMerger,
     ) {}
 
     // ------------------------------------------------------------------ registration (CA-02, CA-03, CA-05)
@@ -354,6 +356,7 @@ final class CustomerAuthService
         $request->session()->forget(TelegramMode::LOGIN_KEY);
         $customer->forceFill(['last_login_at' => now()])->save();
         $this->mergeGuestCart($customer, $request);
+        $this->mergeGuestWishlist($customer, $request);
         $this->linkGuestOrders($customer);
     }
 
@@ -689,6 +692,18 @@ final class CustomerAuthService
     {
         try {
             $this->orderLinker->link($customer);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * WL-08: the favorites of this browser join the list of the customer. A failure here never blocks the sign-in.
+     */
+    private function mergeGuestWishlist(Customer $customer, Request $request): void
+    {
+        try {
+            $this->wishlistMerger->merge($customer, $request);
         } catch (\Throwable $e) {
             report($e);
         }

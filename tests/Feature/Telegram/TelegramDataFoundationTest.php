@@ -27,7 +27,10 @@ it('creates and drops the schema reversibly', function (): void {
         ->and(Schema::hasColumn('orders', 'telegram_account_id'))->toBeTrue()
         ->and(Schema::hasColumn('customers', 'telegram_notify_events'))->toBeTrue();
 
-    // telegram_messages (stage 18) references telegram_accounts: roll it back first, as `migrate:rollback` would.
+    // telegram_messages (stage 18) and stock_subscriptions (stage 24) reference telegram_accounts: roll them back
+    // first, as `migrate:rollback` would (newest first).
+    $subscriptions = require database_path('migrations/2026_12_22_100002_create_stock_subscriptions_table.php');
+    $subscriptions->down();
     $dependent = require database_path('migrations/2026_11_23_100001_create_telegram_messages_table.php');
     $dependent->down();
 
@@ -43,9 +46,11 @@ it('creates and drops the schema reversibly', function (): void {
 
     $migration->up();
     $dependent->up();
+    $subscriptions->up();
 
     expect(Schema::hasTable('telegram_accounts'))->toBeTrue()
         ->and(Schema::hasTable('telegram_messages'))->toBeTrue()
+        ->and(Schema::hasTable('stock_subscriptions'))->toBeTrue()
         ->and(Schema::hasColumn('orders', 'telegram_account_id'))->toBeTrue();
 });
 

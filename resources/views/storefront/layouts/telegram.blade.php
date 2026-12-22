@@ -14,7 +14,7 @@
     ];
 @endphp
 <!DOCTYPE html>
-<html lang="ru" @isset($theme) {!! $theme->htmlAttributes() !!} @endisset data-tg data-tg-colors="{{ $tgConfig['colors'] }}" @if ($ageOn) data-age-on @if ($ageStaff) data-age-ok="18" @elseif ($ageCookie > 0) data-age-ok="{{ $ageCookie }}" @endif @endif>
+<html lang="ru" @isset($theme) {!! $theme->htmlAttributes() !!} @endisset data-tg data-tg-colors="{{ $tgConfig['colors'] }}" @if ($wishlistMode ?? null) data-wl="{{ $wishlistMode }}" @endif @if ($wishlistOwner ?? null) data-wl-owner="{{ $wishlistOwner }}" @endif @if ($ageOn) data-age-on @if ($ageStaff) data-age-ok="18" @elseif ($ageCookie > 0) data-age-ok="{{ $ageCookie }}" @endif @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -59,6 +59,10 @@
     @unless ($staffScreen)
         @if ($cartEnabled)
             @include('storefront.partials.cart-toast')
+        @endif
+
+        @if ($wishlistEnabled ?? false)
+            @include('storefront.partials.wishlist-toast')
         @endif
 
         @include('storefront.partials.cookie-banner')

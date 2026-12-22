@@ -47,6 +47,14 @@
                         <span class="block text-sm text-ink-mid">{{ __('account.index.orders_hint') }}</span>
                     </a>
                 </li>
+                @if ($wishlistEnabled ?? false)
+                    <li>
+                        <a href="{{ route('favorites') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-wl-cabinet>
+                            <span class="block font-semibold">{{ __('wishlist.title') }}</span>
+                            <span class="block text-sm text-ink-mid">{{ __('wishlist.menu_hint') }}</span>
+                        </a>
+                    </li>
+                @endif
                 <li>
                     <a href="{{ route('customer.addresses') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                         <span class="block font-semibold">{{ __('account.addresses.title') }}</span>

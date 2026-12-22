@@ -17,6 +17,16 @@ enum CustomerTelegramEvent: string
     case ItemsChanged = 'items_changed';
     case WholesaleDecision = 'wholesale_decision';
     case ExportReady = 'export_ready';
+    case BackInStock = 'back_in_stock';
+
+    /**
+     * Whether the shop already sends the event: only then its switches are shown (settings page, cabinet).
+     * Stage 24, part E (back in stock) removes this method together with its two callers' filters.
+     */
+    public function isAvailable(): bool
+    {
+        return $this !== self::BackInStock;
+    }
 
     /** Name of the boolean property of `TelegramSettings` that switches the event on in the shop. */
     public function settingName(): string

@@ -157,7 +157,9 @@ class ManageTelegramSettings extends SettingsPage
                 ->schema(array_map(
                     fn (CustomerTelegramEvent $event): Toggle => Toggle::make($event->settingName())
                         ->label($event->label())
-                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.admin.export_ready_help') : null),
+                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.admin.export_ready_help') : null)
+                        // «Back in stock» stays hidden until stage 24 part E sends it ({@see CustomerTelegramEvent::isAvailable()}).
+                        ->visible($event->isAvailable()),
                     CustomerTelegramEvent::cases(),
                 ))
                 ->columns(2),

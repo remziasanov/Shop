@@ -82,6 +82,35 @@ final class CatalogAccess
     }
 
     /**
+     * Access of a customer of the group with this id (a missing or inactive group counts as «Розница», CG-16). On a warm
+     * cache it costs no query, for endpoints that need nothing else of the group.
+     */
+    public function forGroupId(int $groupId): AccessSet
+    {
+        $key = 'access-of:'.$groupId.':'.CatalogVersion::current();
+
+        if (isset($this->memo[$key])) {
+            return $this->memo[$key];
+        }
+
+        $cached = Cache::get($key);
+
+        if (is_array($cached)) {
+            try {
+                return $this->memo[$key] = AccessSet::fromArray($cached);
+            } catch (\Throwable) {
+                // A malformed entry: rebuild below.
+            }
+        }
+
+        $group = CustomerGroup::query()->find($groupId);
+        $set = $this->for($group !== null && $group->is_active ? $group : CustomerGroup::retail());
+        Cache::put($key, $set->toArray(), self::TTL_SECONDS);
+
+        return $this->memo[$key] = $set;
+    }
+
+    /**
      * Access of the «Гость» group: the basis of the sitemap, robots.txt and structured data (CG-15).
      */
     public function guest(): AccessSet

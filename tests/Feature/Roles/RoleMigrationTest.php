@@ -53,6 +53,8 @@ describe('roles migration', function (): void {
         DB::table('users')->where('id', $editor->id)->update(['role' => 'admin']);
 
         $migration->up();
+        // The sections added later are granted by their own migration (NF-65).
+        (require base_path('database/migrations/2026_12_22_100006_grant_manager_v31_permissions.php'))->up();
 
         $adminRole = (int) Role::query()->where('code', 'admin')->value('id');
         $managerRole = (int) Role::query()->where('code', 'manager')->value('id');
