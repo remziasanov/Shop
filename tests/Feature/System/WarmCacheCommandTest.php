@@ -8,6 +8,7 @@ use App\Services\Telegram\MiniApp\MiniAppConfig;
 use App\Settings\TelegramSettings;
 use Illuminate\Foundation\Console\OptimizeCommand;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 
@@ -38,6 +39,11 @@ it('does not fail the deploy when the settings are unavailable', function (): vo
     Schema::drop('settings');
     app()->forgetInstance(MiniAppConfig::class);
     app()->forgetInstance(TelegramSettings::class);
+
+    // `optimize` runs the command silently, so the failure must reach the log too.
+    Log::shouldReceive('warning')->once()->withArgs(
+        fn (string $message, array $context): bool => $message === 'Cache warm-up failed' && isset($context['exception'], $context['message']),
+    );
 
     $this->artisan('shop:warm-cache')
         ->expectsOutputToContain('Кэш не прогрет')

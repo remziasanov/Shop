@@ -530,6 +530,8 @@ it('15. variants: swatches and buttons, shaded combination, «от X ₽», cart
     expect($round->status)->toBe(ImportStatus::Completed)->and($round->error_count)->toBe(0)
         ->and($round->created_count)->toBe(0)->and($round->updated_count)->toBe(0)
         ->and(attrExportHeaders($path))->toContain(attrHeader('Материал'))
+        ->and(attrExportCell($path, 'SHIRT', attrHeader('Материал')))->toBe('Хлопок')
+        ->and($specs)->not->toBeEmpty()
         ->and($shirt->fresh()->specs())->toBe($specs)
         ->and($snapshot())->toEqual($before);
 });

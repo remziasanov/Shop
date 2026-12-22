@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\System;
 
 use App\Enums\CheckStatus;
+use App\Enums\PcntlState;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\LegalPageStatus;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
@@ -180,15 +181,17 @@ class EnvironmentChecker
      */
     private function pcntl(): CheckResult
     {
-        $available = $this->isCli() ? $this->pcntlAvailable() : $this->heartbeat->cliFact('pcntl');
+        $state = $this->isCli() ? $this->pcntlCliState() : $this->heartbeat->cliPcntlState();
 
-        if ($available === null) {
+        if ($state === null) {
             return $this->result('pcntl', CheckStatus::Ok, __('system.values.no_cron_data'));
         }
 
-        return $this->result('pcntl', $available ? CheckStatus::Ok : CheckStatus::Warning,
-            $available ? __('system.values.enabled') : __('system.values.missing'),
-            $available ? null : __('system.hints.pcntl'));
+        return match ($state) {
+            PcntlState::Usable => $this->result('pcntl', CheckStatus::Ok, __('system.values.enabled')),
+            PcntlState::Missing => $this->result('pcntl', CheckStatus::Warning, __('system.values.missing'), __('system.hints.pcntl')),
+            PcntlState::Disabled => $this->result('pcntl', CheckStatus::Error, __('system.values.disabled'), __('system.hints.pcntl_disabled')),
+        };
     }
 
     protected function isCli(): bool
@@ -196,28 +199,28 @@ class EnvironmentChecker
         return PHP_SAPI === 'cli';
     }
 
-    protected function pcntlAvailable(): bool
+    protected function pcntlCliState(): PcntlState
     {
-        return self::pcntlUsable();
+        return self::pcntlState();
     }
 
     /**
-     * The extension is loaded and the functions the worker calls are not in `disable_functions`
-     * (`function_exists()` is false for a disabled function).
+     * Not loaded, loaded but with the functions the worker calls in `disable_functions`
+     * (`function_exists()` is false for a disabled function), or usable.
      */
-    public static function pcntlUsable(): bool
+    public static function pcntlState(): PcntlState
     {
         if (! extension_loaded('pcntl')) {
-            return false;
+            return PcntlState::Missing;
         }
 
         foreach (['pcntl_async_signals', 'pcntl_signal', 'pcntl_alarm'] as $function) {
             if (! function_exists($function)) {
-                return false;
+                return PcntlState::Disabled;
             }
         }
 
-        return true;
+        return PcntlState::Usable;
     }
 
     private function webp(): CheckResult

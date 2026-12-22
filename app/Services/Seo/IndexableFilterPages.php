@@ -110,10 +110,12 @@ final class IndexableFilterPages
             ->whereNotNull('pav.attribute_value_id')
             ->groupBy('products.category_id', 'pav.attribute_value_id')
             ->toBase()
-            ->get(['products.category_id', 'pav.attribute_value_id', DB::raw('count(*) as product_count')]);
+            ->select(['products.category_id', 'pav.attribute_value_id', DB::raw('count(*) as product_count')])
+            ->cursor();
 
         $counts = [];
 
+        // Streamed: only the aggregated counts stay in memory, not a row object per category and value.
         foreach ($rows as $row) {
             $counts[(int) $row->category_id][(int) $row->attribute_value_id] = (int) $row->product_count;
         }

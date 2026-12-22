@@ -181,6 +181,8 @@ it('survives an export → import round trip unchanged (AG-13)', function () {
 
     expect($import->error_count)->toBe(0)
         ->and(attrExportHeaders($path))->toContain(attrHeader('Крепость'))
+        ->and(attrExportCell($path, 'INH-1', attrHeader('Крепость')))->toBe('Лёгкая')
+        ->and($specs)->not->toBeEmpty()
         ->and($inherited->fresh()->specs())->toBe($specs)
         ->and($import->unchanged_count)->toBe(2)
         ->and(Product::query()->where('sku', 'INH-1')->firstOrFail()->age_restriction)->toBeNull()

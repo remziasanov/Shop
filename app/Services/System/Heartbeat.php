@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\System;
 
+use App\Enums\PcntlState;
 use Carbon\CarbonImmutable;
 use Throwable;
 
@@ -47,13 +48,14 @@ class Heartbeat
             mkdir(dirname($path), 0775, true);
         }
 
-        file_put_contents($path, json_encode(['pcntl' => EnvironmentChecker::pcntlUsable()], JSON_THROW_ON_ERROR), LOCK_EX);
+        file_put_contents($path, json_encode(['pcntl' => EnvironmentChecker::pcntlState()->value], JSON_THROW_ON_ERROR), LOCK_EX);
     }
 
     /**
-     * A recorded CLI fact; null when there is no record yet or the file is unreadable or garbled.
+     * The recorded CLI pcntl state; null when there is no record yet or the file is unreadable or garbled.
+     * Records written before the state existed hold a bool: true is usable, false is missing.
      */
-    public function cliFact(string $key): ?bool
+    public function cliPcntlState(): ?PcntlState
     {
         $path = $this->cliFactsPath();
 
@@ -62,9 +64,14 @@ class Heartbeat
         }
 
         $data = json_decode((string) @file_get_contents($path), true);
-        $value = is_array($data) ? ($data[$key] ?? null) : null;
+        $value = is_array($data) ? ($data['pcntl'] ?? null) : null;
 
-        return is_bool($value) ? $value : null;
+        return match (true) {
+            $value === true => PcntlState::Usable,
+            $value === false => PcntlState::Missing,
+            is_string($value) => PcntlState::tryFrom($value),
+            default => null,
+        };
     }
 
     public function lastRun(): ?CarbonImmutable

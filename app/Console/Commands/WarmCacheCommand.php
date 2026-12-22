@@ -6,6 +6,8 @@ namespace App\Console\Commands;
 
 use App\Services\Telegram\MiniApp\MiniAppConfig;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -24,6 +26,9 @@ class WarmCacheCommand extends Command
         try {
             $miniApp->rememberSiteLinkBase();
         } catch (Throwable $e) {
+            // `artisan optimize` runs this command silently, so the log is the only trace of a failed warm-up.
+            // The message is limited; the settings read carries no secrets or personal data.
+            Log::warning('Cache warm-up failed', ['exception' => $e::class, 'message' => Str::limit($e->getMessage(), 300)]);
             $this->warn(__('system.warm_cache.failed', ['reason' => class_basename($e)]));
 
             return self::SUCCESS;

@@ -22,7 +22,8 @@ beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
     Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
-    // Factory products carry v1 JSON characteristics: the round trip of a shop before the migration (FL-04, D-217);
+    // Factory products carry no v1 JSON characteristics by default; RT-001 sets them explicitly, and the state before
+    // the migration is set here: the round trip of a shop before the migration (FL-04, D-217);
     // the v2 round trip through the tables is covered by AttributeImportTest.
     attrNotMigrated();
 });

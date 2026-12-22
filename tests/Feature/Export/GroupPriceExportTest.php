@@ -141,6 +141,8 @@ describe('round trip (GP-15)', function (): void {
             ->and($tiers())->toEqual($before)
             ->and(PriceHistory::query()->count())->toBe($history)
             ->and(attrExportHeaders($path))->toContain(attrHeader('Материал'))
+            ->and(attrExportCell($path, 'A-1', attrHeader('Материал')))->toBe('Дерево')
+            ->and($specs)->not->toBeEmpty()
             ->and($a->fresh()->specs())->toBe($specs);
     });
 });

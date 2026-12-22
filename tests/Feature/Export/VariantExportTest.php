@@ -223,6 +223,8 @@ it('imports its own export without changing anything (VR-18, round trip)', funct
         $import = ImportHarness::run(ImportHarness::analyzed($path));
 
         expect(attrExportHeaders($path))->toContain(attrHeader('Материал'))->and(attrExportHeaders($path))->toContain(attrHeader('Цвет'))
+            ->and(attrExportCell($path, $catalog['plain']->sku, attrHeader('Материал')))->toBe('Дерево')
+            ->and(attrExportCell($path, $catalog['plain']->sku, attrHeader('Цвет')))->toBe('Белый')
             ->and($import->status)->toBe(ImportStatus::Completed)
             ->and($import->error_count)->toBe(0)
             ->and($import->warning_count)->toBe(0)
@@ -239,6 +241,7 @@ it('imports its own export without changing anything (VR-18, round trip)', funct
         ->and(OptionValue::query()->orderBy('id')->get(['id', 'option_type_id', 'value', 'slug', 'sort_order'])->toArray())->toEqual($optionsBefore)
         ->and(PriceHistory::query()->count())->toBe($historyBefore)
         ->and(ProductImage::query()->whereNotNull('option_value_id')->count())->toBe(2)
+        ->and($specs)->not->toBeEmpty()
         ->and($catalog['plain']->fresh()->specs())->toBe($specs);
 });
 
