@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Telegram;
 
+use Illuminate\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -59,8 +60,14 @@ class TelegramRateLimiter
         }
 
         try {
-            return Cache::lock(self::LOCK_KEY, self::LOCK_SECONDS)
-                ->block($this->waitSeconds, fn (): int => $this->take($buckets));
+            $lock = Cache::lock(self::LOCK_KEY, self::LOCK_SECONDS);
+
+            // The work under the lock takes about a millisecond: retry every 20 ms instead of the default 250 ms.
+            if ($lock instanceof Lock) {
+                $lock->betweenBlockedAttemptsSleepFor(20);
+            }
+
+            return $lock->block($this->waitSeconds, fn (): int => $this->take($buckets));
         } catch (LockTimeoutException) {
             return 1;
         }

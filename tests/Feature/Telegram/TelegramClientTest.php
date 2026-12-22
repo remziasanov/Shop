@@ -272,6 +272,25 @@ describe('rate limiter', function (): void {
         expect($limiter->acquire('555'))->toBe(0);
     });
 
+    it('ignores damaged bucket entries and overwrites them (TG-10)', function (): void {
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00.500'));
+        Cache::put('telegram:sent:global', 'garbage', 10);
+        Cache::put('telegram:sent:chat:'.md5('555'), ['x', 1.5, null, ['nested']], 10);
+        $limiter = app(TelegramRateLimiter::class);
+
+        expect($limiter->acquire('555'))->toBe(0)
+            ->and(Cache::get('telegram:sent:global'))->toBe([(int) Carbon::now()->getPreciseTimestamp(3)])
+            ->and(Cache::get('telegram:sent:chat:'.md5('555')))->toBe([(int) Carbon::now()->getPreciseTimestamp(3)]);
+    });
+
+    it('drops send times left in the future by a clock set back (TG-10)', function (): void {
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00.500'));
+        // A time 5 s ahead (the clock was set back by 5 s since): outside any window, it must not block the chat.
+        Cache::put('telegram:sent:chat:'.md5('555'), [(int) Carbon::now()->addSeconds(5)->getPreciseTimestamp(3)], 10);
+
+        expect(app(TelegramRateLimiter::class)->acquire('555'))->toBe(0);
+    });
+
     describe('on the file cache of the hosting', function (): void {
         beforeEach(function (): void {
             $this->cachePath = storage_path('framework/testing/telegram-limiter-'.bin2hex(random_bytes(6)));
@@ -302,6 +321,18 @@ describe('rate limiter', function (): void {
 
             $this->travelTo(Carbon::parse('2026-12-22 12:00:01.995'));
             expect($limiter->acquire('chat-26'))->toBe(0);
+        });
+
+        it('refuses without taking a slot while another process holds the lock (TG-10)', function (): void {
+            $lock = Cache::lock(TelegramRateLimiter::LOCK_KEY, TelegramRateLimiter::LOCK_SECONDS);
+            expect($lock->get())->toBeTrue();
+
+            expect((new TelegramRateLimiter(waitSeconds: 0))->acquire('555'))->toBe(1)
+                ->and(Cache::get('telegram:sent:global'))->toBeNull();
+
+            $lock->release();
+
+            expect((new TelegramRateLimiter(waitSeconds: 0))->acquire('555'))->toBe(0);
         });
 
         it('slides the chat window over whole seconds (TG-10)', function (): void {
