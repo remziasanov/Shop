@@ -15,7 +15,7 @@
                 <span x-text="current ? current.cartLabel : ''">{{ $cartLabel }}</span><span class="sr-only">: {{ $product->name }}</span>
             </button>
         </div>
-        <button type="button" disabled x-cloak x-show="current && current.can.out" data-action="unavailable" class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted">{{ __('sales.actions.out_of_stock') }}</button>
+        <button type="button" disabled x-cloak x-show="current && current.can.out && ! current.can.notify" data-action="unavailable" class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted">{{ __('sales.actions.out_of_stock') }}</button>
     @elseif ($product !== null && $actions !== null)
         @if ($kind !== null)
             <div class="flex flex-wrap items-end gap-2">

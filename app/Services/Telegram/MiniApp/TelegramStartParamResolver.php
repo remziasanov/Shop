@@ -27,7 +27,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * the same checks, so the unsigned hint grants nothing a signed parameter would not (CA-28 for orders); the exception is `check` and
  * `staff*`, which only the signed parameter may carry (they prove the Main Mini App setup / the staff role).
  *
- * Grammar: `p_{id}`, `c_{id}`, `cart`, `orders`, `o_{uuid}`, `promo_{code}`, `go_{slug}`, `check`, `staff`,
+ * Grammar: `p_{id}`, `p_{id}_{variant}`, `c_{id}`, `cart`, `orders`, `o_{uuid}`, `promo_{code}`, `go_{slug}`, `check`, `staff`,
  * `staff_o_{id}`. Numeric ids, not slugs: short and stable under renaming. An unknown, inactive or hidden object leads
  * to the home page with «Товар недоступен».
  */
@@ -59,7 +59,7 @@ final class TelegramStartParamResolver
             // `check` and `staff*` prove something about the bot setup: they count only from the signed start_param.
             $param === 'check' => $signed ? $this->check() : redirect()->route('home'),
             $param === 'staff' || str_starts_with($param, 'staff_o_') => $signed ? $this->staff() : redirect()->route('home'),
-            preg_match('/^p_([1-9][0-9]{0,17})$/', $param, $m) === 1 => $this->product((int) $m[1]),
+            preg_match('/^p_([1-9][0-9]{0,17})(?:_([1-9][0-9]{0,17}))?$/', $param, $m) === 1 => $this->product((int) $m[1], isset($m[2]) ? (int) $m[2] : null),
             preg_match('/^c_([1-9][0-9]{0,17})$/', $param, $m) === 1 => $this->category((int) $m[1]),
             preg_match('/^o_([0-9a-fA-F-]{36})$/', $param, $m) === 1 => $this->order(strtolower($m[1])),
             str_starts_with($param, 'promo_') => $this->promo(substr($param, 6), $request),
@@ -68,11 +68,12 @@ final class TelegramStartParamResolver
         };
     }
 
-    private function product(int $id): RedirectResponse
+    private function product(int $id, ?int $variantId = null): RedirectResponse
     {
         $product = Product::query()->storefront()->whereKey($id)->first();
 
-        return $product === null ? $this->unavailable() : redirect()->route('product.show', $product->slug);
+        // The product page ignores a variant that is not the card's own (VR-10).
+        return $product === null ? $this->unavailable() : redirect()->route('product.show', $variantId === null ? ['slug' => $product->slug] : ['slug' => $product->slug, 'variant' => $variantId]);
     }
 
     private function category(int $id): RedirectResponse

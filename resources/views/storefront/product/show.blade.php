@@ -175,10 +175,14 @@
                         @if ($pa->hasCartButton() || ($pa->hasReservationButton() && app(\App\Settings\SalesSettings::class)->reservation_via_cart))
                             <livewire:storefront.add-to-cart :product-id="$product->id" :show-qty="true" :variant-id="$picker->selected->id" :key="'cart-'.$product->id" />
                         @else
-                            <button type="button" disabled x-cloak x-show="current && current.can.out" class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted" data-action="unavailable">{{ __('sales.actions.out_of_stock') }}</button>
+                            <button type="button" disabled x-cloak x-show="current && current.can.out && ! current.can.notify" class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted" data-action="unavailable">{{ __('sales.actions.out_of_stock') }}</button>
                         @endif
                         @if ($pa->hasReservationButton())
                             <livewire:storefront.reservation-form :product-id="$product->id" :variant-id="$picker->selected->id" :open="request()->boolean('reserve')" :key="'reserve-'.$product->id" />
+                        @endif
+                        {{-- BS-01: shown by the picker for the variants that can only be waited for. --}}
+                        @if (collect($picker->variants)->contains(fn ($v) => ! empty($v['n'])))
+                            <livewire:storefront.stock-subscription-form :product-id="$product->id" :variant-id="$picker->selected->id" :open="request()->boolean('notify')" :key="'notify-'.$product->id" />
                         @endif
                         <livewire:storefront.inquiry-form :product-id="$product->id" :variant-id="$picker->selected->id" :open="request()->boolean('inquiry')" :key="'inquiry-'.$product->id" />
                     </div>
@@ -193,6 +197,8 @@
                             <button type="button" disabled class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted" data-action="{{ $action['key'] }}">{{ $action['label'] }}</button>
                         @elseif ($action['key'] === 'cart')
                             <livewire:storefront.add-to-cart :product-id="$product->id" :show-qty="true" :key="'cart-'.$product->id" />
+                        @elseif ($action['key'] === 'notify')
+                            <livewire:storefront.stock-subscription-form :product-id="$product->id" :open="request()->boolean('notify')" :key="'notify-'.$product->id" />
                         @elseif ($action['key'] === 'reservation')
                             <livewire:storefront.reservation-form :product-id="$product->id" :open="request()->boolean('reserve')" :key="'reserve-'.$product->id" />
                         @elseif ($action['key'] === 'inquiry')

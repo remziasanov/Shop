@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\TelegramMessageKind;
 use App\Enums\TelegramMessageStatus;
 use App\Jobs\Concerns\DeliversTelegramMessages;
 use App\Models\TelegramMessage;
+use App\Services\Stock\BackInStockService;
 use App\Services\Telegram\CustomerTelegramNotifier;
 use App\Services\Telegram\TelegramApiException;
 use App\Services\Telegram\TelegramClient;
@@ -59,7 +61,7 @@ class SendCustomerTelegramMessage implements ShouldQueue
         $account = $row->account;
 
         if ($account === null || ! $account->canMessage()) {
-            $row->forceFill(['status' => TelegramMessageStatus::Skipped, 'error' => 'recipient_unavailable'])->save();
+            $this->skip($row, 'recipient_unavailable');
 
             return;
         }
@@ -68,7 +70,7 @@ class SendCustomerTelegramMessage implements ShouldQueue
         $block = $notifier->deliveryBlock($row);
 
         if ($block !== null) {
-            $row->forceFill(['status' => TelegramMessageStatus::Skipped, 'error' => $block])->save();
+            $this->skip($row, $block);
 
             return;
         }
@@ -108,6 +110,26 @@ class SendCustomerTelegramMessage implements ShouldQueue
         Log::warning('Customer Telegram message failed', ['exception' => $e::class, 'message_id' => $this->messageId]);
     }
 
+    private function skip(TelegramMessage $row, string $reason): void
+    {
+        $row->forceFill(['status' => TelegramMessageStatus::Skipped, 'error' => $reason])->save();
+        $this->fallback($row);
+    }
+
+    /** BS-03: a «back in stock» message that cannot be delivered is replaced by a letter to the customer. */
+    private function fallback(TelegramMessage $row): void
+    {
+        if ($row->kind !== TelegramMessageKind::BackInStock) {
+            return;
+        }
+
+        try {
+            app(BackInStockService::class)->telegramUndelivered($row);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
     private function markFailed(TelegramMessage $row, Throwable $e): void
     {
         // The text of a Telegram error is the Bot API description (token already removed by the client); anything else
@@ -115,5 +137,6 @@ class SendCustomerTelegramMessage implements ShouldQueue
         $error = $e instanceof TelegramApiException ? $e->getMessage() : $e::class;
 
         $row->forceFill(['status' => TelegramMessageStatus::Failed, 'error' => mb_substr($error, 0, 250)])->save();
+        $this->fallback($row);
     }
 }

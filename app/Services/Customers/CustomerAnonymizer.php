@@ -109,6 +109,10 @@ final class CustomerAnonymizer
             WishlistItem::query()->where('customer_id', $locked->id)->delete();
             StockSubscription::query()->where('customer_id', $locked->id)->delete();
             StockSubscription::query()->where('recipient_key', StockSubscription::emailKey($oldEmail))->delete();
+            // Also the ones left in the Mini App before the sign-in: before the Telegram link is erased below.
+            StockSubscription::query()
+                ->whereIn('telegram_account_id', TelegramAccount::query()->where('customer_id', $locked->id)->select('id'))
+                ->delete();
             // CX-06: the history exports (files and rows) hold the same personal data.
             app(CustomerExportService::class)->purgeForCustomer($locked);
             CustomerVerificationCode::query()->where('customer_id', $locked->id)->orWhere('email', $oldEmail)->delete();

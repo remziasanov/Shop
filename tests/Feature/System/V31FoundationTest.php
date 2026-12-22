@@ -38,7 +38,7 @@ it('has the columns of section 35', function (string $table, array $columns): vo
     expect(Schema::hasColumns($table, $columns))->toBeTrue();
 })->with([
     ['wishlist_items', ['customer_id', 'product_id', 'created_at']],
-    ['stock_subscriptions', ['product_id', 'variant_id', 'variant_key', 'customer_id', 'telegram_account_id', 'channel', 'email', 'recipient_key', 'consent_at', 'consent_ip', 'notified_at', 'expires_at', 'created_at', 'updated_at']],
+    ['stock_subscriptions', ['product_id', 'variant_id', 'variant_key', 'customer_id', 'telegram_account_id', 'channel', 'email', 'recipient_key', 'consent_at', 'consent_ip', 'notified_at', 'expires_at', 'failed_at', 'created_at', 'updated_at']],
     ['product_relations', ['product_id', 'related_product_id', 'type', 'sort_order']],
     ['search_synonyms', ['words', 'is_active', 'created_at', 'updated_at']],
     ['search_misses', ['query', 'hits', 'last_seen_at', 'created_at']],
@@ -73,7 +73,7 @@ it('stores links, synonyms and misses through their models', function (): void {
         ->and($miss->refresh()->hits)->toBe(1);
 });
 
-it('gives the settings their defaults and shows only the switches of built features (NF-68, BS-11)', function (): void {
+it('gives the settings their defaults and shows every switch (NF-68, BS-11)', function (): void {
     $settings = app(CatalogSettings::class);
 
     expect([$settings->wishlist_enabled, $settings->bought_together_enabled, $settings->auto_similar_enabled, $settings->recently_viewed_enabled, $settings->cart_related_enabled, $settings->search_layout_fix_enabled, $settings->stock_subscriptions_enabled])
@@ -82,7 +82,7 @@ it('gives the settings their defaults and shows only the switches of built featu
 
     $this->actingAs(User::factory()->admin()->create());
 
-    // The switches of the features that are not built yet are hidden and keep their values through a save.
+    // Every switch of version 3.1 is shown.
     $page = Livewire::test(ManageCatalogSettings::class)->assertFormFieldIsVisible('wishlist_enabled');
 
     foreach (['bought_together_enabled', 'auto_similar_enabled', 'recently_viewed_enabled', 'cart_related_enabled', 'search_layout_fix_enabled'] as $field) {
@@ -90,7 +90,14 @@ it('gives the settings their defaults and shows only the switches of built featu
     }
 
     foreach (['stock_subscriptions_enabled', 'stock_subscription_threshold', 'stock_subscription_ttl_days', 'stock_subscription_run_limit'] as $field) {
-        $page->assertFormFieldIsHidden($field);
+        $page->assertFormFieldIsVisible($field);
+    }
+
+    // BS-11: the bounds of the three numbers.
+    foreach (['stock_subscription_threshold' => [0, 1001], 'stock_subscription_ttl_days' => [29, 366], 'stock_subscription_run_limit' => [9, 501]] as $field => $values) {
+        foreach ($values as $value) {
+            Livewire::test(ManageCatalogSettings::class)->fillForm([$field => $value])->call('save')->assertHasFormErrors([$field]);
+        }
     }
 
     $page->fillForm(['wishlist_enabled' => false])->call('save')->assertHasNoFormErrors();
@@ -111,18 +118,17 @@ it('has the «back in stock» Telegram event, on by default (BS-03)', function (
         ->and(CustomerTelegramEvent::BackInStock->customerLabel())->toBe('Товар снова в наличии');
 });
 
-it('shows no «back in stock» switch until the event is sent (stage 24, part E)', function (): void {
+it('shows the «back in stock» switch to the shop and the customer (TN-02, TN-05)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
 
     Livewire::test(ManageTelegramSettings::class)
-        ->assertFormFieldIsVisible('notify_status_changed')
-        ->assertFormFieldIsHidden('notify_back_in_stock')
+        ->assertFormFieldIsVisible('notify_back_in_stock')
         ->call('save')
         ->assertHasNoFormErrors();
 
     app()->forgetInstance(TelegramSettings::class);
     expect(app(TelegramSettings::class)->notify_back_in_stock)->toBeTrue()
-        ->and(app(CustomerTelegramPreferences::class)->switchable())->not->toContain(CustomerTelegramEvent::BackInStock);
+        ->and(app(CustomerTelegramPreferences::class)->switchable())->toContain(CustomerTelegramEvent::BackInStock);
 });
 
 it('grants the new rights to the system «Менеджер» only, keeping what the owner changed (NF-65)', function (): void {

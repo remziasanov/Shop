@@ -67,6 +67,9 @@
     @elseif ($action['key'] === 'select')
         {{-- VR-08: a card with variants cannot be bought from a list; «Выбрать» opens the card. --}}
         <a href="{{ $view->url }}" data-action="select" class="{{ $s['select'] }} {{ $focus }}">{{ $action['label'] }}<span class="sr-only">: {{ $view->product->name }}</span></a>
+    @elseif ($action['key'] === 'notify')
+        {{-- BS-01: the product page opens the form. The long caption wraps in narrow cards. --}}
+        <a href="{{ $view->url }}{{ str_contains($view->url, '?') ? '&' : '?' }}notify=1" data-action="notify" class="{{ str_replace('whitespace-nowrap', 'text-balance', $s['link']) }} {{ $focus }} {{ $s['primary'] }}">{{ $action['label'] }}<span class="sr-only">: {{ $view->product->name }}</span></a>
     @else
         <a href="{{ $view->url }}{{ str_contains($view->url, '?') ? '&' : '?' }}{{ $action['key'] === 'inquiry' ? 'inquiry' : 'reserve' }}=1" data-action="{{ $action['key'] }}" class="{{ $s['link'] }} {{ $focus }} {{ $action['primary'] ? $s['primary'] : $s['secondary'] }}">{{ ($action['single'] ?? false) ? __('storefront.actions.reservation') : $action['label'] }}<span class="sr-only">: {{ $view->product->name }}</span></a>
     @endif

@@ -19,6 +19,9 @@ Schedule::command('shop:recalc-prices --all')->dailyAt('03:10')->withoutOverlapp
 // SF-53: expire overdue reservations and return their stock (TZ section 8).
 Schedule::command('shop:expire-reservations')->everyFiveMinutes()->withoutOverlapping(10);
 
+// BS-06, NF-70: «Сообщить о поступлении», a sweep over the waiting requests (at most 40 s per run).
+Schedule::command('shop:notify-back-in-stock')->everyFiveMinutes()->withoutOverlapping(10);
+
 // FL-11, FL-12: facets of the category pages without filters are built in the queue, not by the first visitor (D-165).
 Schedule::command('shop:warm-facets')->everyMinute()->withoutOverlapping(10);
 

@@ -185,6 +185,12 @@ final class DemoCatalogSeeder
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v2: '.$e->getMessage();
             }
+
+            try {
+                app(DemoFeatureSeeder::class)->run();
+            } catch (Throwable $e) {
+                $report['warnings'][] = 'v3.1: '.$e->getMessage();
+            }
         }
 
         return $report;

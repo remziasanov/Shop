@@ -111,7 +111,8 @@ final class VariantPicker
                 'br' => $state['reserveRow'] ? 1 : 0,
             ] + ($state['kop'] !== null ? ['k' => $state['kop']] : [])
               + ($state['tiers'] !== [] ? ['t' => $state['tiers']] : [])
-              + ($state['retail'] !== null ? ['r' => $state['retail']] : []);
+              + ($state['retail'] !== null ? ['r' => $state['retail']] : [])
+              + ($state['notify'] ? ['n' => 1] : []);
 
             $offers[] = [
                 // The offer carries the viewer's price (the page of a group is private); a group without prices has none to hide.

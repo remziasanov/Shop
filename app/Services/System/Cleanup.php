@@ -13,6 +13,7 @@ use App\Services\Export\ExportManager;
 use App\Services\Import\ImportWizard;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Search\SearchMissRecorder;
+use App\Services\Stock\BackInStockService;
 use App\Services\Users\AuditLogger;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
@@ -41,11 +42,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, search_misses: int, file_cache: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, file_cache: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'search_misses' => 0, 'file_cache' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'file_cache' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -61,6 +62,8 @@ final class Cleanup
             'customer_notifications' => fn (): int => app(CustomerNotificationService::class)->purgeOlderThan(deadline: $deadline),
             // PV-08: phone verification records are kept 90 days.
             'phone_verifications' => fn (): int => app(PhoneVerificationService::class)->purgeOlderThan(deadline: $deadline),
+            // BS-08: closed «back in stock» requests after 30 days, waiting ones after their term.
+            'stock_subscriptions' => fn (): int => app(BackInStockService::class)->purge($deadline),
             // SR-05: «Искали — не нашли» keeps 90 days and at most 2000 rows.
             'search_misses' => fn (): int => app(SearchMissRecorder::class)->purge($deadline),
             // Expired files of the file cache are never read again, so Laravel never removes them itself.

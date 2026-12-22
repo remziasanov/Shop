@@ -14,9 +14,12 @@ use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductPriceTier;
+use App\Models\ProductRelation;
 use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
+use App\Models\SearchSynonym;
+use App\Models\StockSubscription;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
@@ -175,4 +178,33 @@ it('leaves an existing characteristic of another type alone instead of failing',
     expect(Attribute::query()->where('name', 'Размер')->count())->toBe(1)
         ->and(ProductAttributeValue::query()->where('attribute_id', $size->id)->count())->toBe(0)
         ->and(ProductAttributeValue::query()->where('product_id', $mug->id)->count())->toBeGreaterThanOrEqual(3);
+});
+
+it('adds the data of version 3.1: links, a synonym group and requests for an out-of-stock product, idempotently (NF-72)', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $snapshot = fn (): array => [ProductRelation::query()->count(), SearchSynonym::query()->count(), StockSubscription::query()->count()];
+    $first = $snapshot();
+    $case = Product::query()->where('sku', 'DEMO-0010')->firstOrFail();
+
+    expect($first)->toBe([6, 1, 2])
+        ->and($case->stock_qty)->toBe(0)
+        ->and(StockSubscription::query()->pluck('product_id')->unique()->all())->toBe([$case->id])
+        ->and(SearchSynonym::query()->firstOrFail()->words)->toBe(['толстовка', 'худи', 'свитшот']);
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    expect($snapshot())->toBe($first);
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+    expect($snapshot())->toBe($first);
+});
+
+it('seeds the «back in stock» requests of a live shop already closed, so that nothing is ever sent (NF-72)', function (): void {
+    app()->detectEnvironment(fn (): string => 'production');
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--force' => true])->assertSuccessful();
+    $this->artisan('shop:demo', ['--no-images' => true, '--force' => true])->assertSuccessful();
+
+    expect(StockSubscription::query()->count())->toBe(2)
+        ->and(StockSubscription::query()->waiting()->count())->toBe(0);
 });

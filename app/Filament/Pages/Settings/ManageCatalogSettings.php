@@ -74,7 +74,7 @@ class ManageCatalogSettings extends SettingsPage
                 // Stage 24, part D (search) unhides it.
                 Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled')),
             ])->columns(2),
-            // BS-11: «Сообщить о поступлении». Stage 24, part E (back in stock) removes the `->hidden()` of the section.
+            // BS-11: «Сообщить о поступлении».
             Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
                 Toggle::make('stock_subscriptions_enabled')
                     ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
@@ -89,7 +89,7 @@ class ManageCatalogSettings extends SettingsPage
                     ->label(__('shop.settings.catalog.fields.stock_subscription_run_limit'))
                     ->helperText(__('shop.settings.catalog.hints.stock_subscription_run_limit'))
                     ->numeric()->integer()->minValue(10)->maxValue(500)->required(),
-            ])->columns(3)->hidden(),
+            ])->columns(3),
         ])->columns(1);
     }
 
