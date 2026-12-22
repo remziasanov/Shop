@@ -14,8 +14,9 @@ use App\Services\Telegram\TelegramRateLimiter;
 use App\Settings\TelegramSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * TG-10: the Bot API client, its error handling and the outgoing rate limits.
@@ -23,7 +24,6 @@ use Illuminate\Support\Facades\RateLimiter;
 beforeEach(function (): void {
     config(['shop.telegram_rate_limits' => true]);
     connectTelegramBot(['work_chat_id' => '-1001']);
-    RateLimiter::clear('telegram:global');
 });
 
 it('times out after 5 seconds and calls the API with the saved token (TG-10)', function (): void {
@@ -155,40 +155,47 @@ describe('work chat', function (): void {
     });
 
     it('limits the work chat to 20 messages per minute (TG-10)', function (): void {
-        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => []])]);
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00.000'));
         $limiter = app(TelegramRateLimiter::class);
 
-        for ($i = 0; $i < 20; $i++) {
-            RateLimiter::clear('telegram:chat:'.md5('-1001'));
+        // Two seconds apart, so only the minute window of the work chat can fill up.
+        for ($i = 0; $i < TelegramRateLimiter::WORK_CHAT_PER_MINUTE; $i++) {
             expect($limiter->acquire('-1001', true))->toBe(0);
+            $this->travel(2)->seconds();
         }
 
-        RateLimiter::clear('telegram:chat:'.md5('-1001'));
+        // 12:00:40: the oldest send leaves the window at 12:01:00.
+        expect($limiter->acquire('-1001', true))->toBe(20);
 
-        expect($limiter->acquire('-1001', true))->toBeGreaterThan(0);
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:59.999'));
+        expect($limiter->acquire('-1001', true))->toBe(1);
+
+        $this->travelTo(Carbon::parse('2026-12-22 12:01:00.000'));
+        expect($limiter->acquire('-1001', true))->toBe(0)
+            ->and($limiter->acquire('-1001', true))->toBeGreaterThan(0);
     });
 
     it('releases a notification job back to the queue when the work chat limit is hit', function (): void {
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => []])]);
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00.000'));
         $limiter = app(TelegramRateLimiter::class);
 
-        for ($i = 0; $i < 20; $i++) {
-            RateLimiter::clear('telegram:chat:'.md5('-1001'));
-            $limiter->acquire('-1001', true);
+        for ($i = 0; $i < TelegramRateLimiter::WORK_CHAT_PER_MINUTE; $i++) {
+            expect($limiter->acquire('-1001', true))->toBe(0);
+            $this->travel(2)->seconds();
         }
 
-        RateLimiter::clear('telegram:chat:'.md5('-1001'));
         $order = Order::factory()->create();
         $job = (new SendTelegramNotification($order->id, SendTelegramNotification::NEW_REQUEST))->withFakeQueueInteractions();
         $job->handle(app(TelegramNotifier::class));
 
-        $job->assertReleased();
+        $job->assertReleased(20);
         Http::assertNothingSent();
     });
 });
 
 describe('rate limiter', function (): void {
-    // The buckets last one second: a frozen clock keeps a slow run from letting a window expire mid-test.
+    // The windows last one second: a frozen clock keeps a slow run from letting one pass mid-test.
     beforeEach(fn () => $this->freezeTime());
 
     it('allows one message per second to a chat and then asks to wait', function (): void {
@@ -214,12 +221,11 @@ describe('rate limiter', function (): void {
         for ($i = 0; $i < TelegramRateLimiter::GLOBAL_PER_SECOND; $i++) {
             expect($limiter->acquire('chat-'.$i))->toBe(0);
         }
-        expect($limiter->acquire('555-first'))->toBeGreaterThan(0);
+        expect($limiter->acquire('555-first'))->toBe(1);
 
         // 0.7 s later: still inside the window that opened at .500, but in the next whole second.
         $this->travelTo(Carbon::parse('2026-12-22 12:00:01.200'));
-        expect($limiter->acquire('chat-late'))->toBeGreaterThan(0)
-            ->and(RateLimiter::attempts('telegram:global'))->toBe(TelegramRateLimiter::GLOBAL_PER_SECOND);
+        expect($limiter->acquire('chat-late'))->toBe(1);
 
         // After the window the bucket is open again.
         $this->travelTo(Carbon::parse('2026-12-22 12:00:01.600'));
@@ -228,10 +234,87 @@ describe('rate limiter', function (): void {
 
     it('does not spend a slot when another bucket is full', function (): void {
         $limiter = app(TelegramRateLimiter::class);
-        $limiter->acquire('555');
-        $limiter->acquire('555'); // refused: must not hit the global bucket
+        expect($limiter->acquire('555'))->toBe(0)
+            ->and($limiter->acquire('555'))->toBeGreaterThan(0); // refused: must not take a global slot
 
-        expect(RateLimiter::attempts('telegram:global'))->toBe(1);
+        // Exactly 24 global slots are left.
+        for ($i = 1; $i < TelegramRateLimiter::GLOBAL_PER_SECOND; $i++) {
+            expect($limiter->acquire('chat-'.$i))->toBe(0);
+        }
+
+        expect($limiter->acquire('chat-new'))->toBeGreaterThan(0);
+    });
+
+    it('does not spend a work chat or chat slot when the global bucket is full', function (): void {
+        $limiter = app(TelegramRateLimiter::class);
+
+        for ($i = 0; $i < TelegramRateLimiter::GLOBAL_PER_SECOND; $i++) {
+            $limiter->acquire('chat-'.$i);
+        }
+
+        expect($limiter->acquire('-1001', true))->toBeGreaterThan(0)
+            ->and(Cache::get('telegram:sent:chat:'.md5('-1001')))->toBeNull()
+            ->and(Cache::get('telegram:sent:work-chat'))->toBeNull();
+    });
+
+    it('refuses without taking a slot when the lock is held (TG-10)', function (): void {
+        $lock = Cache::lock(TelegramRateLimiter::LOCK_KEY, TelegramRateLimiter::LOCK_SECONDS);
+        expect($lock->get())->toBeTrue();
+        // No waiting: the clock is frozen, so a waiting lock would never time out.
+        $limiter = new TelegramRateLimiter(waitSeconds: 0);
+
+        expect($limiter->acquire('555'))->toBe(1)
+            ->and(Cache::get('telegram:sent:global'))->toBeNull()
+            ->and(Cache::get('telegram:sent:chat:'.md5('555')))->toBeNull();
+
+        $lock->release();
+
+        expect($limiter->acquire('555'))->toBe(0);
+    });
+
+    describe('on the file cache of the hosting', function (): void {
+        beforeEach(function (): void {
+            $this->cachePath = storage_path('framework/testing/telegram-limiter-'.bin2hex(random_bytes(6)));
+            config([
+                'cache.default' => 'file',
+                'cache.stores.file.path' => $this->cachePath,
+                'cache.stores.file.lock_path' => $this->cachePath,
+            ]);
+            Cache::forgetDriver('file');
+        });
+
+        afterEach(function (): void {
+            Cache::forgetDriver('file');
+            File::deleteDirectory($this->cachePath);
+        });
+
+        it('slides the global window over whole seconds (TG-10)', function (): void {
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:00.990'));
+            $limiter = app(TelegramRateLimiter::class);
+
+            for ($i = 0; $i < TelegramRateLimiter::GLOBAL_PER_SECOND; $i++) {
+                expect($limiter->acquire('chat-'.$i))->toBe(0);
+            }
+            expect(File::isDirectory($this->cachePath))->toBeTrue();
+
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:01.000'));
+            expect($limiter->acquire('chat-26'))->toBe(1);
+
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:01.995'));
+            expect($limiter->acquire('chat-26'))->toBe(0);
+        });
+
+        it('slides the chat window over whole seconds (TG-10)', function (): void {
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:00.990'));
+            $limiter = app(TelegramRateLimiter::class);
+            expect($limiter->acquire('555'))->toBe(0);
+
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:01.000'));
+            expect($limiter->acquire('555'))->toBe(1);
+
+            $this->travelTo(Carbon::parse('2026-12-22 12:00:01.995'));
+            expect($limiter->acquire('555'))->toBe(0);
+        });
     });
 
     it('releases a private message job back to the queue when the chat limit is hit', function (): void {

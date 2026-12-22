@@ -9,6 +9,7 @@ use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
 use App\Models\CustomerVerificationCode;
 use App\Services\Customers\VerificationCodeService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -348,4 +349,15 @@ it('fails closed when the lock of a counter cannot be taken (SEC-03)', function 
     } finally {
         $lock->release();
     }
+});
+
+it('never asks to wait 0 seconds at the end of the resend pause', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-22 12:00:00.500'));
+    $this->codes->request(VerificationPurpose::Register, $this->email, '192.0.2.10');
+
+    // The array store keeps milliseconds: the pause is still on while availableIn() already reports 0.
+    $this->travelTo(Carbon::parse('2026-12-22 12:01:00.200'));
+
+    expect(fn () => $this->codes->assertPauseOver(VerificationPurpose::Register, $this->email, '192.0.2.10'))
+        ->toThrow(CustomerAuthException::class, __('account.errors.resend_wait', ['time' => CustomerThrottledException::humanTime(1)]));
 });
