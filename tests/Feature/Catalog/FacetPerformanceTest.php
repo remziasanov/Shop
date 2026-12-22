@@ -32,8 +32,8 @@ use Illuminate\Support\Facades\DB;
 beforeEach(function (): void {
     $this->withoutVite();
     attrMigrated();
-    // The facet cache goes cold on every catalog change, the «Открыть в Telegram» base only after a cache clear
-    // (deploy); a cold base costs one settings query once (FR-01), so it is warm here as it is between deploys.
+    // The facet cache goes cold on every catalog change, the «Открыть в Telegram» base only after a cache clear;
+    // the deploy warms it (`optimize` runs `shop:warm-cache`), so it is warm here as it is between deploys.
     app(MiniAppConfig::class)->rememberSiteLinkBase();
 
     $this->total = max(100, (int) (getenv('FACET_PERF_PRODUCTS') ?: 2000));

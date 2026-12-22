@@ -12,21 +12,32 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\StorefrontFilterSets;
 use App\Settings\CatalogSettings;
 use Illuminate\Support\Facades\DB;
+use WeakMap;
 
 /**
  * The single-value filter pages of FL-14 «б» for the sitemap (20.6): per category, per list characteristic of its filter
  * set that is indexed by single value, per value that at least `seo_single_value_min_products` visible products of the
  * category and its subcategories carry. Counted for the given access (the sitemap is built for «Гость»). Nothing
- * before the migration from JSON has finished. One grouped query per category and characteristic; no window
- * functions or CTEs.
+ * before the migration from JSON has finished. One grouped query per characteristic for the whole catalog, added up
+ * per category subtree in PHP; no window functions or CTEs.
  */
 final class IndexableFilterPages
 {
+    /**
+     * Per access set and characteristic: `values` (value id => slug, in display order) and `counts` (category id =>
+     * value id => visible products of that category alone).
+     *
+     * @var WeakMap<AccessSet, array<int, array{values: array<int, string>, counts: array<int, array<int, int>>}>>
+     */
+    private WeakMap $stats;
+
     public function __construct(
         private readonly StorefrontFilterSets $sets,
         private readonly CategoryTree $tree,
         private readonly CatalogSettings $settings,
-    ) {}
+    ) {
+        $this->stats = new WeakMap;
+    }
 
     /**
      * Paths (with the query string) of the indexable filter pages of the category.
@@ -55,25 +66,69 @@ final class IndexableFilterPages
         $paths = [];
 
         foreach ($indexable as $attribute) {
-            $query = Product::query()->active()->whereIn('products.category_id', $categoryIds);
-            $access->applyToProducts($query);
+            $stats = $this->statsFor($attribute->id, $access);
+            $totals = [];
 
-            $values = $query
-                ->join('product_attribute_values as pav', 'pav.product_id', '=', 'products.id')
-                ->join('attribute_values as av', 'av.id', '=', 'pav.attribute_value_id')
-                ->where('pav.attribute_id', $attribute->id)
-                ->groupBy('av.id', 'av.slug', 'av.sort_order')
-                ->havingRaw('count(distinct pav.product_id) >= ?', [$min])
-                ->orderBy('av.sort_order')
-                ->orderBy('av.id')
-                ->toBase()
-                ->get(['av.slug', DB::raw('count(distinct pav.product_id) as product_count')]);
+            // A product has exactly one category and one row per value, so the counts of the subtree simply add up.
+            foreach ($categoryIds as $id) {
+                foreach ($stats['counts'][$id] ?? [] as $valueId => $count) {
+                    $totals[$valueId] = ($totals[$valueId] ?? 0) + $count;
+                }
+            }
 
-            foreach ($values as $value) {
-                $paths[] = $base.'?'.http_build_query(['a' => [$attribute->slug => [(string) $value->slug]]]);
+            foreach ($stats['values'] as $valueId => $slug) {
+                if (($totals[$valueId] ?? 0) >= $min) {
+                    $paths[] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
+                }
             }
         }
 
         return $paths;
+    }
+
+    /**
+     * One grouped query per characteristic for the whole catalog (instead of one per category and characteristic, which
+     * on a freshly loaded table with stale InnoDB statistics ran a bad join order 400+ times, D-214): visible products
+     * per category and value, read once and added up per category subtree in PHP.
+     *
+     * @return array{values: array<int, string>, counts: array<int, array<int, int>>}
+     */
+    private function statsFor(int $attributeId, AccessSet $access): array
+    {
+        $cached = $this->stats[$access] ?? [];
+
+        if (isset($cached[$attributeId])) {
+            return $cached[$attributeId];
+        }
+
+        $query = Product::query()->active();
+        $access->applyToProducts($query);
+
+        $rows = $query
+            ->join('product_attribute_values as pav', 'pav.product_id', '=', 'products.id')
+            ->where('pav.attribute_id', $attributeId)
+            ->whereNotNull('pav.attribute_value_id')
+            ->groupBy('products.category_id', 'pav.attribute_value_id')
+            ->toBase()
+            ->select(['products.category_id', 'pav.attribute_value_id', DB::raw('count(*) as product_count')])
+            ->cursor();
+
+        $counts = [];
+
+        // Streamed: only the aggregated counts stay in memory, not a row object per category and value.
+        foreach ($rows as $row) {
+            $counts[(int) $row->category_id][(int) $row->attribute_value_id] = (int) $row->product_count;
+        }
+
+        $values = [];
+
+        foreach (DB::table('attribute_values')->where('attribute_id', $attributeId)->orderBy('sort_order')->orderBy('id')->get(['id', 'slug']) as $value) {
+            $values[(int) $value->id] = (string) $value->slug;
+        }
+
+        $cached[$attributeId] = ['values' => $values, 'counts' => $counts];
+        $this->stats[$access] = $cached;
+
+        return $cached[$attributeId];
     }
 }

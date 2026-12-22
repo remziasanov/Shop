@@ -170,14 +170,20 @@ it('exports the own age of products and categories in the «Возраст» col
 
 it('survives an export → import round trip unchanged (AG-13)', function () {
     $tobacco = Category::factory()->create(['name' => 'Табак', 'age_restriction' => AgeRestriction::Age18]);
-    Product::factory()->inCategory($tobacco)->create(['sku' => 'INH-1']);
+    $inherited = Product::factory()->inCategory($tobacco)->create(['sku' => 'INH-1']);
     Product::factory()->inCategory($tobacco)->create(['sku' => 'OWN-1', 'age_restriction' => AgeRestriction::Age16]);
+    attrGive($inherited, ['Крепость' => 'Лёгкая']);
+    $specs = $inherited->fresh()->specs();
 
     $path = ImportFiles::tempPath('xlsx');
     app(CatalogExporter::class)->export([], $path);
     $import = ImportHarness::run(ImportHarness::analyzed($path));
 
     expect($import->error_count)->toBe(0)
+        ->and(attrExportHeaders($path))->toContain(attrHeader('Крепость'))
+        ->and(attrExportCell($path, 'INH-1', attrHeader('Крепость')))->toBe('Лёгкая')
+        ->and($specs)->not->toBeEmpty()
+        ->and($inherited->fresh()->specs())->toBe($specs)
         ->and($import->unchanged_count)->toBe(2)
         ->and(Product::query()->where('sku', 'INH-1')->firstOrFail()->age_restriction)->toBeNull()
         ->and(Product::query()->where('sku', 'OWN-1')->firstOrFail()->age_restriction)->toBe(AgeRestriction::Age16)

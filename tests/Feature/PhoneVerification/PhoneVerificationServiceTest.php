@@ -391,6 +391,9 @@ describe('limits (PV-06, NF-53)', function (): void {
 });
 
 describe('shop daily limit (PV-06)', function (): void {
+    // The budget counts rows since `now()->startOfDay()`: midday keeps a run just before midnight from crossing the day.
+    beforeEach(fn () => Carbon::setTestNow(now()->setTime(12, 0)));
+
     it('counts today\'s rows accepted by the provider in the database and blocks beyond the limit', function (): void {
         enablePhoneVerification(['daily_limit' => 2]);
         PhoneVerification::factory()->count(2)->create();

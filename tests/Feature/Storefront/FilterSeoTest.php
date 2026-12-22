@@ -9,6 +9,7 @@ use App\Services\Catalog\AttributeSyncService;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Seo\SitemapGenerator;
 use App\Settings\CatalogSettings;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 
@@ -218,6 +219,30 @@ describe('sitemap', function (): void {
         configureGuest([], CategoryAccessMode::AllExcept, [$this->category]);
         app(SitemapGenerator::class)->generate();
         expect(file_get_contents($this->dir.'/sitemap.xml'))->not->toContain('odezhda');
+    });
+
+    it('adds up the subtree and counts values with one grouped query per characteristic, not per category (D-214)', function (): void {
+        foreach (['futbolki', 'bryuki', 'shorty'] as $slug) {
+            $child = Category::factory()->childOf($this->category)->create(['slug' => $slug]);
+            facetProduct($child, [[$this->material, $this->linen]]);
+            facetProduct($child, [[$this->material, $this->linen]]);
+        }
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(SitemapGenerator::class)->generate();
+        $queries = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_contains($q['query'], 'product_attribute_values'))->count();
+        DB::disableQueryLog();
+        $xml = file_get_contents($this->dir.'/sitemap.xml');
+
+        // Linen: 1 own + 3 x 2 in the children = 7 in the parent subtree (listed), 2 in each child (below the minimum of 3).
+        expect($xml)->toContain('odezhda?'.htmlspecialchars(http_build_query(['a' => ['material' => ['linen']]])))
+            ->and($xml)->toContain('odezhda?'.htmlspecialchars(http_build_query(['a' => ['material' => ['cotton']]])))
+            ->and($xml)->not->toContain('futbolki?')
+            ->and($xml)->not->toContain('bryuki?')
+            // Values keep their sort order: cotton (1) before linen (2).
+            ->and(strpos($xml, 'material%5D%5B0%5D=cotton'))->toBeLessThan(strpos($xml, 'material%5D%5B0%5D=linen'))
+            ->and($queries)->toBe(1);
     });
 
     it('adds nothing before the migration from JSON has finished', function (): void {

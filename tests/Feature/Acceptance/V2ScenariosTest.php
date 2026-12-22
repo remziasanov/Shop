@@ -521,12 +521,18 @@ it('15. variants: swatches and buttons, shaded combination, «от X ₽», cart
 
     $snapshot = fn (): array => ProductVariant::query()->orderBy('id')->get(['id', 'sku', 'base_price', 'stock_qty', 'is_active'])->toArray();
     $before = $snapshot();
+    attrGive($shirt, ['Материал' => 'Хлопок']);
+    $specs = $shirt->fresh()->specs();
     $path = ImportFiles::tempPath('xlsx');
     app(CatalogExporter::class)->export([], $path);
     $round = ImportHarness::run(ImportHarness::analyzed($path));
 
     expect($round->status)->toBe(ImportStatus::Completed)->and($round->error_count)->toBe(0)
         ->and($round->created_count)->toBe(0)->and($round->updated_count)->toBe(0)
+        ->and(attrExportHeaders($path))->toContain(attrHeader('Материал'))
+        ->and(attrExportCell($path, 'SHIRT', attrHeader('Материал')))->toBe('Хлопок')
+        ->and($specs)->not->toBeEmpty()
+        ->and($shirt->fresh()->specs())->toBe($specs)
         ->and($snapshot())->toEqual($before);
 });
 

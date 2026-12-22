@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AttributeType;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CategoryFilter;
@@ -140,4 +141,38 @@ it('generates image files for products and does not duplicate them', function ()
     $count = $images->count();
     $this->artisan('shop:demo', ['--limit' => 3])->assertSuccessful();
     expect(ProductImage::query()->count())->toBe($count);
+});
+
+it('writes demo characteristics through the JSON migration on a shop that is not migrated yet, with the same filter flags', function (): void {
+    attrNotMigrated();
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $mug = Product::query()->where('name', 'Кружка керамическая Утро')->firstOrFail();
+    $filterable = fn (): array => Attribute::query()->whereIn('name', ['Цвет', 'Материал', 'Размер', 'Гарантия'])->orderBy('name')->pluck('is_filterable', 'name')->all();
+    $viaMigrator = $filterable();
+
+    expect(app(AttributeMigrationState::class)->isMigrated())->toBeTrue()
+        ->and(ProductAttributeValue::query()->where('product_id', $mug->id)->count())->toBeGreaterThanOrEqual(4)
+        ->and($viaMigrator)->toBe(['Гарантия' => true, 'Материал' => true, 'Размер' => true, 'Цвет' => true]);
+});
+
+it('gives the characteristics the same flags on a migrated shop', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    expect(Attribute::query()->whereIn('name', ['Цвет', 'Материал', 'Размер', 'Гарантия'])->orderBy('name')->pluck('is_filterable', 'name')->all())
+        ->toBe(['Гарантия' => true, 'Материал' => true, 'Размер' => true, 'Цвет' => true]);
+});
+
+it('leaves an existing characteristic of another type alone instead of failing', function (): void {
+    $size = attrService()->createAttribute(['name' => 'Размер', 'type' => AttributeType::Number, 'unit' => 'см']);
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $mug = Product::query()->where('name', 'Кружка керамическая Утро')->firstOrFail();
+
+    expect(Attribute::query()->where('name', 'Размер')->count())->toBe(1)
+        ->and(ProductAttributeValue::query()->where('attribute_id', $size->id)->count())->toBe(0)
+        ->and(ProductAttributeValue::query()->where('product_id', $mug->id)->count())->toBeGreaterThanOrEqual(3);
 });

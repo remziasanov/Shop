@@ -16,6 +16,7 @@ class HeartbeatCommand extends Command
     public function handle(Heartbeat $heartbeat): int
     {
         $heartbeat->touch();
+        $heartbeat->recordCliFacts();
 
         return self::SUCCESS;
     }

@@ -424,6 +424,10 @@ it('Цикл Excel: export, edit prices in the file, import «Только це�
     $a = Product::factory()->inCategory($category)->create(['sku' => 'XL-1', 'name' => 'Первый', 'base_price' => '1000.00', 'stock_qty' => 5]);
     $b = Product::factory()->inCategory($category)->create(['sku' => 'XL-2', 'name' => 'Второй', 'base_price' => '2500.50', 'stock_qty' => 7]);
     $untouched = Product::factory()->inCategory($category)->create(['sku' => 'XL-3', 'name' => 'Третий', 'base_price' => '90.00', 'stock_qty' => 1]);
+    attrGive($a, ['Материал' => 'Металл']);
+    // This mode imports prices and stock only: the characteristic checks below prove that it leaves them alone,
+    // not that they are carried through (the full round trips are VR-18, GP-15, AG-13 and V2 scenario 15).
+    $specs = $a->fresh()->specs();
 
     $exported = ImportFiles::tempPath('xlsx');
     app(CatalogExporter::class)->export([], $exported);
@@ -458,7 +462,9 @@ it('Цикл Excel: export, edit prices in the file, import «Только це�
         ->and($a->fresh()->final_price)->toBe('1100.00')
         ->and($b->fresh()->base_price)->toBe('2750.55')
         ->and($b->fresh()->stock_qty)->toBe(9)
-        ->and($untouched->fresh()->base_price)->toBe('90.00');
+        ->and($untouched->fresh()->base_price)->toBe('90.00')
+        ->and(attrExportHeaders($exported))->toContain(attrHeader('Материал'))
+        ->and($a->fresh()->specs())->toBe($specs);
 
     $history = PriceHistory::query()->where('field', 'base_price')->orderBy('product_id')->get();
 

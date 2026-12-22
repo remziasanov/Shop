@@ -349,7 +349,17 @@ final class DemoCatalogSeeder
         $items = [];
 
         foreach ($characteristics as $name => $value) {
-            $attribute = Attribute::query()->where('name', $name)->first() ?? $service->createAttribute(['name' => $name, 'type' => AttributeType::List]);
+            $existing = Attribute::query()->where('name', $name)->get();
+
+            // The shop owner may already have a characteristic of that name with another type (a number «Размер»):
+            // it is theirs, the demo data leaves it alone instead of failing on a value of the wrong type.
+            if ($existing->isNotEmpty() && ! $existing->contains(fn (Attribute $candidate): bool => $candidate->type === AttributeType::List)) {
+                continue;
+            }
+
+            // Filterable like the same characteristics coming out of the JSON migration (few short values per list).
+            $attribute = $existing->first(fn (Attribute $candidate): bool => $candidate->type === AttributeType::List)
+                ?? $service->createAttribute(['name' => $name, 'type' => AttributeType::List, 'is_filterable' => true]);
             $items[] = ['attribute_id' => $attribute->id, 'values' => $value];
         }
 

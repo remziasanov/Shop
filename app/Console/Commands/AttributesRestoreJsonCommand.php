@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Catalog\AttributeJsonBackup;
+use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Catalog\CatalogVersion;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,7 @@ class AttributesRestoreJsonCommand extends Command
         }
 
         CatalogVersion::bump();
+        app(AttributeMigrationState::class)->forgetPending();
 
         $this->info(__('attributes.migration.restore.done', ['count' => $restored]));
         $this->line(__('attributes.migration.restore.hint'));

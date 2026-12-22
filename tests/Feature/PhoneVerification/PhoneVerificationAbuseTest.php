@@ -94,6 +94,9 @@ describe('SEC-01 per-IP daily cap', function (): void {
 
 describe('SEC-01 guest share of the daily budget', function (): void {
     beforeEach(function (): void {
+        // The daily budget counts rows since `now()->startOfDay()`: freeze at midday so a run just before midnight
+        // does not move the rows created here to «yesterday».
+        Carbon::setTestNow(now()->setTime(12, 0));
         // 10 a day: guests may use 8, the last 2 stay for customers and known buyers.
         enablePhoneVerification(['daily_limit' => 10]);
         PhoneVerification::factory()->count(8)->create();
@@ -274,6 +277,8 @@ describe('PV-03 per-number cap of real guesses (D-200)', function (): void {
 
 describe('D-198 guest share alert', function (): void {
     it('sends the lighter guest-share alert, not the daily-limit one, when only the guest share is used up', function (): void {
+        // Same day-boundary reason as above: the test moves the clock by 5 minutes.
+        Carbon::setTestNow(now()->setTime(12, 0));
         enablePhoneVerification(['daily_limit' => 10]);
         PhoneVerification::factory()->count(8)->create();
         Cache::forget('phone-verification:alert:daily_limit');
