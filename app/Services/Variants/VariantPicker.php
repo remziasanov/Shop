@@ -65,6 +65,7 @@ final class VariantPicker
         // Axes in card order; values in dictionary order; each value of a variant in axis order.
         $axes = [];
         $byVariant = [];
+        $names = [];
 
         foreach ($rows as $row) {
             $typeId = (int) $row->option_type_id;
@@ -78,6 +79,7 @@ final class VariantPicker
                 'image' => $row->image_path !== null && $row->image_path !== '' ? Storage::disk('public')->url((string) $row->image_path) : null,
             ];
             $byVariant[(int) $row->variant_id][$typeId] = $valueId;
+            $names[(int) $row->variant_id][] = (string) $row->value_text;
         }
 
         $axisIds = array_keys($axes);
@@ -120,6 +122,10 @@ final class VariantPicker
                 'available' => ! $state['can']['out'],
                 'backorder' => $state['backorder'],
                 'sku' => $variant->sku,
+                // FD-24: the structured data names each variant by its option values.
+                'id' => $variant->id,
+                'name' => implode(', ', $names[$variant->id] ?? []),
+                'barcode' => $variant->barcode,
             ];
         }
 

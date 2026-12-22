@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings;
 
 use App\Enums\FeedAdultMode;
+use App\Enums\FeedBuildTrigger;
 use App\Enums\FeedCategoryMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Pages\Settings\Sections\Marketing\FeedTab;
@@ -12,6 +13,8 @@ use App\Filament\Pages\Settings\Sections\Marketing\IndexNowTab;
 use App\Filament\Pages\Settings\Sections\Marketing\MetrikaTab;
 use App\Filament\Pages\Settings\Sections\Marketing\SearchTab;
 use App\Filament\Pages\Settings\Sections\Marketing\SourceTab;
+use App\Services\Feeds\YmlFeedBuilder;
+use App\Services\Seo\IndexNowKey;
 use App\Settings\MarketingSettings;
 use BackedEnum;
 use Filament\Pages\SettingsPage;
@@ -98,5 +101,26 @@ class ManageMarketingSettings extends SettingsPage
         }
 
         return $data;
+    }
+
+    /**
+     * FD-02, FD-10, FD-15: the first enabling of IndexNow creates the key; saving the feed settings queues a rebuild,
+     * switching the feed off removes the published file.
+     */
+    protected function afterSave(): void
+    {
+        $settings = app(MarketingSettings::class);
+
+        if ($settings->indexnow_enabled) {
+            $this->data['indexnow_key'] = app(IndexNowKey::class)->ensure();
+        }
+
+        $feed = app(YmlFeedBuilder::class);
+
+        if ($settings->feed_enabled) {
+            $feed->request(FeedBuildTrigger::Settings);
+        } else {
+            $feed->disable();
+        }
     }
 }

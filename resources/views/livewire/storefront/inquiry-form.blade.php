@@ -10,7 +10,7 @@
                 class="rounded-btn border border-primary px-6 py-3 font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('storefront.actions.inquiry') }}</button>
 
         <x-storefront.modal id="inquiry-{{ $productId }}" :title="__('storefront_sales.inquiry.title')">
-            <form wire:submit="submit" class="space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
+            <form wire:submit="submit" class="ym-hide-content ym-disable-keys space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
                 <p class="text-sm text-ink-mid">{{ __('storefront_sales.inquiry.text') }}</p>
                 @if ($variantMode)
                     <p class="text-sm font-medium" data-variant-label x-text="current ? current.label : ''"></p>

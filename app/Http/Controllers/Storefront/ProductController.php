@@ -9,6 +9,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
+use App\Services\Analytics\EcommercePayload;
+use App\Services\Analytics\MetrikaConfig;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\RelatedProducts;
@@ -47,6 +49,20 @@ class ProductController extends Controller
         $view = $presenter->present($product, true, $picker?->selected, null, $book);
         $gallery = $presenter->gallery($product);
 
+        // AN-05: the product object of the `detail` event, from data that is already calculated.
+        $ecDetail = null;
+
+        if (app(MetrikaConfig::class)->tracksEcommerce()) {
+            $events = app(EcommercePayload::class);
+            $ecDetail = EcommercePayload::encode($events->detail($events->product(
+                $product,
+                $picker?->selectedId,
+                $picker !== null ? EcommercePayload::pickerLabel($picker) : null,
+                $view->unitKopecks,
+                1,
+            )));
+        }
+
         // AG-04: the overlay of the «restricted» mode asks for the effective level of this product.
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
@@ -54,6 +70,7 @@ class ProductController extends Controller
 
         return view('storefront.product.show', [
             'product' => $product,
+            'ecDetail' => $ecDetail,
             'view' => $view,
             'gallery' => $gallery,
             'picker' => $picker,

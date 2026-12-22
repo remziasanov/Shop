@@ -48,6 +48,9 @@ enum AuditAction: string
     case SearchMissesCleared = 'search_misses.cleared';
     case ProductRelationsChanged = 'product.relations_changed';
     case StockSubscriptionsDeleted = 'stock_subscriptions.deleted';
+    case MarketingFeedRebuild = 'marketing.feed_rebuild';
+    case MarketingIndexNowCheck = 'marketing.indexnow_check';
+    case MarketingIndexNowKey = 'marketing.indexnow_key';
 
     public function label(): string
     {

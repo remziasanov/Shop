@@ -7,10 +7,12 @@ namespace App\Services\Seo;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\Catalog\ProductView;
+use App\Services\Feeds\Gtin;
 use App\Services\Variants\VariantPickerData;
 use App\Settings\GeneralSettings;
 use App\Settings\SeoSettings;
 use App\Support\Money;
+use Closure;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -22,6 +24,8 @@ use Illuminate\Support\Str;
 final class SeoBuilder
 {
     private const DESCRIPTION_LIMIT = 300;
+
+    private const MAX_VARIANT_OFFERS = 50;
 
     public function __construct(
         private readonly SeoSettings $seo,
@@ -267,6 +271,7 @@ final class SeoBuilder
             $view->productActions->backorder => 'PreOrder',
             default => 'InStock',
         };
+        $offer += $this->offerTerms();
 
         return array_filter([
             '@context' => 'https://schema.org',
@@ -310,6 +315,11 @@ final class SeoBuilder
             }
 
             $offer['availability'] = $schema($own);
+
+            if (($gtin = Gtin::valid($own['barcode'])) !== null) {
+                $offer['gtin'] = $gtin;
+            }
+
             $sku = $own['sku'];
         } else {
             // Kopecks, never floats (D-006).
@@ -325,7 +335,10 @@ final class SeoBuilder
             $offer['offerCount'] = count($variants->offers);
             $offer['availability'] = $available === [] ? 'https://schema.org/OutOfStock' : $schema($available[0]);
             $sku = ($available[0] ?? $variants->offers[0])['sku'];
+            $offer['offers'] = $this->variantOffers($variants, $url, $hidePrice, $schema);
         }
+
+        $offer += $this->offerTerms();
 
         return array_filter([
             '@context' => 'https://schema.org',
@@ -338,6 +351,50 @@ final class SeoBuilder
             'url' => $url,
             'offers' => $offer,
         ], fn ($value) => $value !== null);
+    }
+
+    /**
+     * FD-24: new goods, sold by the shop.
+     *
+     * @return array<string, mixed>
+     */
+    private function offerTerms(): array
+    {
+        return [
+            'itemCondition' => 'https://schema.org/NewCondition',
+            'seller' => ['@type' => 'Organization', 'name' => $this->shop()],
+        ];
+    }
+
+    /**
+     * FD-24: one Offer per active variant, at most {@see MAX_VARIANT_OFFERS}; no query, everything is in the picker data.
+     *
+     * @param  Closure(array<string, mixed>): string  $schema
+     * @return list<array<string, mixed>>
+     */
+    private function variantOffers(VariantPickerData $variants, string $url, bool $hidePrice, Closure $schema): array
+    {
+        $offers = [];
+
+        foreach (array_slice($variants->offers, 0, self::MAX_VARIANT_OFFERS) as $variant) {
+            $offer = ['@type' => 'Offer', 'name' => $variant['name'], 'sku' => $variant['sku']];
+
+            if (($gtin = Gtin::valid($variant['barcode'])) !== null) {
+                $offer['gtin'] = $gtin;
+            }
+
+            // CG-06: a group that sees no prices gets none.
+            if (! $hidePrice) {
+                $offer['price'] = Money::toRubles(Money::fromRubles($variant['price']));
+                $offer['priceCurrency'] = 'RUB';
+            }
+
+            $offer['availability'] = $schema($variant);
+            $offer['url'] = $url.'?variant='.$variant['id'];
+            $offers[] = $offer;
+        }
+
+        return $offers;
     }
 
     /**

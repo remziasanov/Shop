@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\Home\HomePageRenderer;
+use App\Settings\MarketingSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -28,7 +29,12 @@ class HomePageServiceProvider extends ServiceProvider
             DB::afterCommit(static fn () => HomePageRenderer::forget());
         };
 
-        Event::listen(SettingsSaved::class, $forget);
+        // «Продвижение» changes nothing on the home page or in the catalog, and IndexNow writes its state there (FD-20).
+        Event::listen(SettingsSaved::class, static function (SettingsSaved $event) use ($forget): void {
+            if (! $event->settings instanceof MarketingSettings) {
+                $forget();
+            }
+        });
         Event::listen(ImportFinished::class, $forget);
 
         foreach ([Product::class, Category::class, ProductImage::class] as $model) {

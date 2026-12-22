@@ -10,6 +10,9 @@ use App\Exceptions\FormGuardException;
 use App\Models\TelegramAccount;
 use App\Rules\CanonicalEmail;
 use App\Services\Access\ViewerContext;
+use App\Services\Analytics\PurchaseFlag;
+use App\Services\Analytics\TrafficSource;
+use App\Services\Analytics\TrafficSourceResolver;
 use App\Services\Content\MenuService;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Orders\OrderChannelResolver;
@@ -226,6 +229,24 @@ trait SalesFormSupport
         $value = request()->cookie('shop_pl');
 
         return is_string($value) && preg_match('/^[1-9][0-9]{0,17}$/', $value) === 1 ? (int) $value : null;
+    }
+
+    /**
+     * AN-16: the first traffic source of this browser (the cookie, else the session).
+     */
+    protected function trafficSource(): ?TrafficSource
+    {
+        return app(TrafficSourceResolver::class)->current(request());
+    }
+
+    /**
+     * AN-07, AN-08: marks the new requests, so that «Спасибо» sends them to Metrika once.
+     *
+     * @param  list<string>  $uuids
+     */
+    protected function markPurchase(array $uuids): void
+    {
+        app(PurchaseFlag::class)->put($uuids);
     }
 
     protected function clientIp(): string

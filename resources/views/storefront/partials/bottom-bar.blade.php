@@ -26,7 +26,7 @@
             </li>
         @endif
         @if ($cartEnabled)
-            <livewire:storefront.mini-cart variant="bar" :active="request()->routeIs('cart')" />
+            @include('storefront.partials.header-cart', ['variant' => 'bar', 'active' => request()->routeIs('cart')])
         @endif
         {{-- TM-04, TM-06: in the Mini App the cabinet item always exists (a guest finds sign-in and «О магазине» there). --}}
         @if ($accountLinks || $inTelegram)

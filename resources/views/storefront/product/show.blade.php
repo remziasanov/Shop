@@ -277,5 +277,10 @@
 
     @include('storefront.product.related', ['productId' => $product->id])
 
+    {{-- AN-05: read once by resources/js/analytics.js; switching a variant sends no other event. --}}
+    @if ($ecDetail !== null)
+        <script type="application/json" data-ec="detail">{!! $ecDetail !!}</script>
+    @endif
+
     {{-- MB-04: room for the sticky bar. --}}
 @endsection

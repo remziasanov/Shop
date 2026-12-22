@@ -9,24 +9,56 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Account\RegisterController;
 use App\Models\Order;
 use App\Services\Access\ViewerContext;
+use App\Services\Analytics\EcommercePayload;
+use App\Services\Analytics\MetrikaConfig;
+use App\Services\Analytics\PurchaseFlag;
+use App\Services\Seo\SeoBuilder;
+use App\Services\Seo\SeoMeta;
 use App\Services\Telegram\TelegramLinkService;
 use App\Settings\CustomerSettings;
 use App\Settings\SalesSettings;
 use App\Support\TelegramMode;
-use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 
 class OrderThanksController extends Controller
 {
+    /** The request the last opened «Спасибо» page showed, for `/order/thanks` (AN-10). */
+    public const SHOWN_KEY = 'analytics.thanks_order';
+
     /**
-     * SF-47, SF-52: the order is addressed by its unguessable UUID only; the page is not indexed.
+     * SF-47, SF-52: the order is addressed by its unguessable UUID only; the page is not indexed. AN-10: the page replaces
+     * its address with `/order/thanks` before any counter.
      */
-    public function __invoke(string $uuid, SalesSettings $settings, CustomerSettings $customers, ViewerContext $viewer): View
+    public function __invoke(Request $request, string $uuid): Response
     {
         abort_unless(Str::isUuid($uuid), 404);
 
         $order = Order::query()->where('uuid', $uuid)->with('items')->firstOrFail();
+        $request->session()->put(self::SHOWN_KEY, $order->uuid);
 
+        return $this->page($order, sendEvents: true);
+    }
+
+    /**
+     * AN-10: the reload of a «Спасибо» page: the request remembered in the session, or a page without any request data.
+     * No Metrika events here (AN-07).
+     */
+    public function remembered(Request $request): Response
+    {
+        $uuid = $request->session()->get(self::SHOWN_KEY);
+        $order = is_string($uuid) ? Order::query()->where('uuid', $uuid)->with('items')->first() : null;
+
+        return $order === null
+            ? $this->noStore(response()->view('storefront.order-thanks-generic', ['seo' => $this->seo()]))
+            : $this->page($order, sendEvents: false);
+    }
+
+    private function page(Order $order, bool $sendEvents): Response
+    {
+        $settings = app(SalesSettings::class);
+        $viewer = app(ViewerContext::class);
         $text = match ($order->type->value) {
             'reservation' => $settings->thanks_reservation_text,
             'inquiry' => $settings->thanks_inquiry_text,
@@ -34,7 +66,7 @@ class OrderThanksController extends Controller
         };
 
         // CA-27: a guest who left an e-mail can create an account with it (registration must be on).
-        $offerAccount = $customers->registration_enabled
+        $offerAccount = app(CustomerSettings::class)->registration_enabled
             && $viewer->customer() === null
             && $order->customer_id === null
             && filled($order->customer_email);
@@ -55,12 +87,65 @@ class OrderThanksController extends Controller
             ? null
             : app(TelegramLinkService::class)->orderLink($orders, request()->session());
 
-        return view('storefront.order-thanks', [
+        return $this->noStore(response()->view('storefront.order-thanks', [
+            'seo' => $this->seo(),
+            'analytics' => $sendEvents ? $this->analytics($orders) : [],
             'telegramLink' => $telegramLink,
             'order' => $order,
             'orders' => $orders,
             'offerAccount' => $offerAccount,
             'thanksText' => $text !== null && trim($text) !== '' ? $text : __('storefront_sales.thanks.default_'.$order->type->value),
-        ]);
+        ]));
+    }
+
+    /**
+     * AN-07, AN-08: the data blocks of the requests that were just placed (the mark is taken here, once): a purchase and a
+     * goal for an order or a reservation, only a goal for an inquiry.
+     *
+     * @param  list<Order>  $orders
+     * @return list<array{kind: string, goal: string, json: string}>
+     */
+    private function analytics(array $orders): array
+    {
+        $flagged = app(PurchaseFlag::class)->pull(array_map(fn (Order $request): string => $request->uuid, $orders));
+        $metrika = app(MetrikaConfig::class);
+
+        if ($flagged === [] || $metrika->counterId() === null) {
+            return [];
+        }
+
+        $blocks = [];
+
+        foreach ($orders as $request) {
+            if (! in_array($request->uuid, $flagged, true)) {
+                continue;
+            }
+
+            $purchase = $request->type !== OrderType::Inquiry;
+            $blocks[] = [
+                'kind' => $purchase ? 'purchase' : 'goal',
+                'goal' => 'shop_'.$request->type->value,
+                'json' => $purchase && $metrika->tracksEcommerce() ? EcommercePayload::encode(app(EcommercePayload::class)->purchase($request)) : 'null',
+            ];
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * The head of both «Спасибо» pages: no address with a UUID in the Open Graph tags, no canonical link.
+     */
+    private function seo(): SeoMeta
+    {
+        $base = app(SeoBuilder::class)->fallback(__('storefront_sales.thanks.title'), '');
+
+        return new SeoMeta(title: $base->title, ogImage: $base->ogImage, ogUrl: route('order.thanks.session'));
+    }
+
+    private function noStore(Response $response): Response
+    {
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 }

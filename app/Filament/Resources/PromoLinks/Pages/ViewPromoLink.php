@@ -19,6 +19,7 @@ class ViewPromoLink extends ViewRecord
             EditAction::make(),
             PromoLinkActions::copy(),
             PromoLinkActions::copyTelegram(),
+            PromoLinkActions::qr(),
             PromoLinkActions::check(),
             PromoLinkActions::preview(),
         ];

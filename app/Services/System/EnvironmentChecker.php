@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace App\Services\System;
 
 use App\Enums\CheckStatus;
+use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
+use App\Models\FeedBuild;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\LegalPageStatus;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
+use App\Services\Seo\IndexNowClient;
+use App\Services\Seo\IndexNowQueue;
 use App\Services\Telegram\TelegramDoctor;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\MarketingSettings;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
@@ -77,6 +82,8 @@ class EnvironmentChecker
             'storage_link' => fn () => $this->storageLink(),
             'feed_dir' => fn () => $this->creatable('feed_dir', Storage::disk('local')->path('feeds')),
             'feed_parts_dir' => fn () => $this->creatable('feed_parts_dir', Storage::disk('local')->path('feeds/tmp')),
+            'feed_build' => fn () => $this->feedBuild(),
+            'indexnow_queue' => fn () => $this->indexNowQueue(),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -496,6 +503,43 @@ class EnvironmentChecker
 
         return $this->result('queue_failed', $count > 0 ? CheckStatus::Warning : CheckStatus::Ok, (string) $count,
             $count > 0 ? __('system.hints.failed_jobs') : null);
+    }
+
+    /**
+     * NF-79: the last build of the YML feed.
+     */
+    private function feedBuild(): CheckResult
+    {
+        if (! app(MarketingSettings::class)->feed_enabled) {
+            return $this->result('feed_build', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $build = FeedBuild::query()->latest('id')->first();
+
+        if ($build === null) {
+            return $this->result('feed_build', CheckStatus::Warning, __('system.values.never'), __('system.hints.cron'));
+        }
+
+        $failed = $build->status === FeedBuildStatus::Failed;
+
+        return $this->result('feed_build', $failed || $build->status === FeedBuildStatus::Skipped ? CheckStatus::Warning : CheckStatus::Ok,
+            $build->status->label().', '.$build->started_at->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'),
+            $build->error);
+    }
+
+    /**
+     * NF-79: the IndexNow queue.
+     */
+    private function indexNowQueue(): CheckResult
+    {
+        if (! app(MarketingSettings::class)->indexnow_enabled) {
+            return $this->result('indexnow_queue', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $paused = app(IndexNowClient::class)->pausedUntil() !== null;
+
+        return $this->result('indexnow_queue', $paused ? CheckStatus::Warning : CheckStatus::Ok,
+            (string) app(IndexNowQueue::class)->pending(), $paused ? __('system.hints.indexnow_paused') : null);
     }
 
     private function scheduler(): CheckResult

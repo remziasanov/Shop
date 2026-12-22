@@ -16,7 +16,7 @@
         @endif
 
         <x-storefront.modal id="reservation-{{ $productId }}" :title="__('storefront_sales.reservation.title')">
-            <form wire:submit="submit" class="space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
+            <form wire:submit="submit" class="ym-hide-content ym-disable-keys space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
                 <p class="text-sm text-ink-mid">{{ __('storefront_sales.reservation.text', ['date' => $reservedUntil->format('d.m.Y H:i')]) }}</p>
                 @if ($variantMode)
                     <p class="text-sm font-medium" data-variant-label x-text="current ? current.label : ''"></p>

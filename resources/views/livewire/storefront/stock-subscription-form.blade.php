@@ -8,7 +8,7 @@
 
         <x-storefront.modal id="notify-{{ $productId }}" :title="__('back_in_stock.title')">
             <p x-cloak x-show="$wire.sent" role="status" class="rounded-btn border border-line bg-surface-2 px-3 py-3 font-medium" data-notify-sent>{{ __('back_in_stock.sent') }}</p>
-            <form wire:submit="submit" x-show="! $wire.sent" class="space-y-4" novalidate>
+            <form wire:submit="submit" x-show="! $wire.sent" class="ym-hide-content ym-disable-keys space-y-4" novalidate>
                 @if ($variantMode)
                     <p class="text-sm font-medium" data-variant-label x-text="current ? current.label : ''"></p>
                 @endif

@@ -86,6 +86,9 @@ final class CustomerAnonymizer
                 'user_agent' => null,
                 'consent_ip' => self::NO_IP,
                 'payer_snapshot' => null,
+                // NF-78: the technical fields of the source go; the labels are not personal data and stay.
+                'referrer_host' => null,
+                'landing_path' => null,
                 // OE-08: an edit form opened before the wipe must not write the old contacts back.
                 'version' => DB::raw('version + 1'),
             ]);

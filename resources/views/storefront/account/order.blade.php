@@ -1,5 +1,10 @@
 @extends('storefront.layouts.app')
 
+{{-- AN-10: the address holds the UUID of the request; the next page must not see it as its referrer. --}}
+@push('head')
+    <meta name="referrer" content="origin">
+@endpush
+
 @section('content')
     <div class="mx-auto w-full max-w-3xl py-6">
         <p class="text-sm"><a href="{{ route('customer.orders') }}" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('account.orders.title') }}</a></p>

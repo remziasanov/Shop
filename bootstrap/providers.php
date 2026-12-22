@@ -9,6 +9,7 @@ use App\Providers\AttributeServiceProvider;
 use App\Providers\CustomerServiceProvider;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Providers\HomePageServiceProvider;
+use App\Providers\MarketingServiceProvider;
 use App\Providers\NotificationServiceProvider;
 use App\Providers\SeoServiceProvider;
 
@@ -22,4 +23,5 @@ return [
     CustomerServiceProvider::class,
     SeoServiceProvider::class,
     AttributeServiceProvider::class,
+    MarketingServiceProvider::class,
 ];

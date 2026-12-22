@@ -17,9 +17,10 @@ use Throwable;
  * all build their queries from the same serializable parameter array.
  *
  * Parameters (all optional): `tab` and `type` (order|reservation|inquiry, both apply), `status`,
- * `created_from` / `created_until` (Y-m-d, inclusive), `delivery_method` (snapshot name), `search`, `reserved_via_cart` (true: only reservations made from the cart, MR-12).
+ * `created_from` / `created_until` (Y-m-d, inclusive), `delivery_method` (snapshot name), `search`, `reserved_via_cart` (true: only reservations made from the cart, MR-12), `source` (`utm_source`) and
+ * `campaign` (`utm_campaign`, exact), AN-18.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null}
  */
 final class OrderQuery
 {
@@ -60,6 +61,13 @@ final class OrderQuery
         // TM-14: only a known channel filters; anything else is ignored like an empty value.
         if (filled($params['channel'] ?? null) && OrderChannel::tryFrom((string) $params['channel']) !== null) {
             $query->where('orders.channel', (string) $params['channel']);
+        }
+
+        // AN-18: the traffic source (the index of AN-16) and the campaign, both exact.
+        foreach (['source' => 'orders.utm_source', 'campaign' => 'orders.utm_campaign'] as $key => $column) {
+            if (filled($params[$key] ?? null)) {
+                $query->where($column, (string) $params[$key]);
+            }
         }
 
         if (filled($params['delivery_method'] ?? null)) {

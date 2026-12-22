@@ -82,6 +82,7 @@ final class PromoLinksTable
                 EditAction::make(),
                 PromoLinkActions::copy(),
                 PromoLinkActions::copyTelegram(),
+                PromoLinkActions::qr(),
                 PromoLinkActions::check(),
                 PromoLinkActions::preview(),
                 DeleteAction::make(),

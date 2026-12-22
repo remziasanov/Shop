@@ -158,6 +158,9 @@ return [
             'ip' => 'IP',
         ],
         'actions' => [
+            'marketing.feed_rebuild' => 'Товарный фид: сборка вручную',
+            'marketing.indexnow_check' => 'IndexNow: проверка',
+            'marketing.indexnow_key' => 'IndexNow: новый ключ',
             'search_synonym.created' => 'Группа синонимов создана',
             'search_synonym.updated' => 'Группа синонимов изменена',
             'search_synonym.deleted' => 'Группа синонимов удалена',

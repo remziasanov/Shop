@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\CheckoutChoice;
 use App\Enums\OrderChannel;
+use App\Services\Analytics\TrafficSource;
 use App\Services\Sales\CheckoutMethods;
 use Carbon\CarbonInterface;
 
@@ -43,5 +44,7 @@ final readonly class CheckoutData
         public ?array $shownTargets = null,
         /** TM-14: where the request came from (decided by OrderChannelResolver). */
         public OrderChannel $channel = OrderChannel::Web,
+        /** AN-16: the traffic source of the first visit. */
+        public ?TrafficSource $source = null,
     ) {}
 }

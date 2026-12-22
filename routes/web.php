@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\ImportProcessNextController;
 use App\Http\Controllers\Admin\ImportTemplateController;
 use App\Http\Controllers\Admin\OrderPdfController;
 use App\Http\Controllers\Admin\OrderPrintController;
+use App\Http\Controllers\Admin\PromoLinkQrController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
@@ -31,7 +32,10 @@ use App\Http\Controllers\Storefront\AgeGateController;
 use App\Http\Controllers\Storefront\CartController;
 use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
+use App\Http\Controllers\Storefront\FeedController;
 use App\Http\Controllers\Storefront\HomeController;
+use App\Http\Controllers\Storefront\IndexNowKeyController;
+use App\Http\Controllers\Storefront\LlmsTxtController;
 use App\Http\Controllers\Storefront\ManifestController;
 use App\Http\Controllers\Storefront\OrderThanksController;
 use App\Http\Controllers\Storefront\PageController;
@@ -51,6 +55,7 @@ use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\EnsureTelegramStaff;
+use App\Http\Middleware\StorefrontOpen;
 use Filament\Http\Middleware\Authenticate as FilamentAuthenticate;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -81,7 +86,12 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/robots.txt', RobotsController::class)->name('robots')->withoutMiddleware($statelessMiddleware);
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
-// Stage 25 T2: /feeds/yml.xml (FD-11), /llms.txt (FD-26) and, after them, /{key}.txt (FD-16) go here.
+// FD-11, FD-26: the product feed and llms.txt, public files without a session or cookies.
+Route::get('/feeds/yml.xml', FeedController::class)->middleware('throttle:60,1')->name('feed.yml')->withoutMiddleware($statelessMiddleware);
+Route::get('/llms.txt', LlmsTxtController::class)->name('llms')->withoutMiddleware($statelessMiddleware);
+// FD-16: the IndexNow key file, also in closed mode; after the fixed *.txt routes so it cannot shadow them.
+Route::get('/{key}.txt', IndexNowKeyController::class)->where('key', '[a-f0-9]{32}')->middleware('throttle:30,1')->name('indexnow.key')
+    ->withoutMiddleware([...$statelessMiddleware, StorefrontOpen::class]);
 
 // MB-20: the web app manifest of the installable shop (404 while the setting is off).
 Route::get('/manifest.webmanifest', ManifestController::class)->name('pwa.manifest')->withoutMiddleware($statelessMiddleware);
@@ -238,6 +248,8 @@ Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->nam
 Route::get('/cart', [CartController::class, 'show'])->name('cart');
 Route::post('/cart/add', [CartController::class, 'add'])->middleware('throttle:60,1')->name('cart.add');
 Route::get('/checkout', CheckoutController::class)->name('checkout');
+// AN-10: the address the «Спасибо» page replaces its own with; declared before the UUID route.
+Route::get('/order/thanks', [OrderThanksController::class, 'remembered'])->middleware('throttle:30,1')->name('order.thanks.session');
 Route::get('/order/{uuid}', OrderThanksController::class)->middleware('throttle:30,1')->name('order.thanks');
 
 // Promo links (stage 13, PM-21…PM-25): 302 to an internal target, attribution and promo code cookies; noindex.
@@ -267,7 +279,15 @@ Route::middleware([FilamentAuthenticate::class])
         Route::get('/orders/{order}/pdf', OrderPdfController::class)->name('admin.orders.pdf');
     });
 
-// Stage 25 T4 (PM-31): the promo link QR download route goes here, in its own group.
+// Stage 25 T4 (PM-31): download of a promo link QR code (`promo_links.view`, 60 requests a minute per staff member).
+Route::middleware([FilamentAuthenticate::class, 'throttle:60,1,promo-qr'])
+    ->prefix((string) config('shop.admin_path'))
+    ->group(function (): void {
+        Route::get('/promo-links/{promoLink}/qr.{format}', PromoLinkQrController::class)
+            ->whereNumber('promoLink')
+            ->whereIn('format', ['png', 'svg'])
+            ->name('admin.promo-links.qr');
+    });
 
 // AD-11: cron setup instructions linked from the scheduler warning; administrators and managers.
 Route::middleware([FilamentAuthenticate::class])

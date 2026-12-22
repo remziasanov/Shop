@@ -17,6 +17,8 @@
 <html lang="ru" @isset($theme) {!! $theme->htmlAttributes() !!} @endisset data-tg data-tg-colors="{{ $tgConfig['colors'] }}" @if ($wishlistMode ?? null) data-wl="{{ $wishlistMode }}" @endif @if ($wishlistOwner ?? null) data-wl-owner="{{ $wishlistOwner }}" @endif @if ($ageOn) data-age-on @if ($ageStaff) data-age-ok="18" @elseif ($ageCookie > 0) data-age-ok="{{ $ageCookie }}" @endif @endif>
 <head>
     <meta charset="utf-8">
+    {{-- AN-10: «Спасибо» replaces its address before any script. --}}
+    @yield('head_first')
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     {{-- The Mini App is never an entry from search: the same addresses are indexed in their site form. --}}
@@ -39,11 +41,13 @@
 {{-- TM-11: the closed-shop page (section `bare`) has no search, cart or bottom bar either. --}}
 @php($staffScreen = $__env->hasSection('staff') || $__env->hasSection('bare'))
 <body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased" x-data="tgBridge(@js($tgConfig))" @if ($noBottomNav) data-nav="off" @endif @if ($__env->hasSection('sticky_bar')) data-sticky @endif>
+    @include('storefront.partials.metrika')
+
     @unless ($staffScreen)
         @include('storefront.partials.tg-topbar')
     @endunless
 
-    <main id="content" class="mx-auto w-full max-w-7xl flex-1 px-4 py-4">
+    <main id="content" class="mx-auto w-full max-w-7xl flex-1 px-4 py-4{{ \App\Services\Analytics\MetrikaConfig::hidesContent(request()) ? ' ym-hide-content ym-disable-keys' : '' }}">
         @if (session('promo_link_notice'))
             <p role="status" class="mb-4 rounded-card border border-warn-line bg-warn-wash p-3 text-warn-ink" data-promo-link-notice>{{ session('promo_link_notice') }}</p>
         @endif

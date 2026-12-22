@@ -10,6 +10,8 @@ use App\Enums\OrderType;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Analytics\SourceOptions;
+use App\Services\Analytics\TrafficSource;
 use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
 use App\Support\Money;
@@ -18,6 +20,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\TextInput;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -59,6 +62,12 @@ final class OrdersTable
                     ->color(fn (OrderChannel|string $state): string => ($state instanceof OrderChannel ? $state : OrderChannel::from($state))->color())
                     ->formatStateUsing(fn (OrderChannel|string $state): string => ($state instanceof OrderChannel ? $state : OrderChannel::from($state))->label())
                     ->toggleable(),
+                // AN-18: source / medium, the campaign in the tooltip; switched on in the column settings.
+                TextColumn::make('source')
+                    ->label(__('analytics.source.column'))
+                    ->state(fn (Order $record): string => TrafficSource::describe($record))
+                    ->tooltip(fn (Order $record): ?string => $record->utm_campaign === null ? null : __('analytics.source.campaign_tooltip', ['campaign' => $record->utm_campaign]))
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('status')
                     ->label(__('admin_orders.table.status'))
                     ->badge()
@@ -94,7 +103,7 @@ final class OrdersTable
                     ->sortable()
                     ->color(fn (Order $record): ?string => self::isUrgent($record) ? 'danger' : null),
             ])
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('relatedOrder:id,number,type'))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['relatedOrder:id,number,type', 'promoLink:id,name']))
             ->searchUsing(fn (Builder $query, string $search) => OrderQuery::search($query, $search))
             ->filters([
                 SelectFilter::make('type')
@@ -119,6 +128,16 @@ final class OrdersTable
                     ->label(__('pwa.admin.channel'))
                     ->options(OrderChannel::options())
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => $data['value'] ?? null])),
+                SelectFilter::make('source')
+                    ->label(__('analytics.source.column'))
+                    ->options(fn (): array => app(SourceOptions::class)->all())
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['source' => $data['value'] ?? null])),
+                Filter::make('campaign')
+                    ->schema([TextInput::make('campaign')->label(__('analytics.source.campaign'))->maxLength(100)])
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['campaign' => $data['campaign'] ?? null]))
+                    ->indicateUsing(fn (array $data): array => filled($data['campaign'] ?? null)
+                        ? [__('analytics.source.campaign_tooltip', ['campaign' => $data['campaign']])]
+                        : []),
                 Filter::make('period')
                     ->label(__('admin_orders.filters.period'))
                     ->schema([
