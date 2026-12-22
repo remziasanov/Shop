@@ -6,6 +6,11 @@ use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\FeedBuildTrigger;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
+use App\Filament\Pages\Settings\Sections\Marketing\FeedTab;
+use App\Filament\Pages\Settings\Sections\Marketing\IndexNowTab;
+use App\Filament\Pages\Settings\Sections\Marketing\MetrikaTab;
+use App\Filament\Pages\Settings\Sections\Marketing\SearchTab;
+use App\Filament\Pages\Settings\Sections\Marketing\SourceTab;
 use App\Models\FeedBuild;
 use App\Models\IndexNowUrl;
 use App\Models\Order;
@@ -32,7 +37,7 @@ it('has the tables and order columns of section 36 (FD-09, FD-17, AN-16)', funct
     expect(Schema::hasColumns($table, $columns))->toBeTrue();
 })->with([
     ['feed_builds', ['run', 'status', 'trigger', 'cursor', 'offers_count', 'skipped', 'bytes', 'error', 'started_at', 'finished_at', 'created_at', 'updated_at']],
-    ['indexnow_urls', ['path', 'path_hash', 'attempts', 'created_at']],
+    ['indexnow_urls', ['path', 'path_hash', 'attempts', 'is_queued', 'sent_at', 'created_at']],
     ['orders', ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host', 'landing_path', 'source_seen_at']],
 ]);
 
@@ -78,8 +83,18 @@ it('keeps one queued IndexNow address per path (FD-17)', function (): void {
 
     expect($url->refresh()->path_hash)->toBe(sha1($path))
         ->and($url->attempts)->toBe(0)
+        ->and($url->is_queued)->toBeTrue()
+        ->and($url->sent_at)->toBeNull()
         ->and($url->created_at)->not->toBeNull()
         ->and(fn () => IndexNowUrl::factory()->create(['path' => $path]))->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('keeps a sent address with its time for the daily limit (FD-20)', function (): void {
+    IndexNowUrl::factory()->sent()->create();
+    IndexNowUrl::factory()->create();
+
+    expect(IndexNowUrl::query()->where('sent_at', '>=', today())->count())->toBe(1)
+        ->and(IndexNowUrl::query()->where('is_queued', true)->count())->toBe(1);
 });
 
 it('stores the traffic source snapshot of a request (AN-16)', function (): void {
@@ -87,7 +102,10 @@ it('stores the traffic source snapshot of a request (AN-16)', function (): void 
 
     expect([$order->utm_source, $order->utm_medium, $order->utm_campaign, $order->landing_path])->toBe(['vk', 'social', 'Весна', '/'])
         ->and($order->source_seen_at)->not->toBeNull()
-        ->and(Order::factory()->create()->refresh()->utm_source)->toBeNull();
+        ->and(Order::factory()->create()->refresh()->utm_source)->toBeNull()
+        // The snapshot is written by OrderService only, like the promo attribution.
+        ->and((new Order)->isFillable('utm_source'))->toBeFalse()
+        ->and((new Order)->isFillable('source_seen_at'))->toBeFalse();
 });
 
 it('adds rights for the page, sensitive and not given to «Менеджер» (NF-73)', function (): void {
@@ -114,13 +132,21 @@ it('opens the page only with its rights (NF-73)', function (): void {
     expect(Livewire::test(ManageMarketingSettings::class)->instance()->canEdit())->toBeTrue();
 });
 
-it('hides the unfinished tabs and keeps their stored values on save (FD-02, FD-15, FD-26, AN-01, AN-15)', function (): void {
+it('shows only the live tabs and keeps the stored values of the others on save (FD-02, FD-15, FD-26, AN-01, AN-15)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
 
     $page = Livewire::test(ManageMarketingSettings::class);
+    $fields = [
+        FeedTab::class => 'feed_enabled',
+        IndexNowTab::class => 'indexnow_enabled',
+        SearchTab::class => 'llms_enabled',
+        MetrikaTab::class => 'metrika_enabled',
+        SourceTab::class => 'source_enabled',
+    ];
+    expect(array_keys($fields))->toBe(ManageMarketingSettings::TABS);
 
-    foreach (['feed_enabled', 'indexnow_enabled', 'llms_enabled', 'metrika_enabled', 'source_enabled'] as $field) {
-        $page->assertFormFieldIsHidden($field);
+    foreach ($fields as $tab => $field) {
+        $tab::isLive() ? $page->assertFormFieldIsVisible($field) : $page->assertFormFieldIsHidden($field);
     }
 
     $page->call('save')->assertHasNoFormErrors();
@@ -133,15 +159,21 @@ it('hides the unfinished tabs and keeps their stored values on save (FD-02, FD-1
         ->and($settings->feed_interval_hours)->toBe(6);
 });
 
+it('is in the menu only when a tab is live (NF-73)', function (): void {
+    $live = array_filter(ManageMarketingSettings::TABS, fn (string $tab): bool => $tab::isLive());
+
+    expect(ManageMarketingSettings::shouldRegisterNavigation())->toBe($live !== []);
+});
+
 it('checks XMLWriter and the feed directories (NF-79)', function (): void {
-    foreach (['ext_xmlwriter', 'feed_public_dir', 'feed_parts_dir'] as $key) {
+    foreach (['ext_xmlwriter', 'feed_dir', 'feed_parts_dir'] as $key) {
         expect(stage25Check($key)->status)->toBe(CheckStatus::Ok);
     }
 
-    config(['filesystems.disks.public.root' => __FILE__]);
-    Storage::forgetDisk('public');
+    config(['filesystems.disks.local.root' => __FILE__]);
+    Storage::forgetDisk('local');
 
-    expect(stage25Check('feed_public_dir')->status)->toBe(CheckStatus::Error);
+    expect(stage25Check('feed_dir')->status)->toBe(CheckStatus::Error);
 });
 
 it('has the IndexNow address in the config only (FD-15)', function (): void {

@@ -75,7 +75,7 @@ class EnvironmentChecker
             'storage_writable' => fn () => $this->writable('storage_writable', storage_path()),
             'cache_writable' => fn () => $this->writable('cache_writable', base_path('bootstrap/cache')),
             'storage_link' => fn () => $this->storageLink(),
-            'feed_public_dir' => fn () => $this->creatable('feed_public_dir', Storage::disk('public')->path('feeds')),
+            'feed_dir' => fn () => $this->creatable('feed_dir', Storage::disk('local')->path('feeds')),
             'feed_parts_dir' => fn () => $this->creatable('feed_parts_dir', Storage::disk('local')->path('feeds/tmp')),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),

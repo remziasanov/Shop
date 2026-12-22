@@ -49,7 +49,7 @@ return [
         'storage_writable' => 'Запись в storage',
         'cache_writable' => 'Запись в bootstrap/cache',
         'storage_link' => 'Ссылка public/storage',
-        'feed_public_dir' => 'Запись в storage/app/public/feeds (товарный фид)',
+        'feed_dir' => 'Запись в storage/app/private/feeds (товарный фид)',
         'feed_parts_dir' => 'Запись в storage/app/private/feeds/tmp (части фида)',
         'app_key' => 'APP_KEY',
         'app_debug' => 'APP_DEBUG',

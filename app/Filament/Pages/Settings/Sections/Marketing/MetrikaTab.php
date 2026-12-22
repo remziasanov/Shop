@@ -11,15 +11,21 @@ use Filament\Schemas\Components\Utilities\Get;
 
 /**
  * «Яндекс Метрика» (AN-01). Stage 25 T3 builds the counter, adds the warnings (SF-84 manual code, banner off) and the
- * policy paragraph (NF-78), and removes `->hidden()`.
+ * policy paragraph (NF-78), and makes `isLive()` return true.
  */
 final class MetrikaTab
 {
+    /** Whether the feature exists: until then the tab is hidden. Stage 25 T3 flips it. */
+    public static function isLive(): bool
+    {
+        return false;
+    }
+
     public static function make(): Tab
     {
         return Tab::make('metrika')
             ->label(__('marketing.tabs.metrika'))
-            ->hidden()
+            ->hidden(! self::isLive())
             ->schema([
                 Toggle::make('metrika_enabled')->label(__('analytics.fields.metrika_enabled'))->live(),
                 TextInput::make('metrika_counter_id')

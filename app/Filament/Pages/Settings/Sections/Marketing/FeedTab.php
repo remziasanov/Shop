@@ -14,15 +14,21 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 
 /**
- * «Товарный фид» (FD-02). Stage 25 T2 builds the feed, adds the state and «Собрать сейчас» (FD-12) and removes `->hidden()`.
+ * «Товарный фид» (FD-02). Stage 25 T2 builds the feed, adds the state and «Собрать сейчас» (FD-12) and makes `isLive()` return true.
  */
 final class FeedTab
 {
+    /** Whether the feature exists: until then the tab is hidden. Stage 25 T2 flips it. */
+    public static function isLive(): bool
+    {
+        return false;
+    }
+
     public static function make(): Tab
     {
         return Tab::make('feed')
             ->label(__('marketing.tabs.feed'))
-            ->hidden()
+            ->hidden(! self::isLive())
             ->schema([
                 Toggle::make('feed_enabled')->label(__('feed.fields.feed_enabled'))->columnSpanFull(),
                 Select::make('feed_category_mode')

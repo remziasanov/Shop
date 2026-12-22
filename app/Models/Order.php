@@ -67,7 +67,7 @@ use Illuminate\Support\Str;
  * @property int|null $telegram_account_id TM-05
  * @property int|null $source_order_id OE-12: the inquiry this order was created from
  * @property int|null $updated_by_user_id the staff member of the last edit or status change (OE-08)
- * @property string|null $utm_source AN-16: traffic source of the first visit (snapshot)
+ * @property string|null $utm_source AN-16: traffic source of the first visit (snapshot, not mass assignable)
  * @property string|null $utm_medium
  * @property string|null $utm_campaign
  * @property string|null $utm_term
@@ -112,14 +112,6 @@ class Order extends Model
         'channel',
         'telegram_account_id',
         'phone_verified',
-        'utm_source',
-        'utm_medium',
-        'utm_campaign',
-        'utm_term',
-        'utm_content',
-        'referrer_host',
-        'landing_path',
-        'source_seen_at',
     ];
 
     protected static function booted(): void

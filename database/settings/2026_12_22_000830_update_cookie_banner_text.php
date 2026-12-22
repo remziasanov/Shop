@@ -6,13 +6,13 @@ use Spatie\LaravelSettings\Migrations\SettingsMigration;
 use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 
 /**
- * NF-78: the default cookie banner text mentions analytics. A text the owner has edited stays as it is.
+ * NF-78: the default cookie banner text mentions visit statistics, naming no service. A text the owner has edited stays as it is.
  */
 return new class extends SettingsMigration
 {
     private const OLD = 'Мы используем cookie, чтобы сайт работал лучше.';
 
-    private const NEW = 'Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений (Яндекс Метрика).';
+    private const NEW = 'Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.';
 
     public function up(): void
     {

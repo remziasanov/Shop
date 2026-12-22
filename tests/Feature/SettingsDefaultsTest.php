@@ -73,27 +73,36 @@ it('loads defaults of every settings group after migrations', function () {
         ->and($marketing->feed_adult_mode)->toBe(FeedAdultMode::Skip)
         ->and($marketing->feed_interval_hours)->toBe(6)
         ->and([$marketing->metrika_ecommerce, $marketing->metrika_miniapp, $marketing->metrika_require_consent])->each->toBeTrue()
+        ->and([$marketing->indexnow_paused_until, $marketing->indexnow_last_response_at, $marketing->indexnow_last_response_code])->each->toBeNull()
         ->and([$marketing->feed_sales_notes, $marketing->feed_company_name, $marketing->indexnow_key, $marketing->llms_intro, $marketing->metrika_counter_id])->each->toBeNull();
 });
 
-it('mentions analytics in the default cookie banner but keeps an edited text (NF-78)', function () {
-    $new = 'Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений (Яндекс Метрика).';
-    expect(app(LegalSettings::class)->cookie_banner_text)->toBe($new);
+it('mentions visit statistics in the default cookie banner but keeps an edited text (NF-78)', function () {
+    $old = 'Мы используем cookie, чтобы сайт работал лучше.';
+    $new = 'Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.';
+    // A new request: only the container instance is dropped, the settings cache stays as it is.
+    $banner = function (): string {
+        app()->forgetInstance(LegalSettings::class);
+
+        return (string) app(LegalSettings::class)->cookie_banner_text;
+    };
+    expect($banner())->toBe($new);
 
     $migration = require database_path('settings/2026_12_22_000830_update_cookie_banner_text.php');
     $migration->down();
-    // A settings migration writes past the settings cache (a deploy clears it).
-    Cache::flush();
-    app()->forgetInstance(LegalSettings::class);
-    expect(app(LegalSettings::class)->cookie_banner_text)->toBe('Мы используем cookie, чтобы сайт работал лучше.');
+    expect($banner())->toBe($old);
 
+    // The cache is warm with the old text: the migration itself has to clear it.
+    $migration->up();
+    expect($banner())->toBe($new);
+
+    $migration->down();
+    $banner();
     $settings = app(LegalSettings::class);
     $settings->cookie_banner_text = 'Свой текст';
     $settings->save();
     $migration->up();
-    Cache::flush();
-    app()->forgetInstance(LegalSettings::class);
-    expect(app(LegalSettings::class)->cookie_banner_text)->toBe('Свой текст');
+    expect($banner())->toBe('Свой текст');
 });
 
 it('stores the telegram token encrypted', function () {

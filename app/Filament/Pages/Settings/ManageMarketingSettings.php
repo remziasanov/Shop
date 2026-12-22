@@ -16,16 +16,21 @@ use App\Settings\MarketingSettings;
 use BackedEnum;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
 /**
  * Settings → «Продвижение» (NF-73). Every tab is a class of its own in Sections/Marketing. A tab stays hidden until its
- * feature exists (stored values are kept: hidden fields are not saved).
+ * feature exists (`isLive()`; stored values are kept: hidden fields are not saved), and the page is not in the menu while
+ * no tab is live.
  */
 class ManageMarketingSettings extends SettingsPage
 {
     use AdminOnlySettingsPage;
+
+    /** The tabs in display order. */
+    public const TABS = [FeedTab::class, IndexNowTab::class, SearchTab::class, MetrikaTab::class, SourceTab::class];
 
     protected static string $settings = MarketingSettings::class;
 
@@ -45,16 +50,21 @@ class ManageMarketingSettings extends SettingsPage
         return __('marketing.title');
     }
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        foreach (self::TABS as $tab) {
+            if ($tab::isLive()) {
+                return parent::shouldRegisterNavigation();
+            }
+        }
+
+        return false;
+    }
+
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('marketing')->tabs([
-                FeedTab::make(),
-                IndexNowTab::make(),
-                SearchTab::make(),
-                MetrikaTab::make(),
-                SourceTab::make(),
-            ]),
+            Tabs::make('marketing')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

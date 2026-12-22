@@ -51,6 +51,15 @@ class MarketingSettings extends Settings
     /** 32 hexadecimal characters, created on the first enabling. Published as a file, so not a secret. */
     public ?string $indexnow_key;
 
+    /** FD-20: sending is paused until this moment (ISO 8601). Written by the sender only, not a form field. */
+    public ?string $indexnow_paused_until;
+
+    /** FD-21: moment of the last answer of the service (ISO 8601). Written by the sender only. */
+    public ?string $indexnow_last_response_at;
+
+    /** FD-21: HTTP status of that answer; null = no answer yet or a timeout. Written by the sender only. */
+    public ?int $indexnow_last_response_code;
+
     /** FD-26: serve /llms.txt. */
     public bool $llms_enabled;
 

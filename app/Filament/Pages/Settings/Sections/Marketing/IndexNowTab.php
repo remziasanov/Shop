@@ -9,15 +9,21 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «IndexNow» (FD-15). Stage 25 T2 creates the key, adds the state and the actions (FD-21) and removes `->hidden()`.
+ * «IndexNow» (FD-15). Stage 25 T2 creates the key, adds the state and the actions (FD-21) and makes `isLive()` return true.
  */
 final class IndexNowTab
 {
+    /** Whether the feature exists: until then the tab is hidden. Stage 25 T2 flips it. */
+    public static function isLive(): bool
+    {
+        return false;
+    }
+
     public static function make(): Tab
     {
         return Tab::make('indexnow')
             ->label(__('marketing.tabs.indexnow'))
-            ->hidden()
+            ->hidden(! self::isLive())
             ->schema([
                 Toggle::make('indexnow_enabled')->label(__('indexnow.fields.indexnow_enabled')),
                 // Read only and never saved from the form: the key is created by the service.
