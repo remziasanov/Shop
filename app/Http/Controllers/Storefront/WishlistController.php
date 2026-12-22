@@ -16,6 +16,7 @@ use App\Settings\AppearanceSettings;
 use App\Settings\CatalogSettings;
 use App\Settings\GeneralSettings;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -26,12 +27,18 @@ class WishlistController extends Controller
 {
     private const PRIVATE_HEADERS = ['Cache-Control' => 'private, no-store'];
 
-    public function index(Request $request, WishlistService $wishlist, ProductPresenter $presenter, ViewerContext $viewer, CatalogSettings $catalog, AppearanceSettings $appearance, GeneralSettings $general): Response
+    public function index(Request $request, WishlistService $wishlist, ProductPresenter $presenter, ViewerContext $viewer, CatalogSettings $catalog, AppearanceSettings $appearance, GeneralSettings $general): Response|RedirectResponse
     {
         abort_unless($catalog->wishlist_enabled, 404);
         $viewer->requireSection(StorefrontSection::Catalog);
 
         $paginator = $wishlist->page($request);
+
+        // A page past the end (the last card of it was removed, an old link) is not «nothing saved».
+        if ($paginator->currentPage() > $paginator->lastPage()) {
+            return redirect()->route('favorites', $paginator->lastPage() > 1 ? ['page' => $paginator->lastPage()] : [])
+                ->withHeaders(self::PRIVATE_HEADERS);
+        }
 
         return response()->view('storefront.favorites', [
             'cards' => $presenter->many($paginator->items()),
@@ -58,10 +65,10 @@ class WishlistController extends Controller
     /**
      * The list of a signed-in customer; a guest reads the cookie itself, so it gets an empty 204.
      */
-    public function state(WishlistService $wishlist, ViewerContext $viewer, CatalogSettings $catalog): Response|JsonResponse
+    public function state(WishlistService $wishlist, ViewerContext $viewer): Response|JsonResponse
     {
-        abort_unless($catalog->wishlist_enabled, 404);
         $customer = $viewer->customer();
+        abort_unless($wishlist->enabledFor($customer), 404);
 
         if ($customer === null) {
             return response()->noContent()->withHeaders(self::PRIVATE_HEADERS);

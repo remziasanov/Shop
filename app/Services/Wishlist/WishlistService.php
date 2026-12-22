@@ -12,6 +12,7 @@ use App\Services\Access\CatalogAccess;
 use App\Services\Access\ViewerContext;
 use App\Settings\CatalogSettings;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator as Paginator;
@@ -44,6 +45,19 @@ final class WishlistService
     }
 
     /**
+     * The same as {@see enabled()} for the JSON state of a signed-in customer: the group is taken from the account
+     * through the cached access set, so a warm cache costs no group query (NF-67).
+     */
+    public function enabledFor(?Customer $customer): bool
+    {
+        if ($customer === null) {
+            return $this->enabled();
+        }
+
+        return $this->settings->wishlist_enabled && $this->catalog->forGroupId($customer->customer_group_id)->allowsSection(StorefrontSection::Catalog);
+    }
+
+    /**
      * Adds the product to the list of the viewer or removes it from there.
      *
      * @throws ModelNotFoundException the product to add is not visible to the viewer (answered like its direct link)
@@ -64,16 +78,33 @@ final class WishlistService
      */
     public function visibleIds(Customer $customer): array
     {
-        $ids = Product::query()
-            ->visibleTo($this->catalog->forGroupId($customer->customer_group_id))
-            ->join('wishlist_items', 'wishlist_items.product_id', '=', 'products.id')
-            ->where('wishlist_items.customer_id', $customer->id)
+        $ids = $this->visibleItems($customer)
             ->orderByDesc('wishlist_items.created_at')
             ->orderByDesc('wishlist_items.id')
             ->pluck('products.id')
             ->all();
 
         return array_values(array_map(intval(...), $ids));
+    }
+
+    /**
+     * How many favorites of the customer the customer can see. The limit counts these only: rows of hidden or removed
+     * products cannot be taken off the list by the customer, so they take no place in it.
+     */
+    public function visibleCount(Customer $customer): int
+    {
+        return $this->visibleItems($customer)->count();
+    }
+
+    /**
+     * @return Builder<Product>
+     */
+    private function visibleItems(Customer $customer): Builder
+    {
+        return Product::query()
+            ->visibleTo($this->catalog->forGroupId($customer->customer_group_id))
+            ->join('wishlist_items', 'wishlist_items.product_id', '=', 'products.id')
+            ->where('wishlist_items.customer_id', $customer->id);
     }
 
     /**
@@ -154,7 +185,7 @@ final class WishlistService
             }
 
             $this->assertVisible($productId);
-            $count = $own->count();
+            $count = $this->visibleCount($customer);
 
             if ($count >= self::CUSTOMER_LIMIT) {
                 throw new WishlistLimitException($count);

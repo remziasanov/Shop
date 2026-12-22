@@ -23,6 +23,9 @@ final class WishlistCookie
 
     public const DAYS = 180;
 
+    /** Longer digit runs are no ids (they would saturate at PHP_INT_MAX). */
+    public const MAX_DIGITS = 18;
+
     /**
      * The ids of the request's cookie. A malformed or oversized value counts as empty and is erased.
      *
@@ -61,6 +64,8 @@ final class WishlistCookie
         if (count($parts) > self::MAX_ITEMS) {
             return null;
         }
+
+        $parts = array_filter($parts, fn (string $part): bool => strlen($part) <= self::MAX_DIGITS);
 
         return array_values(array_unique(array_filter(array_map(intval(...), $parts), fn (int $id): bool => $id > 0)));
     }

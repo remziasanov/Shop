@@ -150,3 +150,33 @@ it('limits the toggle per Telegram user in the Mini App, whatever the network (W
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.200'])
         ->postJson(route('favorites.toggle'), ['product_id' => $product->id])->assertStatus(429);
 });
+
+it('rejects a toggle without a CSRF token with 419 and accepts it with one (WL-04)', function (): void {
+    $product = sellable();
+    // The CSRF middleware is skipped when the application runs in the "testing" environment.
+    app()->detectEnvironment(fn (): string => 'local');
+
+    $this->post(route('favorites.toggle'), ['product_id' => $product->id])->assertStatus(419);
+    $this->withSession(['_token' => 'csrf-token'])
+        ->post(route('favorites.toggle'), ['product_id' => $product->id, '_token' => 'csrf-token'])
+        ->assertOk();
+});
+
+it('drops digit runs that are no ids instead of saturating them (WL-03)', function (): void {
+    $product = sellable();
+    $value = '99999999999999999999999.1234567890123456789.'.$product->id.'.999999999999999999';
+
+    expect(app(WishlistCookie::class)->parse($value))->toBe([$product->id, 999999999999999999]);
+
+    $response = wlWithCookie($this, '99999999999999999999999')->postJson(route('favorites.toggle'), ['product_id' => $product->id])
+        ->assertOk()->assertJson(['ids' => [$product->id], 'count' => 1]);
+    expect(wlCookieValue($response))->toBe((string) $product->id);
+});
+
+it('sends a guest page past the end back to the list (WL-06)', function (): void {
+    $product = sellable();
+
+    wlWithCookie($this, [$product->id])->get(route('favorites', ['page' => 3]))->assertRedirect(route('favorites'));
+    $this->unencryptedCookies = [];
+    $this->get(route('favorites', ['page' => 3]))->assertRedirect(route('favorites'));
+});

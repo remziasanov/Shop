@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__.'/Support.php';
 
 use App\Enums\CategoryAccessMode;
+use App\Enums\StorefrontSection;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockSubscription;
@@ -118,4 +119,43 @@ it('erases the stock subscriptions of the account and of its address too (NF-69)
     app(CustomerAnonymizer::class)->anonymize($this->customer);
 
     expect(StockSubscription::query()->pluck('id')->all())->toBe([$other->id]);
+});
+
+it('counts only what the customer can see towards the limit and its message', function (): void {
+    foreach (Product::factory()->count(WishlistService::CUSTOMER_LIMIT - 1)->create() as $product) {
+        WishlistItem::factory()->create(['customer_id' => $this->customer->id, 'product_id' => $product->id]);
+    }
+
+    WishlistItem::factory()->create(['customer_id' => $this->customer->id, 'product_id' => sellable(['is_active' => false])->id]);
+
+    $this->postJson(route('favorites.toggle'), ['product_id' => sellable()->id])->assertOk()->assertJson(['count' => 200]);
+    $this->postJson(route('favorites.toggle'), ['product_id' => sellable()->id])
+        ->assertStatus(422)->assertJson(['message' => 'В избранном уже 200 товаров — уберите лишние']);
+});
+
+it('closes the state to a group without the catalog section (WL-01)', function (): void {
+    WishlistItem::factory()->create(['customer_id' => $this->customer->id]);
+    $this->customer->group->forceFill(['visible_sections' => [StorefrontSection::Search]])->save();
+    CatalogVersion::bump();
+
+    $this->getJson(route('favorites.state'))->assertNotFound();
+});
+
+it('sends a page past the end to the last one instead of the empty state (WL-06)', function (): void {
+    foreach (Product::factory()->count(25)->create() as $product) {
+        WishlistItem::factory()->create(['customer_id' => $this->customer->id, 'product_id' => $product->id]);
+    }
+
+    $this->get(route('favorites', ['page' => 9]))->assertRedirect(route('favorites', ['page' => 2]));
+    $this->customer->wishlistItems()->orderBy('id')->limit(1)->delete();
+    $this->get(route('favorites', ['page' => 2]))->assertRedirect(route('favorites'));
+});
+
+it('marks the list of the page with its owner, differently for another customer', function (): void {
+    preg_match('/data-wl-owner="([0-9a-f]{16})"/', (string) $this->get('/')->getContent(), $first);
+    nextRequest();
+    signInCustomer($this, makeCustomer());
+    preg_match('/data-wl-owner="([0-9a-f]{16})"/', (string) $this->get('/')->getContent(), $second);
+
+    expect($first[1] ?? null)->not->toBeNull()->and($second[1] ?? null)->not->toBeNull()->not->toBe($first[1]);
 });

@@ -7,6 +7,7 @@ use App\Enums\ProductRelationType;
 use App\Enums\StockSubscriptionChannel;
 use App\Enums\TelegramMessageKind;
 use App\Filament\Pages\Settings\ManageCatalogSettings;
+use App\Filament\Pages\Settings\ManageTelegramSettings;
 use App\Models\Product;
 use App\Models\ProductRelation;
 use App\Models\ProductVariant;
@@ -15,6 +16,7 @@ use App\Models\SearchMiss;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
 use App\Models\User;
+use App\Services\Telegram\CustomerTelegramPreferences;
 use App\Services\Users\PermissionRegistry;
 use App\Settings\CatalogSettings;
 use App\Settings\TelegramSettings;
@@ -71,7 +73,7 @@ it('stores links, synonyms and misses through their models', function (): void {
         ->and($miss->refresh()->hits)->toBe(1);
 });
 
-it('gives the settings their defaults and lets the settings page change them (NF-68, BS-11)', function (): void {
+it('gives the settings their defaults and shows only the switches of built features (NF-68, BS-11)', function (): void {
     $settings = app(CatalogSettings::class);
 
     expect([$settings->wishlist_enabled, $settings->bought_together_enabled, $settings->auto_similar_enabled, $settings->recently_viewed_enabled, $settings->cart_related_enabled, $settings->search_layout_fix_enabled, $settings->stock_subscriptions_enabled])
@@ -80,18 +82,22 @@ it('gives the settings their defaults and lets the settings page change them (NF
 
     $this->actingAs(User::factory()->admin()->create());
 
-    Livewire::test(ManageCatalogSettings::class)
-        ->fillForm(['stock_subscription_run_limit' => 501, 'stock_subscription_ttl_days' => 29, 'stock_subscription_threshold' => 0])
-        ->call('save')
-        ->assertHasFormErrors(['stock_subscription_run_limit', 'stock_subscription_ttl_days', 'stock_subscription_threshold']);
+    // The switches of the features that are not built yet are hidden and keep their values through a save.
+    $page = Livewire::test(ManageCatalogSettings::class)->assertFormFieldIsVisible('wishlist_enabled');
 
-    Livewire::test(ManageCatalogSettings::class)
-        ->fillForm(['wishlist_enabled' => false, 'stock_subscription_threshold' => 3])
-        ->call('save')
-        ->assertHasNoFormErrors();
+    foreach (['bought_together_enabled', 'auto_similar_enabled', 'recently_viewed_enabled', 'cart_related_enabled', 'search_layout_fix_enabled', 'stock_subscriptions_enabled', 'stock_subscription_threshold', 'stock_subscription_ttl_days', 'stock_subscription_run_limit'] as $field) {
+        $page->assertFormFieldIsHidden($field);
+    }
+
+    $page->fillForm(['wishlist_enabled' => false])->call('save')->assertHasNoFormErrors();
 
     app()->forgetInstance(CatalogSettings::class);
-    expect(app(CatalogSettings::class)->wishlist_enabled)->toBeFalse()->and(app(CatalogSettings::class)->stock_subscription_threshold)->toBe(3);
+    $saved = app(CatalogSettings::class);
+    expect($saved->wishlist_enabled)->toBeFalse()
+        ->and($saved->bought_together_enabled)->toBeTrue()
+        ->and($saved->search_layout_fix_enabled)->toBeTrue()
+        ->and($saved->stock_subscriptions_enabled)->toBeTrue()
+        ->and($saved->stock_subscription_run_limit)->toBe(100);
 });
 
 it('has the «back in stock» Telegram event, on by default (BS-03)', function (): void {
@@ -99,6 +105,20 @@ it('has the «back in stock» Telegram event, on by default (BS-03)', function (
         ->and(CustomerTelegramEvent::BackInStock->kind())->toBe(TelegramMessageKind::BackInStock)
         ->and(CustomerTelegramEvent::BackInStock->label())->toBe('Товар снова в наличии')
         ->and(CustomerTelegramEvent::BackInStock->customerLabel())->toBe('Товар снова в наличии');
+});
+
+it('shows no «back in stock» switch until the event is sent (stage 24, part E)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test(ManageTelegramSettings::class)
+        ->assertFormFieldIsVisible('notify_status_changed')
+        ->assertFormFieldIsHidden('notify_back_in_stock')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    app()->forgetInstance(TelegramSettings::class);
+    expect(app(TelegramSettings::class)->notify_back_in_stock)->toBeTrue()
+        ->and(app(CustomerTelegramPreferences::class)->switchable())->not->toContain(CustomerTelegramEvent::BackInStock);
 });
 
 it('grants the new rights to the system «Менеджер» only, keeping what the owner changed (NF-65)', function (): void {

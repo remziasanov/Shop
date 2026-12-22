@@ -63,12 +63,19 @@ class ManageCatalogSettings extends SettingsPage
                     ->helperText(__('admin_variants.settings.max_variants_per_product_hint'))
                     ->numeric()->integer()->minValue(1)->maxValue(100)->required(),
             ]),
-            // NF-68: the version 3.1 features; all on by default.
-            Section::make(__('shop.settings.catalog.sections.features'))->schema(array_map(
-                fn (string $name): Toggle => Toggle::make($name)->label(__('shop.settings.catalog.fields.'.$name)),
-                ['wishlist_enabled', 'bought_together_enabled', 'auto_similar_enabled', 'recently_viewed_enabled', 'cart_related_enabled', 'search_layout_fix_enabled'],
-            ))->columns(2),
-            // BS-11: «Сообщить о поступлении».
+            // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
+            // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
+            Section::make(__('shop.settings.catalog.sections.features'))->schema([
+                Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
+                // Stage 24, part C (related and recently viewed products) unhides these four.
+                Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled'))->hidden(),
+                Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled'))->hidden(),
+                Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled'))->hidden(),
+                Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled'))->hidden(),
+                // Stage 24, part D (search) unhides it.
+                Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled'))->hidden(),
+            ])->columns(2),
+            // BS-11: «Сообщить о поступлении». Stage 24, part E (back in stock) removes the `->hidden()` of the section.
             Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
                 Toggle::make('stock_subscriptions_enabled')
                     ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
@@ -83,7 +90,7 @@ class ManageCatalogSettings extends SettingsPage
                     ->label(__('shop.settings.catalog.fields.stock_subscription_run_limit'))
                     ->helperText(__('shop.settings.catalog.hints.stock_subscription_run_limit'))
                     ->numeric()->integer()->minValue(10)->maxValue(500)->required(),
-            ])->columns(3),
+            ])->columns(3)->hidden(),
         ])->columns(1);
     }
 

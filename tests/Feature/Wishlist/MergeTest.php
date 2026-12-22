@@ -5,15 +5,21 @@ declare(strict_types=1);
 require_once __DIR__.'/Support.php';
 require_once __DIR__.'/../../Support/telegram_miniapp.php';
 
+use App\Enums\CategoryAccessMode;
+use App\Enums\VerificationPurpose;
+use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\TelegramAccount;
 use App\Models\WishlistItem;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Wishlist\WishlistCookie;
 use App\Services\Wishlist\WishlistMerger;
 use App\Services\Wishlist\WishlistService;
+use App\Settings\CatalogSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -96,4 +102,97 @@ it('merges on the entry of the Mini App with a linked customer (CA-15 place)', f
 
     expect(wlFavoritesOf($customer->id))->toBe([$product->id])
         ->and($response->getCookie(WishlistCookie::NAME, false)->getExpiresTime())->toBeLessThan(time());
+});
+
+it('merges only what the customer can see (WL-08)', function (): void {
+    $customer = makeCustomer();
+    $hidden = Category::factory()->create();
+    $customer->group->forceFill(['category_access_mode' => CategoryAccessMode::AllExcept])->save();
+    $customer->group->categories()->sync([$hidden->id]);
+    CatalogVersion::bump();
+    [$visible, $secret, $off, $gone] = [sellable(), sellable(['category_id' => $hidden->id]), sellable(['is_active' => false]), sellable()];
+    $gone->delete();
+
+    app(WishlistMerger::class)->merge($customer, wlMergeRequest(implode('.', [$visible->id, $secret->id, $off->id, $gone->id])));
+
+    expect(wlFavoritesOf($customer->id))->toBe([$visible->id]);
+});
+
+it('merges at the sign-in by code (WL-08)', function (): void {
+    Mail::fake();
+    $customer = makeCustomer(['email' => 'code@example.com']);
+    $product = sellable();
+
+    $this->post(route('customer.login.send-code'), ['email' => 'code@example.com']);
+    wlWithCookie($this, [$product->id])
+        ->post(route('customer.login.verify'), ['code' => lastSentCode(VerificationPurpose::Login)])
+        ->assertRedirect(route('account'));
+
+    expect(wlFavoritesOf($customer->id))->toBe([$product->id]);
+});
+
+it('merges at the sign-in that follows a password reset (WL-08)', function (): void {
+    Mail::fake();
+    $customer = makeCustomer(['email' => 'reset@example.com']);
+    $product = sellable();
+
+    $this->post(route('customer.password.send-code'), ['email' => 'reset@example.com']);
+    $this->post(route('customer.password.verify'), ['code' => lastSentCode(VerificationPurpose::PasswordReset)])
+        ->assertRedirect(route('customer.password.reset'));
+    wlWithCookie($this, [$product->id])
+        ->post(route('customer.password.update'), ['password' => 'fresh-password-9', 'password_confirmation' => 'fresh-password-9'])
+        ->assertRedirect(route('account'));
+
+    expect(wlFavoritesOf($customer->id))->toBe([$product->id]);
+});
+
+it('drops the favorites of the previous Telegram user with the session (WL-08)', function (): void {
+    connectTelegramBot(['miniapp_enabled' => true, 'autologin_enabled' => true]);
+    $customer = makeCustomer();
+    TelegramAccount::factory()->create(['telegram_user_id' => 888, 'customer_id' => $customer->id, 'customer_auth_version' => $customer->auth_version]);
+    $product = sellable();
+
+    $this->postJson('/tg/session', ['initData' => tgInitData()])->assertOk();
+    nextRequest();
+    $response = wlWithCookie($this, [$product->id])
+        ->postJson('/tg/session', ['initData' => tgInitData(user: ['id' => 888, 'first_name' => 'Other'])])
+        ->assertOk()->assertJson(['url' => '/']);
+
+    expect($response->getCookie(WishlistCookie::NAME, false)->getExpiresTime())->toBeLessThan(time())
+        ->and(wlFavoritesOf($customer->id))->toBe([]);
+});
+
+it('takes no /tg/start detour without something to merge (TM-13)', function (string $cookie, bool $enabled): void {
+    connectTelegramBot(['miniapp_enabled' => true, 'autologin_enabled' => true]);
+    $settings = app(CatalogSettings::class);
+    $settings->wishlist_enabled = $enabled;
+    $settings->save();
+    $customer = makeCustomer();
+    TelegramAccount::factory()->create(['telegram_user_id' => 777, 'customer_id' => $customer->id, 'customer_auth_version' => $customer->auth_version]);
+    sellable();
+
+    wlWithCookie($this, $cookie)->postJson('/tg/session', ['initData' => tgInitData()])
+        ->assertOk()->assertJson(['url' => '/']);
+})->with([
+    'favorites switched off' => ['1', false],
+    'a broken cookie' => ['abc', true],
+    'no ids' => ['0.0', true],
+]);
+
+it('costs 3 queries for /favorites/state of a Telegram sign-in: the link check of TM-04 (NF-67)', function (): void {
+    connectTelegramBot(['miniapp_enabled' => true, 'autologin_enabled' => true]);
+    $customer = makeCustomer();
+    TelegramAccount::factory()->create(['telegram_user_id' => 777, 'customer_id' => $customer->id, 'customer_auth_version' => $customer->auth_version]);
+    WishlistItem::factory()->create(['customer_id' => $customer->id, 'product_id' => sellable()->id]);
+    $this->postJson('/tg/session', ['initData' => tgInitData()])->assertOk();
+    nextRequest();
+    $this->getJson(route('favorites.state'))->assertOk();
+    nextRequest();
+
+    DB::enableQueryLog();
+    $this->getJson(route('favorites.state'))->assertOk()->assertJson(['count' => 1]);
+    $count = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    expect($count)->toBe(3);
 });

@@ -88,11 +88,16 @@ final class CatalogAccess
     public function forGroupId(int $groupId): AccessSet
     {
         $key = 'access-of:'.$groupId.':'.CatalogVersion::current();
+
+        if (isset($this->memo[$key])) {
+            return $this->memo[$key];
+        }
+
         $cached = Cache::get($key);
 
         if (is_array($cached)) {
             try {
-                return AccessSet::fromArray($cached);
+                return $this->memo[$key] = AccessSet::fromArray($cached);
             } catch (\Throwable) {
                 // A malformed entry: rebuild below.
             }
@@ -102,7 +107,7 @@ final class CatalogAccess
         $set = $this->for($group !== null && $group->is_active ? $group : CustomerGroup::retail());
         Cache::put($key, $set->toArray(), self::TTL_SECONDS);
 
-        return $set;
+        return $this->memo[$key] = $set;
     }
 
     /**

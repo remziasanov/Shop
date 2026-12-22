@@ -1,9 +1,10 @@
 // Favorites (WL-05, D-220): the server renders the same heart buttons for everyone; this module marks them.
 // A guest reads the `shop_wl` cookie (no request), a signed-in customer asks /favorites/state at most once in
-// 5 minutes and keeps the list in sessionStorage.
+// 5 minutes and keeps the list in sessionStorage, marked with `data-wl-owner` so another account never reuses it.
 
 const root = document.documentElement;
 const mode = root.dataset.wl;
+const owner = root.dataset.wlOwner || '';
 const STORE = 'shop_wl_state';
 const COOKIE = 'shop_wl';
 const TTL = 5 * 60 * 1000;
@@ -17,7 +18,7 @@ const readStore = () => {
     try {
         const data = JSON.parse(sessionStorage.getItem(STORE));
 
-        return data && Array.isArray(data.ids) ? data : null;
+        return data && data.owner === owner && Array.isArray(data.ids) ? data : null;
     } catch (error) {
         return null;
     }
@@ -25,7 +26,7 @@ const readStore = () => {
 
 const writeStore = (list) => {
     try {
-        sessionStorage.setItem(STORE, JSON.stringify({ ids: list, at: Date.now() }));
+        sessionStorage.setItem(STORE, JSON.stringify({ ids: list, at: Date.now(), owner }));
     } catch (error) {
         // Private mode: the list is asked again on the next page.
     }
@@ -53,9 +54,16 @@ const guestIds = () => {
         return [];
     }
 
-    const list = raw.split('.').filter(Boolean).map(Number).filter((id) => id > 0);
+    const parts = raw.split('.').filter(Boolean);
 
-    return list.length > 50 ? [] : [...new Set(list)];
+    if (parts.length > 50) {
+        return [];
+    }
+
+    // Longer digit runs are no ids.
+    const list = parts.filter((part) => part.length <= 18).map(Number).filter((id) => id > 0);
+
+    return [...new Set(list)];
 };
 
 // Writes only what differs, so the observer below does not react to its own changes forever.
@@ -127,6 +135,14 @@ const load = async (force = false) => {
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         });
 
+        // Signed out meanwhile (a restored page, another tab): nothing of the customer stays.
+        if (response.status === 204) {
+            clearStore();
+            use([]);
+
+            return;
+        }
+
         if (response.status === 200) {
             const data = await response.json();
             writeStore(data.ids);
@@ -161,7 +177,22 @@ const fail = (message) => {
     }, 5000);
 };
 
-const toggle = async (id) => {
+// /favorites: a removed card leaves the list at once; the page reloads when it was the last one shown.
+const dropCard = (button) => {
+    const card = button.closest('[data-wl-refresh] [data-card-grid] > li');
+
+    if (!card) {
+        return;
+    }
+
+    card.hidden = true;
+
+    if (!card.parentElement.querySelector(':scope > li:not([hidden])')) {
+        window.location.reload();
+    }
+};
+
+const toggle = async (id, button) => {
     if (busy.has(id)) {
         return;
     }
@@ -193,6 +224,10 @@ const toggle = async (id) => {
         }
 
         use(data.ids);
+
+        if (data.added === false) {
+            dropCard(button);
+        }
     } catch (error) {
         fail('');
     } finally {
@@ -206,7 +241,7 @@ if (mode === 'guest' || mode === 'customer') {
 
         if (button) {
             event.preventDefault();
-            toggle(Number(button.dataset.wlId));
+            toggle(Number(button.dataset.wlId), button);
         }
     });
 

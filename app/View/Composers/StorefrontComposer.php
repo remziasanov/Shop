@@ -72,6 +72,8 @@ class StorefrontComposer
             // WL-01, WL-05: the heart buttons and `<html data-wl>`; the mode is never part of a cached fragment.
             'wishlistEnabled' => $wishlist,
             'wishlistMode' => $wishlist ? ($customer !== null ? 'customer' : 'guest') : null,
+            // Tells the script whose list its sessionStorage copy is; a marker, not a secret.
+            'wishlistOwner' => $wishlist && $customer !== null ? substr(hash('sha256', 'wishlist:'.$customer->uuid), 0, 16) : null,
             'shopName' => $this->general->shop_name,
             'shopTagline' => $this->general->tagline,
             'shopLogoUrl' => $this->general->logo ? Storage::disk('public')->url($this->general->logo) : null,

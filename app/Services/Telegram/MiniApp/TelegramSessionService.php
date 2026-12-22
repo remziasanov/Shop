@@ -37,6 +37,7 @@ final class TelegramSessionService
         private readonly TelegramAccountService $accounts,
         private readonly StaffSessionService $staff,
         private readonly WishlistMerger $wishlistMerger,
+        private readonly WishlistCookie $wishlistCookie,
     ) {}
 
     /**
@@ -235,7 +236,7 @@ final class TelegramSessionService
 
         // CA-15, TM-10, WL-08: a guest cart of this Telegram (and the guest favorites cookie) joins the customer's own;
         // the merge itself waits for the first page request (one cheap lookup here, TM-13).
-        if (request()->cookie(WishlistCookie::NAME) !== null || Cart::query()->where('telegram_account_id', $account->id)->whereNull('customer_id')->exists()) {
+        if ($this->wishlistMerger->pending(request()) || Cart::query()->where('telegram_account_id', $account->id)->whereNull('customer_id')->exists()) {
             $session->put(TelegramMode::CART_MERGE_KEY, true);
         }
     }
@@ -247,6 +248,11 @@ final class TelegramSessionService
     {
         $this->forgetCustomer($session);
         $session->invalidate();
+
+        // The webview shares its cookie jar between Telegram accounts: the favorites of the previous user go too (queued
+        // for the browser and dropped from this request, so nothing below can merge them).
+        $this->wishlistCookie->forget(request());
+        request()->cookies->remove(WishlistCookie::NAME);
     }
 
     /**
