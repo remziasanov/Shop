@@ -9,6 +9,8 @@ namespace App\Support;
  */
 final class PiiMask
 {
+    private const MAX_TEXT = 65536;
+
     public static function phone(?string $phone): string
     {
         $digits = preg_replace('/\D+/', '', (string) $phone) ?? '';
@@ -37,19 +39,46 @@ final class PiiMask
     }
 
     /**
-     * Masks every email address inside free text (exception messages of the mailer, SMTP replies).
+     * Masks every email address inside free text (exception messages of the mailer, SMTP replies). With `$dotless`
+     * off a name after `@` needs a dot (`Controller@method` stays). `class@anonymous` is never an address.
      */
-    public static function scrubEmails(string $text): string
+    public static function scrubEmails(string $text, bool $dotless = true): string
     {
-        // The address parser quotes the whole refused value, which may hold spaces (RfcComplianceException and co).
-        $text = preg_replace_callback('/\b(Email|Could not parse) "([^\r\n]*?@[^\r\n]*?)"(?= does not comply| to a )/', fn (array $m): string => $m[1].' "'.self::email($m[2]).'"', $text) ?? $text;
+        $text = self::truncate($text);
 
-        // A quoted local part, or a plain one: an apostrophe may stand inside it but does not start it.
-        $pattern = '/(?:"[^"\r\n<>@]*"|[^\s<>"\',;:()\[\]@][^\s<>",;:()\[\]@]*)@[^\s<>"\',;:()\[\]]+/';
-        $mask = fn (array $m): string => self::email(rtrim($m[0], '.'));
+        if (! str_contains($text, '@')) {
+            return $text;
+        }
+
+        // The address parser quotes the whole refused value, which may hold spaces (RfcComplianceException and co).
+        // Both repetitions are bounded: without the PCRE JIT an open one rescans the line from every `Email "`.
+        $text = preg_replace_callback('/\b(Email|Could not parse) "([^\r\n]{0,320}?@[^\r\n]{0,320}?)"(?= does not comply| to a )/', fn (array $m): string => $m[1].' "'.self::email($m[2]).'"', $text) ?? $text;
+
+        // The local part: a quoted string (may hold `@`, `<>`, spaces), or a plain run that may hold comments without
+        // spaces and an apostrophe, but does not start with one. `(*SKIP)` never rescans a run that has no `@`.
+        $domain = '@(?!anonymous(?![A-Za-z0-9.\-]))([^\s<>"\',;:()\[\]\x00]++)';
+        $pattern = '/"(?:[^"\\\\\r\n]|\\\\.){0,128}+"'.$domain
+            .'|(?:\([^\s()]*+\)|[^\s<>"\',;:()\[\]@])(?:\([^\s()]*+\)|[^\s<>",;:()\[\]@])*+(?:'.$domain.'|(*SKIP)(*FAIL))/';
+
+        $mask = fn (array $m): string => $dotless || str_contains(rtrim((string) end($m), '.'), '.') ? self::email(rtrim($m[0], '.')) : $m[0];
 
         // A server reply may hold bytes that are not UTF-8: the `u` mode fails on them, the byte mode still masks.
         return preg_replace_callback($pattern.'u', $mask, $text) ?? preg_replace_callback($pattern, $mask, $text) ?? '';
+    }
+
+    /**
+     * Error messages are a few kilobytes. A longer one is cut at a space, so that no half of an address stays.
+     */
+    private static function truncate(string $text): string
+    {
+        if (strlen($text) <= self::MAX_TEXT) {
+            return $text;
+        }
+
+        $head = substr($text, 0, self::MAX_TEXT);
+        $cut = max((int) strrpos($head, ' '), (int) strrpos($head, "\n"));
+
+        return substr($head, 0, $cut).' [truncated]';
     }
 
     public static function email(?string $email): string

@@ -9,6 +9,7 @@ use App\Mail\NewRequestShopMail;
 use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Models\Order;
+use App\Services\Notifications\MailDeliveryException;
 use App\Support\PiiMask;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -93,7 +94,7 @@ class SendMailNotification implements ShouldBeUnique, ShouldQueue
             'kind' => $this->kind,
             'to' => PiiMask::email($this->to),
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }

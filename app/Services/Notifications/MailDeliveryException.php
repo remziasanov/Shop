@@ -10,6 +10,7 @@ use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\ExceptionInterface as MailerException;
 use Symfony\Component\Mime\Exception\ExceptionInterface as MimeException;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
@@ -26,29 +27,50 @@ use Throwable;
 final class MailDeliveryException extends RuntimeException
 {
     /**
-     * A mailer or MIME error (also a wrapped one) is replaced in any mode. With `$anyAddress` so is any other error
-     * whose message quotes an address. Everything else is returned unchanged.
+     * The text without addresses: the known recipients first, then anything that looks like an address. Without
+     * `$dotless` a name after `@` needs a dot, so that `Controller@method` stays.
+     */
+    public static function mask(string $text, bool $dotless = true): string
+    {
+        return PiiMask::scrubEmails(app(MailRecipients::class)->mask($text), $dotless);
+    }
+
+    /**
+     * A mail error (also a wrapped one) is replaced by this class in any mode. With `$anyAddress` any other error
+     * whose message quotes an address is replaced by a `ScrubbedException`. Everything else is returned unchanged.
      */
     public static function sanitize(Throwable $e, bool $anyAddress = false): Throwable
     {
-        $messages = [];
-        $replace = false;
-
-        for ($error = $e; $error !== null; $error = $error->getPrevious()) {
-            $masked = PiiMask::scrubEmails($error->getMessage());
-            $replace = $replace
-                || $error instanceof MailerException
-                || $error instanceof MimeException
-                || ($anyAddress && $masked !== $error->getMessage());
-            // An already sanitized error carries its class name in the message.
-            $messages[] = $error instanceof self ? $masked : $error::class.': '.$masked;
-        }
-
-        if (! $replace || $e instanceof self) {
+        if ($e instanceof self || $e instanceof ScrubbedException) {
             return $e;
         }
 
-        $sanitized = new self(implode('; caused by ', $messages));
+        $mail = false;
+
+        for ($error = $e; $error !== null; $error = $error->getPrevious()) {
+            // Other MIME errors are not about mail (the type guessers of uploads) unless they quote an address.
+            $mail = $mail
+                || $error instanceof MailerException
+                || $error instanceof RfcComplianceException
+                || ($error instanceof MimeException && self::mask($error->getMessage()) !== $error->getMessage());
+        }
+
+        $messages = [];
+        $quoted = false;
+
+        for ($error = $e; $error !== null; $error = $error->getPrevious()) {
+            $masked = self::mask($error->getMessage(), dotless: $mail);
+            $quoted = $quoted || $masked !== $error->getMessage();
+            // An already sanitized error carries its class name in the message.
+            $messages[] = $error instanceof self ? $masked : explode("\0", $error::class)[0].': '.$masked;
+        }
+
+        if (! $mail && ! ($anyAddress && $quoted)) {
+            return $e;
+        }
+
+        $message = implode('; caused by ', $messages);
+        $sanitized = $mail ? new self($message) : new ScrubbedException($message);
 
         foreach (['file' => $e->getFile(), 'line' => $e->getLine()] as $property => $value) {
             (new ReflectionProperty(RuntimeException::class, $property))->setValue($sanitized, $value);

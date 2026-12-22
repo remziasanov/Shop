@@ -6,7 +6,7 @@ namespace App\Jobs;
 
 use App\Mail\OrderItemsChangedCustomerMail;
 use App\Models\Order;
-use App\Support\PiiMask;
+use App\Services\Notifications\MailDeliveryException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -61,7 +61,7 @@ class SendOrderChangedMail implements ShouldQueue
         Log::warning('Order changed email failed', [
             'order_id' => $this->orderId,
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }

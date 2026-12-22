@@ -15,6 +15,7 @@ use App\Services\Content\MenuService;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
 use App\Services\Media\ImageProcessor;
+use App\Services\Notifications\MailRecipients;
 use App\Services\PhoneVerification\GatewayFactory;
 use App\Services\PhoneVerification\PhoneVerificationGateway;
 use App\Services\Pricing\PriceChangeContext;
@@ -68,6 +69,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(CategoryTree::class);
+        $this->app->singleton(MailRecipients::class);
         // NF-15, D-206: the failed-jobs table keeps no bound values of a QueryException (APP_DEBUG off).
         $this->app->extend('queue.failer', fn ($failer, $app) => $failer::class === DatabaseUuidFailedJobProvider::class
             ? new SanitizingFailedJobProvider($app['db'], (string) $app['config']['queue.failed.database'], (string) $app['config']['queue.failed.table'])
@@ -140,6 +142,10 @@ class AppServiceProvider extends ServiceProvider
         // RB-04: the per-request permission memo never outlives a request.
         Event::listen(RequestHandled::class, fn () => $this->app->make(PermissionService::class)->flush());
         Event::listen(MessageSending::class, ApplyShopNameToMail::class);
+        // NF-15, D-226: an error of this send is masked by the exact recipient.
+        Event::listen(MessageSending::class, function (MessageSending $event): void {
+            app(MailRecipients::class)->remember($event->message);
+        });
 
         // The theme head partial is also printed by the error pages, which must render without the settings or the
         // database (SF-07): it gets the theme from ThemeComposer only, so the storefront composer skips it.

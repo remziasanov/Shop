@@ -8,6 +8,7 @@ use App\Jobs\Concerns\DeliversTelegramMessages;
 use App\Mail\WholesaleApplicationShopMail;
 use App\Models\WholesaleApplication;
 use App\Services\Customers\WholesaleApplicationService;
+use App\Services\Notifications\MailDeliveryException;
 use App\Services\Notifications\Messages\WholesaleApplicationMessage;
 use App\Services\Notifications\TelegramNotifier;
 use App\Support\PiiMask;
@@ -88,7 +89,7 @@ class SendWholesaleApplicationNotification implements ShouldBeUnique, ShouldQueu
             'kind' => $this->kind,
             'to' => PiiMask::email($this->to),
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }

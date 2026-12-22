@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Jobs\Concerns\DeliversTelegramMessages;
 use App\Mail\PhoneVerificationAlertMail;
 use App\Services\Notifications\HtmlEscaper;
+use App\Services\Notifications\MailDeliveryException;
 use App\Services\Notifications\TelegramNotifier;
 use App\Support\PiiMask;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -94,7 +95,7 @@ class SendPhoneVerificationAlert implements ShouldBeUnique, ShouldQueue
             'channel' => $this->channel,
             'to' => PiiMask::email($this->to),
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }
