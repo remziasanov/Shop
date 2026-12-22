@@ -2,8 +2,8 @@
 @php
     $showcase = $view->mode === \App\Enums\SalesMode::Showcase;
     $callPhone = $showcase && ! empty($shopPhones) ? $shopPhones[0] : null;
-    $firstAction = collect($view->actions)->first(fn ($action) => ! $action['disabled'] && in_array($action['key'], ['cart', 'reservation', 'inquiry'], true));
-    $initialLabel = $firstAction['label'] ?? ($picker !== null ? __('storefront.actions.cart') : __('mobile.product.unavailable'));
+    $firstAction = collect($view->actions)->first(fn ($action) => ! $action['disabled'] && in_array($action['key'], ['cart', 'reservation', 'notify', 'inquiry'], true));
+    $initialLabel = ($firstAction['key'] ?? null) === 'notify' ? __('back_in_stock.button_short') : $firstAction['label'] ?? ($picker !== null ? __('storefront.actions.cart') : __('mobile.product.unavailable'));
 @endphp
 <div class="shop-sticky-bar md:hidden" x-cloak x-data="stickyBuy" x-effect="{{ $picker !== null ? 'current;' : '' }} $nextTick(() => refresh())" data-sticky-buy>
     <div class="mx-auto flex w-full max-w-7xl items-center gap-3">

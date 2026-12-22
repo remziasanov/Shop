@@ -8,6 +8,7 @@ use App\Enums\StockSubscriptionChannel;
 use App\Services\Customers\EmailNormalizer;
 use Carbon\CarbonInterface;
 use Database\Factories\StockSubscriptionFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -53,6 +54,16 @@ class StockSubscription extends Model
         static::saving(function (StockSubscription $subscription): void {
             $subscription->variant_key = $subscription->variant_id === null ? 0 : (int) $subscription->variant_id;
         });
+    }
+
+    /**
+     * Requests still to be answered: not notified and not expired.
+     *
+     * @param  Builder<StockSubscription>  $query
+     */
+    public function scopeWaiting(Builder $query): void
+    {
+        $query->whereNull($query->qualifyColumn('notified_at'))->where($query->qualifyColumn('expires_at'), '>', now());
     }
 
     /**

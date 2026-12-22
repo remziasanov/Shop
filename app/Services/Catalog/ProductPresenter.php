@@ -19,6 +19,7 @@ use App\Services\Pricing\ViewerPrice;
 use App\Services\Pricing\ViewerPrices;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\ProductActions;
+use App\Services\Stock\BackInStockEligibility;
 use App\Services\Stock\Stockable;
 use App\Settings\AppearanceSettings;
 use App\Settings\SalesSettings;
@@ -38,6 +39,7 @@ final class ProductPresenter
         private readonly AgeRestrictionResolver $age,
         private readonly ViewerContext $viewer,
         private readonly ViewerPrices $prices,
+        private readonly BackInStockEligibility $backInStock,
     ) {}
 
     /**
@@ -201,7 +203,7 @@ final class ProductPresenter
      * `kop`, `tiers` and `retail` are the viewer group's own price data (GP-10): the unit price at quantity 1 in kopecks,
      * the tiers `[min_qty, kopecks]` and the struck-through retail price; none of them exists for a group without prices.
      *
-     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null}
+     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null, notify: bool}
      */
     public function variantState(Product $product, ProductVariant $variant, ?PriceBook $book = null): array
     {
@@ -242,6 +244,7 @@ final class ProductPresenter
             'backorder' => $actions->backorder,
             'reserveRow' => $kind === CartLineKind::Reservation,
             'max' => $actions->cartMaxQty($kind),
+            'notify' => $this->backInStock->shows($actions),
         ];
     }
 
@@ -341,8 +344,9 @@ final class ProductPresenter
         $buttons = [];
 
         if ($actions->outOfStock) {
-            // Cart / reservation buttons are inactive with the «Нет в наличии» caption (one is enough).
-            $buttons[] = ['key' => 'unavailable', 'label' => __('sales.actions.out_of_stock'), 'primary' => true, 'disabled' => true];
+            // Cart / reservation buttons are replaced by «Сообщить о поступлении» (BS-01) or are inactive with the
+            // «Нет в наличии» caption (one is enough).
+            $buttons[] = $this->outOfStockAction($actions);
         } else {
             // MR-03: with «Резерв через корзину» a reservation product gets «В резерв» (adds to the cart) as its main button.
             $kind = $actions->cartKind($this->sales->reservation_via_cart);
@@ -372,6 +376,16 @@ final class ProductPresenter
     }
 
     /**
+     * @return array{key: string, label: string, primary: bool, disabled: bool}
+     */
+    private function outOfStockAction(ProductActions $actions): array
+    {
+        return $this->backInStock->shows($actions)
+            ? ['key' => 'notify', 'label' => __('back_in_stock.button'), 'primary' => true, 'disabled' => false]
+            : ['key' => 'unavailable', 'label' => __('sales.actions.out_of_stock'), 'primary' => true, 'disabled' => true];
+    }
+
+    /**
      * Caption of the add-to-cart button: «В резерв» for a reservation row, «Заказать (под заказ)» for a back-ordered
      * product, «В корзину» otherwise (a `flexible` product is added as «В корзину», the choice is made at checkout).
      */
@@ -395,7 +409,7 @@ final class ProductPresenter
         $buttons = [];
 
         if ($actions->outOfStock) {
-            $buttons[] = ['key' => 'unavailable', 'label' => __('sales.actions.out_of_stock'), 'primary' => true, 'disabled' => true];
+            $buttons[] = $this->outOfStockAction($actions);
         } elseif ($actions->cartKind($this->sales->reservation_via_cart) !== null || ($actions->hasReservationButton() && $actions->canReserve)) {
             $buttons[] = ['key' => 'select', 'label' => __('variant_storefront.choose'), 'primary' => true, 'disabled' => false];
         }

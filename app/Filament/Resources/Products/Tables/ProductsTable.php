@@ -13,6 +13,7 @@ use App\Filament\Resources\Products\Support\GroupPriceBulkAction;
 use App\Filament\Resources\Products\Support\RemoveAttributeBulkAction;
 use App\Filament\Resources\Products\Support\SetAttributeBulkAction;
 use App\Models\Product;
+use App\Models\StockSubscription;
 use App\Services\Age\AgeGate;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Catalog\CategoryTree;
@@ -181,6 +182,14 @@ final class ProductsTable
                 ->numeric()
                 ->sortable()
                 ->headerTooltip(__('wishlist.admin.column_hint'))
+                ->toggleable(isToggledHiddenByDefault: true),
+            // BS-10: waiting «back in stock» requests.
+            TextColumn::make('stock_subscriptions_count')
+                ->label(__('back_in_stock.admin.column'))
+                ->counts(['stockSubscriptions' => fn (Builder $query) => $query->whereNull('notified_at')->where('expires_at', '>', now())])
+                ->numeric()
+                ->sortable()
+                ->visible(fn (): bool => Gate::allows('viewAny', StockSubscription::class))
                 ->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('updated_at')
                 ->label(__('admin_products.fields.updated_at'))

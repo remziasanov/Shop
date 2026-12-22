@@ -315,7 +315,7 @@ document.addEventListener('alpine:init', () => {
                 st: variant.st,
                 max: variant.m,
                 cartLabel: variant.br ? this.labels.reserve : (variant.bo ? this.labels.backorder : this.labels.cart),
-                can: { cart: (variant.c & 1) > 0, reserve: (variant.c & 2) > 0, inquire: (variant.c & 4) > 0, out: (variant.c & 8) > 0 },
+                can: { cart: (variant.c & 1) > 0, reserve: (variant.c & 2) > 0, inquire: (variant.c & 4) > 0, out: (variant.c & 8) > 0, notify: variant.n === 1 },
                 label: this.axes.map((axis, i) => {
                     const value = axis.values.find((item) => item.id === variant.v[i]);
 
@@ -892,7 +892,7 @@ document.addEventListener('alpine:init', () => {
                 return null;
             }
 
-            for (const key of ['cart', 'reservation', 'inquiry']) {
+            for (const key of ['cart', 'reservation', 'notify', 'inquiry']) {
                 const candidate = [...block.querySelectorAll(`[data-action^="${key}"]`)].find((item) => item.offsetParent !== null && !item.disabled);
 
                 if (candidate) {
@@ -917,7 +917,8 @@ document.addEventListener('alpine:init', () => {
             const copy = button.cloneNode(true);
 
             copy.querySelectorAll('.sr-only').forEach((node) => node.remove());
-            this.label = copy.textContent.replace(/\s+/g, ' ').trim();
+            // A long caption has a short variant for the narrow bar.
+            this.label = button.dataset.stickyLabel || copy.textContent.replace(/\s+/g, ' ').trim();
         },
 
         press(current, hasPicker) {

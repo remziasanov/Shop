@@ -61,6 +61,35 @@
             </section>
         @endif
 
+        {{-- BS-09: «Жду поступления». --}}
+        @if ($waiting !== [])
+            <section class="mt-4 rounded-card border border-line p-4" aria-labelledby="account-waiting" data-waiting>
+                <h2 id="account-waiting" class="font-body font-semibold">{{ __('back_in_stock.account.title') }}</h2>
+                <ul class="mt-2 divide-y divide-line">
+                    @foreach ($waiting as $row)
+                        <li class="flex flex-wrap items-center justify-between gap-2 py-3" data-waiting-row>
+                            <div class="min-w-0">
+                                @if ($row['url'] !== null)
+                                    <a href="{{ $row['url'] }}" class="break-words font-medium text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $row['name'] }}</a>
+                                @else
+                                    <p class="break-words font-medium">{{ $row['name'] }}</p>
+                                    <p class="text-sm text-muted">{{ __('back_in_stock.account.hidden') }}</p>
+                                @endif
+                                @if ($row['variant'] !== null)
+                                    <p class="text-sm text-ink-soft">{{ $row['variant'] }}</p>
+                                @endif
+                                <p class="mt-1 text-xs text-muted">{{ __('back_in_stock.account.requested', ['date' => $row['date']]) }} · {{ __('back_in_stock.account.channel', ['channel' => $row['channel']]) }}</p>
+                            </div>
+                            <form method="POST" action="{{ route('customer.back-in-stock.cancel', $row['id']) }}">
+                                @csrf
+                                <x-account.button variant="secondary" class="text-sm">{{ __('back_in_stock.account.cancel') }}<span class="sr-only">: {{ $row['name'] }}</span></x-account.button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
         @if ($notifications->isEmpty())
             <p class="rounded-card border border-line p-4 text-ink-mid" data-notifications-empty>{{ __('account.notifications.empty') }}</p>
         @else

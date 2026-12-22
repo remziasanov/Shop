@@ -12,6 +12,7 @@ use Illuminate\Console\Scheduling\Schedule;
 dataset('schedule table', [
     'shop:heartbeat' => ['shop:heartbeat', '* * * * *'],
     'shop:expire-reservations' => ['shop:expire-reservations', '*/5 * * * *'],
+    'shop:notify-back-in-stock' => ['shop:notify-back-in-stock', '*/5 * * * *'],
     'shop:notify-expiring-reservations' => ['shop:notify-expiring-reservations', '0 * * * *'],
     'shop:recalc-prices --boundaries' => ['shop:recalc-prices --boundaries', '*/15 * * * *'],
     'shop:recalc-prices --all' => ['shop:recalc-prices --all', '10 3 * * *'],
@@ -43,7 +44,7 @@ it('registers every scheduled command exactly once with a 10 minute overlap mute
 })->with('schedule table');
 
 it('has no scheduled entries beyond the table', function (): void {
-    expect(app(Schedule::class)->events())->toHaveCount(16);
+    expect(app(Schedule::class)->events())->toHaveCount(17);
 });
 
 it('keeps scheduled commands within the one-minute budget', function (): void {

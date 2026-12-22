@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Export;
 use App\Models\Order;
+use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
 use App\Models\WholesaleApplication;
@@ -33,6 +34,9 @@ use Throwable;
  */
 class CustomerTelegramNotifier
 {
+    /** Dedupe key prefix of the «back in stock» messages: `bis:{subscription id}` (TN-04, BS-07). */
+    public const BACK_IN_STOCK_KEY = 'bis:';
+
     public function __construct(
         private readonly TelegramSettings $settings,
         private readonly TelegramBotSetup $setup,
@@ -129,6 +133,44 @@ class CustomerTelegramNotifier
     }
 
     /**
+     * BS-03, BS-07: «Товар снова в наличии» of one subscription. A request has no order, and a Mini App guest has no
+     * customer. Unlike the order events a row is written even when the message cannot go out (the request is closed
+     * with a `skipped` entry).
+     *
+     * @param  Customer|null  $customer  whose cabinet switches apply
+     * @param  int|null  $ownerId  the account must still belong to this customer (null: a guest request)
+     * @param  Closure(): array{0: string, 1: array<string, mixed>}  $render
+     */
+    public function backInStock(int $subscriptionId, TelegramAccount $account, ?Customer $customer, ?int $ownerId, Closure $render): ?TelegramMessage
+    {
+        $key = self::BACK_IN_STOCK_KEY.$subscriptionId;
+        $existing = TelegramMessage::query()->where('dedupe_key', $key)->first();
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $event = CustomerTelegramEvent::BackInStock;
+        $skip = match (true) {
+            ! $this->isActive($event) => 'feature_disabled',
+            $ownerId !== null && $account->customer_id !== $ownerId => 'recipient_changed',
+            default => $this->skipReason($event, $account, $customer),
+        };
+
+        $row = $this->record($event, $account, null, $key, $skip === null ? TelegramMessageStatus::Queued : TelegramMessageStatus::Skipped, $skip);
+
+        if ($row === null) {
+            return TelegramMessage::query()->where('dedupe_key', $key)->first();
+        }
+
+        if ($skip === null) {
+            $this->queue($row, $render);
+        }
+
+        return $row;
+    }
+
+    /**
      * «Резерв истекает через 6 часов» for the customer, run by the same scheduled task as the shop warning. Safe to
      * repeat (the dedupe key holds the reservation term). Stops at `$deadline` (`microtime(true)`).
      *
@@ -208,6 +250,10 @@ class CustomerTelegramNotifier
             return 'feature_disabled';
         }
 
+        if ($event === CustomerTelegramEvent::BackInStock) {
+            return $this->backInStockBlock($row, $account);
+        }
+
         $order = $row->order_id !== null ? Order::query()->find($row->order_id) : null;
 
         if ($order !== null) {
@@ -229,6 +275,22 @@ class CustomerTelegramNotifier
         }
 
         return $this->skipReason($event, $account, $customer);
+    }
+
+    /**
+     * The send-time check of a «back in stock» message: the subscription still exists and the account is still its
+     * recipient. A Mini App guest has no customer, so only the account counts then.
+     */
+    private function backInStockBlock(TelegramMessage $row, TelegramAccount $account): ?string
+    {
+        $subscription = StockSubscription::query()->find((int) substr($row->dedupe_key, strlen(self::BACK_IN_STOCK_KEY)));
+
+        if ($subscription === null || $subscription->telegram_account_id !== $account->id
+            || ($subscription->customer_id !== null && $account->customer_id !== $subscription->customer_id)) {
+            return 'recipient_changed';
+        }
+
+        return $this->skipReason(CustomerTelegramEvent::BackInStock, $account, $account->customer);
     }
 
     /**
@@ -284,10 +346,18 @@ class CustomerTelegramNotifier
 
         $row = $this->record($event, $account, $order, $dedupeKey, $skip === null ? TelegramMessageStatus::Queued : TelegramMessageStatus::Skipped, $skip);
 
-        if ($row === null || $skip !== null) {
-            return $row;
+        if ($row !== null && $skip === null) {
+            $this->queue($row, $render);
         }
 
+        return $row;
+    }
+
+    /**
+     * @param  Closure(): array{0: string, 1: array<string, mixed>}  $render
+     */
+    private function queue(TelegramMessage $row, Closure $render): void
+    {
         [$text, $markup] = $render();
 
         try {
@@ -296,8 +366,6 @@ class CustomerTelegramNotifier
             report($e);
             $row->forceFill(['status' => TelegramMessageStatus::Failed, 'error' => 'queue_error'])->save();
         }
-
-        return $row;
     }
 
     /**

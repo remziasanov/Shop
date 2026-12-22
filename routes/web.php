@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\OrderPdfController;
 use App\Http\Controllers\Admin\OrderPrintController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
+use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
@@ -197,6 +198,9 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::post('/notifications/telegram', [TelegramLinkController::class, 'connect'])->middleware('throttle:10,1')->name('customer.telegram.connect');
         Route::post('/notifications/telegram/disconnect', [TelegramLinkController::class, 'disconnect'])->name('customer.telegram.disconnect');
         Route::post('/notifications/telegram/events', [TelegramLinkController::class, 'events'])->name('customer.telegram.events');
+
+        // BS-09: «Жду поступления».
+        Route::post('/notifications/back-in-stock/{subscription}/cancel', CancelStockSubscriptionController::class)->whereNumber('subscription')->name('customer.back-in-stock.cancel');
 
         // CA-16: security section, deleting the account with a code.
         Route::get('/security', [SecurityController::class, 'show'])->name('customer.security');

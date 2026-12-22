@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mail;
+
+use App\Mail\Concerns\StripsMarkdownEscapes;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Queue\SerializesModels;
+
+/**
+ * BS-07: one product is back in stock. Sent once per request, not an advertisement: nothing else is in it.
+ */
+class BackInStockMail extends Mailable implements ShouldQueue
+{
+    use Queueable;
+    use SerializesModels;
+    use StripsMarkdownEscapes;
+
+    public int $tries = 3;
+
+    /** Every queued job finishes within 40 s (TZ section 2). */
+    public int $timeout = 30;
+
+    public function __construct(
+        public readonly string $productName,
+        public readonly ?string $variantLabel,
+        public readonly string $url,
+        public readonly ?string $price,
+    ) {}
+
+    /**
+     * @return list<int>
+     */
+    public function backoff(): array
+    {
+        return [60, 300];
+    }
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(subject: __('back_in_stock.message.subject', ['name' => $this->productName]));
+    }
+
+    public function content(): Content
+    {
+        $this->stripMarkdownEscapesFromTextPart();
+
+        return new Content(markdown: 'mail.back-in-stock', with: [
+            'productName' => $this->productName,
+            'variantLabel' => $this->variantLabel,
+            'url' => $this->url,
+            'price' => $this->price,
+        ]);
+    }
+}

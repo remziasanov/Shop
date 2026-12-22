@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\CustomerNotification;
 use App\Services\Customers\CustomerNotificationService;
+use App\Services\Stock\WaitingList;
 use App\Services\Telegram\CustomerTelegramPreferences;
 use App\Services\Telegram\TelegramBotSetup;
 use App\Settings\TelegramSettings;
@@ -24,7 +25,7 @@ class NotificationController extends Controller
 
     private const PER_PAGE = 20;
 
-    public function index(Request $request, CustomerNotificationService $service): View
+    public function index(Request $request, CustomerNotificationService $service, WaitingList $backInStock): View
     {
         $customer = $this->currentCustomer($request);
 
@@ -32,6 +33,7 @@ class NotificationController extends Controller
         $account = $customer->telegramAccount;
 
         return $this->page('notifications', __('account.notifications.title'), [
+            'waiting' => $backInStock->rows($customer),
             // TG-07, TG-11: the Telegram block; the hint appears while the bot cannot write (new bot, never started).
             'telegram' => [
                 'available' => $setup->isConnected() && app(TelegramSettings::class)->customer_notifications_enabled,

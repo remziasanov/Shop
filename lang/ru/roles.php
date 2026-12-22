@@ -195,6 +195,7 @@ return [
             'order.manager_comment_changed' => 'Комментарий менеджера изменён',
             'phone_verification.test' => 'Тест подтверждения телефона',
             'product.relations_changed' => 'Связанные товары изменены',
+            'stock_subscriptions.deleted' => 'Удалены подписки на поступление',
         ],
     ],
 

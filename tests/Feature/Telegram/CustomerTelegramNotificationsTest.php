@@ -484,7 +484,7 @@ describe('cabinet toggles (TN-05)', function (): void {
         $html = $this->get(route('customer.notifications'))->assertOk()->assertSee('data-telegram-events', false)->getContent();
         expect($html)->toContain('value="order_created"')->toContain('value="status_changed"')->not->toContain('value="export_ready"');
 
-        $this->post(route('customer.telegram.events'), ['events' => ['order_created', 'reservation_expiring', 'items_changed', 'wholesale_decision', 'reservation_expired']])
+        $this->post(route('customer.telegram.events'), ['events' => ['order_created', 'reservation_expiring', 'items_changed', 'wholesale_decision', 'reservation_expired', 'back_in_stock']])
             ->assertRedirect(route('customer.notifications'));
 
         expect($customer->refresh()->telegram_notify_events)->toBe(['status_changed']);
@@ -549,7 +549,7 @@ describe('cabinet toggles (TN-05)', function (): void {
             ->assertSee(__('telegram_notify.cabinet.events.status_changed'));
 
         $this->post(route('customer.telegram.events'), ['events' => []])->assertRedirect();
-        expect($customer->refresh()->telegram_notify_events)->toHaveCount(6);
+        expect($customer->refresh()->telegram_notify_events)->toHaveCount(7);
     });
 });
 

@@ -152,6 +152,42 @@ class CustomerTelegramMessageBuilder
     }
 
     /**
+     * BS-07: one product only, nothing promotional. `$price` is null for a group without prices.
+     */
+    public function backInStock(string $name, ?string $variant, ?string $price): string
+    {
+        $lines = [
+            '<b>'.$this->e(__('back_in_stock.message.title')).'</b>',
+            $this->e(mb_strimwidth($name, 0, self::NAME_LIMIT * 2, '…')),
+        ];
+
+        if ($variant !== null) {
+            $lines[] = $this->e($variant);
+        }
+
+        if ($price !== null) {
+            $lines[] = $this->e(__('back_in_stock.message.price', ['price' => $price]));
+        }
+
+        return $this->join([...$lines, '', $this->e(__('back_in_stock.message.limited')), $this->e(__('back_in_stock.message.once'))]);
+    }
+
+    /**
+     * «Открыть товар» (`web_app` while the Mini App is on, else the website page) and «Не присылать уведомления».
+     *
+     * @return array<string, mixed>
+     */
+    public function productMarkup(int $productId, ?int $variantId, string $url): array
+    {
+        $text = __('back_in_stock.message.button');
+        $button = $this->settings->miniapp_enabled
+            ? ['text' => $text, 'web_app' => ['url' => $this->setup->miniAppUrl().'?to=p_'.$productId.($variantId !== null ? '_'.$variantId : '')]]
+            : ['text' => $text, 'url' => $this->setup->baseUrl().(string) parse_url($url, PHP_URL_PATH).($variantId !== null ? '?variant='.$variantId : '')];
+
+        return ['inline_keyboard' => [[$button], [['text' => __('telegram_notify.button.stop'), 'callback_data' => self::STOP_CALLBACK]]]];
+    }
+
+    /**
      * The inline keyboard: «Открыть заказ» (and «Позвонить в магазин» for an expiring reservation), then «Не присылать
      * уведомления». Without an order the first button opens the shop.
      *
