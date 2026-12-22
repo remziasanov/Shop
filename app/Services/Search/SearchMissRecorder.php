@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Search;
 
+use App\Enums\AuditAction;
 use App\Models\SearchMiss;
 use App\Services\Access\ViewerContext;
 use App\Services\Themes\ActiveTheme;
+use App\Services\Users\AuditLogger;
 use App\Support\AtomicRateLimiter;
 use App\Support\ClientIpKey;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 use function Illuminate\Support\defer;
@@ -31,6 +34,9 @@ final class SearchMissRecorder
     /** One query from one client network counts once in this window, seconds. */
     public const WINDOW_SECONDS = 86400;
 
+    /** New rows one client network may add in {@see WINDOW_SECONDS}, so that random queries cannot flood the report. */
+    public const NEW_QUERIES_PER_NETWORK = 50;
+
     public const RETENTION_DAYS = 90;
 
     public const MAX_ROWS = 2000;
@@ -39,10 +45,12 @@ final class SearchMissRecorder
         private readonly SearchNormalizer $normalizer,
         private readonly ViewerContext $viewer,
         private readonly ActiveTheme $theme,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
-     * Counts a miss after the response is sent. Never fails the page.
+     * Counts a miss after the response is flushed (after it is finished only where PHP can finish a request early, as
+     * under FPM). The write waits for no lock. Never fails the page.
      */
     public function record(string $term): void
     {
@@ -73,6 +81,17 @@ final class SearchMissRecorder
     }
 
     /**
+     * «Очистить всё» (SR-06): empties the report and writes the journal. The caller checks the permission.
+     */
+    public function clear(): int
+    {
+        $rows = (int) SearchMiss::query()->delete();
+        $this->audit->record(AuditAction::SearchMissesCleared, null, null, ['rows' => $rows]);
+
+        return $rows;
+    }
+
+    /**
      * Retention: rows not seen for 90 days go, then the rarest ones above the row limit.
      */
     public function purge(float $deadline): int
@@ -97,14 +116,23 @@ final class SearchMissRecorder
     private function write(string $query, ?string $ip): void
     {
         try {
-            $key = 'search-miss:'.sha1(ClientIpKey::of($ip).'|'.$query);
+            $network = sha1(ClientIpKey::of($ip));
+            $newKey = 'search-miss-new:'.$network;
 
-            if (AtomicRateLimiter::hit($key, self::WINDOW_SECONDS) > 1) {
+            // A network over its cap still counts the queries already listed, and leaves nothing behind for the others.
+            if (RateLimiter::tooManyAttempts($newKey, self::NEW_QUERIES_PER_NETWORK)
+                && ! SearchMiss::query()->where('query', $query)->exists()) {
                 return;
             }
 
-            // Update first: the column collation of MySQL may treat another spelling («й»/«и») as the same query.
-            if ($this->increment($query) > 0) {
+            // No waiting for the lock (a busy one means «skip»): without fastcgi_finish_request() the visitor waits too.
+            if (AtomicRateLimiter::hit('search-miss:'.sha1($network.'|'.$query), self::WINDOW_SECONDS, 0) > 1) {
+                return;
+            }
+
+            // Update first: the column collation of MySQL may treat another spelling («é»/«e») as the same query.
+            if ($this->increment($query) > 0
+                || AtomicRateLimiter::hit($newKey, self::WINDOW_SECONDS, 0) > self::NEW_QUERIES_PER_NETWORK) {
                 return;
             }
 

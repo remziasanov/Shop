@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\SearchMisses\Pages;
 
 use App\Filament\Resources\SearchMisses\SearchMissResource;
-use App\Models\SearchMiss;
+use App\Services\Search\SearchMissRecorder;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
@@ -24,7 +24,7 @@ class ListSearchMisses extends ListRecords
                 ->modalDescription(__('search_admin.misses.actions.clear_confirm'))
                 ->authorize(fn (): bool => SearchMissResource::canDeleteAny())
                 ->action(function (): void {
-                    SearchMiss::query()->delete();
+                    app(SearchMissRecorder::class)->clear();
 
                     Notification::make()->success()->title(__('search_admin.misses.cleared'))->send();
                 }),

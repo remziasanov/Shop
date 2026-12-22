@@ -19,7 +19,9 @@ use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\ProductImage;
 use App\Models\ProductRelation;
+use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\ProductDuplicator;
@@ -332,11 +334,11 @@ it('shows the prices of the viewer\'s group in the blocks, the cart and the frag
     gpTier($related, $group, 1, '777.00');
     CatalogVersion::bump();
 
-    $this->get(route('product.show', $product->slug))->assertSee(Money::format(100000))->assertDontSee('777');
+    $this->get(route('product.show', $product->slug))->assertSee(Money::format(100000))->assertDontSee(Money::format(77700));
 
     rlSignInWholesaler($this, $group);
-    expect(rlPage($product))->toContain('777');
-    $this->get('/products/cards?ids='.$related->id)->assertSee('777');
+    expect(rlPage($product))->toContain(Money::format(77700));
+    $this->get('/products/cards?ids='.$related->id)->assertSee(Money::format(77700));
     expect(Cache::get(RelatedProducts::cacheKey($product->id))['bought_together'])->toBe([$related->id]);
 });
 
@@ -427,3 +429,113 @@ it('keeps the query budget of a product page with all blocks and of the cart (NF
         ->and($blocks)->toBe([])
         ->and($cartQueries)->toBeLessThanOrEqual(30);
 });
+
+it('does not repeat in «similar» what «bought together» shows (RL-01)', function (): void {
+    $product = rlProduct('RL-main');
+    $both = rlProduct('RL-both');
+    $other = rlProduct('RL-other');
+    rlLink($product, $both, ProductRelationType::BoughtTogether);
+    rlLink($product, $both, ProductRelationType::Similar);
+    rlLink($product, $other, ProductRelationType::Similar);
+
+    $html = rlPage($product);
+
+    expect(rlBlock($html, 'bought-together'))->toBe(['RL-both'])
+        ->and(rlBlock($html, 'similar'))->toBe(['RL-other']);
+
+    // With the first block switched off the product is offered as similar.
+    $settings = app(CatalogSettings::class);
+    $settings->bought_together_enabled = false;
+    $settings->save();
+
+    expect(rlBlock(rlPage($product), 'similar'))->toBe(['RL-both', 'RL-other']);
+});
+
+it('costs two queries for the blocks of a product page, three with a card that has variants, for retail and for group prices (NF-67)', function (string $viewer, bool $variants): void {
+    $product = rlProduct('RL-main');
+    $bought = rlProduct('RL-bought', attributes: ['has_variants' => $variants]);
+    // One «similar» match and a sibling: the top-up of the category is used too.
+    $match = rlProduct('RL-match');
+    $sibling = rlProduct('RL-sibling');
+    rlValue(AttributeValue::factory()->create(), $product, $match);
+    rlLink($product, $bought, ProductRelationType::BoughtTogether);
+
+    foreach ([$product, $bought, $match, $sibling] as $item) {
+        ProductImage::factory()->create(['product_id' => $item->id]);
+    }
+
+    if ($variants) {
+        ProductVariant::factory()->create(['product_id' => $bought->id]);
+    }
+
+    if ($viewer === 'group') {
+        $group = CustomerGroup::factory()->create();
+        gpTier($product, $group, 1, '900.00');
+        gpTier($sibling, $group, 1, '555.00');
+        rlSignInWholesaler($this, $group);
+    }
+
+    $count = function () use ($product): array {
+        CatalogVersion::bump();
+        rlPage($product);
+        nextRequest();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $html = rlPage($product);
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+        nextRequest();
+
+        return [$queries, $html];
+    };
+
+    [$with, $html] = $count();
+
+    if ($viewer === 'group') {
+        expect($html)->toContain(Money::format(55500))->toContain(Money::format(90000));
+    }
+
+    expect(rlBlock($html, 'similar'))->toHaveCount(2);
+
+    $settings = app(CatalogSettings::class);
+    $settings->bought_together_enabled = false;
+    $settings->auto_similar_enabled = false;
+    $settings->save();
+
+    [$without, $html] = $count();
+
+    expect($html)->not->toContain('data-related=')
+        ->and($with - $without)->toBe($variants ? 3 : 2);
+})->with([
+    'retail' => ['retail', false],
+    'retail, variants' => ['retail', true],
+    'group prices' => ['group', false],
+    'group prices, variants' => ['group', true],
+]);
+
+it('counts the queries of the cart block for retail and for group prices (NF-67)', function (string $viewer, int $expected): void {
+    $product = rlProduct('RL-main');
+    $extra = rlProduct('RL-extra');
+    ProductImage::factory()->create(['product_id' => $extra->id]);
+    rlLink($product, $extra, ProductRelationType::BoughtTogether);
+
+    if ($viewer === 'group') {
+        $group = CustomerGroup::factory()->create();
+        gpTier($extra, $group, 1, '555.00');
+        rlSignInWholesaler($this, $group);
+        app(ViewerContext::class)->actingAs($group->newQuery()->withPriceData()->findOrFail($group->id));
+    }
+
+    Livewire::test(CartRelated::class, ['productIds' => [$product->id]]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    Livewire::test(CartRelated::class, ['productIds' => [$product->id]])->assertSee('RL-extra');
+    $queries = array_filter(DB::getQueryLog(), fn (array $query): bool => preg_match('/from .(products|product_images|product_relations|product_variants|product_price_tiers|product_group_prices_final)./', $query['query']) === 1);
+    DB::disableQueryLog();
+
+    expect($queries)->toHaveCount($expected);
+})->with([
+    'retail' => ['retail', 2],
+    'group prices' => ['group', 4],
+]);

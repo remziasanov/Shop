@@ -40,16 +40,17 @@ class ProductController extends Controller
         // canonical URL below is always the card itself; the sitemap lists no `?variant=` URLs (VR-10).
         $requested = $request->query('variant');
         $picker = $product->has_variants ? $variants->build($product, is_string($requested) && ctype_digit($requested) ? (int) $requested : null) : null;
-        $view = $presenter->present($product, true, $picker?->selected);
+        // RL-01, NF-67: the group prices of the product and of the cards of both blocks are loaded at once.
+        $blocks = $related->forProduct($product);
+        $blockProducts = [...$blocks['bought_together'], ...$blocks['similar']];
+        $book = $presenter->priceBook([$product, ...$blockProducts]);
+        $view = $presenter->present($product, true, $picker?->selected, null, $book);
         $gallery = $presenter->gallery($product);
 
         // AG-04: the overlay of the «restricted» mode asks for the effective level of this product.
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
-
-        // RL-01: both blocks are presented together, so their prices are loaded at once.
-        $blocks = $related->forProduct($product);
-        $cards = $presenter->many([...$blocks['bought_together'], ...$blocks['similar']]);
+        $cards = $presenter->many($blockProducts, book: $book);
 
         return view('storefront.product.show', [
             'product' => $product,

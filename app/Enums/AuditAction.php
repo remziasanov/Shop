@@ -45,6 +45,7 @@ enum AuditAction: string
     case SearchSynonymCreated = 'search_synonym.created';
     case SearchSynonymUpdated = 'search_synonym.updated';
     case SearchSynonymDeleted = 'search_synonym.deleted';
+    case SearchMissesCleared = 'search_misses.cleared';
     case ProductRelationsChanged = 'product.relations_changed';
 
     public function label(): string

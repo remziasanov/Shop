@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductRelation;
 use App\Settings\CatalogSettings;
 use App\Settings\SalesSettings;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -46,7 +47,8 @@ final class RelatedProducts
     }
 
     /**
-     * Blocks of a product page, only visible products of the current viewer's group.
+     * Blocks of a product page, only visible products of the current viewer's group. A product shown in «bought
+     * together» is not repeated in «similar». At a warm cache: one query for the products, one for their photos.
      *
      * @return array{bought_together: list<Product>, similar: list<Product>}
      */
@@ -54,18 +56,20 @@ final class RelatedProducts
     {
         $ids = $this->ids($product);
         $bought = $this->settings->bought_together_enabled ? $ids['bought_together'] : [];
-        $loaded = $this->load([...$bought, ...$ids['similar']]);
-        $similar = $this->pick($ids['similar'], $loaded);
+        // The reserve is loaded with the rest: whether it is needed is only known after the visibility rules.
+        $loaded = $this->load([...$bought, ...$ids['similar'], ...$ids['fallback']]);
+        $together = array_slice($this->inStockFirst($this->pick($bought, $loaded)), 0, self::LIMIT);
+        $shown = array_map(fn (Product $item): int => $item->id, $together);
+        $similar = $this->pick(array_values(array_diff($ids['similar'], $shown)), $loaded);
 
-        if (count($similar) < self::MIN_SIMILAR && $ids['fallback'] !== []) {
-            $loaded += $this->load(array_values(array_diff($ids['fallback'], array_keys($loaded))));
-            $similar = [...$similar, ...$this->pick(array_values(array_diff($ids['fallback'], $ids['similar'])), $loaded)];
+        if (count($similar) < self::MIN_SIMILAR) {
+            $similar = [...$similar, ...$this->pick(array_values(array_diff($ids['fallback'], $ids['similar'], $shown)), $loaded)];
         }
 
-        return [
-            'bought_together' => array_slice($this->inStockFirst($this->pick($bought, $loaded)), 0, self::LIMIT),
-            'similar' => array_slice($this->inStockFirst($similar), 0, self::LIMIT),
-        ];
+        $similar = array_slice($this->inStockFirst($similar), 0, self::LIMIT);
+        (new Collection([...$together, ...$similar]))->load('mainImage');
+
+        return ['bought_together' => $together, 'similar' => $similar];
     }
 
     /**
@@ -214,7 +218,7 @@ final class RelatedProducts
 
         $loaded = [];
 
-        foreach (Product::query()->storefront()->whereKey(array_values(array_unique($ids)))->with('mainImage')->get() as $product) {
+        foreach (Product::query()->storefront()->whereKey(array_values(array_unique($ids)))->get() as $product) {
             $loaded[$product->id] = $product;
         }
 

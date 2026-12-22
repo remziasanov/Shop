@@ -43,7 +43,10 @@ it('opens each tab only with its own right (NF-65)', function (): void {
     $this->get(SearchSynonymResource::getUrl())->assertForbidden();
     expect(SearchCluster::shouldRegisterNavigation())->toBeTrue();
 
+    SearchMiss::factory()->create();
     Livewire::test(ListSearchMisses::class)->assertActionHidden('clear');
+    expect(SearchMiss::query()->count())->toBe(1)
+        ->and(AdminAuditEntry::query()->count())->toBe(0);
 });
 
 it('creates, edits, disables and deletes a group and writes the journal (SR-01, SR-02)', function (): void {
@@ -118,4 +121,7 @@ it('lists the misses by count, creates a group from one, deletes and clears them
 
     Livewire::test(ListSearchMisses::class)->callAction('clear');
     expect(SearchMiss::query()->count())->toBe(0);
+
+    $entry = AdminAuditEntry::query()->where('action', AuditAction::SearchMissesCleared->value)->sole();
+    expect($entry->data)->toBe(['rows' => 1])->and($entry->user_id)->toBe(auth()->id());
 });

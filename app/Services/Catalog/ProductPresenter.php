@@ -43,18 +43,18 @@ final class ProductPresenter
     /**
      * @param  iterable<Product>  $products
      * @param  array<int, int>  $variantLinks  product id => variant id the card should open (search by variant article, VR-21)
+     * @param  PriceBook|null  $book  prices preloaded by {@see priceBook()} for these products (and possibly more)
      * @return list<ProductView>
      */
-    public function many(iterable $products, bool $absolute = true, array $variantLinks = []): array
+    public function many(iterable $products, bool $absolute = true, array $variantLinks = [], ?PriceBook $book = null): array
     {
         $products = is_array($products) ? $products : iterator_to_array($products, false);
         $group = $this->viewer->group();
-        $book = null;
         $ranges = [];
 
         // GP-09: the prices of the whole page are loaded at once; GP-20: a group that sees no prices costs no price query.
         if ($products !== [] && $this->viewer->access()->showsPrices()) {
-            $book = $this->prices->preload($products, $group);
+            $book ??= $this->prices->preload($products, $group);
             $cards = [];
 
             foreach ($products as $product) {
@@ -73,6 +73,17 @@ final class ProductPresenter
         }
 
         return $views;
+    }
+
+    /**
+     * The viewer's group prices of several products in one load (GP-09), for a page that presents them in more than one
+     * call; null when the group sees no prices or has none of its own.
+     *
+     * @param  list<Product>  $products
+     */
+    public function priceBook(array $products): ?PriceBook
+    {
+        return $this->viewer->access()->showsPrices() ? $this->prices->preload($products, $this->viewer->group()) : null;
     }
 
     /**

@@ -7,7 +7,9 @@ use App\Models\Category;
 use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\ProductVariant;
 use App\Settings\AppearanceSettings;
+use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -84,6 +86,36 @@ it('costs no more than 6 queries for a full list (NF-67)', function (): void {
 
     expect(count($queries))->toBeLessThanOrEqual(6, implode("\n", array_column($queries, 'query')));
 });
+
+it('counts the queries of a signed-in customer of a group with prices and no layout data (NF-67)', function (bool $variants, int $expected): void {
+    $products = Product::factory()->count(12)->create(['stock_qty' => 3]);
+    $products->each(fn (Product $p) => ProductImage::factory()->create(['product_id' => $p->id]));
+    $group = CustomerGroup::factory()->create();
+    gpTier($products[0], $group, 1, '555.00');
+
+    if ($variants) {
+        $products[1]->forceFill(['has_variants' => true])->save();
+        ProductVariant::factory()->create(['product_id' => $products[1]->id]);
+    }
+
+    signInCustomer($this, makeCustomer(['customer_group_id' => $group->id]));
+    $url = '/products/cards?ids='.implode(',', $products->modelKeys());
+    nextRequest();
+    $this->get($url)->assertOk();
+    nextRequest();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $this->get($url)->assertOk()->assertSee(Money::format(55500));
+    $queries = array_column(DB::getQueryLog(), 'query');
+    DB::disableQueryLog();
+
+    expect(implode("\n", $queries))->not->toContain('customer_notifications')
+        ->and(count($queries))->toBe($expected, implode("\n", $queries));
+})->with([
+    'simple cards' => [false, 6],
+    'a card with variants' => [true, 7],
+]);
 
 it('renders the card variants C1…C6 with their buttons and hearts in the fragment (RL-07)', function (string $theme, string $card): void {
     $product = Product::factory()->create(['stock_qty' => 3, 'price_on_request' => false]);

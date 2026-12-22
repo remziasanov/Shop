@@ -7,7 +7,9 @@ use App\Models\SearchMiss;
 use App\Models\SearchSynonym;
 use App\Services\Search\SearchMissRecorder;
 use App\Services\Themes\ThemePreview;
+use App\Support\AtomicRateLimiter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 
 function missSearch(string $term, array $params = [], string $ip = '203.0.113.5'): void
@@ -40,6 +42,41 @@ it('counts a query once a day per client network (SR-05)', function (): void {
     missSearch('пылесос');
 
     expect(misses())->toBe(['пылесос' => 3]);
+});
+
+it('adds at most a fixed number of new queries per network, and keeps counting the listed ones (SR-05)', function (): void {
+    foreach (range(1, SearchMissRecorder::NEW_QUERIES_PER_NETWORK) as $i) {
+        missSearch("случайный {$i}");
+    }
+
+    missSearch('сверх предела');
+
+    expect(SearchMiss::query()->count())->toBe(SearchMissRecorder::NEW_QUERIES_PER_NETWORK)
+        // Nothing is left in the cache for a skipped query either.
+        ->and(RateLimiter::attempts('search-miss:'.sha1(sha1('203.0.113.5').'|сверх предела')))->toBe(0);
+
+    // Another network is not affected, and its row is then counted for the capped network too.
+    missSearch('чужой запрос', ip: '198.51.100.7');
+    missSearch('чужой запрос');
+    missSearch('чужой запрос');
+    expect(misses()['чужой запрос'])->toBe(2);
+
+    $this->travel(25)->hours();
+    missSearch('сверх предела');
+    expect(misses()['сверх предела'])->toBe(1);
+});
+
+it('skips the miss at once when the counter lock is busy (SR-05)', function (): void {
+    $key = 'search-miss:'.sha1(sha1('203.0.113.5').'|занятый замок');
+    $lock = Cache::lock('rate-limit:'.sha1($key), 30);
+    expect($lock->get())->toBeTrue();
+
+    $started = microtime(true);
+    missSearch('занятый замок');
+
+    expect(microtime(true) - $started)->toBeLessThan(AtomicRateLimiter::WAIT_SECONDS)
+        ->and(misses())->toBe([]);
+    $lock->release();
 });
 
 it('skips short, long, e-mail and phone-like queries (SR-05)', function (): void {
