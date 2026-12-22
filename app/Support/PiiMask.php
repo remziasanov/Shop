@@ -51,8 +51,8 @@ final class PiiMask
         }
 
         // The address parser quotes the whole refused value, which may hold spaces (RfcComplianceException and co).
-        // Both repetitions are bounded: without the PCRE JIT an open one rescans the line from every `Email "`.
-        $text = preg_replace_callback('/\b(Email|Could not parse) "([^\r\n]{0,320}?@[^\r\n]{0,320}?)"(?= does not comply| to a )/', fn (array $m): string => $m[1].' "'.self::email($m[2]).'"', $text) ?? $text;
+        // Plain string functions, not a regex: the result must not depend on the PCRE version or its JIT stack.
+        $text = self::maskParserQuotes($text);
 
         // The local part: a quoted string (may hold `@`, `<>`, spaces), or a plain run that may hold comments without
         // spaces and an apostrophe, but does not start with one. `(*SKIP)` never rescans a run that has no `@`.
@@ -64,6 +64,61 @@ final class PiiMask
 
         // A server reply may hold bytes that are not UTF-8: the `u` mode fails on them, the byte mode still masks.
         return preg_replace_callback($pattern.'u', $mask, $text) ?? preg_replace_callback($pattern, $mask, $text) ?? '';
+    }
+
+    /**
+     * `Could not parse "{value}" to a …` and `Email "{value}" does not comply …`: the whole quoted value is masked.
+     */
+    private static function maskParserQuotes(string $text): string
+    {
+        foreach (['Could not parse "', 'Email "'] as $prefix) {
+            $offset = 0;
+
+            while (($start = strpos($text, $prefix, $offset)) !== false) {
+                $valueStart = $start + strlen($prefix);
+                $offset = $valueStart;
+
+                if ($start > 0 && ctype_alnum($text[$start - 1])) {
+                    continue;
+                }
+
+                $end = self::parserQuoteEnd($text, $valueStart);
+
+                if ($end === null) {
+                    continue;
+                }
+
+                $value = substr($text, $valueStart, $end - $valueStart);
+
+                if (! str_contains($value, '@') || strpbrk($value, "\r\n") !== false) {
+                    continue;
+                }
+
+                $masked = self::email($value);
+                $text = substr($text, 0, $valueStart).$masked.substr($text, $end);
+                $offset = $valueStart + strlen($masked);
+            }
+        }
+
+        return $text;
+    }
+
+    /**
+     * The position of the quote that closes the parser value, at most 641 bytes on (two parts of 320 and the `@`).
+     */
+    private static function parserQuoteEnd(string $text, int $from): ?int
+    {
+        $ends = [];
+
+        foreach (['" to a ', '" does not comply'] as $closing) {
+            $position = strpos($text, $closing, $from);
+
+            if ($position !== false && $position - $from <= 641) {
+                $ends[] = $position;
+            }
+        }
+
+        return $ends === [] ? null : min($ends);
     }
 
     /**
