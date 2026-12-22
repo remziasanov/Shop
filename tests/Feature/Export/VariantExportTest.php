@@ -200,6 +200,8 @@ function variantSnapshot(): array
 it('imports its own export without changing anything (VR-18, round trip)', function (): void {
     Http::fake();
     $catalog = variantCatalog();
+    attrGive($catalog['plain'], ['Материал' => 'Дерево', 'Цвет' => 'Белый']);
+    $specs = $catalog['plain']->fresh()->specs();
     $processor = app(ImageProcessor::class);
     $processor->attachToProduct($catalog['card'], ImportFiles::tempJpeg(100, 100, 10));
     $red = $processor->attachToProduct($catalog['card'], ImportFiles::tempJpeg(100, 100, 120));
@@ -220,7 +222,8 @@ it('imports its own export without changing anything (VR-18, round trip)', funct
 
         $import = ImportHarness::run(ImportHarness::analyzed($path));
 
-        expect($import->status)->toBe(ImportStatus::Completed)
+        expect(attrExportHeaders($path))->toContain(attrHeader('Материал'))->and(attrExportHeaders($path))->toContain(attrHeader('Цвет'))
+            ->and($import->status)->toBe(ImportStatus::Completed)
             ->and($import->error_count)->toBe(0)
             ->and($import->warning_count)->toBe(0)
             ->and($import->created_count)->toBe(0)
@@ -235,11 +238,14 @@ it('imports its own export without changing anything (VR-18, round trip)', funct
         ->and(variantImageSnapshot())->toEqual($imagesBefore)
         ->and(OptionValue::query()->orderBy('id')->get(['id', 'option_type_id', 'value', 'slug', 'sort_order'])->toArray())->toEqual($optionsBefore)
         ->and(PriceHistory::query()->count())->toBe($historyBefore)
-        ->and(ProductImage::query()->whereNotNull('option_value_id')->count())->toBe(2);
+        ->and(ProductImage::query()->whereNotNull('option_value_id')->count())->toBe(2)
+        ->and($catalog['plain']->fresh()->specs())->toBe($specs);
 });
 
 it('rebuilds the same catalog from its export in an empty database (VR-18)', function (): void {
     $catalog = variantCatalog();
+    attrGive($catalog['plain'], ['Материал' => 'Дерево']);
+    $specs = $catalog['plain']->fresh()->specs();
     $path = ImportFiles::tempPath('xlsx');
     app(CatalogExporter::class)->export([], $path);
 
@@ -269,5 +275,6 @@ it('rebuilds the same catalog from its export in an empty database (VR-18)', fun
 
     expect($actual)->toEqual($expected)
         ->and(Product::query()->where('sku', 'TEE')->firstOrFail()->only(['final_price', 'final_price_max', 'stock_qty']))->toEqual($cardExpected)
-        ->and(Product::query()->where('sku', 'TEE')->value('has_variants'))->toBeTrue();
+        ->and(Product::query()->where('sku', 'TEE')->value('has_variants'))->toBeTrue()
+        ->and(Product::query()->where('sku', 'PLAIN')->firstOrFail()->specs())->toBe($specs);
 });

@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Catalog\AttributeMigrationState;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -69,4 +70,50 @@ it('keeps the bulk characteristic actions enabled on a v2 shop', function (): vo
     Livewire::test(ListProducts::class)
         ->assertActionEnabled(TestAction::make('set_attribute')->table()->bulk())
         ->assertActionEnabled(TestAction::make('remove_attribute')->table()->bulk());
+});
+
+it('scans for JSON-only products once per render of the product list (R5)', function (): void {
+    attrNotMigrated();
+    actingAs(User::factory()->admin()->create());
+    Product::factory()->withJsonSpecs()->create();
+
+    $scans = 0;
+    DB::listen(function ($query) use (&$scans): void {
+        if (str_contains($query->sql, 'product_attribute_values') && str_contains(strtolower($query->sql), 'not exists')) {
+            $scans++;
+        }
+    });
+
+    Livewire::test(ListProducts::class)->assertSuccessful();
+
+    // Set and remove bulk actions each ask for `disabled` and `tooltip`: four calls, one scan.
+    expect($scans)->toBe(1);
+});
+
+it('drops the memo when a product is written or the migration finishes', function (): void {
+    attrNotMigrated();
+    $state = app(AttributeMigrationState::class);
+
+    expect($state->isPending())->toBeFalse();
+
+    Product::factory()->withJsonSpecs()->create();
+    expect($state->isPending())->toBeTrue();
+
+    $state->finish();
+    expect($state->isPending())->toBeFalse();
+
+    attrNotMigrated();
+    expect($state->isPending())->toBeTrue();
+
+    DB::table('products')->update(['attributes' => null]);
+    $state->forgetPending();
+    expect($state->isPending())->toBeFalse();
+});
+
+it('is one instance per request', function (): void {
+    expect(app(AttributeMigrationState::class))->toBe(app(AttributeMigrationState::class));
+
+    app()->forgetScopedInstances();
+
+    expect(app(AttributeMigrationState::class))->toBeInstanceOf(AttributeMigrationState::class);
 });

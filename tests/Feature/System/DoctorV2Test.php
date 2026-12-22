@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\System\CheckResult;
 use App\Services\System\EnvironmentChecker;
+use App\Services\System\Heartbeat;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -88,4 +89,73 @@ it('prints the new checks and fails the command only on an error (shop:doctor)',
 
     config(['dompdf.options.font_cache' => '/nonexistent/fonts']);
     $this->artisan('shop:doctor')->assertFailed();
+});
+
+function pcntlChecker(bool $cli, bool $available = false): EnvironmentChecker
+{
+    return new class(app(Heartbeat::class), $cli, $available) extends EnvironmentChecker
+    {
+        public function __construct(Heartbeat $heartbeat, private bool $cli, private bool $available)
+        {
+            parent::__construct($heartbeat);
+        }
+
+        protected function isCli(): bool
+        {
+            return $this->cli;
+        }
+
+        protected function pcntlAvailable(): bool
+        {
+            return $this->available;
+        }
+    };
+}
+
+function pcntlResult(EnvironmentChecker $checker): CheckResult
+{
+    return collect($checker->run())->firstWhere('key', 'pcntl');
+}
+
+beforeEach(fn () => @unlink(app(Heartbeat::class)->cliFactsPath()));
+afterEach(fn () => @unlink(app(Heartbeat::class)->cliFactsPath()));
+
+it('shows the live pcntl value under the CLI (D-214)', function (): void {
+    expect(pcntlResult(pcntlChecker(true, true))->status)->toBe(CheckStatus::Ok);
+
+    $warning = pcntlResult(pcntlChecker(true, false));
+
+    expect($warning->status)->toBe(CheckStatus::Warning)
+        ->and($warning->hint)->toContain('retry_after')->toContain('cron');
+});
+
+it('shows the value recorded by the heartbeat on the web, not the web PHP value', function (): void {
+    file_put_contents(app(Heartbeat::class)->cliFactsPath(), '{"pcntl":true}');
+    expect(pcntlResult(pcntlChecker(false, false))->status)->toBe(CheckStatus::Ok);
+
+    file_put_contents(app(Heartbeat::class)->cliFactsPath(), '{"pcntl":false}');
+    expect(pcntlResult(pcntlChecker(false, true))->status)->toBe(CheckStatus::Warning);
+});
+
+it('does not warn on the web while the heartbeat has recorded nothing, or the record is garbled', function (): void {
+    $none = pcntlResult(pcntlChecker(false));
+
+    expect($none->status)->toBe(CheckStatus::Ok)->and($none->value)->toBe('нет данных от cron');
+
+    foreach (['', 'not json', '[1,2]', '{"pcntl":"yes"}'] as $garbage) {
+        file_put_contents(app(Heartbeat::class)->cliFactsPath(), $garbage);
+        expect(pcntlResult(pcntlChecker(false))->status)->toBe(CheckStatus::Ok);
+    }
+});
+
+it('records the CLI facts when shop:heartbeat runs', function (): void {
+    $this->artisan('shop:heartbeat')->assertExitCode(0);
+
+    expect(json_decode((string) file_get_contents(app(Heartbeat::class)->cliFactsPath()), true))
+        ->toBe(['pcntl' => EnvironmentChecker::pcntlUsable()])
+        ->and(app(Heartbeat::class)->cliFact('pcntl'))->toBe(EnvironmentChecker::pcntlUsable());
+});
+
+it('reads the real environment for the pcntl check', function (): void {
+    expect(v2Check('pcntl')->status)->toBe(EnvironmentChecker::pcntlUsable() ? CheckStatus::Ok : CheckStatus::Warning);
 });

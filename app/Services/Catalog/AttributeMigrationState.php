@@ -19,6 +19,9 @@ final class AttributeMigrationState
 
     private const SCAN_CHUNK = 500;
 
+    /** Memo of {@see isPending()} for the lifetime of the instance (scoped: one request or job). */
+    private ?bool $pending = null;
+
     public function __construct(private readonly CatalogSettings $settings) {}
 
     public function isMigrated(): bool
@@ -33,6 +36,9 @@ final class AttributeMigrationState
      * anti-join on the indexed `product_attribute_values.product_id` (a v2 shop yields almost none, no per-row PHP
      * work); only those are decoded, in chunks, and the scan stops at the first product with real specs. A shop where
      * nothing is JSON-only gets the flag from a settings migration at install or deploy (D-217).
+     *
+     * The scan costs up to ~70 ms on 20 000 products, so it is memoized per instance (the service is scoped); the memo
+     * is dropped by {@see finish()}, by {@see forgetPending()} and on every Eloquent write of a product.
      */
     public function isPending(): bool
     {
@@ -40,6 +46,19 @@ final class AttributeMigrationState
             return false;
         }
 
+        return $this->pending ??= $this->scanPending();
+    }
+
+    /**
+     * Drops the memo of {@see isPending()}: call after writing `products.attributes` or the value rows without Eloquent.
+     */
+    public function forgetPending(): void
+    {
+        $this->pending = null;
+    }
+
+    private function scanPending(): bool
+    {
         $found = false;
 
         DB::table('products')
@@ -159,6 +178,7 @@ final class AttributeMigrationState
     {
         $this->settings->attributes_migrated_at = now()->toIso8601String();
         $this->settings->save();
+        $this->pending = null;
         Cache::forget(self::CACHE_KEY);
     }
 

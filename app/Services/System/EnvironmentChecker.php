@@ -69,6 +69,7 @@ class EnvironmentChecker
 
         $checks += [
             'gd_webp' => fn () => $this->webp(),
+            'pcntl' => fn () => $this->pcntl(),
             'storage_writable' => fn () => $this->writable('storage_writable', storage_path()),
             'cache_writable' => fn () => $this->writable('cache_writable', base_path('bootstrap/cache')),
             'storage_link' => fn () => $this->storageLink(),
@@ -170,6 +171,53 @@ class EnvironmentChecker
             $loaded ? CheckStatus::Ok : CheckStatus::Error,
             $loaded ? __('system.values.enabled') : __('system.values.missing'),
             $loaded ? null : __('system.hints.extension', ['name' => $name]));
+    }
+
+    /**
+     * D-214: without `pcntl` the queue worker cannot enforce a job's `$timeout`, only `retry_after` applies. What matters
+     * is the CLI PHP that cron runs: `shop:doctor` checks it live, the web page shows what `shop:heartbeat` recorded
+     * (the web PHP often lacks pcntl on purpose). No record yet is neutral: the cron check already flags a missing cron.
+     */
+    private function pcntl(): CheckResult
+    {
+        $available = $this->isCli() ? $this->pcntlAvailable() : $this->heartbeat->cliFact('pcntl');
+
+        if ($available === null) {
+            return $this->result('pcntl', CheckStatus::Ok, __('system.values.no_cron_data'));
+        }
+
+        return $this->result('pcntl', $available ? CheckStatus::Ok : CheckStatus::Warning,
+            $available ? __('system.values.enabled') : __('system.values.missing'),
+            $available ? null : __('system.hints.pcntl'));
+    }
+
+    protected function isCli(): bool
+    {
+        return PHP_SAPI === 'cli';
+    }
+
+    protected function pcntlAvailable(): bool
+    {
+        return self::pcntlUsable();
+    }
+
+    /**
+     * The extension is loaded and the functions the worker calls are not in `disable_functions`
+     * (`function_exists()` is false for a disabled function).
+     */
+    public static function pcntlUsable(): bool
+    {
+        if (! extension_loaded('pcntl')) {
+            return false;
+        }
+
+        foreach (['pcntl_async_signals', 'pcntl_signal', 'pcntl_alarm'] as $function) {
+            if (! function_exists($function)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function webp(): CheckResult

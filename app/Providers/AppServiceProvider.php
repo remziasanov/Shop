@@ -99,6 +99,9 @@ class AppServiceProvider extends ServiceProvider
         // NF-02: N+1 problems fail loudly in development and tests, never in production.
         Model::preventLazyLoading(! $this->app->isProduction());
 
+        // `optimize` (every deploy) refills the caches that `optimize:clear` emptied, so no visitor pays for them.
+        $this->optimizes(optimize: 'shop:warm-cache', key: 'shop');
+
         // TG-04: Telegram sends updates from a few addresses.
         RateLimiter::for('telegram-webhook', fn (Request $request): Limit => Limit::perMinute(120)->by(ClientIpKey::of($request->ip())));
 

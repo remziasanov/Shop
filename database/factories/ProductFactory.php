@@ -43,10 +43,8 @@ class ProductFactory extends Factory
             'brand' => $this->faker->randomElement(self::BRANDS),
             'short_description' => $this->faker->sentence(10),
             'description' => '<p>'.$this->faker->paragraph(4).'</p>',
-            'attributes' => [
-                ['name' => 'Материал', 'value' => $this->faker->randomElement(['Дерево', 'Металл', 'Ткань', 'Пластик'])],
-                ['name' => 'Цвет', 'value' => $this->faker->randomElement(['Белый', 'Чёрный', 'Серый', 'Бежевый'])],
-            ],
+            // v2 keeps characteristics in the attribute tables; the legacy v1 JSON is opt-in (withJsonSpecs()).
+            'attributes' => null,
             'base_price' => number_format($this->faker->numberBetween(100, 50000), 2, '.', ''),
             'cost_price' => null,
             'compare_at_price' => null,
@@ -122,6 +120,17 @@ class ProductFactory extends Factory
     public function withVariants(): static
     {
         return $this->state(fn (): array => ['has_variants' => true]);
+    }
+
+    /**
+     * Legacy v1 characteristics kept only in the JSON column (the state before the migration to the attribute tables).
+     */
+    public function withJsonSpecs(): static
+    {
+        return $this->state(fn (): array => ['attributes' => [
+            ['name' => 'Материал', 'value' => $this->faker->randomElement(['Дерево', 'Металл', 'Ткань', 'Пластик'])],
+            ['name' => 'Цвет', 'value' => $this->faker->randomElement(['Белый', 'Чёрный', 'Серый', 'Бежевый'])],
+        ]]);
     }
 
     public function outOfStock(): static

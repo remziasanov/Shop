@@ -113,6 +113,8 @@ describe('round trip (GP-15)', function (): void {
     it('imports its own export without changing prices, history or counters', function (): void {
         $a = Product::factory()->create(['sku' => 'A-1', 'base_price' => '1000.00']);
         $b = Product::factory()->create(['sku' => 'B-1', 'base_price' => '12990.50']);
+        attrGive($a, ['Материал' => 'Дерево']);
+        $specs = $a->fresh()->specs();
         $size = optionWith('Размер', ['S', 'M']);
         $card = variantCard(['sku' => 'TEE', 'base_price' => '1000.00'], $size);
         $variant = variantOf($card, [$size->values[0]], ['sku' => 'TEE-S']);
@@ -137,7 +139,9 @@ describe('round trip (GP-15)', function (): void {
             ->and($import->updated_count)->toBe(0)
             ->and($import->unchanged_count)->toBe(5)
             ->and($tiers())->toEqual($before)
-            ->and(PriceHistory::query()->count())->toBe($history);
+            ->and(PriceHistory::query()->count())->toBe($history)
+            ->and(attrExportHeaders($path))->toContain(attrHeader('Материал'))
+            ->and($a->fresh()->specs())->toBe($specs);
     });
 });
 
