@@ -15,8 +15,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
@@ -87,12 +85,7 @@ class SendPhoneVerificationAlert implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        try {
-            Mail::to($this->to)->send(new PhoneVerificationAlertMail($subject, $body));
-        } catch (TransportExceptionInterface|RfcComplianceException $e) {
-            // Transport exceptions quote the recipient: rethrow a sanitized one, without `previous` (NF-15).
-            throw new MailDeliveryException(PiiMask::scrubEmails(str_replace($this->to, PiiMask::email($this->to), $e::class.': '.$e->getMessage())));
-        }
+        Mail::to($this->to)->send(new PhoneVerificationAlertMail($subject, $body));
     }
 
     public function failed(Throwable $e): void
@@ -102,7 +95,7 @@ class SendPhoneVerificationAlert implements ShouldBeUnique, ShouldQueue
             'channel' => $this->channel,
             'to' => PiiMask::email($this->to),
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }

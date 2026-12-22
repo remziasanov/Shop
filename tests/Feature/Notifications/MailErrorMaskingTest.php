@@ -1,0 +1,217 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\OrderStatus;
+use App\Enums\VerificationPurpose;
+use App\Jobs\SendMailNotification;
+use App\Jobs\SendOrderChangedMail;
+use App\Jobs\SendPhoneVerificationAlert;
+use App\Jobs\SendWholesaleApplicationNotification;
+use App\Mail\BackInStockMail;
+use App\Mail\CustomerAccountExistsMail;
+use App\Mail\CustomerCodeGuessingMail;
+use App\Mail\CustomerCodeMail;
+use App\Mail\CustomerEmailChangedMail;
+use App\Mail\CustomerExportReadyMail;
+use App\Mail\TelegramLinkedMail;
+use App\Mail\WholesaleDecisionMail;
+use App\Models\User;
+use App\Models\WholesaleApplication;
+use App\Services\Notifications\MailDeliveryException;
+use Filament\Auth\Notifications\ResetPassword;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Application;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Mailable;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Route;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
+
+const SECRET_EMAIL = 'secret.person@example.com';
+
+/** A mailer whose every send fails with the given error, as an SMTP server that quotes the recipient does. */
+function failingMailer(Throwable $error): void
+{
+    Mail::extend('failing', fn () => new class($error) extends AbstractTransport
+    {
+        public function __construct(private readonly Throwable $error)
+        {
+            parent::__construct();
+        }
+
+        protected function doSend(SentMessage $message): void
+        {
+            throw $this->error;
+        }
+
+        public function __toString(): string
+        {
+            return 'failing://';
+        }
+    });
+    Mail::purge('failing');
+    config(['mail.default' => 'failing', 'mail.mailers.failing' => ['transport' => 'failing'], 'queue.default' => 'database', 'app.debug' => false]);
+}
+
+/** Every log line with the whole exception chain of its context. */
+function captureLog(ArrayObject $log): void
+{
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use ($log): void {
+        $log[] = $event->message.' '.implode(' ', array_map(
+            fn (mixed $value): string => $value instanceof Throwable ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_UNICODE),
+            $event->context,
+        ));
+    });
+}
+
+/** @return list<string> the `failed_jobs.exception` of the jobs after the worker has used up their attempts */
+function workUntilFailed(): array
+{
+    foreach (range(1, 4) as $attempt) {
+        test()->artisan('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+        test()->travel(10)->minutes();
+    }
+
+    expect(DB::table('jobs')->count())->toBe(0);
+
+    return DB::table('failed_jobs')->pluck('exception')->all();
+}
+
+$queuedMailables = [
+    'back in stock' => [BackInStockMail::class, fn () => new BackInStockMail('Товар', null, 'https://shop.test/p', null)],
+    'account exists' => [CustomerAccountExistsMail::class, fn () => new CustomerAccountExistsMail],
+    'code guessing' => [CustomerCodeGuessingMail::class, fn () => new CustomerCodeGuessingMail],
+    'code' => [CustomerCodeMail::class, fn () => new CustomerCodeMail(VerificationPurpose::cases()[0], '123456', 10, 'Покупатель')],
+    'email changed' => [CustomerEmailChangedMail::class, fn () => new CustomerEmailChangedMail('n***@example.com')],
+    'export ready' => [CustomerExportReadyMail::class, fn () => new CustomerExportReadyMail('Покупатель', 'PDF', 'https://shop.test/e', '01.01.2027 10:00')],
+    'telegram linked' => [TelegramLinkedMail::class, fn () => new TelegramLinkedMail('@someone', false)],
+    'wholesale decision' => [WholesaleDecisionMail::class, fn () => new WholesaleDecisionMail('Покупатель', false, null, [], 'Причина', 'https://shop.test/w')],
+];
+
+$sends = array_map(
+    fn (array $mailable): array => [fn () => Mail::to(SECRET_EMAIL)->queue($mailable[1]())],
+    $queuedMailables,
+) + [
+    'order placed job' => [fn () => dispatch(new SendMailNotification(newOrder(['customer_email' => SECRET_EMAIL])->id, SendMailNotification::CUSTOMER_PLACED))],
+    'order status job' => [fn () => dispatch(new SendMailNotification(newOrder(['customer_email' => SECRET_EMAIL])->id, SendMailNotification::CUSTOMER_STATUS, null, OrderStatus::Confirmed->value))],
+    'shop order job' => [fn () => dispatch(new SendMailNotification(newOrder()->id, SendMailNotification::SHOP_NEW, SECRET_EMAIL))],
+    'order changed job' => [fn () => dispatch(new SendOrderChangedMail(newOrder(['customer_email' => SECRET_EMAIL])->id, 100, 200))],
+    'phone alert job' => [fn () => dispatch(new SendPhoneVerificationAlert(SendPhoneVerificationAlert::TOPIC_PROVIDER_FAILURE, SendPhoneVerificationAlert::MAIL, SECRET_EMAIL, ['kind' => 'x']))],
+    'wholesale application job' => [fn () => dispatch(new SendWholesaleApplicationNotification(WholesaleApplication::factory()->create()->id, SendWholesaleApplicationNotification::MAIL, SECRET_EMAIL))],
+    'staff password reset notification' => [function (): void {
+        $notification = new ResetPassword('token');
+        $notification->url = 'https://shop.test/reset';
+        User::factory()->create(['email' => SECRET_EMAIL])->notify($notification);
+    }],
+];
+
+// Queued mailables and notifications are found by their class, jobs by the calls in their source; each one found must
+// be listed here, by hand, next to a send in the dataset above.
+it('has a hand-listed case for every queued class of the application that sends mail', function () use ($queuedMailables): void {
+    $found = [];
+
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path(), FilesystemIterator::SKIP_DOTS)) as $file) {
+        $class = 'App\\'.str_replace('/', '\\', substr($file->getPathname(), strlen(app_path()) + 1, -4));
+
+        if ($file->getExtension() !== 'php' || ! class_exists($class) || ! is_subclass_of($class, ShouldQueue::class)) {
+            continue;
+        }
+
+        $sends = is_subclass_of($class, Mailable::class) || is_subclass_of($class, Notification::class)
+            || preg_match('/\\bMail::|Notification::send(Now)?\\(|->notify(Now)?\\(/', (string) file_get_contents($file->getPathname())) === 1;
+
+        if ($sends) {
+            $found[] = $class;
+        }
+    }
+
+    expect($found)->toEqualCanonicalizing([
+        ...array_column($queuedMailables, 0),
+        SendMailNotification::class,
+        SendOrderChangedMail::class,
+        SendPhoneVerificationAlert::class,
+        SendWholesaleApplicationNotification::class,
+    ]);
+});
+
+it('leaves no full address in the log or in failed_jobs (NF-15)', function (Closure $send): void {
+    notif();
+    failingMailer(new TransportException('Expected response code "250" but got code "550", with message "550 5.1.1 <'.SECRET_EMAIL.'>: Recipient address rejected".'));
+    captureLog($log = new ArrayObject);
+
+    $send();
+    $failed = workUntilFailed();
+
+    expect($failed)->toHaveCount(1)
+        ->and($failed[0])->toContain('TransportException')->toContain('<s***@example.com>: Recipient address rejected')->not->toContain('secret.person')
+        ->and(implode("\n", $log->getArrayCopy()))->toContain('s***@example.com')->not->toContain('secret.person');
+})->with($sends);
+
+it('masks a mail error in any mode, and any other error with APP_DEBUG off', function (Throwable $error, bool $debug): void {
+    failingMailer($error);
+    config(['app.debug' => $debug]);
+    captureLog($log = new ArrayObject);
+
+    Mail::to(SECRET_EMAIL)->queue(new CustomerAccountExistsMail);
+    $failed = workUntilFailed();
+
+    expect($failed[0])->toContain('s***@example.com')->not->toContain('secret.person')
+        ->and(implode("\n", $log->getArrayCopy()))->not->toContain('secret.person');
+})->with([
+    'mail error, debug on' => [new TransportException('550 '.SECRET_EMAIL), true],
+    'wrapped mail error' => [new RuntimeException('send failed', 0, new TransportException('550 '.SECRET_EMAIL)), false],
+    'custom transport error' => [new RuntimeException('API refused '.SECRET_EMAIL), false],
+]);
+
+it('reports a direct send failure without the address (NF-15)', function (): void {
+    config(['app.debug' => false]);
+    captureLog($log = new ArrayObject);
+
+    app(ExceptionHandler::class)->report(new TransportException('550 <'.SECRET_EMAIL.'> unknown'));
+
+    expect(implode("\n", $log->getArrayCopy()))->toContain('s***@example.com')->not->toContain('secret.person');
+});
+
+it('masks an unusual recipient by its exact address', function (string $recipient, Closure $send): void {
+    notif();
+    failingMailer(new TransportException('550 5.1.1 <'.$recipient.'>: Recipient address rejected'));
+    captureLog($log = new ArrayObject);
+
+    $send($recipient);
+    $text = workUntilFailed()[0].implode("\n", $log->getArrayCopy());
+
+    // Symfony refuses some of the forms before the transport is reached: the parser then quotes them.
+    expect($text)->toContain('@example.com')->not->toContain('ivan')->not->toContain('petrov');
+})->with([
+    'at sign inside quotes' => ['"ivan@petrov"@example.com'],
+    'comment' => ['ivan(comment)petrov@example.com'],
+    'comment with spaces' => ['ivan(a b)petrov@example.com'],
+    'quoted with a space' => ['"ivan petrov"@example.com'],
+])->with([
+    'mailable' => [fn (string $to) => Mail::to($to)->queue(new CustomerAccountExistsMail)],
+    'job' => [fn (string $to) => dispatch(new SendMailNotification(newOrder()->id, SendMailNotification::SHOP_NEW, $to))],
+]);
+
+it('replaces only mail errors in a web request and keeps the status (D-226)', function (): void {
+    config(['app.debug' => false]);
+    (new ReflectionProperty(Application::class, 'isRunningInConsole'))->setValue(app(), false);
+    Route::get('/_probe-mail', fn () => throw new TransportException('550 <'.SECRET_EMAIL.'> unknown'));
+    Route::get('/_probe-other', fn () => throw new LogicException('broke for '.SECRET_EMAIL));
+    $reported = new ArrayObject;
+    Event::listen(MessageLogged::class, fn (MessageLogged $event) => $reported[] = $event->context['exception'] ?? null);
+
+    expect(app()->runningInConsole())->toBeFalse();
+    $this->get('/_probe-mail')->assertStatus(500);
+    $this->get('/_probe-other')->assertStatus(500);
+
+    expect($reported[0])->toBeInstanceOf(MailDeliveryException::class)
+        ->and($reported[0]->getMessage())->toContain('s***@example.com')->not->toContain('secret.person')
+        ->and($reported[1])->toBeInstanceOf(LogicException::class);
+});

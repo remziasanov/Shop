@@ -7,13 +7,10 @@ namespace App\Jobs;
 use App\Mail\OrderItemsChangedCustomerMail;
 use App\Models\Order;
 use App\Services\Notifications\MailDeliveryException;
-use App\Support\PiiMask;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
@@ -56,14 +53,7 @@ class SendOrderChangedMail implements ShouldQueue
             return;
         }
 
-        $recipient = (string) $order->customer_email;
-
-        try {
-            Mail::to($recipient)->send(new OrderItemsChangedCustomerMail($order, $this->oldTotal, $this->newTotal));
-        } catch (TransportExceptionInterface|RfcComplianceException $e) {
-            // Transport exceptions quote the recipient: rethrow a sanitized one, without `previous` (NF-15).
-            throw new MailDeliveryException(PiiMask::scrubEmails(str_replace($recipient, PiiMask::email($recipient), $e::class.': '.$e->getMessage())));
-        }
+        Mail::to((string) $order->customer_email)->send(new OrderItemsChangedCustomerMail($order, $this->oldTotal, $this->newTotal));
     }
 
     public function failed(Throwable $e): void
@@ -71,7 +61,7 @@ class SendOrderChangedMail implements ShouldQueue
         Log::warning('Order changed email failed', [
             'order_id' => $this->orderId,
             'exception' => $e::class,
-            'message' => PiiMask::scrubEmails($e->getMessage()),
+            'message' => MailDeliveryException::mask($e->getMessage()),
         ]);
     }
 }

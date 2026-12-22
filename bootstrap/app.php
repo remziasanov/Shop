@@ -14,6 +14,7 @@ use App\Http\Middleware\ThemePreviewHeaders;
 use App\Http\Middleware\ThrottleByClientNetwork;
 use App\Http\Middleware\ValidateCustomerSession;
 use App\Services\Catalog\RedirectService;
+use App\Services\Notifications\MailDeliveryException;
 use App\Support\SanitizedQueryException;
 use App\Support\TrustedHosts;
 use Illuminate\Database\QueryException;
@@ -21,6 +22,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -72,7 +74,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // so any map() added after it would never run.
         // D-206: an exception that wraps a QueryException (a ViewException repeats the query text with values) is reported
         // without the values as well; HTTP exceptions keep their class and status.
-        $exceptions->map(fn (Throwable $e) => config('app.debug') || $e instanceof HttpExceptionInterface ? $e : SanitizedQueryException::sanitize($e));
+        // NF-15, D-226: a mail error is reported without the addresses, in any mode. In the console (the queue worker
+        // of cron) with APP_DEBUG off any other error loses them too; web responses depend on the exception class, so
+        // there only mail errors are replaced. failed_jobs does not pass through here: see SanitizingFailedJobProvider.
+        $exceptions->map(fn (Throwable $e) => $e instanceof HttpExceptionInterface || $e instanceof ValidationException
+            ? $e
+            : MailDeliveryException::sanitize(
+                config('app.debug') ? $e : SanitizedQueryException::sanitize($e),
+                anyAddress: ! config('app.debug') && app()->runningInConsole(),
+            ));
 
         // SF-80, D-018: a storefront 404 (unknown route or ModelNotFoundException, which Laravel converts
         // to NotFoundHttpException) is checked against the slug-change redirects; only then is a query made.

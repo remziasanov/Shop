@@ -12,7 +12,6 @@ use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Services\Notifications\MailDeliveryException;
 use App\Services\Notifications\Messages\NewRequestMessage;
 use App\Services\Notifications\Messages\OrderMessage;
 use App\Services\Notifications\TelegramNotifier;
@@ -30,7 +29,6 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
-use Symfony\Component\Mailer\Exception\TransportException;
 
 /**
  * @return array{html: string, text: string}
@@ -151,21 +149,6 @@ it('falls back to escaped plain text when a foreign message is too long', functi
     app(TelegramNotifier::class)->send('<b>'.str_repeat('a&amp;', 3000).'</b>');
 
     Http::assertSent(fn ($request): bool => OrderMessage::visibleLength($request['text']) <= 4096 && ! str_contains($request['text'], '<b>') && preg_match('/&(?!amp;)/', $request['text']) === 0);
-});
-
-it('rethrows mail transport errors without the recipient address (NF-15)', function (): void {
-    notif();
-    $order = newOrder(['customer_email' => 'secret.buyer@example.com']);
-    Mail::shouldReceive('to')->andThrow(new TransportException('Expected response code "250" but got code "550", with message "550 5.1.1 <secret.buyer@example.com> user unknown".'));
-
-    try {
-        (new SendMailNotification($order->id, SendMailNotification::CUSTOMER_PLACED))->handle();
-        $this->fail('Expected an exception.');
-    } catch (MailDeliveryException $e) {
-        expect($e->getMessage())->not->toContain('secret.buyer@example.com')
-            ->and($e->getMessage())->toContain('s***@example.com')
-            ->and($e->getPrevious())->toBeNull();
-    }
 });
 
 it('keeps non-transport errors (a broken template) as they are', function (): void {
