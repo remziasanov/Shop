@@ -157,6 +157,10 @@ return [
             'ip' => 'IP',
         ],
         'actions' => [
+            'search_synonym.created' => 'Группа синонимов создана',
+            'search_synonym.updated' => 'Группа синонимов изменена',
+            'search_synonym.deleted' => 'Группа синонимов удалена',
+            'search_misses.cleared' => 'Отчёт «Искали — не нашли» очищен',
             'role.created' => 'Роль создана',
             'role.updated' => 'Роль изменена',
             'role.permissions_changed' => 'Права роли изменены',
@@ -190,6 +194,7 @@ return [
             'order.reservation_extended' => 'Резерв продлён',
             'order.manager_comment_changed' => 'Комментарий менеджера изменён',
             'phone_verification.test' => 'Тест подтверждения телефона',
+            'product.relations_changed' => 'Связанные товары изменены',
         ],
     ],
 

@@ -35,6 +35,7 @@ use App\Http\Controllers\Storefront\ManifestController;
 use App\Http\Controllers\Storefront\OrderThanksController;
 use App\Http\Controllers\Storefront\PageController;
 use App\Http\Controllers\Storefront\PriceListController;
+use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
 use App\Http\Controllers\Storefront\PromoLinkController;
 use App\Http\Controllers\Storefront\RobotsController;
@@ -88,6 +89,9 @@ Route::get('/product/{slug}', [ProductController::class, 'show'])->name('product
 Route::get('/page/{slug}', [PageController::class, 'show'])->name('page.show');
 Route::get('/search', SearchController::class)->name('search');
 Route::get('/search/suggest', SearchSuggestController::class)->middleware('throttle:60,1')->name('search.suggest');
+
+// Recently viewed cards (RL-07, D-224): a private HTML fragment, 30 requests a minute per client network.
+Route::get('/products/cards', ProductCardsController::class)->middleware('throttle:30,1')->name('products.cards');
 
 // Favorites (WL-04, WL-06, D-220): private answers, not in the sitemap. The toggle limit is per client network, in the
 // Mini App also per Telegram user (WL-09).

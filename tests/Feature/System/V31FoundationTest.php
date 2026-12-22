@@ -85,7 +85,11 @@ it('gives the settings their defaults and shows only the switches of built featu
     // The switches of the features that are not built yet are hidden and keep their values through a save.
     $page = Livewire::test(ManageCatalogSettings::class)->assertFormFieldIsVisible('wishlist_enabled');
 
-    foreach (['bought_together_enabled', 'auto_similar_enabled', 'recently_viewed_enabled', 'cart_related_enabled', 'search_layout_fix_enabled', 'stock_subscriptions_enabled', 'stock_subscription_threshold', 'stock_subscription_ttl_days', 'stock_subscription_run_limit'] as $field) {
+    foreach (['bought_together_enabled', 'auto_similar_enabled', 'recently_viewed_enabled', 'cart_related_enabled', 'search_layout_fix_enabled'] as $field) {
+        $page->assertFormFieldIsVisible($field);
+    }
+
+    foreach (['stock_subscriptions_enabled', 'stock_subscription_threshold', 'stock_subscription_ttl_days', 'stock_subscription_run_limit'] as $field) {
         $page->assertFormFieldIsHidden($field);
     }
 

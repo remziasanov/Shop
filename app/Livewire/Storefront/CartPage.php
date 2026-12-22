@@ -10,6 +10,7 @@ use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
+use App\Settings\CatalogSettings;
 use App\Support\QtyLimit;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -126,8 +127,15 @@ class CartPage extends Component
             fn ($line): bool => in_array($line->item->id, $shortIds, true) && $line->maxReserveQty !== null && $line->qty > $line->maxReserveQty,
         ));
 
+        // RL-06: the products of the positions in their order; the block below is re-mounted only when the set changes.
+        $cartProductIds = array_map(fn ($line): int => (int) $line->item->product_id, $summary->lines);
+
         return view('livewire.storefront.cart-page', [
             'summary' => $summary,
+            'cartProductIds' => $cartProductIds,
+            'relatedKey' => $cartProductIds !== [] && app(CatalogSettings::class)->cart_related_enabled
+                ? 'cart-related-'.md5(implode(',', array_unique($cartProductIds)))
+                : null,
             'shortLines' => $shortLines,
             'checkoutLabel' => match (true) {
                 $summary->hasReservation && $summary->hasOrder => __('storefront_sales.cart.checkout_both'),

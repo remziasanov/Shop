@@ -21,6 +21,8 @@
     </div>
     <ul id="search-suggestions" role="listbox" aria-label="{{ __('storefront.header.search_suggestions') }}" x-cloak x-show="open && items.length"
         class="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-btn border border-line bg-surface shadow-lg">
+        <li x-show="corrected" role="presentation" class="border-b border-hairline px-3 py-2 text-xs text-muted" data-search-suggest-corrected
+            x-text="corrected ? @js(__('storefront.search.corrected', ['term' => ':term'])).replace(':term', () => corrected) : ''"></li>
         <template x-for="(item, index) in items" :key="item.url">
             <li role="option" :id="'suggest-' + index" :aria-selected="(index === active).toString()">
                 <a :href="item.url" class="flex items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2" :class="index === active ? 'bg-surface-3' : ''" :data-age="item.age || null" @mouseenter="active = index">

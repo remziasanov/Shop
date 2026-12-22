@@ -12,6 +12,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Pricing\Priceable;
+use App\Services\Search\SearchExpander;
 use App\Services\Search\SearchNormalizer;
 use App\Services\Search\VariantSearch;
 use App\Services\Stock\Stockable;
@@ -267,10 +268,11 @@ class Product extends Model implements Priceable, Stockable
     /**
      * Search by name / SKU / brand (D-019): every word must occur in `search_text`; an exact SKU match
      * is ordered first. The exact article or barcode of an active variant matches too and comes before all (VR-21). Adds an ORDER BY, so apply it before other orderings when relevance matters.
+     * With `$synonyms` (storefront search only, SR-03, SR-07) a word also matches its synonyms.
      *
      * @param  Builder<Product>  $query
      */
-    public function scopeSearch(Builder $query, string $term): void
+    public function scopeSearch(Builder $query, string $term, bool $synonyms = false): void
     {
         $normalizer = app(SearchNormalizer::class);
         $variants = app(VariantSearch::class);
@@ -283,12 +285,34 @@ class Product extends Model implements Priceable, Stockable
         $column = $query->qualifyColumn('search_text');
         $idColumn = $query->qualifyColumn('id');
         $exact = $variants->exactTerm($term);
+        $expression = $synonyms
+            ? app(SearchExpander::class)->expand($term)
+            : ['words' => array_map(fn (string $word): array => [$word], $words), 'phrases' => []];
+        $like = fn (Builder $where, string $text, string $boolean = 'and') => $where->whereRaw(
+            "{$column} like ? escape '!'", ['%'.$normalizer->escapeLike($text).'%'], $boolean,
+        );
 
         // VR-21: all words match the card's search text, OR the phrase is exactly the article / barcode of an active variant.
-        $query->where(function (Builder $match) use ($words, $normalizer, $column, $variants, $idColumn, $exact): void {
-            $match->where(function (Builder $like) use ($words, $normalizer, $column): void {
-                foreach ($words as $word) {
-                    $like->whereRaw("{$column} like ? escape '!'", ['%'.$normalizer->escapeLike($word).'%']);
+        $query->where(function (Builder $match) use ($expression, $like, $variants, $idColumn, $exact): void {
+            $match->where(function (Builder $text) use ($expression, $like): void {
+                $text->where(function (Builder $all) use ($expression, $like): void {
+                    foreach ($expression['words'] as $alternatives) {
+                        if (count($alternatives) === 1) {
+                            $like($all, $alternatives[0]);
+
+                            continue;
+                        }
+
+                        $all->where(function (Builder $any) use ($alternatives, $like): void {
+                            foreach ($alternatives as $alternative) {
+                                $like($any, $alternative, 'or');
+                            }
+                        });
+                    }
+                });
+
+                foreach ($expression['phrases'] as $phrase) {
+                    $like($text, $phrase, 'or');
                 }
             });
             $match->orWhereExists(fn (QueryBuilder $exists) => $variants->constrain($exists, $idColumn, $exact));

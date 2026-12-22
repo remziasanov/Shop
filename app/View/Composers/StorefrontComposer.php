@@ -48,12 +48,32 @@ class StorefrontComposer
     {
         $request = request();
 
+        // RL-07, NF-67: the cards fragment prints no layout, so menus, the account block and the like are not built.
+        if ($request->routeIs('products.cards')) {
+            $view->with($this->cardData());
+
+            return;
+        }
+
         if ($this->data === null || $this->dataRequest !== $request) {
             $this->data = $this->build();
             $this->dataRequest = $request;
         }
 
         $view->with($this->data);
+    }
+
+    /**
+     * What a product card needs from the shop (besides the theme).
+     *
+     * @return array<string, mixed>
+     */
+    private function cardData(): array
+    {
+        return [
+            'wishlistEnabled' => $this->wishlist->enabled(),
+            'mobileColumns' => $this->appearance->mobile_columns === 1 ? 1 : 2,
+        ];
     }
 
     /**
@@ -68,9 +88,8 @@ class StorefrontComposer
         $customer = $this->viewer->customer();
         $wishlist = $this->wishlist->enabled();
 
-        return [
+        return $this->cardData() + [
             // WL-01, WL-05: the heart buttons and `<html data-wl>`; the mode is never part of a cached fragment.
-            'wishlistEnabled' => $wishlist,
             'wishlistMode' => $wishlist ? ($customer !== null ? 'customer' : 'guest') : null,
             // Tells the script whose list its sessionStorage copy is; a marker, not a secret.
             'wishlistOwner' => $wishlist && $customer !== null ? substr(hash('sha256', 'wishlist:'.$customer->uuid), 0, 16) : null,
@@ -93,10 +112,9 @@ class StorefrontComposer
             'footerConsentLink' => $menus['consent'],
             'sellerDetails' => $menus['seller'],
             'socialLinks' => $this->socialLinks(),
-            // MB-10: messenger buttons; MB-07: product grid columns on a phone.
+            // MB-10: messenger buttons.
             'telegramBotUrl' => $this->telegramBotUrl(),
             'whatsappUrl' => $this->whatsappUrl(),
-            'mobileColumns' => $this->appearance->mobile_columns === 1 ? 1 : 2,
             'cartEnabled' => $this->cartAvailability->enabled(),
             // CG-04: the header search needs the search and catalog sections.
             'catalogEnabled' => $access->allowsSection(StorefrontSection::Catalog),

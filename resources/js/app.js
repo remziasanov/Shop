@@ -3,6 +3,7 @@
 
 import './pwa';
 import './wishlist';
+import './recent';
 
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;
@@ -28,6 +29,8 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('searchSuggest', (url, initial = '') => ({
         query: initial,
         items: [],
+        // SR-04: the phrase the suggestions were found by when the layout was replaced.
+        corrected: null,
         open: false,
         active: -1,
         timer: null,
@@ -62,6 +65,7 @@ document.addEventListener('alpine:init', () => {
 
                 const data = await response.json();
                 this.items = (data.items || []).slice(0, 8);
+                this.corrected = data.corrected || null;
                 this.open = this.items.length > 0;
             } catch (error) {
                 // Aborted or offline: keep the plain search form working.
@@ -590,6 +594,8 @@ document.addEventListener('alpine:init', () => {
 
                 if (response.ok) {
                     window.Livewire?.dispatch('cart-updated');
+                    // RL-06: the cart page re-reads the cart after a card of one of its blocks was added.
+                    window.dispatchEvent(new CustomEvent('card-added'));
                 }
             } catch (error) {
                 form.submit();
