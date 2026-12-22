@@ -395,7 +395,7 @@ final class VerificationCodeService
 
     private function resendWait(string $pauseKey): CustomerAuthException
     {
-        return new CustomerAuthException(__('account.errors.resend_wait', ['time' => CustomerThrottledException::humanTime(RateLimiter::availableIn($pauseKey))]), 'resend');
+        return new CustomerAuthException(__('account.errors.resend_wait', ['time' => CustomerThrottledException::humanTime(max(1, RateLimiter::availableIn($pauseKey)))]), 'resend');
     }
 
     /**
