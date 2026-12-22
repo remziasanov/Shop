@@ -13,6 +13,7 @@ use App\Services\Telegram\TelegramRateLimitedException;
 use App\Services\Telegram\TelegramRateLimiter;
 use App\Settings\TelegramSettings;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -187,6 +188,9 @@ describe('work chat', function (): void {
 });
 
 describe('rate limiter', function (): void {
+    // The buckets last one second: a frozen clock keeps a slow run from letting a window expire mid-test.
+    beforeEach(fn () => $this->freezeTime());
+
     it('allows one message per second to a chat and then asks to wait', function (): void {
         $limiter = app(TelegramRateLimiter::class);
 
@@ -201,6 +205,25 @@ describe('rate limiter', function (): void {
         }
 
         expect($limiter->acquire('chat-new'))->toBeGreaterThan(0);
+    });
+
+    it('keeps a full bucket closed when its one-second window crosses a whole second (TG-10)', function (): void {
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:00.500'));
+        $limiter = app(TelegramRateLimiter::class);
+
+        for ($i = 0; $i < TelegramRateLimiter::GLOBAL_PER_SECOND; $i++) {
+            expect($limiter->acquire('chat-'.$i))->toBe(0);
+        }
+        expect($limiter->acquire('555-first'))->toBeGreaterThan(0);
+
+        // 0.7 s later: still inside the window that opened at .500, but in the next whole second.
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:01.200'));
+        expect($limiter->acquire('chat-late'))->toBeGreaterThan(0)
+            ->and(RateLimiter::attempts('telegram:global'))->toBe(TelegramRateLimiter::GLOBAL_PER_SECOND);
+
+        // After the window the bucket is open again.
+        $this->travelTo(Carbon::parse('2026-12-22 12:00:01.600'));
+        expect($limiter->acquire('chat-next'))->toBe(0);
     });
 
     it('does not spend a slot when another bucket is full', function (): void {

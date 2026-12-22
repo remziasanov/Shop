@@ -41,7 +41,9 @@ class TelegramRateLimiter
 
         foreach ($buckets as [$key, $max]) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
-                $wait = max($wait, RateLimiter::availableIn($key));
+                // availableIn() counts whole seconds: a window that started late in one second and is still open in the
+                // next reports 0, which would let the message through a full bucket. A full bucket always waits.
+                $wait = max($wait, max(1, RateLimiter::availableIn($key)));
             }
         }
 
