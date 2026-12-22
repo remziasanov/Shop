@@ -28,7 +28,11 @@ class WarmCacheCommand extends Command
         } catch (Throwable $e) {
             // `artisan optimize` runs this command silently, so the log is the only trace of a failed warm-up.
             // The message is limited; the settings read carries no secrets or personal data.
-            Log::warning('Cache warm-up failed', ['exception' => $e::class, 'message' => Str::limit($e->getMessage(), 300)]);
+            try {
+                Log::warning('Cache warm-up failed', ['exception' => $e::class, 'message' => Str::limit($e->getMessage(), 300)]);
+            } catch (Throwable) {
+                // An unwritable log must not fail `optimize` either.
+            }
             $this->warn(__('system.warm_cache.failed', ['reason' => class_basename($e)]));
 
             return self::SUCCESS;
