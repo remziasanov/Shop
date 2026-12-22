@@ -67,6 +67,14 @@ use Illuminate\Support\Str;
  * @property int|null $telegram_account_id TM-05
  * @property int|null $source_order_id OE-12: the inquiry this order was created from
  * @property int|null $updated_by_user_id the staff member of the last edit or status change (OE-08)
+ * @property string|null $utm_source AN-16: traffic source of the first visit (snapshot, not mass assignable)
+ * @property string|null $utm_medium
+ * @property string|null $utm_campaign
+ * @property string|null $utm_term
+ * @property string|null $utm_content
+ * @property string|null $referrer_host
+ * @property string|null $landing_path
+ * @property CarbonInterface|null $source_seen_at
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  * @property-read Collection<int, OrderChange> $editLog
@@ -152,6 +160,7 @@ class Order extends Model
             'version' => 'integer',
             'source_order_id' => 'integer',
             'updated_by_user_id' => 'integer',
+            'source_seen_at' => 'datetime',
         ];
     }
 

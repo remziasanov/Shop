@@ -46,6 +46,12 @@ return [
     'sitemap_rebuild_on_change' => env('SITEMAP_REBUILD_ON_CHANGE', true),
 
     /*
+    | IndexNow service address (FD-15, D-229). Deliberately not editable in the admin panel: it would let the panel send
+    | requests to an arbitrary address.
+    */
+    'indexnow_endpoint' => 'https://yandex.com/indexnow',
+
+    /*
     |--------------------------------------------------------------------------
     | Scheduler heartbeat file (AD-11)
     |--------------------------------------------------------------------------

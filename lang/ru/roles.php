@@ -110,6 +110,7 @@ return [
         'settings__catalog' => 'Настройки: каталог',
         'settings__telegram' => 'Настройки: Telegram',
         'settings__phone_verification' => 'Настройки: подтверждение телефона',
+        'settings__marketing' => 'Настройки: продвижение',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',

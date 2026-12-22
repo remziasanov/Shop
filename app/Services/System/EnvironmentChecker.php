@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -39,7 +40,7 @@ class EnvironmentChecker
 
     private const EXTENSIONS = [
         'pdo_mysql', 'mbstring', 'intl', 'gd', 'zip', 'fileinfo',
-        'bcmath', 'openssl', 'curl', 'xml', 'ctype', 'tokenizer', 'dom',
+        'bcmath', 'openssl', 'curl', 'xml', 'xmlwriter', 'ctype', 'tokenizer', 'dom',
     ];
 
     /** Extensions of the PDF library (CX-12, D-079); `dom` and `mbstring` are required, `gd` draws the images. */
@@ -74,6 +75,8 @@ class EnvironmentChecker
             'storage_writable' => fn () => $this->writable('storage_writable', storage_path()),
             'cache_writable' => fn () => $this->writable('cache_writable', base_path('bootstrap/cache')),
             'storage_link' => fn () => $this->storageLink(),
+            'feed_dir' => fn () => $this->creatable('feed_dir', Storage::disk('local')->path('feeds')),
+            'feed_parts_dir' => fn () => $this->creatable('feed_parts_dir', Storage::disk('local')->path('feeds/tmp')),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -235,6 +238,24 @@ class EnvironmentChecker
     private function writable(string $key, string $path): CheckResult
     {
         $ok = is_dir($path) && is_writable($path);
+
+        return $this->result($key, $ok ? CheckStatus::Ok : CheckStatus::Error,
+            $ok ? __('system.values.writable') : __('system.values.not_writable'),
+            $ok ? null : __('system.hints.writable', ['path' => $path]));
+    }
+
+    /**
+     * NF-79: a directory the application creates on the first use: ok when it, or its nearest existing parent, is writable.
+     */
+    private function creatable(string $key, string $path): CheckResult
+    {
+        $existing = $path;
+
+        while (! file_exists($existing) && dirname($existing) !== $existing) {
+            $existing = dirname($existing);
+        }
+
+        $ok = is_dir($existing) && is_writable($existing);
 
         return $this->result($key, $ok ? CheckStatus::Ok : CheckStatus::Error,
             $ok ? __('system.values.writable') : __('system.values.not_writable'),
