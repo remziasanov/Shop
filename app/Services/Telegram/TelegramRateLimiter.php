@@ -41,8 +41,10 @@ class TelegramRateLimiter
 
         foreach ($buckets as [$key, $max]) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
-                // availableIn() counts whole seconds: a window that started late in one second and is still open in the
-                // next reports 0, which would let the message through a full bucket. A full bucket always waits.
+                // availableIn() counts whole seconds. On a store with sub-second expiry (the array store of the tests) a
+                // window that opened late in one second is still open in the next one while availableIn() reports 0, which
+                // would let the message through a full bucket. The file store expires the window at that whole second, so
+                // production is not affected; a full bucket always waits anyway.
                 $wait = max($wait, max(1, RateLimiter::availableIn($key)));
             }
         }
