@@ -137,6 +137,24 @@ class Customer extends Authenticatable
     }
 
     /**
+     * Favorites (WL-02).
+     *
+     * @return HasMany<WishlistItem, $this>
+     */
+    public function wishlistItems(): HasMany
+    {
+        return $this->hasMany(WishlistItem::class);
+    }
+
+    /**
+     * @return HasMany<StockSubscription, $this>
+     */
+    public function stockSubscriptions(): HasMany
+    {
+        return $this->hasMany(StockSubscription::class);
+    }
+
+    /**
      * @return HasMany<Order, $this>
      */
     public function orders(): HasMany

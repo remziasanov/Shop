@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\AgeRestriction;
 use App\Enums\SalesMode;
 use App\Observers\ProductObserver;
+use App\Services\Access\AccessSet;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
@@ -200,6 +201,36 @@ class Product extends Model implements Priceable, Stockable
     }
 
     /**
+     * Favorites rows of signed-in customers (WL-02, WL-10).
+     *
+     * @return HasMany<WishlistItem, $this>
+     */
+    public function wishlistItems(): HasMany
+    {
+        return $this->hasMany(WishlistItem::class);
+    }
+
+    /**
+     * Manual links of the card to other products in their order (RL-02).
+     *
+     * @return HasMany<ProductRelation, $this>
+     */
+    public function productRelations(): HasMany
+    {
+        return $this->hasMany(ProductRelation::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * «Back in stock» requests of the card and its variants (BS-04).
+     *
+     * @return HasMany<StockSubscription, $this>
+     */
+    public function stockSubscriptions(): HasMany
+    {
+        return $this->hasMany(StockSubscription::class);
+    }
+
+    /**
      * Products visible on the storefront: the product is active and so is its category together with
      * all ancestors (SF-16). Uses the cached category tree, no extra query.
      *
@@ -219,8 +250,18 @@ class Product extends Model implements Priceable, Stockable
      */
     public function scopeStorefront(Builder $query): void
     {
+        $query->visibleTo(app(ViewerContext::class)->access());
+    }
+
+    /**
+     * The same rule as {@see scopeStorefront()} for an already resolved access set (no viewer lookup).
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeVisibleTo(Builder $query, AccessSet $access): void
+    {
         $query->active();
-        app(ViewerContext::class)->access()->applyToProducts($query, $query->qualifyColumn('category_id'));
+        $access->applyToProducts($query, $query->qualifyColumn('category_id'));
     }
 
     /**

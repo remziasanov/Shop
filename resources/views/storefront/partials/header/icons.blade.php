@@ -35,6 +35,9 @@
                 <li><a href="{{ route('account') }}" class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2">{{ __('account.header.account') }}</a></li>
                 <li><a href="{{ route('customer.orders') }}" class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2">{{ __('account.header.orders') }}</a></li>
                 <li><a href="{{ route('customer.notifications') }}" class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2">{{ __('account.header.notifications') }}@if ($accountUnread > 0) <span class="ml-1 rounded-full bg-primary px-1.5 text-xs font-medium text-on-primary">{{ $accountUnread }}</span>@endif</a></li>
+                @if ($wishlistEnabled ?? false)
+                    <li><a href="{{ route('favorites') }}" class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2">{{ __('wishlist.title') }}</a></li>
+                @endif
                 <li><a href="{{ route('customer.profile') }}" class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2">{{ __('account.header.profile') }}</a></li>
                 <li>
                     <form method="POST" action="{{ route('customer.logout') }}">
@@ -51,6 +54,9 @@
     @else
         <a href="{{ route('customer.login') }}" class="inline-flex min-h-11 items-center rounded-btn px-2 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" data-account-login>{{ __('account.header.login') }}</a>
     @endif
+@endif
+@if ($wishlistEnabled ?? false)
+    @include('storefront.partials.wishlist-link')
 @endif
 @if ($cartEnabled)
     <livewire:storefront.mini-cart variant="header" />

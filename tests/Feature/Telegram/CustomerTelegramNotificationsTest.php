@@ -484,7 +484,7 @@ describe('cabinet toggles (TN-05)', function (): void {
         $html = $this->get(route('customer.notifications'))->assertOk()->assertSee('data-telegram-events', false)->getContent();
         expect($html)->toContain('value="order_created"')->toContain('value="status_changed"')->not->toContain('value="export_ready"');
 
-        $this->post(route('customer.telegram.events'), ['events' => ['order_created', 'reservation_expiring', 'items_changed', 'wholesale_decision', 'reservation_expired']])
+        $this->post(route('customer.telegram.events'), ['events' => ['order_created', 'reservation_expiring', 'items_changed', 'wholesale_decision', 'reservation_expired', 'back_in_stock']])
             ->assertRedirect(route('customer.notifications'));
 
         expect($customer->refresh()->telegram_notify_events)->toBe(['status_changed']);
@@ -549,7 +549,7 @@ describe('cabinet toggles (TN-05)', function (): void {
             ->assertSee(__('telegram_notify.cabinet.events.status_changed'));
 
         $this->post(route('customer.telegram.events'), ['events' => []])->assertRedirect();
-        expect($customer->refresh()->telegram_notify_events)->toHaveCount(6);
+        expect($customer->refresh()->telegram_notify_events)->toHaveCount(7);
     });
 });
 
@@ -572,14 +572,15 @@ describe('the shop settings (TN-02)', function (): void {
         $migration = require database_path('settings/2026_11_24_000510_add_telegram_customer_events.php');
         $count = fn (): int => DB::table('settings')->where('group', 'telegram')->pluck('name')->filter(fn (string $name): bool => str_starts_with($name, 'notify_'))->count();
 
-        expect($count())->toBe(7);
+        // BS-03: «back in stock» is added by its own migration.
+        expect($count())->toBe(8);
 
         $migration->down();
-        expect($count())->toBe(0);
+        expect($count())->toBe(1);
 
         $migration->up();
         app()->forgetInstance(TelegramSettings::class);
-        expect($count())->toBe(7)
+        expect($count())->toBe(8)
             ->and(app(TelegramSettings::class)->notify_export_ready)->toBeFalse()
             ->and(app(TelegramSettings::class)->notify_status_changed)->toBeTrue();
     });

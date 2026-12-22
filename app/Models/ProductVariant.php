@@ -103,6 +103,16 @@ class ProductVariant extends Model implements Priceable, Stockable
     }
 
     /**
+     * «Back in stock» requests of this variant (BS-04).
+     *
+     * @return HasMany<StockSubscription, $this>
+     */
+    public function stockSubscriptions(): HasMany
+    {
+        return $this->hasMany(StockSubscription::class, 'variant_id');
+    }
+
+    /**
      * The card. Eager-load `product` in lists; without it one query loads the card (also a soft-deleted one).
      */
     public function stockProduct(): Product

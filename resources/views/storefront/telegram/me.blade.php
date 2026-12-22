@@ -26,6 +26,14 @@
                     </a>
                 </li>
             @endif
+            @if ($wishlistEnabled ?? false)
+                <li>
+                    <a href="{{ route('favorites') }}" class="block rounded-card border border-line p-4 hover:border-primary" data-wl-cabinet>
+                        <span class="block font-semibold">{{ __('wishlist.title') }}</span>
+                        <span class="block text-sm text-ink-mid">{{ __('wishlist.menu_hint') }}</span>
+                    </a>
+                </li>
+            @endif
             <li>
                 <a href="{{ route('tg.about') }}" class="block rounded-card border border-line p-4 hover:border-primary" data-tg-about>
                     <span class="block font-semibold">{{ __('telegram_miniapp.about.title') }}</span>

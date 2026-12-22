@@ -67,6 +67,9 @@ class TelegramSettings extends Settings
     /** Off by default: the history export is requested by the customer and shown in the cabinet. */
     public bool $notify_export_ready;
 
+    /** BS-03: a product the customer asked about is back in stock. */
+    public bool $notify_back_in_stock;
+
     /** Action buttons under work chat messages (TS-03). */
     public bool $work_chat_buttons_enabled;
 

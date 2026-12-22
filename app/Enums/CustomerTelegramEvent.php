@@ -17,6 +17,7 @@ enum CustomerTelegramEvent: string
     case ItemsChanged = 'items_changed';
     case WholesaleDecision = 'wholesale_decision';
     case ExportReady = 'export_ready';
+    case BackInStock = 'back_in_stock';
 
     /** Name of the boolean property of `TelegramSettings` that switches the event on in the shop. */
     public function settingName(): string

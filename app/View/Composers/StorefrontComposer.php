@@ -13,6 +13,7 @@ use App\Services\Content\MenuService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Sales\CartAvailability;
 use App\Services\Themes\ActiveTheme;
+use App\Services\Wishlist\WishlistService;
 use App\Settings\AppearanceSettings;
 use App\Settings\CustomerSettings;
 use App\Settings\GeneralSettings;
@@ -35,6 +36,7 @@ class StorefrontComposer
         private readonly CustomerSettings $customers,
         private readonly CustomerNotificationService $notifications,
         private readonly ActiveTheme $activeTheme,
+        private readonly WishlistService $wishlist,
     ) {}
 
     /** @var array<string, mixed>|null Data built once per request (the composer runs for every storefront view and partial). */
@@ -64,8 +66,12 @@ class StorefrontComposer
         $menus = $this->menus->all();
         $access = $this->viewer->access();
         $customer = $this->viewer->customer();
+        $wishlist = $this->wishlist->enabled();
 
         return [
+            // WL-01, WL-05: the heart buttons and `<html data-wl>`; the mode is never part of a cached fragment.
+            'wishlistEnabled' => $wishlist,
+            'wishlistMode' => $wishlist ? ($customer !== null ? 'customer' : 'guest') : null,
             'shopName' => $this->general->shop_name,
             'shopTagline' => $this->general->tagline,
             'shopLogoUrl' => $this->general->logo ? Storage::disk('public')->url($this->general->logo) : null,

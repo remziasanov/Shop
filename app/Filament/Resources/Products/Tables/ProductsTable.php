@@ -174,6 +174,14 @@ final class ProductsTable
             ToggleColumn::make('is_active')
                 ->label(__('admin_products.fields.is_active'))
                 ->disabled(fn (Product $record): bool => ! Gate::allows('update', $record)),
+            // WL-10: signed-in customers only; never who.
+            TextColumn::make('wishlist_items_count')
+                ->label(__('wishlist.admin.column'))
+                ->counts('wishlistItems')
+                ->numeric()
+                ->sortable()
+                ->headerTooltip(__('wishlist.admin.column_hint'))
+                ->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('updated_at')
                 ->label(__('admin_products.fields.updated_at'))
                 ->dateTime()

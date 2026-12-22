@@ -30,6 +30,7 @@ use App\Settings\PhoneVerificationSettings;
 use App\Settings\TelegramSettings;
 use App\Support\ClientIpKey;
 use App\Support\SanitizingFailedJobProvider;
+use App\Support\TelegramMode;
 use App\View\Composers\StorefrontComposer;
 use App\View\Composers\ThemeComposer;
 use Filament\Auth\Http\Controllers\LogoutController as FilamentLogoutController;
@@ -111,6 +112,19 @@ class AppServiceProvider extends ServiceProvider
         foreach (['session' => 60, 'write-access' => 20, 'phone' => 40, 'leave' => 20, 'start' => 60] as $name => $perMinute) {
             RateLimiter::for('tg-'.$name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by(ClientIpKey::of($request->ip())));
         }
+
+        // WL-09: 30 toggles a minute per client network; in the Mini App also per Telegram user.
+        RateLimiter::for('favorites-toggle', function (Request $request): array {
+            $respond = fn (Request $request, array $headers) => response()->json(['message' => __('wishlist.errors.throttled')], 429, $headers);
+            $limits = [Limit::perMinute(30)->by('net:'.ClientIpKey::of($request->ip()))->response($respond)];
+            $telegramUser = $request->hasSession() ? TelegramMode::telegramUserId($request->session()) : null;
+
+            if ($telegramUser !== null) {
+                $limits[] = Limit::perMinute(30)->by('tg:'.$telegramUser)->response($respond);
+            }
+
+            return $limits;
+        });
 
         $this->configureFilamentFormats();
         $this->forceCanonicalUrl();

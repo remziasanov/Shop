@@ -32,7 +32,7 @@ final class TelegramMode
     /** The bot may write to this user (chat started / write access allowed): no write-access request needed (TM-05). */
     public const CHAT_KEY = 'telegram_chat_started';
 
-    /** A guest cart of the Telegram account waits to be merged into the signed-in customer's cart (TM-13). */
+    /** A guest cart of the Telegram account (or guest favorites) waits to be merged into the signed-in customer's (TM-13). */
     public const CART_MERGE_KEY = 'telegram_cart_merge';
 
     /** TS-05: the session is a staff («Рабочее место») session; the sign-in itself lives in the `telegram_staff` guard. */

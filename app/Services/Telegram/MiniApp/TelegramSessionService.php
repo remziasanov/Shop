@@ -11,10 +11,13 @@ use App\Services\Cart\CartMerger;
 use App\Services\Customers\CustomerAuthService;
 use App\Services\Telegram\TelegramAccountService;
 use App\Services\Telegram\TelegramLinkService;
+use App\Services\Wishlist\WishlistCookie;
+use App\Services\Wishlist\WishlistMerger;
 use App\Support\TelegramMode;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\Auth;
+use Throwable;
 
 /**
  * Creates, keeps and ends the Telegram Mini App session (TM-02…TM-04, D-101, D-102).
@@ -33,6 +36,7 @@ final class TelegramSessionService
         private readonly CartMerger $merger,
         private readonly TelegramAccountService $accounts,
         private readonly StaffSessionService $staff,
+        private readonly WishlistMerger $wishlistMerger,
     ) {}
 
     /**
@@ -140,6 +144,13 @@ final class TelegramSessionService
             return;
         }
 
+        // WL-08: the favorites of the `shop_wl` cookie of this Mini App join the customer's list too.
+        try {
+            $this->wishlistMerger->merge($customer, request());
+        } catch (Throwable $e) {
+            report($e);
+        }
+
         $guest = Cart::query()->where('telegram_account_id', $accountId)->whereNull('customer_id')->value('token');
 
         if (is_string($guest)) {
@@ -222,9 +233,9 @@ final class TelegramSessionService
         $session->put(CustomerAuthService::SESSION_VERSION_KEY, $customer->auth_version);
         $session->put(TelegramMode::LOGIN_KEY, true);
 
-        // CA-15, TM-10: a guest cart of this Telegram joins the cart of the customer; the merge itself waits for the
-        // first page request (one cheap lookup here, TM-13).
-        if (Cart::query()->where('telegram_account_id', $account->id)->whereNull('customer_id')->exists()) {
+        // CA-15, TM-10, WL-08: a guest cart of this Telegram (and the guest favorites cookie) joins the customer's own;
+        // the merge itself waits for the first page request (one cheap lookup here, TM-13).
+        if (request()->cookie(WishlistCookie::NAME) !== null || Cart::query()->where('telegram_account_id', $account->id)->whereNull('customer_id')->exists()) {
             $session->put(TelegramMode::CART_MERGE_KEY, true);
         }
     }

@@ -14,9 +14,11 @@ use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
+use App\Models\WishlistItem;
 use App\Services\Export\CustomerExportService;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Users\AuditLogger;
@@ -28,7 +30,7 @@ use Illuminate\Support\Str;
  *
  *  - The customer: name «Удалённый покупатель», e-mail `deleted-{id}@anonymous.invalid`, no phone, a random password,
  *    blocked, `anonymized_at` set, every session ended. The row stays, so requests keep pointing at it.
- *  - Deleted: the Telegram account (kept without customer data when a staff user is linked, TG-06), addresses, company, cabinet notifications, history exports (CX-06), e-mail codes, phone verification records (PV-08), carts. Features with personal data of their
+ *  - Deleted: favorites and «back in stock» requests (by the customer and by the old address, NF-69), the Telegram account (kept without customer data when a staff user is linked, TG-06), addresses, company, cabinet notifications, history exports (CX-06), e-mail codes, phone verification records (PV-08), carts. Features with personal data of their
  *    own (wholesale applications) erase it in a listener of {@see CustomerAnonymizing}, which fires first, inside
  *    the transaction.
  *  - Requests of the customer (guest requests with the verified address are linked first) lose name, phone, e-mail, delivery address, comment, user agent and consent IP; items,
@@ -103,6 +105,10 @@ final class CustomerAnonymizer
             CustomerAddress::query()->where('customer_id', $locked->id)->delete();
             CustomerCompany::query()->where('customer_id', $locked->id)->delete();
             CustomerNotification::query()->where('customer_id', $locked->id)->delete();
+            // NF-69: favorites and «back in stock» requests, also the ones left as a guest with the same address.
+            WishlistItem::query()->where('customer_id', $locked->id)->delete();
+            StockSubscription::query()->where('customer_id', $locked->id)->delete();
+            StockSubscription::query()->where('recipient_key', StockSubscription::emailKey($oldEmail))->delete();
             // CX-06: the history exports (files and rows) hold the same personal data.
             app(CustomerExportService::class)->purgeForCustomer($locked);
             CustomerVerificationCode::query()->where('customer_id', $locked->id)->orWhere('email', $oldEmail)->delete();

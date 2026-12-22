@@ -38,8 +38,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_PROTO);
         $middleware->append(SecurityHeaders::class);
         // SF-08: the consent cookie is set by JavaScript, so it is not encrypted. AG-06: the age cookie is read by
-        // CSS and a tiny script without a server round trip, so it is plain too.
-        $middleware->encryptCookies(except: ['cookie_consent', 'shop_age']);
+        // CSS and a tiny script without a server round trip, so it is plain too. WL-03: the guest favorites cookie is read
+        // by the script that marks the heart buttons (D-220).
+        $middleware->encryptCookies(except: ['cookie_consent', 'shop_age', 'shop_wl']);
         // D-057: only the host of APP_URL (and its www. alias) is accepted. TrustHosts itself is inactive in the
         // local environment and in unit tests; the list is resolved per request, so a cached config works.
         $middleware->trustHosts(at: fn (): array => TrustedHosts::patterns(), subdomains: false);

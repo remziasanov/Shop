@@ -2,6 +2,7 @@
 // Components are registered on "alpine:init" (Livewire starts Alpine on DOMContentLoaded, after this module ran).
 
 import './pwa';
+import './wishlist';
 
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;

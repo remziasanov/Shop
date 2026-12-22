@@ -135,6 +135,10 @@ final class ProductForm
                         ->label(__('admin_products.fields.is_new'))
                         ->default(false)
                         ->live(),
+                    // WL-10: how many signed-in customers keep the product in favorites; never who.
+                    Text::make(fn (?Model $record): string => __('wishlist.admin.column').': '.($record instanceof Product ? $record->wishlistItems()->count() : 0))
+                        ->tooltip(__('wishlist.admin.column_hint'))
+                        ->visibleOn('edit'),
                 ]),
             ]);
     }

@@ -7,6 +7,9 @@
         @else
             <a href="{{ route('home') }}" class="min-w-0 flex-1 truncate font-semibold">{{ $shopName }}</a>
         @endif
+        @if ($wishlistEnabled ?? false)
+            @include('storefront.partials.wishlist-link')
+        @endif
         @if ($cartEnabled)
             <livewire:storefront.mini-cart />
         @endif

@@ -46,6 +46,7 @@ use App\Http\Controllers\Storefront\Telegram\TelegramCabinetController;
 use App\Http\Controllers\Storefront\Telegram\TelegramEntryController;
 use App\Http\Controllers\Storefront\ThemePreviewController;
 use App\Http\Controllers\Storefront\ViewerPreviewController;
+use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\EnsureTelegramStaff;
 use Filament\Http\Middleware\Authenticate as FilamentAuthenticate;
@@ -87,6 +88,12 @@ Route::get('/product/{slug}', [ProductController::class, 'show'])->name('product
 Route::get('/page/{slug}', [PageController::class, 'show'])->name('page.show');
 Route::get('/search', SearchController::class)->name('search');
 Route::get('/search/suggest', SearchSuggestController::class)->middleware('throttle:60,1')->name('search.suggest');
+
+// Favorites (WL-04, WL-06, D-220): private answers, not in the sitemap. The toggle limit is per client network, in the
+// Mini App also per Telegram user (WL-09).
+Route::get('/favorites', [WishlistController::class, 'index'])->name('favorites');
+Route::post('/favorites/toggle', [WishlistController::class, 'toggle'])->middleware('throttle:favorites-toggle')->name('favorites.toggle');
+Route::get('/favorites/state', [WishlistController::class, 'state'])->name('favorites.state');
 
 // Age gate (stage 8, TZ 16): the answers of the overlay; both work as plain links / forms without JavaScript.
 Route::post('/age-gate/confirm', [AgeGateController::class, 'confirm'])->middleware('throttle:60,1')->name('age-gate.confirm');
