@@ -41,7 +41,15 @@ final class PiiMask
      */
     public static function scrubEmails(string $text): string
     {
-        return preg_replace_callback('/[^\s<>"\',;:()\[\]]+@[^\s<>"\',;:()\[\]]+/u', fn (array $m): string => self::email(rtrim($m[0], '.')), $text) ?? $text;
+        // The address parser quotes the whole refused value, which may hold spaces (RfcComplianceException and co).
+        $text = preg_replace_callback('/\b(Email|Could not parse) "([^\r\n]*?@[^\r\n]*?)"(?= does not comply| to a )/', fn (array $m): string => $m[1].' "'.self::email($m[2]).'"', $text) ?? $text;
+
+        // A quoted local part, or a plain one: an apostrophe may stand inside it but does not start it.
+        $pattern = '/(?:"[^"\r\n<>@]*"|[^\s<>"\',;:()\[\]@][^\s<>",;:()\[\]@]*)@[^\s<>"\',;:()\[\]]+/';
+        $mask = fn (array $m): string => self::email(rtrim($m[0], '.'));
+
+        // A server reply may hold bytes that are not UTF-8: the `u` mode fails on them, the byte mode still masks.
+        return preg_replace_callback($pattern.'u', $mask, $text) ?? preg_replace_callback($pattern, $mask, $text) ?? '';
     }
 
     public static function email(?string $email): string

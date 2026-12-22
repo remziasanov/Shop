@@ -8,7 +8,6 @@ use App\Jobs\Concerns\DeliversTelegramMessages;
 use App\Mail\WholesaleApplicationShopMail;
 use App\Models\WholesaleApplication;
 use App\Services\Customers\WholesaleApplicationService;
-use App\Services\Notifications\MailDeliveryException;
 use App\Services\Notifications\Messages\WholesaleApplicationMessage;
 use App\Services\Notifications\TelegramNotifier;
 use App\Support\PiiMask;
@@ -17,8 +16,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
@@ -81,12 +78,7 @@ class SendWholesaleApplicationNotification implements ShouldBeUnique, ShouldQueu
             return;
         }
 
-        try {
-            Mail::to($this->to)->send(new WholesaleApplicationShopMail($application, $warnings));
-        } catch (TransportExceptionInterface|RfcComplianceException $e) {
-            // Transport exceptions quote the recipient: rethrow a sanitized one, without `previous` (NF-15).
-            throw new MailDeliveryException(PiiMask::scrubEmails(str_replace($this->to, PiiMask::email($this->to), $e::class.': '.$e->getMessage())));
-        }
+        Mail::to($this->to)->send(new WholesaleApplicationShopMail($application, $warnings));
     }
 
     public function failed(Throwable $e): void

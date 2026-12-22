@@ -6,19 +6,12 @@ namespace App\Mail;
 
 use App\Mail\Concerns\StripsMarkdownEscapes;
 use App\Models\StockSubscription;
-use App\Services\Notifications\MailDeliveryException;
-use App\Support\PiiMask;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Mail\Factory;
-use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Mail\SentMessage;
 use Illuminate\Queue\SerializesModels;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Throwable;
 
 /**
@@ -42,21 +35,6 @@ class BackInStockMail extends Mailable implements ShouldQueue
         public readonly ?string $price,
         public readonly ?string $requestKey = null,
     ) {}
-
-    /**
-     * The transport quotes the recipient in its errors: the address is masked before the error reaches the log or
-     * `failed_jobs` (NF-15).
-     *
-     * @param  Factory|Mailer  $mailer
-     */
-    public function send($mailer): ?SentMessage
-    {
-        try {
-            return parent::send($mailer);
-        } catch (TransportExceptionInterface|RfcComplianceException $e) {
-            throw new MailDeliveryException(PiiMask::scrubEmails($e::class.': '.$e->getMessage()));
-        }
-    }
 
     /** The last attempt failed: the request stays closed and is shown as not delivered. */
     public function failed(Throwable $e): void
