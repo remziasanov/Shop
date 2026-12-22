@@ -1,4 +1,4 @@
-<div>
+<div x-on:card-added.window="$wire.$refresh()">
     {{-- CA-13: result of «Повторить заказ». --}}
     @if (session('reorder_report'))
         <p role="status" class="mb-4 rounded-card border border-success-line bg-success-wash p-4 text-success-deep" data-reorder-report>{{ session('reorder_report') }}</p>
@@ -196,5 +196,10 @@
                 @endif
             </div>
         </div>
+
+        {{-- RL-06: a child component keyed by the composition: a change of quantity does not run its queries again. --}}
+        @if ($relatedKey !== null)
+            <livewire:storefront.cart-related :product-ids="$cartProductIds" :key="$relatedKey" />
+        @endif
     @endif
 </div>

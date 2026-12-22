@@ -10,8 +10,11 @@ use App\Http\Requests\CatalogFilterRequest;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\ProductPresenter;
+use App\Services\Search\KeyboardLayout;
 use App\Services\Search\SearchNormalizer;
 use App\Services\Search\VariantSearch;
+use App\Settings\CatalogSettings;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 
 class SearchSuggestController extends Controller
@@ -23,7 +26,7 @@ class SearchSuggestController extends Controller
     /**
      * SF-21: up to 8 products for the live search dropdown.
      */
-    public function __invoke(CatalogFilterRequest $request, SearchNormalizer $normalizer, ProductPresenter $presenter, ViewerContext $viewer, VariantSearch $variantSearch): JsonResponse
+    public function __invoke(CatalogFilterRequest $request, SearchNormalizer $normalizer, ProductPresenter $presenter, ViewerContext $viewer, VariantSearch $variantSearch, KeyboardLayout $layout): JsonResponse
     {
         $term = $request->searchTerm();
 
@@ -35,14 +38,18 @@ class SearchSuggestController extends Controller
             return response()->json(['items' => []]);
         }
 
-        $products = Product::query()
-            ->storefront()
-            ->search($term)
-            ->with('mainImage')
-            ->orderBy('sort_order')
-            ->orderByDesc('id')
-            ->limit(self::LIMIT)
-            ->get();
+        $products = $this->find($term);
+        $corrected = null;
+
+        // SR-04: nothing found, so the phrase may have been typed in the wrong keyboard layout.
+        if ($products->isEmpty() && ! $request->boolean('exact') && app(CatalogSettings::class)->search_layout_fix_enabled
+            && ($converted = $layout->convert($term)) !== null) {
+            $found = $this->find($converted);
+
+            if ($found->isNotEmpty()) {
+                [$products, $corrected, $term] = [$found, $converted, $converted];
+            }
+        }
 
         $items = [];
         foreach ($presenter->many($products, true, $variantSearch->linksFor($term, $products)) as $view) {
@@ -58,6 +65,21 @@ class SearchSuggestController extends Controller
             ];
         }
 
-        return response()->json(['items' => $items]);
+        return response()->json(['items' => $items, 'corrected' => $corrected]);
+    }
+
+    /**
+     * @return Collection<int, Product>
+     */
+    private function find(string $term): Collection
+    {
+        return Product::query()
+            ->storefront()
+            ->search($term, synonyms: true)
+            ->with('mainImage')
+            ->orderBy('sort_order')
+            ->orderByDesc('id')
+            ->limit(self::LIMIT)
+            ->get();
     }
 }

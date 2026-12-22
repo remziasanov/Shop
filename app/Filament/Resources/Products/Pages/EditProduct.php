@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Products\Pages;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\MapsProductFormData;
+use App\Filament\Resources\Products\Support\RelatedProductsEditor;
 use App\Filament\Resources\Products\Support\VariantSwitchActions;
 use App\Filament\Resources\Products\Tables\ProductsTable;
 use App\Models\Product;
@@ -65,6 +66,8 @@ class EditProduct extends EditRecord
 
         $data = $this->fillSpecs($product, $data);
 
+        $data += RelatedProductsEditor::fillState($product);
+
         return $product->has_variants ? $data : $data + GroupPricesEditor::fillState($product);
     }
 
@@ -83,6 +86,10 @@ class EditProduct extends EditRecord
 
         $this->applyStockField($product);
         $this->notifyGroupPriceWarnings();
+
+        if ($this->relatedLinks !== null) {
+            $this->data = array_merge($this->data, RelatedProductsEditor::fillState($product));
+        }
 
         if ($this->groupPrices !== null && ! $product->has_variants) {
             // The rows are shown as they were stored (sorted, normalized).

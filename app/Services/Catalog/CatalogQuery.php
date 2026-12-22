@@ -88,7 +88,7 @@ final class CatalogQuery
         }
 
         if ($search !== null) {
-            $query->search($search);
+            $query->search($search, synonyms: true);
         }
 
         return $query;

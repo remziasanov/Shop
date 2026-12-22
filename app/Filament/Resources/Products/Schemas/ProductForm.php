@@ -10,6 +10,7 @@ use App\Enums\SalesMode;
 use App\Filament\Resources\PriceHistory\PriceHistoryResource;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\PhotoUpload;
+use App\Filament\Resources\Products\Support\RelatedProductsEditor;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\User;
@@ -68,6 +69,7 @@ final class ProductForm
                     self::descriptionTab(),
                     self::attributesTab(),
                     self::photosTab(),
+                    self::relatedTab(),
                     self::seoTab(),
                 ]),
         ]);
@@ -176,6 +178,16 @@ final class ProductForm
                     ]),
                 ]),
             ]);
+    }
+
+    /**
+     * «Связанные товары» (RL-03).
+     */
+    private static function relatedTab(): Tab
+    {
+        return Tab::make(__('related.admin.tab'))
+            ->visible(fn (): bool => RelatedProductsEditor::allowed())
+            ->schema(RelatedProductsEditor::components());
     }
 
     /**

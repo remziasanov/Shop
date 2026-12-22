@@ -67,13 +67,12 @@ class ManageCatalogSettings extends SettingsPage
             // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
             Section::make(__('shop.settings.catalog.sections.features'))->schema([
                 Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
-                // Stage 24, part C (related and recently viewed products) unhides these four.
-                Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled'))->hidden(),
-                Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled'))->hidden(),
-                Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled'))->hidden(),
-                Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled'))->hidden(),
+                Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled')),
+                Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled')),
+                Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled')),
+                Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled')),
                 // Stage 24, part D (search) unhides it.
-                Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled'))->hidden(),
+                Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled')),
             ])->columns(2),
             // BS-11: «Сообщить о поступлении». Stage 24, part E (back in stock) removes the `->hidden()` of the section.
             Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([

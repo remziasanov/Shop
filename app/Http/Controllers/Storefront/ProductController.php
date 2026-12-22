@@ -11,21 +11,21 @@ use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\ProductPresenter;
+use App\Services\Catalog\RelatedProducts;
 use App\Services\Catalog\SpecLinker;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Variants\VariantPicker;
+use App\Settings\CatalogSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
-    public const SIMILAR_LIMIT = 8;
-
     /**
      * SF-30…SF-32, SF-34…SF-36. Inactive or soft-deleted products and products of invisible
      * categories are 404 (SF-16); the redirect handler may still turn that into a 301 (SF-80).
      */
-    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks): View
+    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog): View
     {
         $viewer->requireSection(StorefrontSection::Catalog);
 
@@ -35,17 +35,6 @@ class ProductController extends Controller
             ->where('slug', $slug)
             ->with(['images', 'category'])
             ->firstOrFail();
-
-        $similar = Product::query()
-            ->storefront()
-            ->where('category_id', $product->category_id)
-            ->whereKeyNot($product->id)
-            ->with('mainImage')
-            ->orderBy('sort_order')
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(self::SIMILAR_LIMIT)
-            ->get();
 
         // VR-09, VR-10: a card with variants opens on the requested (`?variant=`) or the first available variant. The
         // canonical URL below is always the card itself; the sitemap lists no `?variant=` URLs (VR-10).
@@ -58,6 +47,10 @@ class ProductController extends Controller
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
 
+        // RL-01: both blocks are presented together, so their prices are loaded at once.
+        $blocks = $related->forProduct($product);
+        $cards = $presenter->many([...$blocks['bought_together'], ...$blocks['similar']]);
+
         return view('storefront.product.show', [
             'product' => $product,
             'view' => $view,
@@ -65,7 +58,9 @@ class ProductController extends Controller
             'picker' => $picker,
             'specs' => $specLinks->link($product, $product->category, $product->specs()),
             'description' => $product->safeDescription(),
-            'similar' => $presenter->many($similar),
+            'boughtTogether' => array_slice($cards, 0, count($blocks['bought_together'])),
+            'similar' => array_slice($cards, count($blocks['bought_together'])),
+            'recentlyViewed' => $catalog->recently_viewed_enabled,
             'breadcrumbs' => $trail,
             'seo' => $viewer->noindexUnlessGuestSees(fn ($guest): bool => $guest->canSeeProduct($product))
                 ? $seo->product($product, $view, $trail, $picker)->withRobots('noindex,nofollow')

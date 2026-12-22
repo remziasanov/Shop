@@ -42,6 +42,10 @@ enum AuditAction: string
     case OrderReservationExtended = 'order.reservation_extended';
     case OrderManagerCommentChanged = 'order.manager_comment_changed';
     case PhoneVerificationTest = 'phone_verification.test';
+    case SearchSynonymCreated = 'search_synonym.created';
+    case SearchSynonymUpdated = 'search_synonym.updated';
+    case SearchSynonymDeleted = 'search_synonym.deleted';
+    case ProductRelationsChanged = 'product.relations_changed';
 
     public function label(): string
     {

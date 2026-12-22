@@ -30,6 +30,7 @@ final class ProductDuplicator
         private readonly SkuGuard $skus,
         private readonly VariantAggregator $aggregator,
         private readonly StockService $stock,
+        private readonly ProductRelationService $relations,
     ) {}
 
     public function duplicate(Product $source): Product
@@ -50,6 +51,9 @@ final class ProductDuplicator
 
                 // 20.6: the normalized characteristics follow the copy (and refresh its JSON cache).
                 $this->attributes->copyProductValues($source, $copy);
+
+                // RL-03: the copy keeps the manual links of the source.
+                $this->relations->copy($source, $copy);
 
                 foreach ($source->images()->get() as $image) {
                     $this->copyImage($image, $copy, $disk, $copiedFiles);

@@ -269,17 +269,7 @@
         @endforeach
     </section>
 
-    {{-- SF-35: similar products. --}}
-    @if ($similar !== [])
-        <section class="mt-10" aria-labelledby="similar-heading">
-            <h2 id="similar-heading" class="mb-4 text-xl font-semibold">{{ __('storefront.product.similar') }}</h2>
-            <x-storefront.card-grid :theme="$theme ?? null" kind="similar" :mobile-columns="$mobileColumns ?? 2">
-                @foreach ($similar as $card)
-                    <li>@include('storefront.partials.product-card', ['view' => $card, 'eager' => false])</li>
-                @endforeach
-            </x-storefront.card-grid>
-        </section>
-    @endif
+    @include('storefront.product.related', ['productId' => $product->id])
 
     {{-- MB-04: room for the sticky bar. --}}
 @endsection

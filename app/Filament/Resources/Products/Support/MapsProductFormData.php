@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Products\Support;
 
+use App\Enums\ProductRelationType;
 use App\Exceptions\AttributeException;
+use App\Exceptions\ProductRelationException;
 use App\Models\Product;
 use App\Services\Catalog\ProductAttributeEditor;
+use App\Services\Catalog\ProductRelationService;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Pricing\GroupPriceEditor;
 use App\Services\Stock\StockService;
@@ -38,6 +41,15 @@ trait MapsProductFormData
      * @var list<array<string, mixed>>|null
      */
     protected ?array $typedSpecs = null;
+
+    /**
+     * Links of the «Связанные товары» tab by type value (RL-03); null when the tab was not submitted.
+     *
+     * @var array<string, list<int>>|null
+     */
+    protected ?array $relatedLinks = null;
+
+    protected bool $relatedBothWays = false;
 
     /**
      * Rows of the «Цены для групп» tab of the submitted form by group key (GP-17); null when the tab was not submitted.
@@ -92,9 +104,15 @@ trait MapsProductFormData
                     $this->groupPriceWarnings = app(GroupPriceEditor::class)->save($record, $this->groupPrices);
                 }
 
+                if ($this->relatedLinks !== null && $record instanceof Product) {
+                    foreach ($this->relatedLinks as $type => $ids) {
+                        app(ProductRelationService::class)->sync($record, ProductRelationType::from($type), $ids, $this->relatedBothWays);
+                    }
+                }
+
                 return $record;
             });
-        } catch (AttributeException $e) {
+        } catch (AttributeException|ProductRelationException $e) {
             Notification::make()->danger()->title($e->getMessage())->send();
 
             throw new Halt;
@@ -221,6 +239,22 @@ trait MapsProductFormData
 
         $this->typedSpecs = array_key_exists('typed_specs', $data) ? array_values((array) $data['typed_specs']) : null;
         $this->groupPrices = array_key_exists(GroupPricesEditor::STATE, $data) ? (array) $data[GroupPricesEditor::STATE] : null;
+        $this->relatedLinks = null;
+        $this->relatedBothWays = (bool) ($data[RelatedProductsEditor::BOTH_WAYS] ?? false);
+        unset($data[RelatedProductsEditor::BOTH_WAYS]);
+
+        foreach (ProductRelationType::cases() as $type) {
+            $field = RelatedProductsEditor::field($type);
+
+            if (array_key_exists($field, $data)) {
+                $this->relatedLinks[$type->value] = array_values(array_filter(array_map(
+                    fn (mixed $row): int => (int) (is_array($row) ? ($row['product_id'] ?? 0) : 0),
+                    (array) $data[$field],
+                )));
+                unset($data[$field]);
+            }
+        }
+
         $data['description'] = app(HtmlSanitizer::class)->sanitize($data['description'] ?? null) ?: null;
         $data['slug'] = trim((string) ($data['slug'] ?? ''));
         $data['unit'] = trim((string) ($data['unit'] ?? '')) ?: 'шт';
