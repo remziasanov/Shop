@@ -75,6 +75,7 @@ return [
         'states' => [
             'waiting' => 'Ждёт',
             'notified' => 'Отправлено',
+            'failed' => 'Не доставлено',
             'expired' => 'Истекла',
         ],
         'untracked' => 'не учитывается',

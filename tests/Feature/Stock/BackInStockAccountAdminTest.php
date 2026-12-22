@@ -157,6 +157,19 @@ describe('«Ожидают поступления» (BS-10, NF-65)', function ()
             ->and(json_encode($entries->pluck('data')))->not->toContain('ivan');
     });
 
+    it('deletes the selected requests with one journal entry', function (): void {
+        $this->actingAs(staffWith(['stock_subscriptions.view', 'stock_subscriptions.delete']));
+        $selected = StockSubscription::factory()->count(2)->create();
+        $other = StockSubscription::factory()->create();
+
+        Livewire::test(ListStockSubscriptions::class)
+            ->selectTableRecords($selected->modelKeys())
+            ->callAction(TestAction::make('delete')->table()->bulk());
+
+        expect(StockSubscription::query()->pluck('id')->all())->toBe([$other->id])
+            ->and(AdminAuditEntry::query()->where('action', AuditAction::StockSubscriptionsDeleted->value)->sole()->data)->toBe(['count' => 2]);
+    });
+
     it('offers no creation or editing and is closed without the right', function (): void {
         $this->actingAs(staffWith(['stock_subscriptions.view']));
         expect(StockSubscriptionResource::canCreate())->toBeFalse()

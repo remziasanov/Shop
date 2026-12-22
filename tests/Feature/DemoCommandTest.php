@@ -198,3 +198,13 @@ it('adds the data of version 3.1: links, a synonym group and requests for an out
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
     expect($snapshot())->toBe($first);
 });
+
+it('seeds the «back in stock» requests of a live shop already closed, so that nothing is ever sent (NF-72)', function (): void {
+    app()->detectEnvironment(fn (): string => 'production');
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--force' => true])->assertSuccessful();
+    $this->artisan('shop:demo', ['--no-images' => true, '--force' => true])->assertSuccessful();
+
+    expect(StockSubscription::query()->count())->toBe(2)
+        ->and(StockSubscription::query()->waiting()->count())->toBe(0);
+});

@@ -29,6 +29,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $consent_ip
  * @property CarbonInterface|null $notified_at
  * @property CarbonInterface $expires_at
+ * @property CarbonInterface|null $failed_at closed, but the message could not be delivered
+ * @property CarbonInterface|null $created_at
  */
 class StockSubscription extends Model
 {
@@ -47,6 +49,7 @@ class StockSubscription extends Model
         'consent_ip',
         'notified_at',
         'expires_at',
+        'failed_at',
     ];
 
     protected static function booted(): void
@@ -54,6 +57,34 @@ class StockSubscription extends Model
         static::saving(function (StockSubscription $subscription): void {
             $subscription->variant_key = $subscription->variant_id === null ? 0 : (int) $subscription->variant_id;
         });
+    }
+
+    /** Prefix of {@see messageKey()}. */
+    public const MESSAGE_KEY_PREFIX = 'bis:';
+
+    /**
+     * The dedupe key of the message of this request: `bis:{id}:{created at}`. The time is there because MySQL 5.7 may
+     * give a new row the id of a deleted one after a restart.
+     */
+    public function messageKey(): string
+    {
+        return self::MESSAGE_KEY_PREFIX.$this->id.':'.($this->created_at?->getTimestamp() ?? 0);
+    }
+
+    /** The request a message key belongs to; null when it is gone (also when its id has been reused). */
+    public static function findByMessageKey(string $key): ?self
+    {
+        $subscription = self::query()->find((int) substr($key, strlen(self::MESSAGE_KEY_PREFIX)));
+
+        return $subscription?->messageKey() === $key ? $subscription : null;
+    }
+
+    /**
+     * Marks a closed request whose message never arrived (shown as «Не доставлено»). A waiting one is left alone.
+     */
+    public static function markUndelivered(int $id): void
+    {
+        self::query()->whereKey($id)->whereNotNull('notified_at')->whereNull('failed_at')->update(['failed_at' => now()]);
     }
 
     /**
@@ -93,6 +124,7 @@ class StockSubscription extends Model
             'consent_at' => 'datetime',
             'notified_at' => 'datetime',
             'expires_at' => 'datetime',
+            'failed_at' => 'datetime',
         ];
     }
 

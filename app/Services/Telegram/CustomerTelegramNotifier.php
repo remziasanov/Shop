@@ -34,9 +34,6 @@ use Throwable;
  */
 class CustomerTelegramNotifier
 {
-    /** Dedupe key prefix of the «back in stock» messages: `bis:{subscription id}` (TN-04, BS-07). */
-    public const BACK_IN_STOCK_KEY = 'bis:';
-
     public function __construct(
         private readonly TelegramSettings $settings,
         private readonly TelegramBotSetup $setup,
@@ -135,15 +132,16 @@ class CustomerTelegramNotifier
     /**
      * BS-03, BS-07: «Товар снова в наличии» of one subscription. A request has no order, and a Mini App guest has no
      * customer. Unlike the order events a row is written even when the message cannot go out (the request is closed
-     * with a `skipped` entry).
+     * with a `skipped` entry). The account of a customer's request must still belong to that customer.
      *
      * @param  Customer|null  $customer  whose cabinet switches apply
-     * @param  int|null  $ownerId  the account must still belong to this customer (null: a guest request)
      * @param  Closure(): array{0: string, 1: array<string, mixed>}  $render
      */
-    public function backInStock(int $subscriptionId, TelegramAccount $account, ?Customer $customer, ?int $ownerId, Closure $render): ?TelegramMessage
+    public function backInStock(StockSubscription $subscription, TelegramAccount $account, ?Customer $customer, Closure $render): ?TelegramMessage
     {
-        $key = self::BACK_IN_STOCK_KEY.$subscriptionId;
+        // TN-04: one message per request.
+        $key = $subscription->messageKey();
+        $ownerId = $subscription->customer_id;
         $existing = TelegramMessage::query()->where('dedupe_key', $key)->first();
 
         if ($existing !== null) {
@@ -283,7 +281,7 @@ class CustomerTelegramNotifier
      */
     private function backInStockBlock(TelegramMessage $row, TelegramAccount $account): ?string
     {
-        $subscription = StockSubscription::query()->find((int) substr($row->dedupe_key, strlen(self::BACK_IN_STOCK_KEY)));
+        $subscription = StockSubscription::findByMessageKey($row->dedupe_key);
 
         if ($subscription === null || $subscription->telegram_account_id !== $account->id
             || ($subscription->customer_id !== null && $account->customer_id !== $subscription->customer_id)) {

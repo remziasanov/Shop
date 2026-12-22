@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Models\StockSubscription;
 use App\Services\Stock\BackInStockService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -39,6 +40,8 @@ class SendBackInStockNotification implements ShouldQueue
 
     public function failed(Throwable $e): void
     {
+        StockSubscription::markUndelivered($this->subscriptionId);
+
         // The class only: a mail or database message may quote the address (NF-15).
         Log::warning('Back in stock notification failed', ['subscription_id' => $this->subscriptionId, 'exception' => $e::class]);
     }

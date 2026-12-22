@@ -38,7 +38,7 @@ it('has the columns of section 35', function (string $table, array $columns): vo
     expect(Schema::hasColumns($table, $columns))->toBeTrue();
 })->with([
     ['wishlist_items', ['customer_id', 'product_id', 'created_at']],
-    ['stock_subscriptions', ['product_id', 'variant_id', 'variant_key', 'customer_id', 'telegram_account_id', 'channel', 'email', 'recipient_key', 'consent_at', 'consent_ip', 'notified_at', 'expires_at', 'created_at', 'updated_at']],
+    ['stock_subscriptions', ['product_id', 'variant_id', 'variant_key', 'customer_id', 'telegram_account_id', 'channel', 'email', 'recipient_key', 'consent_at', 'consent_ip', 'notified_at', 'expires_at', 'failed_at', 'created_at', 'updated_at']],
     ['product_relations', ['product_id', 'related_product_id', 'type', 'sort_order']],
     ['search_synonyms', ['words', 'is_active', 'created_at', 'updated_at']],
     ['search_misses', ['query', 'hits', 'last_seen_at', 'created_at']],

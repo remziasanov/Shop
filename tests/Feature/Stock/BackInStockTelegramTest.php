@@ -7,6 +7,7 @@ require_once __DIR__.'/Support.php';
 use App\Enums\TelegramMessageKind;
 use App\Enums\TelegramMessageStatus;
 use App\Jobs\SendBackInStockNotification;
+use App\Jobs\SendCustomerTelegramMessage;
 use App\Mail\BackInStockMail;
 use App\Models\Customer;
 use App\Models\TelegramAccount;
@@ -15,6 +16,7 @@ use App\Services\Stock\BackInStockService;
 use App\Services\Telegram\CustomerTelegramNotifier;
 use App\Services\Telegram\MiniApp\TelegramStartParamResolver;
 use App\Services\Telegram\TelegramBotSetup;
+use App\Services\Telegram\TelegramClient;
 use App\Settings\TelegramSettings;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
@@ -66,7 +68,7 @@ it('sends a Mini App guest one message with «Открыть товар», once'
         ->and($sent[0]['reply_markup']['inline_keyboard'][1][0]['callback_data'])->toBe('tn:stop');
 
     $row = TelegramMessage::query()->sole();
-    expect($row->dedupe_key)->toBe('bis:'.$request->id)
+    expect($row->dedupe_key)->toBe('bis:'.$request->id.':'.$request->created_at->getTimestamp())
         ->and($row->order_id)->toBeNull()
         ->and($row->kind)->toBe(TelegramMessageKind::BackInStock)
         ->and($row->status)->toBe(TelegramMessageStatus::Sent);
@@ -103,7 +105,7 @@ it('replaces an unavailable Telegram with a letter to a customer and closes a gu
     Mail::assertQueued(BackInStockMail::class, fn (BackInStockMail $mail): bool => $mail->hasTo('client@example.com'));
     expect($own->refresh()->notified_at)->not->toBeNull()
         ->and($anonymous->refresh()->notified_at)->not->toBeNull()
-        ->and(TelegramMessage::query()->where('dedupe_key', 'bis:'.$anonymous->id)->sole()->only(['status', 'error']))->toBe(['status' => TelegramMessageStatus::Skipped, 'error' => $reason]);
+        ->and(TelegramMessage::query()->where('dedupe_key', $anonymous->messageKey())->sole()->only(['status', 'error']))->toBe(['status' => TelegramMessageStatus::Skipped, 'error' => $reason]);
 })->with([
     'bot blocked' => ['bot blocked', 'bot_blocked'],
     'notifications stopped' => ['notifications stopped', 'notifications_stopped'],
@@ -156,4 +158,47 @@ it('opens the variant from the `to` parameter of the button (TM-08)', function (
     $response = app(TelegramStartParamResolver::class)->resolve('p_'.$card->id.'_'.$variant->id, request());
 
     expect($response->getTargetUrl())->toBe(route('product.show', ['slug' => $card->slug, 'variant' => $variant->id]));
+});
+
+it('writes the letter from the delivery job, as with the database queue (BS-03)', function (string $case): void {
+    app()->forgetInstance(Factory::class);
+    Http::clearResolvedInstances();
+    Http::preventStrayRequests();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => false, 'error_code' => 403, 'description' => 'Forbidden: bot was blocked by the user'], 403)]);
+    Queue::fake([SendCustomerTelegramMessage::class]);
+    [$account, $customer] = bisLinked();
+    $guest = TelegramAccount::factory()->chatStarted()->create();
+    $product = sellable();
+    $own = bisRequest($product, ['channel' => 'telegram', 'email' => null, 'customer_id' => $customer->id, 'telegram_account_id' => $account->id, 'recipient_key' => 't:'.$account->id]);
+    $anonymous = bisRequest($product, ['channel' => 'telegram', 'email' => null, 'telegram_account_id' => $guest->id, 'recipient_key' => 't:'.$guest->id]);
+
+    bisSweep();
+    Mail::assertNothingOutgoing();
+
+    if ($case === 'notifications stopped meanwhile') {
+        TelegramAccount::query()->update(['notify_enabled' => false]);
+    }
+
+    Queue::pushed(SendCustomerTelegramMessage::class)->each(
+        fn (SendCustomerTelegramMessage $job) => $job->handle(app(TelegramClient::class), app(CustomerTelegramNotifier::class)),
+    );
+
+    Mail::assertQueued(BackInStockMail::class, 1);
+    Mail::assertQueued(BackInStockMail::class, fn (BackInStockMail $mail): bool => $mail->hasTo('client@example.com'));
+    expect($own->refresh()->failed_at)->toBeNull()
+        ->and($anonymous->refresh()->failed_at)->not->toBeNull();
+})->with(['refused by Telegram', 'notifications stopped meanwhile']);
+
+it('queues nothing for an account that belongs to another customer by now (BS-03, NF-62)', function (): void {
+    Queue::fake([SendCustomerTelegramMessage::class]);
+    [$account, $customer] = bisLinked();
+    $request = bisRequest(sellable(), ['channel' => 'telegram', 'email' => null, 'customer_id' => $customer->id, 'telegram_account_id' => $account->id, 'recipient_key' => 't:'.$account->id]);
+    $account->forceFill(['customer_id' => Customer::factory()->create()->id])->save();
+
+    bisSweep();
+
+    Queue::assertNothingPushed();
+    expect(TelegramMessage::query()->sole()->only(['dedupe_key', 'status', 'error']))
+        ->toBe(['dedupe_key' => $request->messageKey(), 'status' => TelegramMessageStatus::Skipped, 'error' => 'recipient_changed']);
+    Mail::assertQueued(BackInStockMail::class, fn (BackInStockMail $mail): bool => $mail->hasTo('client@example.com'));
 });

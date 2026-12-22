@@ -69,12 +69,15 @@ final class DemoFeatureSeeder
 
         foreach (['demo-buyer-1@example.com', 'demo-buyer-2@example.com'] as $email) {
             StockSubscription::query()->firstOrCreate(
-                ['product_id' => $product->id, 'variant_key' => 0, 'recipient_key' => StockSubscription::emailKey($email)],
+                ['product_id' => $product->id, 'variant_id' => null, 'recipient_key' => StockSubscription::emailKey($email)],
                 [
                     'channel' => StockSubscriptionChannel::Email,
                     'email' => $email,
                     'consent_at' => now(),
                     'expires_at' => now()->addDays($this->catalog->stock_subscription_ttl_days),
+                    // On a live shop the requests are seeded already closed: a restock must not send letters to
+                    // made-up addresses. Only a development machine shows them waiting.
+                    'notified_at' => app()->environment('local', 'testing') ? null : now(),
                 ],
             );
         }

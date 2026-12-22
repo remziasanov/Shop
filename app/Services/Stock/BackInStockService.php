@@ -214,9 +214,11 @@ final class BackInStockService
         $queued = 0;
         $lastId = 0;
         $sellable = [];
+        $groups = [];
 
         do {
             $batch = $this->candidates()->where('stock_subscriptions.id', '>', $lastId)->limit(self::CHUNK)->get();
+            $groups = $this->loadGroups($batch->map(fn (StockSubscription $s): ?Customer => $this->customerFor($s)), $groups);
 
             foreach ($batch as $subscription) {
                 if ($queued >= $limit || microtime(true) >= $deadline) {
@@ -226,7 +228,7 @@ final class BackInStockService
                 $lastId = $subscription->id;
 
                 try {
-                    $group = $this->groupFor($this->customerFor($subscription));
+                    $group = $this->groupFor($this->customerFor($subscription), $groups);
                     $key = $subscription->product_id.':'.$subscription->variant_key.':'.$group->id;
                     $sellable[$key] ??= $this->asGroup($group, fn (): bool => $this->sellableUnit($subscription) !== null);
 
@@ -284,10 +286,9 @@ final class BackInStockService
 
             if ($account !== null) {
                 $row = $this->telegram->backInStock(
-                    $subscription->id,
+                    $subscription,
                     $account,
                     $customer,
-                    $subscription->customer_id,
                     fn (): array => [
                         $this->builder->backInStock($offer['name'], $offer['variant'], $offer['price']),
                         $this->builder->productMarkup($offer['productId'], $offer['variantId'], $offer['url']),
@@ -301,7 +302,9 @@ final class BackInStockService
 
             // BS-03: Telegram is not available: a customer gets the letter, a Mini App guest gets nothing.
             if ($customer !== null) {
-                $this->mailOnce($subscription->id, $customer->email, $offer);
+                $this->mailOnce($subscription, $customer->email, $offer);
+            } else {
+                StockSubscription::markUndelivered($subscription->id);
             }
 
             return;
@@ -310,7 +313,9 @@ final class BackInStockService
         $email = $customer->email ?? $subscription->email;
 
         if ($email !== null && $email !== '') {
-            $this->mail($email, $offer);
+            $this->mail($subscription, $email, $offer);
+        } else {
+            StockSubscription::markUndelivered($subscription->id);
         }
     }
 
@@ -319,19 +324,22 @@ final class BackInStockService
      */
     public function telegramUndelivered(TelegramMessage $row): void
     {
-        $id = (int) substr($row->dedupe_key, strlen(CustomerTelegramNotifier::BACK_IN_STOCK_KEY));
-        $subscription = StockSubscription::query()->with(['customer', 'telegramAccount.customer'])->find($id);
-        $customer = $subscription !== null ? $this->customerFor($subscription) : null;
+        $subscription = StockSubscription::findByMessageKey($row->dedupe_key);
 
-        if ($subscription === null || $customer === null) {
+        if ($subscription === null) {
             return;
         }
 
-        $offer = $this->offer($subscription, $this->groupFor($customer));
+        $customer = $this->customerFor($subscription);
+        $offer = $customer !== null ? $this->offer($subscription, $this->groupFor($customer)) : null;
 
-        if ($offer !== null) {
-            $this->mailOnce($subscription->id, $customer->email, $offer);
+        if ($customer === null || $offer === null) {
+            StockSubscription::markUndelivered($subscription->id);
+
+            return;
         }
+
+        $this->mailOnce($subscription, $customer->email, $offer);
     }
 
     /**
@@ -401,7 +409,7 @@ final class BackInStockService
 
     private function release(StockSubscription $subscription): void
     {
-        StockSubscription::query()->whereKey($subscription->id)->whereNotNull('notified_at')->update(['notified_at' => null]);
+        StockSubscription::query()->whereKey($subscription->id)->whereNotNull('notified_at')->update(['notified_at' => null, 'failed_at' => null]);
     }
 
     /** The customer whose group and cabinet settings apply; null for a guest. */
@@ -412,16 +420,53 @@ final class BackInStockService
         return $customer !== null && $customer->anonymized_at === null ? $customer : null;
     }
 
-    /** The recipient's group now: the customer's one (an inactive group is «Розница», CG-16), otherwise «Гость». */
-    private function groupFor(?Customer $customer): CustomerGroup
+    /**
+     * The recipient's group now: the customer's one (an inactive group is «Розница», CG-16), otherwise «Гость» (also
+     * for a blocked account).
+     *
+     * @param  array<int, CustomerGroup>  $loaded  {@see loadGroups()}
+     */
+    private function groupFor(?Customer $customer, array $loaded = []): CustomerGroup
     {
         if ($customer === null || ! $customer->canSignIn()) {
             return $this->access->guestGroup();
         }
 
-        $group = CustomerGroup::query()->withPriceData()->find($customer->customer_group_id);
+        $id = $customer->customer_group_id;
 
-        return $group !== null && $group->is_active ? $group : CustomerGroup::retail();
+        return $loaded[$id] ?? $this->loadGroups([$customer], [])[$id];
+    }
+
+    /**
+     * The groups of the customers that are not loaded yet, in one query for a whole chunk.
+     *
+     * @param  iterable<Customer|null>  $customers
+     * @param  array<int, CustomerGroup>  $loaded
+     * @return array<int, CustomerGroup> by the group id of the customer (the value is «Розница» for an inactive one)
+     */
+    private function loadGroups(iterable $customers, array $loaded): array
+    {
+        $missing = [];
+
+        foreach ($customers as $customer) {
+            if ($customer !== null && ! isset($loaded[$customer->customer_group_id])) {
+                $missing[$customer->customer_group_id] = true;
+            }
+        }
+
+        if ($missing === []) {
+            return $loaded;
+        }
+
+        $found = CustomerGroup::query()->withPriceData()->whereKey(array_keys($missing))->get()->keyBy('id');
+        $retail = null;
+
+        foreach (array_keys($missing) as $id) {
+            $group = $found->get($id);
+            $loaded[$id] = $group !== null && $group->is_active ? $group : ($retail ??= CustomerGroup::retail());
+        }
+
+        return $loaded;
     }
 
     /**
@@ -520,9 +565,9 @@ final class BackInStockService
     /**
      * @param  array{name: string, variant: string|null, url: string, price: string|null, productId: int, variantId: int|null}  $offer
      */
-    private function mail(string $email, array $offer): void
+    private function mail(StockSubscription $subscription, string $email, array $offer): void
     {
-        Mail::to($email)->send(new BackInStockMail($offer['name'], $offer['variant'], $offer['url'], $offer['price']));
+        Mail::to($email)->send(new BackInStockMail($offer['name'], $offer['variant'], $offer['url'], $offer['price'], $subscription->messageKey()));
     }
 
     /**
@@ -530,10 +575,10 @@ final class BackInStockService
      *
      * @param  array{name: string, variant: string|null, url: string, price: string|null, productId: int, variantId: int|null}  $offer
      */
-    private function mailOnce(int $subscriptionId, string $email, array $offer): void
+    private function mailOnce(StockSubscription $subscription, string $email, array $offer): void
     {
-        if (Cache::add('stock-subscription-mail:'.$subscriptionId, true, now()->addDays(31))) {
-            $this->mail($email, $offer);
+        if (Cache::add('stock-subscription-mail:'.$subscription->messageKey(), true, now()->addDays(31))) {
+            $this->mail($subscription, $email, $offer);
         }
     }
 }

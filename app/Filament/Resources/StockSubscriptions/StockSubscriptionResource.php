@@ -91,7 +91,7 @@ class StockSubscriptionResource extends Resource
                     ->label(__('back_in_stock.admin.columns.state'))
                     ->badge()
                     ->state(fn (StockSubscription $record): string => __('back_in_stock.admin.states.'.self::state($record)))
-                    ->color(fn (StockSubscription $record): string => ['waiting' => 'warning', 'notified' => 'success', 'expired' => 'gray'][self::state($record)]),
+                    ->color(fn (StockSubscription $record): string => ['waiting' => 'warning', 'notified' => 'success', 'failed' => 'danger', 'expired' => 'gray'][self::state($record)]),
             ])
             ->filters([
                 SelectFilter::make('state')
@@ -99,7 +99,8 @@ class StockSubscriptionResource extends Resource
                     ->options(fn (): array => (array) __('back_in_stock.admin.states'))
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                         'waiting' => $query->whereNull('notified_at')->where('expires_at', '>', now()),
-                        'notified' => $query->whereNotNull('notified_at'),
+                        'notified' => $query->whereNotNull('notified_at')->whereNull('failed_at'),
+                        'failed' => $query->whereNotNull('failed_at'),
                         'expired' => $query->whereNull('notified_at')->where('expires_at', '<=', now()),
                         default => $query,
                     }),
@@ -136,6 +137,7 @@ class StockSubscriptionResource extends Resource
     private static function state(StockSubscription $record): string
     {
         return match (true) {
+            $record->failed_at !== null => 'failed',
             $record->notified_at !== null => 'notified',
             $record->expires_at->isFuture() => 'waiting',
             default => 'expired',
