@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Demo;
 
 use App\Enums\ProductRelationType;
+use App\Enums\SalesMode;
 use App\Enums\StockSubscriptionChannel;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockSubscription;
 use App\Services\Catalog\ProductRelationService;
@@ -13,8 +15,10 @@ use App\Services\Search\SearchSynonymService;
 use App\Settings\CatalogSettings;
 
 /**
- * Demo data of version 3.1 (NF-72): a few manual product links, a synonym group and two «back in stock» requests for an
- * out-of-stock product. Idempotent; links and groups the owner has changed are left alone.
+ * Demo data of version 3.1: a few manual product links, a synonym group and two «back in stock» requests for an
+ * out-of-stock product (NF-72), and a product without a photo for the feed (NF-79). The rest of what the feed leaves out
+ * comes from the other seeders: the wholesale category hidden from the guest, an 18+ product, an empty size of the T-shirt.
+ * Nothing external is switched on. Idempotent; links, groups and products the owner has changed are left alone.
  */
 final class DemoFeatureSeeder
 {
@@ -22,6 +26,8 @@ final class DemoFeatureSeeder
     public const OUT_OF_STOCK_INDEX = 9;
 
     public const SYNONYMS = ['толстовка', 'худи', 'свитшот'];
+
+    public const NO_PHOTO_SKU = DemoCatalogSeeder::SKU_PREFIX.'NOPHOTO';
 
     /**
      * Manual links: [product index, type, related indexes, both ways].
@@ -57,6 +63,36 @@ final class DemoFeatureSeeder
         }
 
         $this->seedSubscriptions();
+        $this->seedProductWithoutPhoto();
+    }
+
+    /**
+     * No photo is ever drawn for it: the feed counts it as skipped while «только товары с фото» is on (FD-07). The category
+     * has no wholesale tiers, so a repeated run changes nothing.
+     */
+    private function seedProductWithoutPhoto(): void
+    {
+        $category = Category::query()->where('slug', DemoCatalogSeeder::SLUG_PREFIX.'audio')->first();
+
+        if ($category === null) {
+            return;
+        }
+
+        Product::withTrashed()->firstOrCreate(
+            ['sku' => self::NO_PHOTO_SKU],
+            [
+                'category_id' => $category->id,
+                'name' => 'Подставка для наушников (без фото)',
+                'brand' => 'Вектор',
+                'short_description' => 'Демонстрационный товар без фотографии.',
+                'base_price' => '590.00',
+                'stock_qty' => 15,
+                'unit' => 'шт',
+                'sales_mode' => SalesMode::Cart,
+                'is_active' => true,
+                'sort_order' => 220,
+            ],
+        );
     }
 
     private function seedSubscriptions(): void
