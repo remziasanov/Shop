@@ -22,7 +22,7 @@ class AdminTableViewFactory extends Factory
     public function definition(): array
     {
         return [
-            'table' => AdminTable::Orders,
+            'table_key' => AdminTable::Orders,
             'user_id' => User::factory(),
             'name' => 'Вид '.$this->faker->unique()->numberBetween(1, 100000),
             'state' => ['filters' => []],

@@ -559,6 +559,7 @@ class EnvironmentChecker
             'payments' => $settings->payments_enabled,
             'tracking' => $settings->tracking_enabled,
             'saved_views' => $settings->saved_views_enabled,
+            'manager_field' => $settings->manager_field_enabled,
         ]));
 
         return $this->result('order_desk', CheckStatus::Ok, $enabled === []

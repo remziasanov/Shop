@@ -19,9 +19,12 @@ use App\Enums\SalesMode;
 use App\Enums\StaffOrderAction;
 use App\Events\OrderChangedForReports;
 use App\Filament\Pages\Settings\ManageOrderDeskSettings;
+use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Widgets\RequestsByChannelWidget;
 use App\Models\AdminAuditEntry;
 use App\Models\AdminTableView;
+use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\Product;
@@ -43,6 +46,7 @@ use App\Services\Users\PermissionRegistry;
 use App\Services\Variants\OrderItemSnapshot;
 use App\Settings\OrderDeskSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -55,6 +59,15 @@ use Livewire\Livewire;
 beforeEach(function (): void {
     sales(['stock_tracking' => true, 'allow_backorder' => false, 'min_order_amount' => 0]);
 });
+
+/** The page as it is once a tab is live: the rights and the save are testable before that. */
+class LiveOrderDeskSettings extends ManageOrderDeskSettings
+{
+    public static function hasLiveTab(): bool
+    {
+        return true;
+    }
+}
 
 function stage26Check(string $key): CheckResult
 {
@@ -76,11 +89,12 @@ function deskSettings(array $values): OrderDeskSettings
 
 // ------------------------------------------------------------------ settings (NF-81)
 
-it('has all five features off after an update, with the other defaults of section 37 (NF-81, RP-01, DO-01, PS-01, TR-01, RP-18)', function (): void {
+it('has all five features and the manager interface off after an update, with the other defaults of section 37 (NF-81, RP-01, DO-01, PS-01, TR-01, RP-18)', function (): void {
     $settings = app(OrderDeskSettings::class);
 
     expect([$settings->reports_enabled, $settings->manual_order_enabled, $settings->payments_enabled, $settings->tracking_enabled, $settings->saved_views_enabled])
         ->toBe([false, false, false, false, false])
+        ->and($settings->manager_field_enabled)->toBeFalse()
         ->and($settings->report_sale_mode)->toBe(ReportSaleMode::Placed)
         ->and($settings->reports_dashboard)->toBeTrue()
         ->and($settings->reports_timezone)->toBeNull()
@@ -102,24 +116,33 @@ it('has all five features off after an update, with the other defaults of sectio
 
 it('opens the settings page only with its rights (NF-82)', function (): void {
     $this->actingAs(staffWith(['dashboard.view', 'settings.marketing.update']));
-    expect(ManageOrderDeskSettings::canAccess())->toBeFalse();
+    expect(LiveOrderDeskSettings::canAccess())->toBeFalse();
     $this->get(ManageOrderDeskSettings::getUrl())->assertForbidden();
 
     $this->actingAs(staffWith(['dashboard.view', 'settings.order_desk.view']));
-    expect(Livewire::test(ManageOrderDeskSettings::class)->instance()->canEdit())->toBeFalse();
-    $this->get(ManageOrderDeskSettings::getUrl())->assertOk()->assertSee('Заказы и отчёты');
+    expect(LiveOrderDeskSettings::canAccess())->toBeTrue()
+        ->and(Livewire::test(LiveOrderDeskSettings::class)->instance()->canEdit())->toBeFalse();
 
     $this->actingAs(staffWith(['dashboard.view', 'settings.order_desk.update']));
-    expect(Livewire::test(ManageOrderDeskSettings::class)->instance()->canEdit())->toBeTrue();
+    expect(Livewire::test(LiveOrderDeskSettings::class)->instance()->canEdit())->toBeTrue();
 });
 
-it('shows only live tabs, stays out of the menu while there are none and keeps stored values on save (NF-81)', function (): void {
+it('is closed by its address and out of the menu while no tab is live (NF-81)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
-    $live = array_filter(ManageOrderDeskSettings::TABS, fn (string $tab): bool => $tab::isLive());
-    expect(ManageOrderDeskSettings::shouldRegisterNavigation())->toBe($live !== []);
+    $live = array_filter(ManageOrderDeskSettings::TABS, fn (string $tab): bool => $tab::isLive()) !== [];
+    $response = $this->get(ManageOrderDeskSettings::getUrl());
 
-    $page = Livewire::test(ManageOrderDeskSettings::class);
-    $fields = ['reports_enabled', 'manual_order_enabled', 'payments_enabled', 'tracking_enabled', 'saved_views_enabled'];
+    expect(ManageOrderDeskSettings::canAccess())->toBe($live)
+        ->and(ManageOrderDeskSettings::shouldRegisterNavigation())->toBe($live);
+    $live ? $response->assertOk()->assertSee('Заказы и отчёты') : $response->assertForbidden();
+});
+
+it('shows only live tabs and keeps stored values on save (NF-81)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+
+    $page = Livewire::test(LiveOrderDeskSettings::class);
+    $fields = ['reports_enabled', 'manual_order_enabled', 'payments_enabled', 'tracking_enabled', 'manager_field_enabled', 'saved_views_enabled'];
+    expect(ManageOrderDeskSettings::TABS)->toHaveCount(count($fields));
 
     foreach (ManageOrderDeskSettings::TABS as $index => $tab) {
         $tab::isLive() ? $page->assertFormFieldIsVisible($fields[$index]) : $page->assertFormFieldIsHidden($fields[$index]);
@@ -131,6 +154,7 @@ it('shows only live tabs, stays out of the menu while there are none and keeps s
     expect(app(OrderDeskSettings::class)->manual_order_sources)->toHaveCount(4)
         ->and(app(OrderDeskSettings::class)->shipping_carriers)->toHaveCount(5)
         ->and(app(OrderDeskSettings::class)->report_sale_mode)->toBe(ReportSaleMode::Placed)
+        ->and(app(OrderDeskSettings::class)->manager_field_enabled)->toBeFalse()
         // NF-81: the change is journaled without any values.
         ->and(AdminAuditEntry::query()->where('action', AuditAction::OrderDeskSettingsChanged->value)->firstOrFail()->data)->toBeNull();
 });
@@ -141,6 +165,7 @@ it('converts form values to the types of the settings: enums, nulls and lists (N
 
     $data = $mutate([
         'report_sale_mode' => 'completed',
+        'manager_field_enabled' => true,
         'manual_order_status' => 'confirmed',
         'manual_consent_text' => '   ',
         'manual_order_sources' => [' Телефон ', '', 'Телефон', 'Сайт'],
@@ -150,6 +175,7 @@ it('converts form values to the types of the settings: enums, nulls and lists (N
     expect($data['report_sale_mode'])->toBe(ReportSaleMode::Completed)
         ->and($data['manual_order_status'])->toBe(OrderStatus::Confirmed)
         ->and($data['manual_consent_text'])->toBeNull()
+        ->and($data['manager_field_enabled'])->toBeTrue()
         ->and($data['manual_order_sources'])->toBe(['Телефон', 'Сайт'])
         ->and($data['shipping_carriers'])->toBe([['code' => 'x', 'name' => 'X', 'url_template' => null, 'active' => true]]);
 
@@ -157,6 +183,7 @@ it('converts form values to the types of the settings: enums, nulls and lists (N
     app()->forgetInstance(OrderDeskSettings::class);
     expect(app(OrderDeskSettings::class)->report_sale_mode)->toBe(ReportSaleMode::Completed)
         ->and(app(OrderDeskSettings::class)->manual_order_status)->toBe(OrderStatus::Confirmed)
+        ->and(app(OrderDeskSettings::class)->manager_field_enabled)->toBeTrue()
         ->and(app(OrderDeskSettings::class)->manual_consent_text)->toBeNull();
 });
 
@@ -206,7 +233,7 @@ it('has the tables, columns and indexes of section 37 (NF-86)', function (string
     ['report_days', ['day', 'dirty_at', 'computed_at']],
     ['report_daily_sales', ['day', 'dimension', 'dim_key', 'dim_hash', 'label', 'orders_count', 'items_qty', 'goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total']],
     ['report_daily_products', ['day', 'product_id', 'variant_id', 'category_id', 'orders_count', 'qty', 'goods_total', 'costed_qty', 'costed_goods_total', 'cost_total']],
-    ['admin_table_views', ['table', 'user_id', 'name', 'state', 'position', 'created_at', 'updated_at']],
+    ['admin_table_views', ['table_key', 'user_id', 'name', 'state', 'position', 'created_at', 'updated_at']],
 ]);
 
 it('indexes the columns the reports and lists filter on (NF-86)', function (): void {
@@ -275,24 +302,25 @@ it('stores the payment journal and removes it with its request (PS-02)', functio
 
 it('keeps the aggregate rows unique per day (RP-06)', function (): void {
     $day = ReportDay::factory()->dirty()->create(['day' => '2026-12-01']);
-    $sale = ReportDailySale::factory()->create(['day' => '2026-12-01', 'dimension' => ReportDimension::Channel, 'dim_key' => str_repeat('я', 210)]);
+    $sale = ReportDailySale::factory()->create(['day' => '2026-12-01', 'dimension' => ReportDimension::Channel, 'dim_key' => str_repeat('я', 320)]);
     ReportDailyProduct::factory()->create(['day' => '2026-12-01', 'product_id' => 5]);
 
     expect($day->refresh()->day)->toBe('2026-12-01')
         ->and($day->dirty_at)->not->toBeNull()
-        ->and($sale->refresh()->dim_hash)->toBe(sha1(str_repeat('я', 210)))
+        ->and($sale->refresh()->dim_hash)->toBe(sha1(str_repeat('я', 320)))
+        ->and(mb_strlen($sale->dim_key))->toBe(320)
         ->and(ReportDailySale::query()->where('day', '2026-12-01')->count())->toBe(1)
         ->and(fn () => ReportDay::factory()->create(['day' => '2026-12-01']))->toThrow(UniqueConstraintViolationException::class)
-        ->and(fn () => ReportDailySale::factory()->create(['day' => '2026-12-01', 'dimension' => ReportDimension::Channel, 'dim_key' => str_repeat('я', 210)]))->toThrow(UniqueConstraintViolationException::class)
+        ->and(fn () => ReportDailySale::factory()->create(['day' => '2026-12-01', 'dimension' => ReportDimension::Channel, 'dim_key' => str_repeat('я', 320)]))->toThrow(UniqueConstraintViolationException::class)
         ->and(fn () => ReportDailyProduct::factory()->create(['day' => '2026-12-01', 'product_id' => 5]))->toThrow(UniqueConstraintViolationException::class);
 });
 
 it('stores a saved view and drops the personal ones with their owner (RP-21)', function (): void {
     $user = User::factory()->create();
-    $personal = AdminTableView::factory()->create(['user_id' => $user->id, 'table' => AdminTable::Products, 'state' => ['tab' => 'all']]);
+    $personal = AdminTableView::factory()->create(['user_id' => $user->id, 'table_key' => AdminTable::Products, 'state' => ['tab' => 'all']]);
     AdminTableView::factory()->shared()->create();
 
-    expect($personal->refresh()->table)->toBe(AdminTable::Products)
+    expect($personal->refresh()->table_key)->toBe(AdminTable::Products)
         ->and($personal->state)->toBe(['tab' => 'all'])
         ->and($personal->user?->id)->toBe($user->id);
 
@@ -314,6 +342,31 @@ it('labels the manual channel and offers it only while manual orders are on (DO-
 
     deskSettings(['manual_order_enabled' => true]);
     Livewire::test(RequestsByChannelWidget::class)->assertSee('Вручную');
+});
+
+it('offers «Вручную» in the channel filter of the list only while manual orders are on (DO-03, NF-81)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $offered = fn (): bool => array_key_exists('manual', Livewire::test(ListOrders::class)->instance()->getTable()->getFilter('channel')->getOptions());
+
+    expect($offered())->toBeFalse();
+
+    deskSettings(['manual_order_enabled' => true]);
+    expect($offered())->toBeTrue();
+});
+
+it('shows existing manual orders in the widget after the feature is switched off (DO-03)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    Order::factory()->channel(OrderChannel::Manual)->create(['total' => '500.00']);
+
+    Livewire::test(RequestsByChannelWidget::class)->assertSee('Вручную');
+});
+
+it('survives a dashboard cache written without the manual channel (NF-86)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    deskSettings(['manual_order_enabled' => true]);
+    Cache::put('dashboard:channels', array_fill_keys(['web', 'pwa', 'telegram'], ['count' => 0, 'sum' => 0]), 60);
+
+    Livewire::test(RequestsByChannelWidget::class)->assertOk()->assertSee('Вручную');
 });
 
 it('never takes the manual channel from a storefront request (DO-03)', function (): void {
@@ -346,6 +399,18 @@ it('takes the cost of the variant, else of the card (RP-05)', function (): void 
 
     expect($snapshots->for($product, $own)['cost_price'])->toBe('70.00')
         ->and($snapshots->for($product, $inherits)['cost_price'])->toBe('100.00');
+});
+
+it('snapshots the cost of a variant sold through the checkout (RP-05)', function (): void {
+    $product = sellable(['has_variants' => true, 'cost_price' => '100.00']);
+    $variant = ProductVariant::factory()->create(['product_id' => $product->id, 'cost_price' => '70.00', 'stock_qty' => 5]);
+    $cart = Cart::factory()->create();
+    CartItem::factory()->forVariant($variant)->create(['cart_id' => $cart->id]);
+
+    $order = app(OrderService::class)->createFromCart($cart, checkoutData());
+
+    expect($order->items->first()->variant_id)->toBe($variant->id)
+        ->and($order->items->first()->cost_price)->toBe('70.00');
 });
 
 it('snapshots the cost of a position added in the editor and keeps the one already stored (RP-05)', function (): void {
@@ -443,6 +508,15 @@ it('counts a Telegram staff button too (RP-12)', function (): void {
     expect($order->refresh()->manager_id)->toBe($staff->id);
 });
 
+it('counts the Telegram «Продлить» button too (RP-12)', function (): void {
+    $reservation = editableOrder([[sellable(), 1]], OrderType::Reservation, ['reserved_until' => now()->addDay()]);
+    $staff = editAdmin();
+
+    app(StaffOrderActions::class)->perform($staff, $reservation->id, StaffOrderAction::Extend, $reservation->version, 'chat');
+
+    expect($reservation->refresh()->manager_id)->toBe($staff->id);
+});
+
 it('announces deletion and restoring of a request (RP-07)', function (): void {
     $order = Order::factory()->create();
     Event::fake([OrderChangedForReports::class]);
@@ -459,10 +533,10 @@ it('reports the features, the days to recalculate and the time zone (NF-86, RP-0
     expect(stage26Check('order_desk')->value)->toBe('выключен')
         ->and(stage26Check('report_days')->value)->toBe('выключен');
 
-    deskSettings(['reports_enabled' => true, 'payments_enabled' => true, 'reports_timezone' => 'Asia/Tomsk']);
+    deskSettings(['reports_enabled' => true, 'payments_enabled' => true, 'manager_field_enabled' => true, 'reports_timezone' => 'Asia/Tomsk']);
     ReportDay::factory()->dirty()->create();
 
-    expect(stage26Check('order_desk')->value)->toBe('отчёты продаж, отметка оплаты')
+    expect(stage26Check('order_desk')->value)->toBe('отчёты продаж, отметка оплаты, ответственный менеджер')
         ->and(stage26Check('report_days')->value)->toStartWith('1, последний:')
         ->and(stage26Check('report_timezone')->status)->toBe(CheckStatus::Warning);
 

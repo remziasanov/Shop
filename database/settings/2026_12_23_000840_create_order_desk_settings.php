@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Spatie\LaravelSettings\Migrations\SettingsMigration;
 
 /**
- * NF-81 (D-234): settings of TZ section 37. All five features are off after an update.
+ * NF-81 (D-234): settings of TZ section 37. All five features and the manager interface are off after an update.
  * The carrier address templates are a starting point only; the owner checks them before switching tracking on (37.7).
  */
 return new class extends SettingsMigration
@@ -37,6 +37,7 @@ return new class extends SettingsMigration
         ],
         'tracking_required' => false,
         'tracking_notify_shipped' => true,
+        'manager_field_enabled' => false,
         'saved_views_enabled' => false,
         'saved_views_hidden_presets' => [],
     ];

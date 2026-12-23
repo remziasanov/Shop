@@ -9,8 +9,8 @@ use App\Enums\ReportSaleMode;
 use Spatie\LaravelSettings\Settings;
 
 /**
- * «Настройки → Заказы и отчёты» (NF-81, D-234): the five features of TZ section 37. Every switch is off after an
- * update; switching one off hides its interface and stops its background work but never deletes data.
+ * «Настройки → Заказы и отчёты» (NF-81, D-234): the five features of TZ section 37 and the interface of the
+ * responsible manager. Every switch is off after an update; switching one off hides its interface and stops its background work but never deletes data.
  */
 class OrderDeskSettings extends Settings
 {
@@ -81,6 +81,12 @@ class OrderDeskSettings extends Settings
 
     /** TR-06: mail the customer about «Отправлен» (acts only while tracking is on). */
     public bool $tracking_notify_shipped;
+
+    /**
+     * RP-12: shows the responsible manager (column, filters, card action, export column, «Мои» view).
+     * `orders.manager_id` is written whether this is on or not.
+     */
+    public bool $manager_field_enabled;
 
     /** RP-18: saved table views. */
     public bool $saved_views_enabled;

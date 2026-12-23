@@ -8,6 +8,7 @@ use App\Enums\AuditAction;
 use App\Enums\OrderStatus;
 use App\Enums\ReportSaleMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Pages\Settings\Sections\OrderDesk\ManagerTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\ManualOrderTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\PaymentTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\ReportsTab;
@@ -24,15 +25,17 @@ use Filament\Support\Icons\Heroicon;
 
 /**
  * Settings → «Заказы и отчёты» (NF-81). Every tab is a class of its own in Sections/OrderDesk. A tab stays hidden until
- * its feature exists (`isLive()`; stored values are kept: hidden fields are not saved), and the page is not in the menu
- * while no tab is live.
+ * its feature exists (`isLive()`; stored values are kept: hidden fields are not saved), and while no tab is live the
+ * page is neither in the menu nor open by its address.
  */
 class ManageOrderDeskSettings extends SettingsPage
 {
-    use AdminOnlySettingsPage;
+    use AdminOnlySettingsPage {
+        canAccess as canAccessByRights;
+    }
 
     /** The tabs in display order. */
-    public const TABS = [ReportsTab::class, ManualOrderTab::class, PaymentTab::class, TrackingTab::class, ViewsTab::class];
+    public const TABS = [ReportsTab::class, ManualOrderTab::class, PaymentTab::class, TrackingTab::class, ManagerTab::class, ViewsTab::class];
 
     protected static string $settings = OrderDeskSettings::class;
 
@@ -52,15 +55,25 @@ class ManageOrderDeskSettings extends SettingsPage
         return __('order_desk.title');
     }
 
-    public static function shouldRegisterNavigation(): bool
+    public static function hasLiveTab(): bool
     {
         foreach (self::TABS as $tab) {
             if ($tab::isLive()) {
-                return parent::shouldRegisterNavigation();
+                return true;
             }
         }
 
         return false;
+    }
+
+    public static function canAccess(): bool
+    {
+        return static::hasLiveTab() && static::canAccessByRights();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::hasLiveTab() && parent::shouldRegisterNavigation();
     }
 
     public function form(Schema $schema): Schema

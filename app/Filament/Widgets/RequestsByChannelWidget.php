@@ -45,7 +45,8 @@ class RequestsByChannelWidget extends StatsOverviewWidget
         $withManual = app(OrderDeskSettings::class)->manual_order_enabled;
 
         foreach (OrderChannel::cases() as $channel) {
-            $row = $channels[$channel->value];
+            // A cache entry written before an update may lack a newer channel.
+            $row = $channels[$channel->value] ?? ['count' => 0, 'sum' => 0];
 
             // NF-81: «Вручную» appears once the feature is on, or while such orders are still within the period.
             if ($channel === OrderChannel::Manual && ! $withManual && $row['count'] === 0) {

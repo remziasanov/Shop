@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * RP-06 (D-236): daily sales aggregates, derived data that is rebuilt from the orders. The product rows have no foreign
  * keys and use 0 for «none», so a deleted product keeps its history and the unique index never holds duplicate NULLs.
- * The key of a dimension value is unique by its sha1: a 210-character utf8mb4 column does not fit the MySQL 5.7 key limit
- * together with the other columns.
+ * The key of a dimension value is unique by its sha1: a 320-character utf8mb4 column does not fit the MySQL 5.7 key limit.
+ * 320 holds source, medium and campaign of up to 100 characters each with separators (RP-06).
  */
 return new class extends Migration
 {
@@ -27,7 +27,7 @@ return new class extends Migration
             $table->id();
             $table->date('day');
             $table->string('dimension', 16);
-            $table->string('dim_key', 210)->default('');
+            $table->string('dim_key', 320)->default('');
             $table->char('dim_hash', 40);
             $table->string('label', 255)->nullable();
             $table->unsignedInteger('orders_count')->default(0);
