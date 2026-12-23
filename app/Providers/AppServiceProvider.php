@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Events\OrderChangedForReports;
+use App\Events\OrderCreated;
+use App\Events\OrderItemsChanged;
+use App\Events\OrderStatusChanged;
 use App\Http\Controllers\Admin\StaffLogoutController;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Listeners\ApplyShopNameToMail;
+use App\Listeners\MarkReportDayDirty;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\Catalog\CategoryTree;
@@ -142,6 +147,10 @@ class AppServiceProvider extends ServiceProvider
         // RB-04: the per-request permission memo never outlives a request.
         Event::listen(RequestHandled::class, fn () => $this->app->make(PermissionService::class)->flush());
         Event::listen(MessageSending::class, ApplyShopNameToMail::class);
+        // RP-07: a change of a request marks its day of the sales reports.
+        foreach ([OrderChangedForReports::class, OrderCreated::class, OrderStatusChanged::class, OrderItemsChanged::class] as $event) {
+            Event::listen($event, [MarkReportDayDirty::class, 'onOrderChange']);
+        }
         // NF-15, D-226: an error of this send is masked by the exact recipient.
         Event::listen(MessageSending::class, function (MessageSending $event): void {
             app(MailRecipients::class)->remember($event->message);

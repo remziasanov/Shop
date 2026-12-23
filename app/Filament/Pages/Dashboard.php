@@ -15,6 +15,7 @@ use App\Filament\Widgets\PromoTopWidget;
 use App\Filament\Widgets\RequestsByChannelWidget;
 use App\Filament\Widgets\RequestsChartWidget;
 use App\Filament\Widgets\RequestsStatsWidget;
+use App\Filament\Widgets\SalesStatsWidget;
 use App\Filament\Widgets\WholesaleApplicationsWidget;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -73,6 +74,7 @@ class Dashboard extends BaseDashboard
             AttributeMigrationWidget::class,
             RequestsStatsWidget::class,
             RequestsByChannelWidget::class,
+            SalesStatsWidget::class,
             NewCustomersWidget::class,
             WholesaleApplicationsWidget::class,
             ProductsStatsWidget::class,

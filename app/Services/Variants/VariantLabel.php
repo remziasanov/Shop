@@ -49,10 +49,12 @@ final class VariantLabel
         }
 
         $labels = [];
+        // Grouped once: a search of all rows for every variant is quadratic on a batch of the sales report.
+        $byVariant = $rows->groupBy('variant_id');
 
         foreach ($variants as $variant) {
             /** @var Collection<int, object> $own */
-            $own = $rows->where('variant_id', $variant->id)->sortBy(
+            $own = $byVariant->get($variant->id, collect())->sortBy(
                 fn (object $row): array => [$order[$variant->product_id][(int) $row->option_type_id] ?? PHP_INT_MAX, (int) $row->option_type_id],
             );
 

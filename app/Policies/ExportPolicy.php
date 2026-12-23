@@ -25,6 +25,13 @@ class ExportPolicy
 
     public function view(User $user, Export $export): bool
     {
+        // NF-82, NF-85: a sales report holds staff names, so it needs `reports.view` to be opened, and with cost and
+        // margin also `reports.margin`, whoever made it.
+        if ($export->type === ExportType::SalesReport
+            && (! $this->allows($user, 'reports.view') || (($export->params['margin'] ?? false) === true && ! $this->allows($user, 'reports.margin')))) {
+            return false;
+        }
+
         if (app(PermissionService::class)->isAdministrator($user)) {
             return $this->allows($user, 'exports.view');
         }
@@ -35,7 +42,8 @@ class ExportPolicy
 
         return $this->allows($user, 'exports.view')
             || ($export->type === ExportType::Orders && $this->allows($user, 'orders.export'))
-            || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'));
+            || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'))
+            || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'));
     }
 
     public function download(User $user, Export $export): bool

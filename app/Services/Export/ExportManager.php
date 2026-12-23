@@ -9,6 +9,7 @@ use App\Enums\ExportType;
 use App\Jobs\ExportCatalog;
 use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
+use App\Jobs\ExportSalesReport;
 use App\Models\Export;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -34,6 +35,7 @@ final class ExportManager
         private readonly CatalogExporter $catalog,
         private readonly OrdersExporter $orders,
         private readonly PromoBatchExporter $promoBatches,
+        private readonly SalesReportExporter $salesReport,
         private readonly PermissionService $permissions,
     ) {}
 
@@ -49,6 +51,7 @@ final class ExportManager
             ExportType::Catalog => $this->catalog->count($filters),
             ExportType::Orders => $this->orders->count($filters),
             ExportType::PromoBatch => $this->promoBatches->count($filters),
+            ExportType::SalesReport => $this->salesReport->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -63,11 +66,17 @@ final class ExportManager
             ExportType::Orders => 'orders.export',
             ExportType::PromoBatch => 'promo_codes.generate',
             ExportType::Catalog => 'exports.create',
+            ExportType::SalesReport => 'reports.export',
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
         if ($user !== null && ! $this->permissions->allows($user, $permission)) {
             throw new AuthorizationException;
+        }
+
+        // RP-14, NF-82: whether the file has cost and margin is decided here, never by the caller, and kept with the export.
+        if ($type === ExportType::SalesReport) {
+            $filters['margin'] = $user !== null && $this->permissions->allows($user, 'reports.margin');
         }
 
         $rows = $this->count($type, $filters);
@@ -90,6 +99,7 @@ final class ExportManager
             ExportType::Catalog => ExportCatalog::dispatch($export->id),
             ExportType::Orders => ExportOrders::dispatch($export->id),
             ExportType::PromoBatch => ExportPromoBatch::dispatch($export->id),
+            ExportType::SalesReport => ExportSalesReport::dispatch($export->id),
         };
 
         return $export;
@@ -112,6 +122,7 @@ final class ExportManager
                 ExportType::Catalog => $this->catalog->export($params, $disk->path($relative)),
                 ExportType::Orders => $this->orders->export($params, $disk->path($relative)),
                 ExportType::PromoBatch => $this->promoBatches->export($params, $disk->path($relative)),
+                ExportType::SalesReport => $this->salesReport->export($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {

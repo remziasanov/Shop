@@ -50,6 +50,7 @@ return [
         'customer_orders_xlsx' => 'История заказов покупателя (Excel)',
         'customer_orders_pdf' => 'История заказов покупателя (PDF)',
         'price_list' => 'Прайс-лист группы',
+        'sales_report' => 'Отчёт продаж',
     ],
 
     'export_statuses' => [
