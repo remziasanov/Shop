@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
+use App\Enums\CategoryAccessMode;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CategoryFilter;
@@ -21,8 +23,12 @@ use App\Models\PromoLink;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Demo\DemoFeatureSeeder;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
+use App\Services\Promo\PromoLinkQr;
+use App\Settings\MarketingSettings;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 it('creates a 3-level category tree and about 50 products without images', function (): void {
@@ -207,4 +213,29 @@ it('seeds the «back in stock» requests of a live shop already closed, so that 
 
     expect(StockSubscription::query()->count())->toBe(2)
         ->and(StockSubscription::query()->waiting()->count())->toBe(0);
+});
+
+it('shows stage 25 on the demo catalog and switches nothing external on (NF-79)', function (): void {
+    Http::preventStrayRequests();
+    config(['app.url' => 'https://shop.test']);
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $shirt = Product::query()->where('sku', DemoWholesaleSeeder::SHIRT_SKU)->firstOrFail();
+    $guest = guestGroup();
+    $hidden = Category::query()->where('slug', DemoWholesaleSeeder::WHOLESALE_CATEGORY)->value('id');
+    $link = PromoLink::query()->where('slug', DemoWholesaleSeeder::PROMO_LINK)->firstOrFail();
+    $settings = app(MarketingSettings::class);
+
+    expect($guest->category_access_mode)->toBe(CategoryAccessMode::AllExcept)
+        ->and($guest->categories()->pluck('categories.id')->all())->toContain($hidden)
+        ->and(Product::query()->where('age_restriction', AgeRestriction::Age18->value)->exists())->toBeTrue()
+        ->and(ProductVariant::query()->where('product_id', $shirt->id)->where('stock_qty', 0)->exists())->toBeTrue()
+        ->and(ProductVariant::query()->where('product_id', $shirt->id)->where('stock_qty', '>', 0)->exists())->toBeTrue()
+        ->and(Product::query()->where('sku', DemoFeatureSeeder::NO_PHOTO_SKU)->count())->toBe(1)
+        ->and(app(PromoLinkQr::class)->url($link))->toBe('https://shop.test/go/demo-futbolka')
+        ->and(app(PromoLinkQr::class)->warning($link))->toBeNull()
+        ->and([$settings->feed_enabled, $settings->indexnow_enabled, $settings->metrika_enabled, $settings->metrika_counter_id])
+        ->toBe([false, false, false, null]);
 });
