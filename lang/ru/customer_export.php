@@ -105,6 +105,8 @@ return [
             'delivery_price' => 'Доставка',
             'discount' => 'Скидка',
             'total' => 'Итого',
+            'payment' => 'Оплата',
+            'tracking_number' => 'Трек-номер',
         ],
         'items' => [
             'number' => 'Номер заказа',

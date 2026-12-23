@@ -12,6 +12,7 @@ return [
     'images' => 'Фото: создано :created, пропущено (уже есть) :skipped.',
     'images_disabled' => 'Фото: пропущены (--no-images).',
     'warning' => 'Предупреждение: :message',
+    'orders_need_staff' => 'Демо-заказы вручную и оплаты пропущены: сначала создайте администратора (php artisan shop:create-admin) и повторите shop:demo.',
     'warnings_count' => 'Предупреждений: :count.',
     'invalid_limit' => 'Параметр --limit должен быть положительным целым числом.',
 ];

@@ -40,6 +40,18 @@ final class ReportDirtyDays
     }
 
     /**
+     * RP-08 «Обновить»: the day is tried at once, also when it is backing off after failures.
+     */
+    public function refresh(string $day): void
+    {
+        ReportDay::query()->upsert(
+            [['day' => $day, 'dirty_at' => now(), 'failed_attempts' => 0, 'retry_after' => null]],
+            ['day'],
+            ['dirty_at', 'failed_attempts', 'retry_after'],
+        );
+    }
+
+    /**
      * RP-07: the nightly safety net, the last `$days` days including today.
      */
     public function markRecent(int $days): void

@@ -33,9 +33,9 @@ final class StaffMessageSync
     /**
      * Redraws the message the staff member just tapped, right after the transaction was committed (TS-04).
      */
-    public function redrawNow(string|int $chatId, int $messageId, Order $order, bool $cancelArmed = false, bool $forWorkChat = true): void
+    public function redrawNow(string|int $chatId, int $messageId, Order $order, bool $cancelArmed = false, bool $forWorkChat = true, bool $paidArmed = false): void
     {
-        $content = $this->notifier->content($order, $cancelArmed, $forWorkChat);
+        $content = $this->notifier->content($order, $cancelArmed, $forWorkChat, $paidArmed);
         $params = [
             'chat_id' => $chatId,
             'message_id' => $messageId,

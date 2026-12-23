@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
+use App\Filament\Pages\Settings\ManageOrderDeskSettings;
+use App\Services\Admin\TableViewPresets;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Представления» (RP-18). Task D adds the list of ready-made views (RP-19, stored as the hidden ones).
+ * «Представления» (RP-18) with the list of ready-made views (RP-19). The form shows the views to offer; the setting keeps
+ * the hidden ones ({@see ManageOrderDeskSettings} turns one into the other), so a new preset is shown by default.
  */
 final class ViewsTab
 {
-    /** Whether the feature exists: until then the tab is hidden. Task D of stage 26 flips it. */
+    /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -24,7 +28,14 @@ final class ViewsTab
             ->label(__('order_desk.tabs.views'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('saved_views_enabled')->label(__('order_desk.fields.saved_views_enabled')),
+                Toggle::make('saved_views_enabled')
+                    ->label(__('order_desk.fields.saved_views_enabled'))
+                    ->helperText(__('order_desk.hints.saved_views_enabled')),
+                CheckboxList::make('saved_views_hidden_presets')
+                    ->label(__('order_desk.fields.saved_views_shown'))
+                    ->helperText(__('order_desk.hints.saved_views_shown'))
+                    ->options(fn (): array => app(TableViewPresets::class)->settingOptions())
+                    ->columns(2),
             ]);
     }
 }

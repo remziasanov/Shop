@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Settings\OrderDeskSettings;
+
 /**
  * The events the shop reports to a customer in Telegram (TN-02). The values equal the customer kinds of
  * {@see TelegramMessageKind}; they are also the keys of `customers.telegram_notify_events` (the switched-off list, TN-05).
@@ -18,6 +20,18 @@ enum CustomerTelegramEvent: string
     case WholesaleDecision = 'wholesale_decision';
     case ExportReady = 'export_ready';
     case BackInStock = 'back_in_stock';
+    case PaymentChanged = 'payment_changed';
+    case TrackingUpdated = 'tracking_updated';
+
+    /** PS-07, TR-06: the events of a switched-off feature do not exist (NF-81). */
+    public function featureEnabled(): bool
+    {
+        return match ($this) {
+            self::PaymentChanged => app(OrderDeskSettings::class)->payments_enabled,
+            self::TrackingUpdated => app(OrderDeskSettings::class)->tracking_enabled,
+            default => true,
+        };
+    }
 
     /** Name of the boolean property of `TelegramSettings` that switches the event on in the shop. */
     public function settingName(): string

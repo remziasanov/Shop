@@ -70,6 +70,12 @@ class TelegramSettings extends Settings
     /** BS-03: a product the customer asked about is back in stock. */
     public bool $notify_back_in_stock;
 
+    /** PS-07: off by default. */
+    public bool $notify_payment_changed;
+
+    /** TR-06: on; acts only while tracking is on. */
+    public bool $notify_tracking_updated;
+
     /** Action buttons under work chat messages (TS-03). */
     public bool $work_chat_buttons_enabled;
 

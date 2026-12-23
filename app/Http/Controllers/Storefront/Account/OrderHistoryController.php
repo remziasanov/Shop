@@ -11,6 +11,9 @@ use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Order;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerOrderHistory;
+use App\Services\Export\CustomerOrdersExporter;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\TrackingLink;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -49,6 +52,8 @@ class OrderHistoryController extends Controller
             ],
             'exportToday' => $today->toDateString(),
             'orders' => $orders->withQueryString(),
+            // PS-08: the status badge of the list.
+            'showPayment' => CustomerOrdersExporter::showsPayment(),
             'types' => OrderType::options(),
             'statuses' => OrderStatus::options(),
             'filters' => [
@@ -68,6 +73,9 @@ class OrderHistoryController extends Controller
 
         return $this->page('order', $order->number, [
             'order' => $order,
+            // PS-08, TR-07: the «Оплата» and «Доставка» blocks, null while there is nothing to show.
+            'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
+            'tracking' => app(TrackingLink::class)->block($order),
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.
             'canDownloadBlank' => $customer->effectiveGroup()->allow_order_blank === true && $order->total !== null,

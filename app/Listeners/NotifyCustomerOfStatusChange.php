@@ -20,7 +20,7 @@ final class NotifyCustomerOfStatusChange
 
     public function onStatusChanged(OrderStatusChanged $event): void
     {
-        if ($event->order->customer_id === null) {
+        if ($event->quiet || $event->order->customer_id === null) {
             return;
         }
 

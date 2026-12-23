@@ -188,6 +188,7 @@ final class DemoCatalogSeeder
 
             try {
                 app(DemoFeatureSeeder::class)->run();
+                array_push($report['warnings'], ...app(DemoOrderSeeder::class)->run());
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.1: '.$e->getMessage();
             }
@@ -205,6 +206,9 @@ final class DemoCatalogSeeder
     {
         $products = 0;
         $categories = 0;
+
+        // Before the products: the demo requests refer to them.
+        app(DemoOrderSeeder::class)->fresh();
 
         Product::withTrashed()->where('sku', 'like', self::SKU_PREFIX.'%')->each(function (Product $product) use (&$products): void {
             $product->forceDelete();

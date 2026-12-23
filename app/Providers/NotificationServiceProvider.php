@@ -31,6 +31,10 @@ class NotificationServiceProvider extends ServiceProvider
         });
 
         Event::listen(OrderStatusChanged::class, function (OrderStatusChanged $event): void {
+            if ($event->quiet) {
+                return;
+            }
+
             self::safely(function () use ($event): void {
                 if ($event->to === OrderStatus::Expired && $event->bySystem) {
                     SendOrderNotifications::dispatch($event->order->id, SendOrderNotifications::EVENT_EXPIRED, $event->to->value)->afterCommit();

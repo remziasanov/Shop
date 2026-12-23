@@ -14,6 +14,7 @@ return [
         'delivery' => 'Получение',
         'discount' => 'Скидка',
         'stock' => 'Остаток',
+        'payment' => 'Оплата',
     ],
 
     'fields' => [
@@ -22,6 +23,14 @@ return [
         'customer_email' => 'Email',
         'customer_comment' => 'Комментарий покупателя',
         'manager_comment' => 'Комментарий менеджера',
+        'manager' => 'Ответственный',
+        'shipping_carrier' => 'Служба доставки',
+        'tracking_number' => 'Трек-номер',
+        'tracking_url' => 'Ссылка для отслеживания',
+        'payment' => 'Оплата',
+        'refund' => 'Возврат оплаты',
+        'payment_void' => 'Отменена запись об оплате',
+        'payment_void_reason' => 'Причина отмены записи',
         'delivery_method' => 'Способ получения',
         'delivery_address' => 'Адрес',
         'delivery_price' => 'Стоимость доставки',
@@ -68,6 +77,8 @@ return [
     'history' => [
         'created_from_inquiry' => 'Создан из заявки :number',
         'inquiry_closed' => 'Создан заказ :number',
+        'created_manually' => 'Создан вручную',
+        'created_manually_from' => 'Создан вручную (:source)',
     ],
 
     'warnings' => [

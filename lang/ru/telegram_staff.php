@@ -17,6 +17,8 @@ return [
         'complete_reservation' => 'Выкуплен',
         'cancel' => 'Отменить',
         'cancel_sure' => 'Точно отменить?',
+        'paid' => 'Оплачен',
+        'paid_sure' => 'Точно оплачен, :amount?',
         'open_admin' => 'Открыть в админке',
         'workplace' => 'Рабочее место',
     ],
@@ -36,6 +38,7 @@ return [
         'default' => 'Изменил статус',
     ],
     'status_line' => 'Статус',
+    'payment_line' => 'Оплата',
 
     // Pop-ups of the buttons (answerCallbackQuery, at most 200 characters).
     'toast' => [
@@ -54,6 +57,9 @@ return [
         'done_in_progress' => 'Взято в работу',
         'done_closed' => 'Заявка закрыта',
         'done_cancelled' => 'Обращение отменено',
+        'done_paid' => 'Отмечено: оплачен',
+        'confirm_paid' => 'Нажмите ещё раз в течение 30 секунд: оплачено :amount',
+        'tracking_required' => 'Укажите трек-номер в админке',
         'done_extended' => 'Резерв продлён до :date',
         'done_default' => 'Готово',
     ],

@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Orders;
 
+use App\Enums\AgeRestriction;
+use App\Enums\AuditAction;
 use App\Enums\OrderChangeKind;
+use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
 use App\Enums\PriceSource;
+use App\Enums\SalesMode;
 use App\Enums\StatusChangeSource;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderItemsChanged;
@@ -24,26 +29,39 @@ use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoRedemption;
 use App\Models\User;
+use App\Services\Access\CatalogAccess;
+use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Pricing\ResolvedPrice;
 use App\Services\Promo\PromoLine;
+use App\Services\Promo\PromoRedemptionService;
+use App\Services\Promo\PromoResult;
 use App\Services\Promo\PromoService;
+use App\Services\Sales\SalesModeResolver;
 use App\Services\Stock\StockChange;
 use App\Services\Stock\StockEffect;
 use App\Services\Stock\StockService;
+use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\OrderItemSnapshot;
 use App\Settings\NotificationSettings;
+use App\Settings\OrderDeskSettings;
+use App\Settings\SalesSettings;
 use App\Support\Money;
 use App\Support\PhoneNormalizer;
 use App\Support\QtyLimit;
+use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Editing the contents of an order before it is handed over (section 24, OE-01…OE-15). One save is one transaction:
@@ -53,7 +71,7 @@ use Illuminate\Support\Str;
  * Everything the form says is re-checked here; nothing is trusted from the client. The customer is told after commit.
  *
  * {@see preview()} builds the same plan without writing anything (OE-10); {@see createFromInquiry()} turns an inquiry
- * into an order through the same pipeline (OE-12).
+ * into an order through the same pipeline (OE-12), {@see createManual()} enters an order by hand (DO-09) with it.
  */
 final class OrderEditor
 {
@@ -68,6 +86,10 @@ final class OrderEditor
         private readonly PermissionService $permissions,
         private readonly OrderNumberGenerator $numbers,
         private readonly NotificationSettings $notifications,
+        private readonly ManualOrderResolver $manual,
+        private readonly PromoRedemptionService $redemptions,
+        private readonly AgeGate $age,
+        private readonly OrderDeskSettings $desk,
     ) {}
 
     /**
@@ -338,15 +360,7 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.inquiry_converted'));
             }
 
-            $order = new Order;
-            $order->uuid = (string) Str::uuid();
-            // The number is allocated after products and variants are locked (checkout lock order, D-053).
-            $order->number = 'tmp-'.Str::random(20);
-            $order->type = OrderType::Order;
-            $order->status = OrderStatus::New;
-            $order->customer_name = '';
-            $order->customer_phone = '';
-            $order->delivery_price = '0.00';
+            $order = $this->draft((string) Str::uuid(), $actor);
             $order->consent_at = $locked->consent_at;
             $order->consent_ip = $locked->consent_ip;
             $order->user_agent = $locked->user_agent;
@@ -363,26 +377,14 @@ final class OrderEditor
             $order->source_order_id = $locked->id;
             // AN-16: the order keeps the traffic source of the inquiry.
             $order->forceFill($locked->only(TrafficSource::COLUMNS));
-            $order->updated_by_user_id = $actor->id;
-            // RP-12: the creator of an order from an inquiry is responsible for it.
-            $order->manager_id = $actor->id;
-            // The flag of OE-04: the stock of the new order is counted when the shop counts stock at all.
-            $order->stock_applied = $this->stock->trackingEnabled();
-            $order->save();
 
-            $plan = $this->build($order, $data, $actor, true);
-            // PV-13 (г): the confirmation of the inquiry carries over only while the form still holds the confirmed number.
-            $newPhone = (string) ($plan->orderFields['customer_phone'] ?? '');
-            $plan->orderFields['phone_verified'] = $locked->phone_verified
-                && $newPhone !== ''
-                && $newPhone === (PhoneNormalizer::normalize((string) $locked->customer_phone) ?? $locked->customer_phone);
-            $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges);
-            $order->number = $this->numbers->next(OrderType::Order);
-            $order->save();
-            $this->finish($order, $plan);
-            $this->persist($order, $plan);
-            $order->version = 1;
-            $order->syncOriginalAttribute('version');
+            $this->storeNewOrder($order, $data, $actor, function (EditPlan $plan) use ($locked): void {
+                // PV-13 (г): the confirmation of the inquiry carries over only while the form still holds the confirmed number.
+                $newPhone = (string) ($plan->orderFields['customer_phone'] ?? '');
+                $plan->orderFields['phone_verified'] = $locked->phone_verified
+                    && $newPhone !== ''
+                    && $newPhone === (PhoneNormalizer::normalize((string) $locked->customer_phone) ?? $locked->customer_phone);
+            });
 
             $from = $locked->status;
             $locked->status = OrderStatus::Closed;
@@ -426,6 +428,424 @@ final class OrderEditor
     }
 
     /**
+     * The plan of «Создать заказ» (manual order) without writing anything (DO-09), with the same checks as the save.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function previewManual(ManualOrderData $data, User $actor): EditPlan
+    {
+        $this->assertMayCreate($actor);
+        $context = $this->manual->resolve($data, $actor);
+        $order = $this->manualDraft($data, $context, $actor);
+
+        $plan = $this->build($order, $this->manualEditData($data, $context), $actor, true, $this->manualPricing($data, $context));
+        $this->assertManualLines($plan, $data, $actor);
+        $this->manualPayment($data, $plan, $actor);
+        $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
+        $this->finish($order, $plan, $this->mayEditPrices($actor));
+        $plan->warnings = [...$plan->warnings, ...$this->manualWarnings($plan, $context)];
+
+        return $plan;
+    }
+
+    /**
+     * DO-09, DO-10: an order entered by a staff member. One transaction: the checks, the draft, the stock under lock
+     * (order, products, variants, promo code), the number, the positions with snapshots, the promo code, the history and
+     * the journal. A repeated save of the same page (same UUID) returns the order that exists. The customer is told after
+     * commit.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function createManual(ManualOrderData $data, User $actor): Order
+    {
+        $this->assertMayCreate($actor);
+
+        if (! Str::isUuid($data->uuid)) {
+            throw new SalesException(__('order_desk.manual.errors.stale_form'));
+        }
+
+        $existing = $this->existingManual($data->uuid, $actor);
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        try {
+            return DB::transaction(fn (): Order => $this->storeManual($data, $actor), self::DEADLOCK_ATTEMPTS);
+        } catch (UniqueConstraintViolationException $e) {
+            // A parallel save of the same page won: the whole attempt was rolled back, the stock was not taken twice.
+            return $this->existingManual($data->uuid, $actor) ?? throw $e;
+        }
+    }
+
+    private function existingManual(string $uuid, User $actor): ?Order
+    {
+        $order = Order::withTrashed()->where('uuid', $uuid)->first();
+
+        if ($order === null) {
+            return null;
+        }
+
+        if ($order->channel !== OrderChannel::Manual || $order->created_by_user_id !== $actor->id) {
+            throw new SalesException(__('order_desk.manual.errors.stale_form'));
+        }
+
+        return $order->load('items');
+    }
+
+    private function storeManual(ManualOrderData $data, User $actor): Order
+    {
+        $context = $this->manual->resolve($data, $actor);
+        $order = $this->manualDraft($data, $context, $actor);
+        $viewer = $context->promoViewer();
+        $code = trim((string) $data->promoCode);
+        $pricing = $this->manualPricing($data, $context);
+        $applied = null;
+
+        // PM-11: the code is locked and counted last, after the products and variants.
+        $claim = function (EditPlan $plan) use (&$applied, $code, $viewer, $pricing, $context, $order): void {
+            if ($code === '') {
+                return;
+            }
+
+            $applied = $this->redemptions->claim($code, $this->promoLines($plan, $context->priceGroup), $viewer);
+
+            if (! $applied->isApplied()) {
+                throw new SalesException((string) $applied->message);
+            }
+
+            $pricing($plan, $context->priceGroup, $applied);
+            $this->retotal($plan);
+            $order->forceFill(['promo_code_id' => $applied->code?->id, 'promo_code' => $applied->code?->code]);
+        };
+
+        $plan = $this->storeNewOrder($order, $this->manualEditData($data, $context), $actor, function (EditPlan $plan) use ($data, $actor, $context): void {
+            $level = $this->assertManualLines($plan, $data, $actor);
+            $plan->orderFields['age_confirmed_level'] = $level?->value;
+            $plan->orderFields['phone_verified'] = $context->phoneVerified;
+        }, $pricing, $claim, $this->mayEditPrices($actor));
+
+        if ($applied !== null) {
+            $this->redemptions->record($order, $applied, $viewer);
+        }
+
+        OrderStatusHistory::query()->create([
+            'order_id' => $order->id,
+            'from_status' => null,
+            'to_status' => OrderStatus::New,
+            'user_id' => $actor->id,
+            'source' => StatusChangeSource::Admin,
+            'comment' => $context->source === null
+                ? __('order_edit.history.created_manually')
+                : __('order_edit.history.created_manually_from', ['source' => $context->source]),
+            'created_at' => now(),
+        ]);
+
+        // RB-12: identifiers and codes only, never personal data.
+        app(AuditLogger::class)->record(AuditAction::OrderCreatedManually, $actor, $order, [
+            'number' => $order->number,
+            'consent_source' => $context->consentSource?->value,
+        ]);
+
+        // DO-06: «Оплата получена», in the same transaction. The created order is announced once, without a payment notice.
+        $received = $this->manualPayment($data, $plan, $actor);
+
+        if ($received !== null) {
+            app(PaymentLedger::class)->recordPayment($order->id, 1, new PaymentData($received, method: $order->payment_method), $actor);
+        }
+
+        // DO-10: the ordinary transition of the status; one notification about the created order is enough.
+        if ($this->desk->manual_order_status === OrderStatus::Confirmed) {
+            app(OrderService::class)->changeStatus($order, OrderStatus::Confirmed, $actor, quiet: true);
+        }
+
+        $notify = $data->notifyCustomer;
+        DB::afterCommit(function () use ($order, $notify): void {
+            app(NewRequestsCounter::class)->forget();
+
+            try {
+                OrderChangedForReports::dispatch($order);
+                app(ManualOrderNotifier::class)->announce($order, $notify);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
+
+        return $order->refresh()->load('items');
+    }
+
+    /**
+     * A new, unsaved order of a staff member with the defaults every creation path shares.
+     */
+    private function draft(string $uuid, User $actor): Order
+    {
+        $order = new Order;
+        $order->uuid = $uuid;
+        // The number is allocated after products and variants are locked (checkout lock order, D-053).
+        $order->number = 'tmp-'.Str::random(20);
+        $order->type = OrderType::Order;
+        $order->status = OrderStatus::New;
+        $order->customer_name = '';
+        $order->customer_phone = '';
+        $order->delivery_price = '0.00';
+        $order->updated_by_user_id = $actor->id;
+        // RP-12: the creator of an order is responsible for it.
+        $order->manager_id = $actor->id;
+        // The flag of OE-04: the stock of the new order is counted when the shop counts stock at all.
+        $order->stock_applied = $this->stock->trackingEnabled();
+
+        return $order;
+    }
+
+    private function manualDraft(ManualOrderData $data, ManualOrderContext $context, User $actor): Order
+    {
+        $order = $this->draft($data->uuid, $actor);
+        $order->channel = OrderChannel::Manual;
+        $order->customer_id = $context->customer?->id;
+        $order->customer_group_id = $context->snapshotGroup?->exists === true ? $context->snapshotGroup->id : null;
+        $order->customer_group_name = $context->snapshotGroup?->name;
+        $order->payer_snapshot = $context->customer === null ? null : PayerSnapshot::for($context->customer);
+        $order->payment_method = $context->payment?->name;
+        $order->desired_date = $data->desiredDate?->copy()->startOfDay();
+        // DO-07: the address of the staff member is not the address of the buyer (D-240).
+        $order->consent_at = now();
+        $order->consent_ip = CustomerAnonymizer::NO_IP;
+        $order->forceFill([
+            'consent_source' => $context->consentSource,
+            'manual_source' => $context->source,
+            'created_by_user_id' => $actor->id,
+        ]);
+
+        return $order;
+    }
+
+    private function manualEditData(ManualOrderData $data, ManualOrderContext $context): EditData
+    {
+        return new EditData(
+            $data->items,
+            $data->customerName,
+            $context->phone,
+            $context->email,
+            $context->delivery?->name,
+            $data->deliveryAddress,
+            0,
+            $data->manualDiscount,
+            $data->customerComment,
+            $data->managerComment,
+            $data->notifyCustomer,
+        );
+    }
+
+    /**
+     * DO-06: the amount of «Оплата получена» (the whole total when left empty), null when it is not ticked.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    private function manualPayment(ManualOrderData $data, EditPlan $plan, User $actor): ?int
+    {
+        if (! $data->paymentReceived) {
+            return null;
+        }
+
+        if (! app(PaymentLedger::class)->mayManage($actor)) {
+            throw new AuthorizationException;
+        }
+
+        if ($plan->newTotal === 0) {
+            throw new SalesException(__('payments.errors.not_required'));
+        }
+
+        $amount = $data->paymentAmount ?? $plan->newTotal;
+
+        if ($amount <= 0) {
+            throw new SalesException(__('payments.errors.amount_invalid'));
+        }
+
+        if ($amount > $plan->newTotal) {
+            throw new SalesException(__('payments.errors.over_remainder', ['remaining' => Money::format($plan->newTotal)]));
+        }
+
+        return $amount;
+    }
+
+    /**
+     * DO-05, DO-06: the delivery price (typed in, or by the rules of the method) and the promo code of the plan. Without a
+     * claimed result the code is only evaluated; a code that does not apply refuses the order.
+     *
+     * @return Closure(EditPlan, CustomerGroup, ?PromoResult=): void
+     */
+    private function manualPricing(ManualOrderData $data, ManualOrderContext $context): Closure
+    {
+        $viewer = $context->promoViewer();
+        $code = trim((string) $data->promoCode);
+
+        return function (EditPlan $plan, CustomerGroup $group, ?PromoResult $claimed = null) use ($data, $context, $viewer, $code): void {
+            $plan->deliveryPrice = $data->deliveryPrice ?? $context->delivery?->priceFor($plan->newItemsTotal) ?? 0;
+
+            if ($code === '') {
+                return;
+            }
+
+            $result = $claimed ?? $this->promos->evaluate($this->promoLines($plan, $group), $code, $viewer);
+
+            if (! $result->isApplied()) {
+                throw new SalesException((string) $result->message);
+            }
+
+            $plan->promo = $result;
+            $plan->promoDiscount = $result->discount;
+
+            foreach ($plan->lines as $index => $line) {
+                $line->promoDiscount = $result->discountFor($index);
+            }
+
+            // PM-02: a free delivery code wins over a typed price.
+            if ($result->freeDelivery) {
+                $plan->deliveryPrice = 0;
+            }
+        };
+    }
+
+    /**
+     * @return list<PromoLine>
+     */
+    private function promoLines(EditPlan $plan, CustomerGroup $group): array
+    {
+        $lines = [];
+
+        foreach ($plan->lines as $index => $line) {
+            if ($line->product !== null) {
+                $lines[] = PromoLine::make($index, $line->product, $line->variant?->id, $line->qty, $line->price, $this->promoOldPrice($line, $group));
+            }
+        }
+
+        return $lines;
+    }
+
+    private function retotal(EditPlan $plan): void
+    {
+        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+        $plan->orderFields['delivery_price'] = Money::toRubles($plan->deliveryPrice);
+        $plan->orderFields['promo_discount'] = Money::toRubles($plan->promoDiscount);
+        $plan->orderFields['total'] = Money::toRubles($plan->newTotal);
+    }
+
+    /**
+     * Rules of a manual order on its positions: «Цена по запросу» needs the price right (DO-04), restricted products need
+     * the age box (DO-08).
+     *
+     * @return AgeRestriction|null the level the staff member confirmed
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    private function assertManualLines(EditPlan $plan, ManualOrderData $data, User $actor): ?AgeRestriction
+    {
+        $products = [];
+
+        foreach ($plan->lines as $line) {
+            if ($line->product === null) {
+                continue;
+            }
+
+            if ($line->product->price_on_request && ! $this->mayEditPrices($actor)) {
+                throw new AuthorizationException(__('order_edit.errors.prices_forbidden'));
+            }
+
+            $products[] = $line->product;
+        }
+
+        $level = $this->age->requiredForProducts($products);
+
+        if ($level !== null && ! $data->ageConfirmed) {
+            throw new SalesException(__('order_desk.manual.errors.age_required', ['age' => $level->minAge()]));
+        }
+
+        return $level;
+    }
+
+    /**
+     * DO-04: what the storefront would not let the buyer do; a warning, never a refusal.
+     *
+     * @return list<string>
+     */
+    private function manualWarnings(EditPlan $plan, ManualOrderContext $context): array
+    {
+        $warnings = [];
+        $access = $context->priceGroup->exists ? app(CatalogAccess::class)->forGroupId($context->priceGroup->id) : null;
+        $modes = app(SalesModeResolver::class);
+
+        foreach ($plan->lines as $line) {
+            if ($line->product === null) {
+                continue;
+            }
+
+            if ($access !== null && ! $access->canSeeProduct($line->product)) {
+                $warnings[] = __('order_desk.manual.warnings.hidden_for_group', ['name' => $line->label]);
+            }
+
+            $mode = $modes->resolve($line->variant?->setRelation('product', $line->product) ?? $line->product)->mode;
+
+            if (in_array($mode, [SalesMode::Inquiry, SalesMode::Showcase], true)) {
+                $warnings[] = __('order_desk.manual.warnings.sales_mode', ['name' => $line->label, 'mode' => $mode->label()]);
+            }
+        }
+
+        $minimum = $access->minOrderAmount ?? app(SalesSettings::class)->min_order_amount;
+
+        if ($minimum > 0 && $plan->newItemsTotal < $minimum) {
+            $warnings[] = __('order_desk.manual.warnings.min_order', ['min' => Money::format($minimum)]);
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * DO-01: the switch and the permission, both through the policy.
+     *
+     * @throws AuthorizationException
+     */
+    private function assertMayCreate(User $actor): void
+    {
+        if (! Gate::forUser($actor)->allows('create', Order::class)) {
+            throw new AuthorizationException;
+        }
+    }
+
+    /**
+     * The shared part of «Создать заказ из заявки» and the manual order (OE-12, DO-09): saves the draft, plans it, takes
+     * the stock under lock, numbers it and writes the positions. Runs inside the caller's transaction.
+     *
+     * @param  Closure(EditPlan): void  $adjust  checks and fields of the plan, before the stock moves
+     * @param  Closure|null  $pricing  see {@see build()}
+     * @param  Closure(EditPlan): void|null  $afterStock  runs once the products and variants are locked (the promo code)
+     */
+    private function storeNewOrder(Order $order, EditData $data, User $actor, Closure $adjust, ?Closure $pricing = null, ?Closure $afterStock = null, bool $showCost = true): EditPlan
+    {
+        $order->save();
+
+        $plan = $this->build($order, $data, $actor, true, $pricing);
+        $adjust($plan);
+        $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges);
+
+        if ($afterStock !== null) {
+            $afterStock($plan);
+        }
+
+        $order->number = $this->numbers->next(OrderType::Order);
+        $order->save();
+        $this->finish($order, $plan, $showCost);
+        $this->persist($order, $plan);
+        $order->version = 1;
+        $order->syncOriginalAttribute('version');
+
+        return $plan;
+    }
+
+    /**
      * @throws ConcurrentEditException
      */
     private function assertVersion(Order $order, int $expectedVersion): void
@@ -454,9 +874,10 @@ final class OrderEditor
 
     /**
      * Compares the form with the stored order and computes everything a save would write, except the stock effect.
-     * `$creating` builds a new, still empty order (OE-12): no stored positions and no field diff to log.
+     * `$creating` builds a new, still empty order (OE-12): no stored positions and no field diff to log. `$pricing` sets
+     * the delivery price and the promo code of a manual order once the positions are priced.
      */
-    private function build(Order $order, EditData $data, User $actor, bool $creating): EditPlan
+    private function build(Order $order, EditData $data, User $actor, bool $creating, ?Closure $pricing = null): EditPlan
     {
         $canPrices = $this->mayEditPrices($actor);
         $plan = new EditPlan;
@@ -499,7 +920,7 @@ final class OrderEditor
         $plan->removed = array_values($stored->filter(fn (OrderItem $item): bool => ! in_array($item->id, $keptIds, true))->all());
 
         $this->planStock($plan);
-        $this->planTotals($order, $data, $plan, $group, $canPrices);
+        $this->planTotals($order, $data, $plan, $group, $canPrices, $pricing);
         $this->planFields($order, $data, $plan, $canPrices, $creating);
 
         if (! $creating) {
@@ -638,6 +1059,11 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.product_missing'));
             }
 
+            // OE-11: adding a «Цена по запросу» position is naming its price, whatever amount arrives.
+            if ($product->price_on_request) {
+                $this->assertMayPrice($canPrices);
+            }
+
             if ($request['price'] !== null && $request['price'] !== $resolved->unitPrice) {
                 $this->assertMayPrice($canPrices);
 
@@ -646,8 +1072,6 @@ final class OrderEditor
 
             if ($product->price_on_request && ($request['price'] === null)) {
                 // «Цена по запросу»: the price list has no price, the manager must type one.
-                $this->assertMayPrice($canPrices);
-
                 throw new SalesException(__('order_edit.errors.price_required', ['name' => $label]));
             }
 
@@ -720,7 +1144,7 @@ final class OrderEditor
     /**
      * Totals in kopecks (OE-06): items, promo (recalculated on the new rows), delivery, the manager's discount.
      */
-    private function planTotals(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices): void
+    private function planTotals(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices, ?Closure $pricing = null): void
     {
         $plan->oldItemsTotal = $order->items_total === null ? 0 : Money::fromRubles($order->items_total);
         $plan->oldTotal = $order->total === null ? 0 : Money::fromRubles($order->total);
@@ -770,6 +1194,10 @@ final class OrderEditor
             foreach ($plan->lines as $index => $line) {
                 $line->promoDiscount = $plan->promo->discountFor($index);
             }
+        }
+
+        if ($pricing !== null) {
+            $pricing($plan, $group);
         }
 
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
@@ -915,7 +1343,7 @@ final class OrderEditor
     /**
      * Attaches the stock effects to the lines, adds the stock rows of the log and the warnings (OE-10).
      */
-    private function finish(Order $order, EditPlan $plan): void
+    private function finish(Order $order, EditPlan $plan, bool $showCost = true): void
     {
         foreach ($plan->lines as $index => $line) {
             $line->effect = $plan->effectFor($index);
@@ -946,16 +1374,17 @@ final class OrderEditor
             $plan->changes[] = new PlannedChange(OrderChangeKind::Stock, $column, $itemId, $label, null, ($delta > 0 ? '+' : '').$delta);
         }
 
-        $this->warn($plan);
+        $this->warn($plan, $showCost);
     }
 
     /**
      * OE-10 warnings: a price below the purchase price, a discount above the threshold, an unavailable quantity.
      */
-    private function warn(EditPlan $plan): void
+    private function warn(EditPlan $plan, bool $showCost): void
     {
         foreach ($plan->lines as $line) {
-            if (! $line->isNew() && ! $line->priceChanged()) {
+            // DO-09: on a manual order the purchase price is only shown to those who may change prices.
+            if (! $showCost || (! $line->isNew() && ! $line->priceChanged())) {
                 continue;
             }
 
@@ -1008,6 +1437,11 @@ final class OrderEditor
         }
 
         $order->forceFill($plan->orderFields)->save();
+
+        // PS-03: a new total moves the status of a marked order (also while the switch is off, so the data stays true).
+        if ($order->payment_status !== PaymentStatus::Unpaid) {
+            app(PaymentLedger::class)->sync($order);
+        }
 
         if ($order->promo_code_id !== null) {
             PromoRedemption::query()

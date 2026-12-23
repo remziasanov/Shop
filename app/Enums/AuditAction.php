@@ -39,8 +39,13 @@ enum AuditAction: string
     case UserTelegramLinked = 'user.telegram_linked';
     case UserTelegramUnlinked = 'user.telegram_unlinked';
     case OrderStatusChanged = 'order.status_changed';
+    case OrderCreatedManually = 'order.created_manually';
     case OrderReservationExtended = 'order.reservation_extended';
     case OrderManagerCommentChanged = 'order.manager_comment_changed';
+    case OrderManagerChanged = 'order.manager_changed';
+    case OrderPaymentRecorded = 'order.payment_recorded';
+    case OrderPaymentRefunded = 'order.payment_refunded';
+    case OrderPaymentVoided = 'order.payment_voided';
     case PhoneVerificationTest = 'phone_verification.test';
     case SearchSynonymCreated = 'search_synonym.created';
     case SearchSynonymUpdated = 'search_synonym.updated';

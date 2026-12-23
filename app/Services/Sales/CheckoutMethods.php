@@ -37,14 +37,26 @@ final class CheckoutMethods
                 continue;
             }
 
-            $options[] = new DeliveryOption(
-                $keys[$index],
-                (string) ($row['name'] ?? ''),
-                isset($row['description']) && $row['description'] !== '' ? (string) $row['description'] : null,
-                (int) ($row['price'] ?? 0),
-                isset($row['free_from']) ? (int) $row['free_from'] : null,
-                (bool) ($row['requires_address'] ?? false),
-            );
+            $options[] = $this->deliveryOption($keys[$index], $row);
+        }
+
+        return $options;
+    }
+
+    /**
+     * Every active method, without the limits of a customer group (DO-06: a staff member enters an order for anyone).
+     *
+     * @return list<DeliveryOption>
+     */
+    public function allDeliveries(): array
+    {
+        $keys = MethodCodes::codesOf($this->settings->delivery_methods);
+        $options = [];
+
+        foreach (array_values($this->settings->delivery_methods) as $index => $row) {
+            if ($row['is_active'] ?? false) {
+                $options[] = $this->deliveryOption($keys[$index], $row);
+            }
         }
 
         return $options;
@@ -75,11 +87,24 @@ final class CheckoutMethods
                 continue;
             }
 
-            $options[] = new PaymentOption(
-                $keys[$index],
-                (string) ($row['name'] ?? ''),
-                isset($row['description']) && $row['description'] !== '' ? (string) $row['description'] : null,
-            );
+            $options[] = $this->paymentOption($keys[$index], $row);
+        }
+
+        return $options;
+    }
+
+    /**
+     * @return list<PaymentOption>
+     */
+    public function allPayments(): array
+    {
+        $keys = MethodCodes::codesOf($this->settings->payment_methods);
+        $options = [];
+
+        foreach (array_values($this->settings->payment_methods) as $index => $row) {
+            if ($row['is_active'] ?? false) {
+                $options[] = $this->paymentOption($keys[$index], $row);
+            }
         }
 
         return $options;
@@ -94,5 +119,32 @@ final class CheckoutMethods
         }
 
         return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function deliveryOption(string $key, array $row): DeliveryOption
+    {
+        return new DeliveryOption(
+            $key,
+            (string) ($row['name'] ?? ''),
+            isset($row['description']) && $row['description'] !== '' ? (string) $row['description'] : null,
+            (int) ($row['price'] ?? 0),
+            isset($row['free_from']) ? (int) $row['free_from'] : null,
+            (bool) ($row['requires_address'] ?? false),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function paymentOption(string $key, array $row): PaymentOption
+    {
+        return new PaymentOption(
+            $key,
+            (string) ($row['name'] ?? ''),
+            isset($row['description']) && $row['description'] !== '' ? (string) $row['description'] : null,
+        );
     }
 }

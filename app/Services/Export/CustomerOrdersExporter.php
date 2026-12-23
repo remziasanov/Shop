@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Export;
 
+use App\Enums\OrderType;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Generator;
@@ -117,17 +119,22 @@ final class CustomerOrdersExporter
         $book = new XlsxBook($path);
         $rows = 0;
 
+        // PS-10, TR-07: the columns of a feature only while the customer may see it.
+        $payments = self::showsPayment();
+        $tracking = app(OrderDeskSettings::class)->tracking_enabled;
+
         try {
-            $book->sheet(__('customer_export.xlsx.orders_sheet'), [1 => 14, 2 => 14, 3 => 18, 4 => 20, 5 => 28, 6 => 14, 7 => 14, 8 => 16]);
+            $book->sheet(__('customer_export.xlsx.orders_sheet'), [1 => 14, 2 => 14, 3 => 18, 4 => 20, 5 => 28, 6 => 14, 7 => 14, 8 => 16, 9 => 20, 10 => 22]);
             $book->header(array_map(
                 fn (string $key): string => __('customer_export.xlsx.orders.'.$key),
-                ['number', 'type', 'date', 'status', 'delivery_method', 'delivery_price', 'discount', 'total'],
+                ['number', 'type', 'date', 'status', 'delivery_method', 'delivery_price', 'discount', 'total',
+                    ...($payments ? ['payment'] : []), ...($tracking ? ['tracking_number'] : [])],
             ));
 
             $this->query($customer, $params)
-                ->chunkById(self::ORDER_CHUNK, function ($orders) use ($book, &$rows): void {
+                ->chunkById(self::ORDER_CHUNK, function ($orders) use ($book, &$rows, $payments, $tracking): void {
                     foreach ($orders as $order) {
-                        $book->row($this->orderRow($order));
+                        $book->row($this->orderRow($order, $payments, $tracking));
                         $rows++;
                     }
                 }, 'orders.id', 'id');
@@ -207,7 +214,7 @@ final class CustomerOrdersExporter
     /**
      * @return list<string|int|float|null>
      */
-    private function orderRow(Order $order): array
+    private function orderRow(Order $order, bool $payments, bool $tracking): array
     {
         $discount = Money::fromRubles((string) $order->promo_discount) + Money::fromRubles((string) $order->manual_discount);
 
@@ -220,7 +227,17 @@ final class CustomerOrdersExporter
             self::number($order->delivery_price),
             self::number(Money::toRubles($discount)),
             self::number($order->total),
+            ...($payments ? [$order->type === OrderType::Inquiry ? null : $order->payment_status->label()] : []),
+            ...($tracking ? [self::safeText($order->tracking_number)] : []),
         ];
+    }
+
+    /** PS-08: the customer sees the payment status while marks are on and «Показывать статус оплаты покупателю» is. */
+    public static function showsPayment(): bool
+    {
+        $desk = app(OrderDeskSettings::class);
+
+        return $desk->payments_enabled && $desk->payment_show_to_customer;
     }
 
     /**

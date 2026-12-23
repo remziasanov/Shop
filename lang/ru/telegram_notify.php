@@ -14,6 +14,8 @@ return [
         'wholesale_decision' => 'Решение по заявке на опт',
         'export_ready' => 'Выгрузка истории готова',
         'back_in_stock' => 'Товар снова в наличии',
+        'payment_changed' => 'Оплата или возврат по заказу',
+        'tracking_updated' => 'Трек-номер отправления',
     ],
 
     // «Настройки → Telegram → Уведомления покупателю» (TN-02).
@@ -38,11 +40,22 @@ return [
             'wholesale_decision' => 'Решение по заявке на опт',
             'export_ready' => 'Выгрузка истории готова',
             'back_in_stock' => 'Товар снова в наличии',
+            'payment_changed' => 'Оплата по заказу',
+            'tracking_updated' => 'Трек-номер отправления',
         ],
     ],
 
     // Message texts (TN-03). Placeholders are escaped by the builder.
     'type' => 'Тип',
+    'payment' => [
+        'paid_title' => 'Оплата по обращению :number',
+        'refund_title' => 'Возврат по обращению :number',
+        'paid_amount' => 'Получена оплата: :amount',
+        'refund_amount' => 'Возврат: :amount',
+    ],
+    'tracking' => [
+        'title' => 'Трек-номер по заказу :number',
+    ],
     'items' => 'Состав',
     'more_items' => '…и ещё :count поз.',
     'total' => 'Сумма',

@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace App\Livewire\Staff;
 
+use App\Enums\OrderType;
 use App\Enums\StaffOrderAction;
 use App\Enums\TelegramMessageKind;
 use App\Livewire\Staff\Concerns\RequiresTelegramStaff;
 use App\Models\Order;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\TrackingLink;
 use App\Services\Telegram\Staff\StaffActionResult;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Telegram\Staff\StaffOrderActions;
+use App\Settings\OrderDeskSettings;
+use App\Support\Money;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -69,6 +74,10 @@ class OrderCard extends Component
         $this->armed = $result->outcome === StaffActionResult::ARMED ? $action->value : null;
         $this->report($result);
 
+        if ($action === StaffOrderAction::Paid && $result->outcome === StaffActionResult::ARMED && $result->order !== null) {
+            $this->notice = __('telegram_staff.toast.confirm_paid', ['amount' => Money::format(PaymentSummary::of($result->order)->remaining())]);
+        }
+
         if ($result->order !== null) {
             $this->version = $result->order->version;
 
@@ -106,11 +115,19 @@ class OrderCard extends Component
         abort_if($order === null, 404);
 
         $canUpdate = $this->canUpdate($staff);
+        $staffActions = app(StaffOrderActions::class);
+        $desk = app(OrderDeskSettings::class);
 
         return view('livewire.staff.order-card', [
             'order' => $order,
             'canUpdate' => $canUpdate,
-            'actions' => $canUpdate ? app(StaffOrderActions::class)->available($order, workplace: true) : [],
+            'actions' => array_values(array_filter(
+                $staffActions->available($order, workplace: true),
+                fn (StaffOrderAction $action): bool => $staffActions->mayPerform($staff, $action),
+            )),
+            // TS-06, PS-09: the «Оплата» block and the «Доставка» block, each only while its feature is on.
+            'payment' => $desk->payments_enabled && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
+            'tracking' => app(TrackingLink::class)->block($order),
             'messages' => $order->telegramMessages()
                 ->whereNotIn('kind', [TelegramMessageKind::StaffNewOrder->value, TelegramMessageKind::StaffOrderAction->value])
                 ->latest('id')

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\OrderChangeKind;
+use App\Enums\OrderChannel;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderStatusHistory;
@@ -17,7 +18,7 @@ use Carbon\CarbonInterface;
  */
 final class OrderTimeline
 {
-    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'items_total', 'total', 'price'];
+    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'items_total', 'total', 'price', 'payment', 'refund', 'payment_void'];
 
     /**
      * @return list<array{type: 'status'|'batch', at: CarbonInterface, user: string, text: string, comment: string|null, rows: list<array{title: string, old: string|null, new: string|null}>}>
@@ -71,6 +72,11 @@ final class OrderTimeline
     private function statusText(OrderStatusHistory $history, Order $order): string
     {
         $to = $history->to_status->label($order->type);
+
+        if ($history->from_status === null && $order->channel === OrderChannel::Manual) {
+            // DO-12: «Создан вручную» instead of the plain «создано».
+            return $to.' ('.__('order_desk.manual.view.created_manually').')';
+        }
 
         return $history->from_status === null
             ? $to.' ('.__('admin_orders.view.created').')'

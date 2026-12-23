@@ -112,7 +112,7 @@ it('shows every tab with the figures of the period (RP-09, RP-10, RP-11, RP-13)'
     $page->set('tab', 'products')->assertSee('Кресло Отчётное')->assertSee('R-77')
         ->set('collapse', true)->assertSee('Кресло Отчётное')
         ->set('tab', 'customers')->assertSee(__('reports.labels.new'));
-    $page->set('tab', 'channels')->assertSeeHtml('tableFilters%5Bchannel%5D%5Bvalue%5D=web');
+    $page->set('tab', 'channels')->assertSeeHtml('filters%5Bchannel%5D%5Bvalue%5D=web');
 
     reportSettings(['payments_enabled' => true]);
     Livewire::test(SalesReports::class)->assertSee(__('reports.tabs.payments'));

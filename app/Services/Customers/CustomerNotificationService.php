@@ -9,6 +9,8 @@ use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\Order;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\TrackingLink;
 use App\Support\Money;
 
 /**
@@ -76,13 +78,97 @@ final class CustomerNotificationService
             );
         }
 
+        $body = __('account.notifications.status_body', ['status' => $to->label($order->type)]);
+        $tracking = $to === OrderStatus::Shipped ? $this->trackingText($order) : null;
+
         return $this->notify(
             $customer,
             CustomerNotificationType::OrderStatus,
             __('account.notifications.status_title', ['type' => $order->type->label(), 'number' => $order->number]),
-            __('account.notifications.status_body', ['status' => $to->label($order->type)]),
+            $tracking === null ? $body : $body.' '.$tracking,
             route('customer.orders.show', $order->uuid, false),
         );
+    }
+
+    /**
+     * DO-11: the shop placed an order for the customer (a manual order).
+     */
+    public function notifyOrderPlaced(Order $order): ?CustomerNotification
+    {
+        $customer = $this->ownerOf($order);
+
+        if ($customer === null) {
+            return null;
+        }
+
+        return $this->notify(
+            $customer,
+            CustomerNotificationType::OrderCreated,
+            __('account.notifications.created_title', ['number' => $order->number]),
+            __('account.notifications.created_body', ['total' => $order->total === null ? '—' : Money::format(Money::fromRubles($order->total))]),
+            route('customer.orders.show', $order->uuid, false),
+            'created:'.$order->id,
+        );
+    }
+
+    /**
+     * PS-07: a payment or a refund, one notice per operation.
+     */
+    public function notifyPayment(Order $order, int $operationId, bool $refund, int $amount, PaymentSummary $summary): ?CustomerNotification
+    {
+        $customer = $this->ownerOf($order);
+
+        if ($customer === null) {
+            return null;
+        }
+
+        return $this->notify(
+            $customer,
+            CustomerNotificationType::OrderPayment,
+            __($refund ? 'payments.cabinet.refund_title' : 'payments.cabinet.paid_title', ['number' => $order->number]),
+            __($refund ? 'payments.cabinet.refund_body' : 'payments.cabinet.paid_body', [
+                'amount' => Money::format($amount),
+                'paid' => Money::format($summary->paid),
+                'total' => Money::format($summary->total),
+            ]),
+            route('customer.orders.show', $order->uuid, false),
+            'payment:'.$operationId,
+        );
+    }
+
+    /**
+     * TR-06: a number entered or changed after shipping, one notice per number.
+     */
+    public function notifyTracking(Order $order): ?CustomerNotification
+    {
+        $customer = $this->ownerOf($order);
+        $text = $this->trackingText($order);
+
+        if ($customer === null || $text === null) {
+            return null;
+        }
+
+        return $this->notify(
+            $customer,
+            CustomerNotificationType::OrderTracking,
+            __('order_desk.tracking.cabinet.title', ['number' => $order->number]),
+            $text,
+            route('customer.orders.show', $order->uuid, false),
+            'tracking:'.$order->id.':'.substr(hash('sha256', (string) $order->tracking_number), 0, 16),
+        );
+    }
+
+    private function trackingText(Order $order): ?string
+    {
+        $tracking = app(TrackingLink::class)->block($order);
+
+        if ($tracking === null) {
+            return null;
+        }
+
+        $text = __('order_desk.tracking.cabinet.body', ['carrier' => $tracking['carrier'] ?? '—', 'number' => $tracking['number']]);
+
+        return $tracking['url'] === null ? $text : $text.' '.__('order_desk.tracking.cabinet.link', ['url' => $tracking['url']]);
     }
 
     /**

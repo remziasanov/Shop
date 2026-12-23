@@ -19,6 +19,8 @@ enum StaffOrderAction: string
     case Close = 'cl';
     case Ship = 'sh';
     case Complete = 'co';
+    /** PS-09: «Оплачен» marks the remainder as received; the status does not change. */
+    case Paid = 'pd';
     case Cancel = 'cx';
 
     /** Hours added by the «Продлить на 24 ч» button. */
@@ -42,7 +44,7 @@ enum StaffOrderAction: string
             self::Ship => $type === OrderType::Order ? OrderStatus::Shipped : null,
             self::Complete => $type === OrderType::Inquiry ? null : OrderStatus::Completed,
             self::Cancel => $type === OrderType::Inquiry ? null : OrderStatus::Cancelled,
-            self::Extend => null,
+            self::Extend, self::Paid => null,
         };
     }
 
@@ -52,10 +54,10 @@ enum StaffOrderAction: string
         return $this === self::Ship || $this === self::Complete;
     }
 
-    /** Needs two taps (TS-04). */
+    /** Needs two taps (TS-04, PS-09). */
     public function isDangerous(): bool
     {
-        return $this === self::Cancel;
+        return $this === self::Cancel || $this === self::Paid;
     }
 
     public function label(?OrderType $type = null): string

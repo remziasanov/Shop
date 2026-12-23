@@ -12,10 +12,10 @@ use Filament\Schemas\Components\Tabs\Tab;
  */
 final class ManagerTab
 {
-    /** Whether the feature exists: until then the tab is hidden. Task C of stage 26 flips it. */
+    /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

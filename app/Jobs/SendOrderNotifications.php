@@ -29,6 +29,9 @@ class SendOrderNotifications implements ShouldQueue
 
     public const EVENT_EXPIRED = 'expired';
 
+    /** DO-11: the shop part of «created» only (a manual order; the customer is told separately). */
+    public const EVENT_CREATED_SHOP = 'created_shop';
+
     public int $tries = 3;
 
     public int $timeout = 30;
@@ -58,7 +61,8 @@ class SendOrderNotifications implements ShouldQueue
         }
 
         $jobs = match ($this->event) {
-            self::EVENT_CREATED => $this->created($order, $settings, $telegram),
+            self::EVENT_CREATED => [...$this->createdCustomer($order, $settings), ...$this->createdShop($order, $settings, $telegram)],
+            self::EVENT_CREATED_SHOP => $this->createdShop($order, $settings, $telegram),
             self::EVENT_STATUS_CHANGED => $this->statusChanged($order, $settings),
             self::EVENT_EXPIRED => $this->expired($order, $settings, $telegram),
             default => [],
@@ -71,7 +75,7 @@ class SendOrderNotifications implements ShouldQueue
     /**
      * @return list<ShouldQueue>
      */
-    private function created(Order $order, NotificationSettings $settings, TelegramNotifier $telegram): array
+    private function createdCustomer(Order $order, NotificationSettings $settings): array
     {
         $jobs = [];
 
@@ -82,6 +86,15 @@ class SendOrderNotifications implements ShouldQueue
             $jobs[] = new SendMailNotification($order->id, SendMailNotification::CUSTOMER_PLACED);
         }
 
+        return $jobs;
+    }
+
+    /**
+     * @return list<ShouldQueue>
+     */
+    private function createdShop(Order $order, NotificationSettings $settings, TelegramNotifier $telegram): array
+    {
+        $jobs = [];
         $typeEnabled = match ($order->type) {
             OrderType::Order => $settings->notify_event_order,
             OrderType::Reservation => $settings->notify_event_reservation,

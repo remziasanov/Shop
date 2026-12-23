@@ -11,11 +11,17 @@ namespace App\Enums;
 enum CustomerNotificationType: string
 {
     case OrderStatus = 'order_status';
+    /** DO-11: an order entered by the shop for the customer. */
+    case OrderCreated = 'order_created';
     case ReservationExpiring = 'reservation_expiring';
     case ReservationExpired = 'reservation_expired';
     case WholesaleDecision = 'wholesale_decision';
     case ExportReady = 'export_ready';
     case OrderChanged = 'order_changed';
+    /** PS-07: a payment or a refund was marked. */
+    case OrderPayment = 'order_payment';
+    /** TR-06: a tracking number was entered after shipping. */
+    case OrderTracking = 'order_tracking';
     case TelegramLinked = 'telegram_linked';
     /** TM-04: the Telegram of the customer was linked to another account or disconnected. */
     case TelegramUnlinked = 'telegram_unlinked';

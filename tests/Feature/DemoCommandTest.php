@@ -5,6 +5,10 @@ declare(strict_types=1);
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
 use App\Enums\CategoryAccessMode;
+use App\Enums\OrderChannel;
+use App\Jobs\SendMailNotification;
+use App\Jobs\SendOrderNotifications;
+use App\Jobs\SendTelegramMessage;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CategoryFilter;
@@ -13,6 +17,10 @@ use App\Models\FeedBuild;
 use App\Models\IndexNowUrl;
 use App\Models\OptionType;
 use App\Models\OptionValue;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderPayment;
+use App\Models\OrderStatusHistory;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\ProductAttributeValue;
@@ -24,13 +32,17 @@ use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
+use App\Models\User;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Demo\DemoFeatureSeeder;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
 use App\Services\Promo\PromoLinkQr;
 use App\Settings\MarketingSettings;
+use App\Settings\OrderDeskSettings;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 it('creates a 3-level category tree and about 50 products without images', function (): void {
@@ -244,4 +256,39 @@ it('shows stage 25 on the demo catalog and switches nothing external on (NF-79)'
         ->and(IndexNowUrl::query()->count())->toBe(0)
         ->and(FeedBuild::query()->count())->toBe(0)
         ->and(Product::query()->where('sku', DemoFeatureSeeder::NO_PHOTO_SKU)->firstOrFail()->images()->count())->toBe(0);
+});
+
+it('adds demo requests of version 3.1 with payments and a tracking number, sends nothing and leaves the switches off (NF-88)', function (): void {
+    Mail::fake();
+    Queue::fake();
+    User::factory()->admin()->create();
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $demo = fn () => Order::query()->where('customer_email', 'like', 'demo-order-%@example.com');
+    $settings = app(OrderDeskSettings::class)->refresh();
+
+    expect($demo()->count())->toBe(15)
+        ->and($demo()->where('channel', OrderChannel::Manual->value)->count())->toBe(2)
+        ->and($demo()->pluck('channel')->map->value->unique()->sort()->values()->all())->toBe(['manual', 'pwa', 'telegram', 'web'])
+        ->and($demo()->pluck('payment_status')->map->value->unique()->sort()->values()->all())->toBe(['paid', 'partial', 'refunded', 'unpaid'])
+        ->and($demo()->whereNotNull('tracking_number')->exists())->toBeTrue()
+        ->and($demo()->whereNotNull('promo_code')->exists())->toBeTrue()
+        ->and($demo()->min('created_at'))->toBeLessThan(now()->subDays(80)->toDateTimeString())
+        ->and(OrderItem::query()->whereIn('order_id', $demo()->select('id'))->whereNull('cost_price')->count())->toBe(0)
+        ->and([$settings->payments_enabled, $settings->tracking_enabled, $settings->manual_order_enabled, $settings->manager_field_enabled, $settings->saved_views_enabled, $settings->reports_enabled])
+        ->toBe([false, false, false, false, false, false]);
+
+    Mail::assertNothingOutgoing();
+    Queue::assertNotPushed(SendOrderNotifications::class);
+    Queue::assertNotPushed(SendMailNotification::class);
+    Queue::assertNotPushed(SendTelegramMessage::class);
+
+    $snapshot = fn (): array => [Order::withTrashed()->count(), OrderItem::query()->count(), OrderPayment::query()->count(), OrderStatusHistory::query()->count()];
+    $first = $snapshot();
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    expect($snapshot())->toBe($first);
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+    expect($demo()->count())->toBe(15)->and(Order::withTrashed()->count())->toBe(15);
 });

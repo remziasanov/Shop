@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/../../Support/order_edit.php';
 
+use App\Enums\CheckStatus;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\ReportSaleMode;
@@ -23,6 +24,7 @@ use App\Services\Reports\ReportDirtyDays;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportBuilder;
 use App\Services\Reports\SalesReportQuery;
+use App\Services\System\EnvironmentChecker;
 use App\Settings\OrderDeskSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\UniqueLock;
@@ -196,6 +198,27 @@ it('backs off a day that keeps failing, reports it once per pause and goes on wi
     expect($day->failed_attempts)->toBe(0)
         ->and($day->retry_after)->toBeNull()
         ->and($day->dirty_at)->toBeNull();
+});
+
+it('shows backing off days in shop:doctor and lets «Обновить» release the day (RP-07, NF-86)', function (): void {
+    reportSettings();
+    ReportDay::factory()->create(['day' => '2026-03-15', 'dirty_at' => now(), 'failed_attempts' => 8, 'retry_after' => now()->addDay()]);
+    ReportDay::factory()->create(['day' => '2026-03-14', 'dirty_at' => now(), 'failed_attempts' => 1, 'retry_after' => now()->addMinutes(10)]);
+    $check = fn () => collect(app(EnvironmentChecker::class)->run())->firstWhere('key', 'report_days');
+
+    expect($check()->status)->toBe(CheckStatus::Warning)
+        ->and($check()->value)->toContain(__('system.values.report_days_failing', ['count' => 2, 'retry' => '15.03.2026 12:10']));
+
+    app(ReportDirtyDays::class)->refresh('2026-03-15');
+
+    expect(ReportDay::query()->due()->pluck('day')->all())->toBe(['2026-03-15'])
+        ->and(ReportDay::query()->where('day', '2026-03-15')->firstOrFail()->failed_attempts)->toBe(0);
+
+    $this->artisan('shop:reports')->assertSuccessful();
+    $this->travel(11)->minutes();
+    $this->artisan('shop:reports')->assertSuccessful();
+
+    expect($check()->status)->toBe(CheckStatus::Ok);
 });
 
 it('marks the day of an order placed through the checkout (RP-07, RP-16)', function (): void {

@@ -13,6 +13,8 @@ use App\Models\OrderItem;
 use App\Models\Page;
 use App\Models\WholesaleApplication;
 use App\Services\Notifications\HtmlEscaper;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\TrackingLink;
 use App\Settings\GeneralSettings;
 use App\Settings\TelegramSettings;
 use App\Support\Money;
@@ -77,7 +79,53 @@ class CustomerTelegramMessageBuilder
             $lines[] = $this->e(__('telegram_notify.reserved_until')).': '.$this->e($order->reserved_until->format('d.m.Y H:i'));
         }
 
+        // TR-06: the status «Отправлен» carries the service and the number.
+        if ($to === OrderStatus::Shipped) {
+            $lines = [...$lines, ...$this->trackingLines($order)];
+        }
+
         return $this->join($lines);
+    }
+
+    /** PS-07: a payment or a refund; never a cash receipt (NF-87). */
+    public function payment(Order $order, bool $refund, int $amount, PaymentSummary $summary): string
+    {
+        $lines = [
+            '<b>'.$this->e(__('telegram_notify.payment.'.($refund ? 'refund_title' : 'paid_title'), ['number' => $order->number])).'</b>',
+            $this->e(__('telegram_notify.payment.'.($refund ? 'refund_amount' : 'paid_amount'), ['amount' => Money::format($amount)])),
+            $this->e(__('payments.paid_of', ['paid' => Money::format($summary->paid), 'total' => Money::format($summary->total)])),
+        ];
+
+        if ($summary->remaining() > 0) {
+            $lines[] = $this->e(__('payments.remaining', ['amount' => Money::format($summary->remaining())]));
+        }
+
+        return $this->join([...$lines, '', $this->e(__('payments.not_receipt'))]);
+    }
+
+    public function tracking(Order $order): string
+    {
+        return $this->join([
+            '<b>'.$this->e(__('telegram_notify.tracking.title', ['number' => $order->number])).'</b>',
+            ...$this->trackingLines($order),
+        ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function trackingLines(Order $order): array
+    {
+        $tracking = app(TrackingLink::class)->block($order);
+
+        if ($tracking === null) {
+            return [];
+        }
+
+        return [
+            $this->e(__('order_desk.tracking.carrier')).': '.$this->e($tracking['carrier'] ?? '—'),
+            $this->e(__('order_desk.tracking.number')).': <code>'.$this->e($tracking['number']).'</code>',
+        ];
     }
 
     /** The reservation ended without a purchase: its term passed (`expired`) or it was cancelled (`cancelled`). */
@@ -193,9 +241,16 @@ class CustomerTelegramMessageBuilder
      *
      * @return array<string, mixed>
      */
-    public function markup(?Order $order, bool $withCall = false): array
+    public function markup(?Order $order, bool $withCall = false, bool $withTracking = false): array
     {
         $first = [$order !== null ? $this->openOrderButton($order) : $this->openShopButton()];
+
+        // TR-06: «Отследить» next to «Открыть заказ».
+        $url = $withTracking && $order !== null ? app(TrackingLink::class)->for($order) : null;
+
+        if ($url !== null) {
+            $first[] = ['text' => __('order_desk.tracking.follow'), 'url' => $url];
+        }
 
         if ($withCall) {
             $first[] = ['text' => __('telegram_notify.button.call'), 'url' => $this->contactsUrl()];

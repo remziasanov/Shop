@@ -17,6 +17,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
 use App\Models\WholesaleApplication;
 use App\Services\Customers\CustomerNotificationService;
+use App\Services\Orders\PaymentSummary;
 use App\Settings\TelegramSettings;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -63,7 +64,7 @@ class CustomerTelegramNotifier
             $order,
             null,
             'status:'.$order->id.':'.$to->value.':'.$order->version,
-            fn (): array => [$this->builder->status($order, $to), $this->builder->markup($order)],
+            fn (): array => [$this->builder->status($order, $to), $this->builder->markup($order, withTracking: $to === OrderStatus::Shipped)],
         );
     }
 
@@ -102,6 +103,30 @@ class CustomerTelegramNotifier
             null,
             'items:'.$order->id.':'.$batchUuid,
             fn (): array => [$this->builder->itemsChanged($order, $oldTotal, $newTotal), $this->builder->markup($order)],
+        );
+    }
+
+    /** PS-07: one message per operation. */
+    public function paymentChanged(Order $order, int $operationId, bool $refund, int $amount, PaymentSummary $summary): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::PaymentChanged,
+            $order,
+            null,
+            'payment:'.$operationId,
+            fn (): array => [$this->builder->payment($order, $refund, $amount, $summary), $this->builder->markup($order)],
+        );
+    }
+
+    /** TR-06: one message per number. */
+    public function trackingUpdated(Order $order): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::TrackingUpdated,
+            $order,
+            null,
+            'tracking:'.$order->id.':'.substr(hash('sha256', (string) $order->tracking_number), 0, 16),
+            fn (): array => [$this->builder->tracking($order), $this->builder->markup($order, withTracking: true)],
         );
     }
 
@@ -217,7 +242,8 @@ class CustomerTelegramNotifier
     {
         return $this->settings->customer_notifications_enabled
             && $this->setup->isConnected()
-            && (bool) $this->settings->{$event->settingName()};
+            && (bool) $this->settings->{$event->settingName()}
+            && $event->featureEnabled();
     }
 
     /**
