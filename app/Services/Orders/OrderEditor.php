@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PriceSource;
 use App\Enums\StatusChangeSource;
+use App\Events\OrderChangedForReports;
 use App\Events\OrderItemsChanged;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
@@ -235,6 +236,8 @@ final class OrderEditor
                 PromoCode::query()->whereKey($order->promo_code_id)->lockForUpdate()->first();
             }
 
+            // RP-12: the first staff member who saves an edit becomes responsible; persist() writes the order.
+            $order->manager_id ??= $actor->id;
             $this->persist($order, $plan);
 
             $batch = (string) Str::uuid();
@@ -361,6 +364,8 @@ final class OrderEditor
             // AN-16: the order keeps the traffic source of the inquiry.
             $order->forceFill($locked->only(TrafficSource::COLUMNS));
             $order->updated_by_user_id = $actor->id;
+            // RP-12: the creator of an order from an inquiry is responsible for it.
+            $order->manager_id = $actor->id;
             // The flag of OE-04: the stock of the new order is counted when the shop counts stock at all.
             $order->stock_applied = $this->stock->trackingEnabled();
             $order->save();
@@ -383,6 +388,7 @@ final class OrderEditor
             $locked->status = OrderStatus::Closed;
             $locked->version = $locked->version + 1;
             $locked->updated_by_user_id = $actor->id;
+            $locked->manager_id ??= $actor->id;
             $locked->save();
 
             OrderStatusHistory::query()->create([
@@ -407,6 +413,7 @@ final class OrderEditor
             $notify = $data->notifyCustomer && $this->notifications->notify_customer_new && filled($order->customer_email);
             DB::afterCommit(function () use ($order, $notify): void {
                 app(NewRequestsCounter::class)->forget();
+                OrderChangedForReports::dispatch($order);
 
                 if ($notify) {
                     // Only the customer is told: the shop made this order itself.

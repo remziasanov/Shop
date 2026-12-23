@@ -8,6 +8,7 @@ use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
 use App\Models\FeedBuild;
+use App\Models\ReportDay;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\LegalPageStatus;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
@@ -17,6 +18,7 @@ use App\Services\Telegram\TelegramDoctor;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\MarketingSettings;
+use App\Settings\OrderDeskSettings;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
@@ -84,6 +86,9 @@ class EnvironmentChecker
             'feed_parts_dir' => fn () => $this->creatable('feed_parts_dir', Storage::disk('local')->path('feeds/tmp')),
             'feed_build' => fn () => $this->feedBuild(),
             'indexnow_queue' => fn () => $this->indexNowQueue(),
+            'order_desk' => fn () => $this->orderDesk(),
+            'report_days' => fn () => $this->reportDays(),
+            'report_timezone' => fn () => $this->reportTimezone(),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -540,6 +545,61 @@ class EnvironmentChecker
 
         return $this->result('indexnow_queue', $paused ? CheckStatus::Warning : CheckStatus::Ok,
             (string) app(IndexNowQueue::class)->pending(), $paused ? __('system.hints.indexnow_paused') : null);
+    }
+
+    /**
+     * NF-86: the features of TZ section 37 that are switched on.
+     */
+    private function orderDesk(): CheckResult
+    {
+        $settings = app(OrderDeskSettings::class);
+        $enabled = array_keys(array_filter([
+            'reports' => $settings->reports_enabled,
+            'manual_order' => $settings->manual_order_enabled,
+            'payments' => $settings->payments_enabled,
+            'tracking' => $settings->tracking_enabled,
+            'saved_views' => $settings->saved_views_enabled,
+            'manager_field' => $settings->manager_field_enabled,
+        ]));
+
+        return $this->result('order_desk', CheckStatus::Ok, $enabled === []
+            ? __('system.values.off')
+            : implode(', ', array_map(fn (string $feature): string => __('order_desk.features.'.$feature), $enabled)));
+    }
+
+    /**
+     * NF-86: days of the sales aggregates that wait to be recalculated and the last recalculation.
+     */
+    private function reportDays(): CheckResult
+    {
+        if (! app(OrderDeskSettings::class)->reports_enabled) {
+            return $this->result('report_days', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $computed = ReportDay::query()->max('computed_at');
+
+        return $this->result('report_days', CheckStatus::Ok, __('system.values.report_days', [
+            'count' => ReportDay::query()->whereNotNull('dirty_at')->count(),
+            'last' => $computed === null ? __('system.values.never') : Carbon::parse($computed)->format('d.m.Y H:i'),
+        ]));
+    }
+
+    /**
+     * RP-03, NF-86: the aggregates are only right in the time zone they were calculated in.
+     */
+    private function reportTimezone(): CheckResult
+    {
+        $settings = app(OrderDeskSettings::class);
+        $stored = $settings->reports_timezone;
+
+        if (! $settings->reports_enabled || $stored === null) {
+            return $this->result('report_timezone', CheckStatus::Ok, $settings->reports_enabled ? __('system.values.never') : __('system.values.off'));
+        }
+
+        $current = (string) config('app.timezone');
+
+        return $this->result('report_timezone', $stored === $current ? CheckStatus::Ok : CheckStatus::Warning, $stored,
+            $stored === $current ? null : __('system.hints.report_timezone', ['timezone' => $current]));
     }
 
     private function scheduler(): CheckResult

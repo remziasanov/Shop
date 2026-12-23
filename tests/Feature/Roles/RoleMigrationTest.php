@@ -55,6 +55,7 @@ describe('roles migration', function (): void {
         $migration->up();
         // The sections added later are granted by their own migration (NF-65).
         (require base_path('database/migrations/2026_12_22_100006_grant_manager_v31_permissions.php'))->up();
+        (require base_path('database/migrations/2026_12_23_100001_grant_manager_order_desk_permissions.php'))->up();
 
         $adminRole = (int) Role::query()->where('code', 'admin')->value('id');
         $managerRole = (int) Role::query()->where('code', 'manager')->value('id');

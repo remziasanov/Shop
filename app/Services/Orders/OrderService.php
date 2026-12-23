@@ -10,6 +10,7 @@ use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\StatusChangeSource;
+use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
 use App\Exceptions\CartChangedException;
@@ -632,7 +633,12 @@ final class OrderService
             $fresh->expiring_notified_at = null;
             $fresh->version = (int) $fresh->version + 1;
             $fresh->updated_by_user_id = $user?->id;
+            $assigned = $this->assignManager($fresh, $user);
             $fresh->save();
+
+            if ($assigned) {
+                DB::afterCommit(fn () => OrderChangedForReports::dispatch($fresh));
+            }
 
             $this->history($fresh, $fresh->status, $fresh->status, $user, __('sales.history.extended', ['hours' => $hours]), $source);
         });
@@ -762,6 +768,8 @@ final class OrderService
             // OE-08: a status change moves the version, so a form opened before it cannot overwrite it.
             $fresh->version = (int) $fresh->version + 1;
             $fresh->updated_by_user_id = $user?->id;
+            // OrderStatusChanged below covers the reports.
+            $this->assignManager($fresh, $user);
             $fresh->save();
 
             $this->history($fresh, $from, $to, $user, $note, $source);
@@ -774,6 +782,22 @@ final class OrderService
         $order->refresh();
 
         return $changed;
+    }
+
+    /**
+     * RP-12 (D-238): the first staff member who acts on a request becomes responsible for it; a set value stays.
+     *
+     * @return bool whether the manager was assigned now
+     */
+    private function assignManager(Order $order, ?User $user): bool
+    {
+        if ($user === null || $order->manager_id !== null) {
+            return false;
+        }
+
+        $order->manager_id = $user->id;
+
+        return true;
     }
 
     /**

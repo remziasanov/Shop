@@ -215,6 +215,8 @@ it('builds the order item snapshot with article, barcode and label (VR-12)', fun
         'barcode' => '460',
         'name' => $card->name,
         'unit' => 'шт',
+        // RP-05: no purchase price on the variant or the card.
+        'cost_price' => null,
     ]);
 
     $plain = plainProduct();
