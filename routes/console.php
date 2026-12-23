@@ -28,6 +28,10 @@ Schedule::command('shop:warm-facets')->everyMinute()->withoutOverlapping(10);
 // SF-82: the sitemap is rebuilt daily (and after an import by a queued job).
 Schedule::command('shop:sitemap')->dailyAt('04:20')->withoutOverlapping(10);
 
+// FD-10, FD-20: the product feed rebuild (queues a job chain when the period has passed) and one IndexNow batch.
+Schedule::command('shop:feed')->hourlyAt(25)->withoutOverlapping(10);
+Schedule::command('shop:indexnow')->everyTenMinutes()->withoutOverlapping(10);
+
 // Stage 6: Telegram warning about reservations expiring within 6 hours, once per reservation (TZ section 8).
 Schedule::command('shop:notify-expiring-reservations')->hourly()->withoutOverlapping(10);
 

@@ -25,6 +25,7 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
+use App\Services\Analytics\TrafficSource;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\PhoneVerification\PhoneVerificationGate;
@@ -299,6 +300,7 @@ final class OrderService
                     viaCart: true,
                     channel: $data->channel,
                     phoneVerified: $phoneVerified,
+                    source: $data->source,
                 );
 
                 // MR-05: the two requests of one checkout point at each other.
@@ -411,7 +413,7 @@ final class OrderService
             'promo_code' => $promo?->code?->code,
             'promo_discount' => Money::toRubles($promoDiscount),
             'promo_link_id' => $this->promos->validLinkId($data->promoLinkId),
-        ], $promo);
+        ], $promo, $data->source);
 
         if ($promo !== null) {
             $this->promos->record($order, $promo, $promoViewer);
@@ -432,7 +434,7 @@ final class OrderService
      *
      * @throws SalesException
      */
-    private function storeReservation(array $lines, string $name, string $phone, ?string $email, ?CarbonInterface $desiredDate, ?string $comment, string $ip, ?string $userAgent, ?AgeRestriction $ageLevel, ?int $promoLinkId, bool $viaCart, OrderChannel $channel = OrderChannel::Web, bool $phoneVerified = false): Order
+    private function storeReservation(array $lines, string $name, string $phone, ?string $email, ?CarbonInterface $desiredDate, ?string $comment, string $ip, ?string $userAgent, ?AgeRestriction $ageLevel, ?int $promoLinkId, bool $viaCart, OrderChannel $channel = OrderChannel::Web, bool $phoneVerified = false, ?TrafficSource $source = null): Order
     {
         $reservedUntil = now()->addHours($this->settings->reservation_hours);
 
@@ -463,7 +465,7 @@ final class OrderService
             // PM-07, PM-24: no promo code, but the order is attributed to the promo link.
             'promo_link_id' => $this->promos->validLinkId($promoLinkId),
             'reserved_via_cart' => $viaCart,
-        ]);
+        ], source: $source);
 
         $this->stock->holdForReservation($order);
 
@@ -525,6 +527,7 @@ final class OrderService
                 viaCart: false,
                 channel: $data->channel,
                 phoneVerified: $phoneVerified,
+                source: $data->source,
             );
         }, self::DEADLOCK_ATTEMPTS);
     }
@@ -572,7 +575,7 @@ final class OrderService
                 'phone_verified' => $phoneVerified,
             ], $data->ip, $data->userAgent, [['product' => $locked, 'variant' => $variant, 'qty' => $data->qty, 'price' => $price, 'resolved' => $resolved]], [
                 'promo_link_id' => $this->promos->validLinkId($data->promoLinkId),
-            ]);
+            ], source: $data->source);
 
             return $this->finishCreate($order);
         }, self::DEADLOCK_ATTEMPTS);
@@ -850,8 +853,9 @@ final class OrderService
      * @param  array<string, mixed>  $attributes
      * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int|null, resolved: ResolvedPrice|null}>  $lines
      * @param  array<string, mixed>  $promoFields  promo snapshot and attribution (PM-18, PM-24), not mass-assignable
+     * @param  TrafficSource|null  $source  where the visitor first came from (AN-16)
      */
-    private function createRecord(OrderType $type, array $attributes, string $ip, ?string $userAgent, array $lines, array $promoFields = [], ?PromoResult $promo = null): Order
+    private function createRecord(OrderType $type, array $attributes, string $ip, ?string $userAgent, array $lines, array $promoFields = [], ?PromoResult $promo = null, ?TrafficSource $source = null): Order
     {
         $order = new Order($attributes);
         // TM-05: a request from the Mini App remembers the Telegram account, a guest's too, so that its statuses reach the chat.
@@ -880,7 +884,8 @@ final class OrderService
         }
 
         $order->user_agent = $userAgent === null ? null : Str::limit($userAgent, 500, '');
-        $order->forceFill($promoFields)->save();
+        // AN-16: the source columns are not mass assignable.
+        $order->forceFill([...$promoFields, ...($source?->columns() ?? [])])->save();
 
         foreach ($lines as $line) {
             // VR-12: the snapshot keeps the article, barcode and label of the variant even when it is deleted later.

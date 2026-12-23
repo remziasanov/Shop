@@ -8,6 +8,7 @@ use App\Enums\FeedBuildStatus;
 use App\Enums\FeedBuildTrigger;
 use Carbon\CarbonInterface;
 use Database\Factories\FeedBuildFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -36,6 +37,19 @@ class FeedBuild extends Model
     protected $fillable = [
         'run', 'status', 'trigger', 'cursor', 'offers_count', 'skipped', 'bytes', 'error', 'started_at', 'finished_at',
     ];
+
+    /** Longest `error` the varchar(255) column takes; MySQL strict mode rejects longer text. */
+    public const ERROR_LIMIT = 255;
+
+    /**
+     * The only place that cuts the error message.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function error(): Attribute
+    {
+        return Attribute::set(fn (?string $value): ?string => $value === null ? null : mb_substr($value, 0, self::ERROR_LIMIT));
+    }
 
     /**
      * @return array<string, mixed>

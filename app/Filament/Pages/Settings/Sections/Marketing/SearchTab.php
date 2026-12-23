@@ -9,14 +9,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Поисковые системы и ИИ» (FD-26). Stage 25 T2 builds llms.txt and makes `isLive()` return true.
+ * «Поисковые системы и ИИ» (FD-26).
  */
 final class SearchTab
 {
-    /** Whether the feature exists: until then the tab is hidden. Stage 25 T2 flips it. */
+    /** Whether the feature exists: until then the tab is hidden. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

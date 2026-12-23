@@ -199,6 +199,7 @@ class ReservationForm extends Component
                 ageConfirmed: $this->ageConfirmed,
                 promoLinkId: $this->promoLinkId(),
                 channel: $this->orderChannel(),
+                source: $this->trafficSource(),
             ), $this->selectedVariantId());
         } catch (SalesException $e) {
             $this->addError('form', $e->getMessage());
@@ -206,6 +207,7 @@ class ReservationForm extends Component
             return;
         }
 
+        $this->markPurchase([$order->uuid]);
         $this->redirectRoute('order.thanks', ['uuid' => $order->uuid]);
     }
 

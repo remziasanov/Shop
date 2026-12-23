@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\AuthenticateCustomer;
 use App\Http\Middleware\CanonicalHost;
+use App\Http\Middleware\CaptureTrafficSource;
 use App\Http\Middleware\PrivateAccountPage;
 use App\Http\Middleware\RedirectIfCustomer;
 use App\Http\Middleware\ResolveViewer;
@@ -53,6 +54,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [TelegramCookieMode::class, StorefrontOpen::class, ResolveViewer::class, ThemePreviewHeaders::class]);
         // CA-31, CA-32: a customer session with an outdated auth_version ends; the staff session is not touched.
         $middleware->web(append: [ValidateCustomerSession::class]);
+        // AN-13: the traffic source of a storefront page view.
+        $middleware->web(append: [CaptureTrafficSource::class]);
         $middleware->alias([
             'customer.auth' => AuthenticateCustomer::class,
             'customer.guest' => RedirectIfCustomer::class,

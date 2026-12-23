@@ -17,6 +17,7 @@ use App\Filament\Resources\PromoLinks\PromoLinkResource;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
+use App\Services\Analytics\TrafficSource;
 use App\Support\Money;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -201,6 +202,18 @@ final class OrderInfolist
                             ->url(fn (Order $record): ?string => $record->promoLink !== null && Gate::allows('view', $record->promoLink)
                                 ? PromoLinkResource::getUrl('view', ['record' => $record->promoLink])
                                 : null),
+                    ]),
+
+                // AN-18: where the customer first came from.
+                Section::make(__('analytics.source.section'))
+                    ->columns(['default' => 1, 'md' => 4])
+                    ->visible(fn (Order $record): bool => $record->utm_source !== null || $record->referrer_host !== null)
+                    ->schema([
+                        ...array_map(
+                            fn (string $column): TextEntry => TextEntry::make($column)->label(__('analytics.source.fields.'.$column))->placeholder('—'),
+                            [...TrafficSource::LABELS, 'referrer_host', 'landing_path'],
+                        ),
+                        TextEntry::make('source_seen_at')->label(__('analytics.source.fields.source_seen_at'))->dateTime('d.m.Y H:i')->placeholder('—'),
                     ]),
 
                 Section::make(__('admin_orders.view.section_comments'))

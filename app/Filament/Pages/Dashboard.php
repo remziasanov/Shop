@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Widgets\AttributeMigrationWidget;
 use App\Filament\Widgets\CronWarningWidget;
+use App\Filament\Widgets\FeedWarningWidget;
 use App\Filament\Widgets\LastImportWidget;
 use App\Filament\Widgets\LegalTemplatesWidget;
 use App\Filament\Widgets\NewCustomersWidget;
@@ -67,6 +68,7 @@ class Dashboard extends BaseDashboard
     {
         return [
             CronWarningWidget::class,
+            FeedWarningWidget::class,
             LegalTemplatesWidget::class,
             AttributeMigrationWidget::class,
             RequestsStatsWidget::class,

@@ -4,6 +4,7 @@
 import './pwa';
 import './wishlist';
 import './recent';
+import './analytics';
 
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;

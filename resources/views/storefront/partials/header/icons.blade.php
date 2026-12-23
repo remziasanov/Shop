@@ -25,7 +25,7 @@
                     aria-haspopup="true" aria-label="{{ __('account.header.account_menu') }}" :aria-expanded="open.toString()" aria-expanded="false" @click="open = ! open" data-account-menu>
                 <svg class="h-5 w-5 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5.5 20a6.5 6.5 0 0113 0M12 12a4 4 0 100-8 4 4 0 000 8z"/></svg>
                 @unless ($compact)
-                    <span class="hidden truncate md:inline">{{ $accountCustomerName }}</span>
+                    <span class="ym-hide-content hidden truncate md:inline">{{ $accountCustomerName }}</span>
                 @endunless
                 @if ($accountUnread > 0)
                     <span class="rounded-full bg-primary px-1.5 text-xs font-medium text-on-primary" data-unread-badge><span class="sr-only">{{ __('account.header.unread') }}</span>{{ $accountUnread }}</span>
@@ -59,5 +59,5 @@
     @include('storefront.partials.wishlist-link')
 @endif
 @if ($cartEnabled)
-    <livewire:storefront.mini-cart variant="header" />
+    @include('storefront.partials.header-cart', ['variant' => 'header'])
 @endif

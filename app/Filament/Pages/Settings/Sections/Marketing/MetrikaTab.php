@@ -4,21 +4,26 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Marketing;
 
+use App\Services\Analytics\MetrikaConfig;
+use App\Settings\LegalSettings;
+use App\Settings\SeoSettings;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 
 /**
- * «Яндекс Метрика» (AN-01). Stage 25 T3 builds the counter, adds the warnings (SF-84 manual code, banner off) and the
- * policy paragraph (NF-78), and makes `isLive()` return true.
+ * «Яндекс Метрика» (AN-01): the counter settings, the warnings (counter pasted by hand in SF-84, cookie banner off) and
+ * the paragraph for the privacy policy of an existing shop (NF-78).
  */
 final class MetrikaTab
 {
     /** Whether the feature exists: until then the tab is hidden. Stage 25 T3 flips it. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -27,6 +32,14 @@ final class MetrikaTab
             ->label(__('marketing.tabs.metrika'))
             ->hidden(! self::isLive())
             ->schema([
+                Text::make(__('analytics.warnings.manual_code'))
+                    ->color('warning')
+                    ->visible(fn (): bool => MetrikaConfig::pastedByHand(app(SeoSettings::class)))
+                    ->columnSpanFull(),
+                Text::make(__('analytics.warnings.banner_off'))
+                    ->color('warning')
+                    ->visible(fn (): bool => ! app(LegalSettings::class)->cookie_banner_enabled)
+                    ->columnSpanFull(),
                 Toggle::make('metrika_enabled')->label(__('analytics.fields.metrika_enabled'))->live(),
                 TextInput::make('metrika_counter_id')
                     ->label(__('analytics.fields.metrika_counter_id'))
@@ -40,6 +53,11 @@ final class MetrikaTab
                     ->helperText(__('analytics.hints.metrika_webvisor')),
                 Toggle::make('metrika_miniapp')->label(__('analytics.fields.metrika_miniapp')),
                 Toggle::make('metrika_require_consent')->label(__('analytics.fields.metrika_require_consent')),
+                Section::make(__('analytics.policy.heading'))
+                    ->description(__('analytics.policy.check'))
+                    ->collapsed()
+                    ->columnSpanFull()
+                    ->schema([Text::make(__('analytics.policy.paragraph'))]),
             ])
             ->columns(2);
     }

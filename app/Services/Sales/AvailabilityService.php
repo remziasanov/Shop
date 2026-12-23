@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Sales;
 
 use App\Enums\SalesMode;
+use App\Services\Access\AccessSet;
 use App\Services\Access\ViewerContext;
 use App\Services\Stock\Stockable;
 use App\Settings\SalesSettings;
@@ -27,8 +28,16 @@ final class AvailabilityService
 
     public function actionsFor(Stockable $stockable): ProductActions
     {
+        return $this->actionsForAccess($stockable, $this->viewer->access());
+    }
+
+    /**
+     * The same rule for an explicitly given access set (no viewer): the batch path of the YML feed (FD-07), which builds for
+     * «Гость» in the queue. Runs no query when the variant has its `product` relation set and the category tree is cached.
+     */
+    public function actionsForAccess(Stockable $stockable, AccessSet $access): ProductActions
+    {
         $product = $stockable->stockProduct();
-        $access = $this->viewer->access();
         $mode = $this->resolver->resolve($product, $access)->mode;
         $showPrice = ! $product->price_on_request && $access->showsPrices();
         $hasCart = $mode === SalesMode::Cart || $mode === SalesMode::Both;

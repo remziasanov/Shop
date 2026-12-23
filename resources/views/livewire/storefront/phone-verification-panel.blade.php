@@ -1,4 +1,4 @@
-<div class="space-y-4" data-phone-panel>
+<div class="ym-hide-content ym-disable-keys space-y-4" data-phone-panel>
     <p class="text-sm text-ink-mid" data-phone-panel-intro>
         {{ __('phone_verification.screen.intro_'.$purpose->value, ['phone' => \App\Support\PiiMask::phone($phone)]) }}
     </p>

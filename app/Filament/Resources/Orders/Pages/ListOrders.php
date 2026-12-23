@@ -102,6 +102,8 @@ class ListOrders extends ListRecords
             'created_from' => $period['created_from'] ?? null,
             'created_until' => $period['created_until'] ?? null,
             'delivery_method' => $this->getTableFilterState('delivery_method')['value'] ?? null,
+            'source' => $this->getTableFilterState('source')['value'] ?? null,
+            'campaign' => $this->getTableFilterState('campaign')['campaign'] ?? null,
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));
     }

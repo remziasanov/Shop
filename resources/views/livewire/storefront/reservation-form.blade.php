@@ -1,7 +1,8 @@
 {{-- VR-14: for a card with variants the button exists whenever the mode has a reservation; the picker of the page (`current`) shows it for the variants that can be reserved, the server decides again on submit. --}}
 @php($variantMode = $product !== null && $product->has_variants)
 @php($canReserve = $actions !== null && ($variantMode ? $actions->hasReservationButton() : $actions->canReserve))
-<div x-data="{ open: @js((bool) ($open && $product !== null && $canReserve)) }" @if ($variantMode) x-cloak x-show="current && current.can.reserve" x-effect="$wire.variantId = current ? current.id : 0" @endif>
+{{-- AN-10: the root holds the Livewire snapshot with the contacts of a signed-in customer. --}}
+<div class="ym-hide-content ym-disable-keys" x-data="{ open: @js((bool) ($open && $product !== null && $canReserve)) }" @if ($variantMode) x-cloak x-show="current && current.can.reserve" x-effect="$wire.variantId = current ? current.id : 0" @endif>
     @if ($product !== null && $canReserve && $mustSignIn)
         <a href="{{ route('customer.login') }}" data-action="reservation-login"
            class="inline-block rounded-btn border border-primary px-6 py-3 font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('account.actions.login_to_reserve') }}</a>

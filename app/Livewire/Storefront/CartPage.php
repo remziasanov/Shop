@@ -7,7 +7,13 @@ namespace App\Livewire\Storefront;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\Concerns\HandlesPromoCode;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
+use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
+use App\Services\Analytics\EcommercePayload;
+use App\Services\Analytics\MetrikaConfig;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Settings\CatalogSettings;
@@ -39,7 +45,9 @@ class CartPage extends Component
 
         try {
             [$productId, $variantKey] = array_map('intval', explode('_', $key) + [1 => '0']);
-            app(CartService::class)->update($cart, $productId, QtyLimit::clamp((int) $value), $variantKey > 0 ? $variantKey : null);
+            $before = $this->trackedQty($cart, $productId, $variantKey);
+            $item = app(CartService::class)->update($cart, $productId, QtyLimit::clamp((int) $value), $variantKey > 0 ? $variantKey : null);
+            $this->track($productId, $variantKey, $before, $item !== null ? $item->qty : 0);
         } catch (SalesException $e) {
             $this->addError('cart', $e->getMessage());
         }
@@ -54,7 +62,9 @@ class CartPage extends Component
 
         try {
             if ($cart !== null) {
+                $before = $this->trackedQty($cart, $productId, $variantKey);
                 app(CartService::class)->remove($cart, $productId, $variantKey > 0 ? $variantKey : null);
+                $this->track($productId, $variantKey, $before, 0);
             }
         } catch (SalesException $e) {
             $this->addError('cart', $e->getMessage());
@@ -63,6 +73,39 @@ class CartPage extends Component
         }
 
         $this->dispatch('cart-updated');
+    }
+
+    /**
+     * The quantity of a row before a change, only while Metrika e-commerce is on.
+     */
+    private function trackedQty(Cart $cart, int $productId, int $variantKey): ?int
+    {
+        if (! app(MetrikaConfig::class)->tracksEcommerce()) {
+            return null;
+        }
+
+        return (int) CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->where('variant_key', $variantKey)->value('qty');
+    }
+
+    /**
+     * AN-06: `add` or `remove` for the difference the customer made. The automatic cut to the stock sends nothing.
+     */
+    private function track(int $productId, int $variantKey, ?int $before, int $after): void
+    {
+        if ($before === null || $before === $after) {
+            return;
+        }
+
+        $product = Product::withTrashed()->find($productId);
+
+        if ($product !== null) {
+            $variant = $variantKey > 0 ? ProductVariant::withTrashed()->find($variantKey) : null;
+            $rowQty = $after > 0 ? $after : $before;
+            $this->dispatch('shop-ec', payload: [
+                'action' => $after > $before ? 'add' : 'remove',
+                'product' => app(EcommercePayload::class)->cartUnit($product, $variant, $rowQty, abs($after - $before)),
+            ]);
+        }
     }
 
     /**

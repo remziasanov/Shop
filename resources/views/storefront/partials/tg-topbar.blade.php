@@ -11,7 +11,7 @@
             @include('storefront.partials.wishlist-link')
         @endif
         @if ($cartEnabled)
-            <livewire:storefront.mini-cart />
+            @include('storefront.partials.header-cart', ['variant' => 'header'])
         @endif
     </div>
 </header>

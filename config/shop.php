@@ -53,6 +53,14 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Yandex Metrika (AN-02)
+    |--------------------------------------------------------------------------
+    | The counter is printed in production only; this switches it on elsewhere (tests, a local check).
+    */
+    'metrika_any_environment' => (bool) env('METRIKA_ANY_ENVIRONMENT', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Scheduler heartbeat file (AD-11)
     |--------------------------------------------------------------------------
     | Relative to the project root; null = storage/app/heartbeat. Tests point it to a scratch file.

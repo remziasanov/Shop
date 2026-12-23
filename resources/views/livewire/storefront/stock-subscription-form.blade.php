@@ -1,6 +1,7 @@
 {{-- BS-01, BS-02: «Сообщить о поступлении». With variants the picker of the page (`current`) shows the button for the variants that are out of stock. --}}
 @php($key = $variantMode ? '(current ? current.id : 0)' : '0')
-<div x-data="{ open: @js((bool) ($open && $shown)) }" data-stock-subscription @if ($variantMode) x-cloak x-show="current && current.can.notify" x-effect="$wire.variantId = current ? current.id : 0" @endif>
+{{-- AN-10: the root holds the Livewire snapshot with the contacts of a signed-in customer. --}}
+<div class="ym-hide-content ym-disable-keys" x-data="{ open: @js((bool) ($open && $shown)) }" data-stock-subscription @if ($variantMode) x-cloak x-show="current && current.can.notify" x-effect="$wire.variantId = current ? current.id : 0" @endif>
     @if ($shown)
         <p x-cloak x-show="$wire.subscribed.includes({{ $key }})" class="py-3 font-medium text-ink-mid" data-notify-subscribed>{{ __('back_in_stock.subscribed') }}</p>
         <button type="button" x-show="! $wire.subscribed.includes({{ $key }})" @click="$wire.sent = false; open = true" aria-haspopup="dialog" data-action="notify" data-sticky-label="{{ __('back_in_stock.button_short') }}"

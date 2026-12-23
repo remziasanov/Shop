@@ -6,10 +6,12 @@ namespace App\Services\System;
 
 use App\Enums\ImportStatus;
 use App\Models\Import;
+use App\Models\IndexNowUrl;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Export\CustomerExportService;
 use App\Services\Export\ExportManager;
+use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Import\ImportWizard;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Search\SearchMissRecorder;
@@ -30,6 +32,8 @@ final class Cleanup
 
     public const CART_DAYS = 30;
 
+    public const INDEXNOW_DAYS = 7;
+
     /** @var list<string> */
     public const TEMP_DIRECTORIES = ['tmp', ImportWizard::UPLOAD_DIRECTORY];
 
@@ -42,11 +46,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, file_cache: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, file_cache: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'file_cache' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'file_cache' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -66,6 +70,12 @@ final class Cleanup
             'stock_subscriptions' => fn (): int => app(BackInStockService::class)->purge($deadline),
             // SR-05: «Искали — не нашли» keeps 90 days and at most 2000 rows.
             'search_misses' => fn (): int => app(SearchMissRecorder::class)->purge($deadline),
+            // NF-75: feed part files older than a day and build rows beyond the last 30.
+            'feed' => fn (): int => $this->deleteOldFiles(Storage::disk('local'), YmlFeedBuilder::PARTS_DIRECTORY, $deadline)
+                + app(YmlFeedBuilder::class)->pruneBuilds()
+                + $this->purgeFeedTemporary($deadline),
+            // FD-21: addresses sent or queued more than 7 days ago and unchanged since.
+            'indexnow' => fn (): int => $this->purgeIndexNow(),
             // Expired files of the file cache are never read again, so Laravel never removes them itself.
             'file_cache' => fn (): int => $this->fileCache->purge($deadline),
         ];
@@ -129,6 +139,34 @@ final class Cleanup
         }
 
         return $count;
+    }
+
+    /**
+     * Temporary files of a feed publication that was killed (`feeds/.yml-*.tmp`).
+     */
+    private function purgeFeedTemporary(float $deadline): int
+    {
+        $disk = Storage::disk('local');
+        $threshold = now()->subHours(self::TEMP_HOURS)->getTimestamp();
+        $deleted = 0;
+
+        foreach ($disk->files('feeds') as $path) {
+            if (microtime(true) < $deadline && str_ends_with($path, '.tmp') && $disk->lastModified($path) < $threshold && $disk->delete($path)) {
+                $deleted++;
+            }
+        }
+
+        return $deleted;
+    }
+
+    private function purgeIndexNow(): int
+    {
+        $cutoff = now()->subDays(self::INDEXNOW_DAYS);
+
+        return IndexNowUrl::query()
+            ->where('created_at', '<', $cutoff)
+            ->where(fn ($query) => $query->whereNull('sent_at')->orWhere('sent_at', '<', $cutoff))
+            ->delete();
     }
 
     /**

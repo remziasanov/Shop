@@ -23,6 +23,7 @@ use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoRedemption;
 use App\Models\User;
+use App\Services\Analytics\TrafficSource;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
@@ -357,6 +358,8 @@ final class OrderEditor
             $order->channel = $locked->channel;
             $order->telegram_account_id = $locked->telegram_account_id;
             $order->source_order_id = $locked->id;
+            // AN-16: the order keeps the traffic source of the inquiry.
+            $order->forceFill($locked->only(TrafficSource::COLUMNS));
             $order->updated_by_user_id = $actor->id;
             // The flag of OE-04: the stock of the new order is counted when the shop counts stock at all.
             $order->stock_applied = $this->stock->trackingEnabled();

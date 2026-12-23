@@ -36,6 +36,22 @@ class IndexNowUrl extends Model
         return sha1($path);
     }
 
+    /**
+     * A row for bulk inserts (FD-19), which skip the model events that fill the hash and the time.
+     *
+     * @return array{path: string, path_hash: string, attempts: int, is_queued: bool, created_at: string}
+     */
+    public static function rowFor(string $path): array
+    {
+        return [
+            'path' => $path,
+            'path_hash' => self::hashPath($path),
+            'attempts' => 0,
+            'is_queued' => true,
+            'created_at' => now()->format('Y-m-d H:i:s'),
+        ];
+    }
+
     protected static function booted(): void
     {
         static::creating(function (IndexNowUrl $url): void {

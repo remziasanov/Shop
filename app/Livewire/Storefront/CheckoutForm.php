@@ -297,6 +297,7 @@ class CheckoutForm extends Component
                 desiredDate: $desired ?: null,
                 shownTargets: $this->shownTargets === [] ? null : $this->shownTargets,
                 channel: $this->orderChannel(),
+                source: $this->trafficSource(),
             ));
         } catch (CartChangedException $e) {
             // SF-46: the cart was already corrected; the customer re-checks it and confirms again.
@@ -311,6 +312,8 @@ class CheckoutForm extends Component
 
             return;
         }
+
+        $this->markPurchase(array_values(array_filter([$result->order?->uuid, $result->reservation?->uuid])));
 
         // MR-11: the thanks page lists every request of this checkout (they are linked through `related_order_id`).
         $this->redirectRoute('order.thanks', ['uuid' => $result->primary()->uuid]);

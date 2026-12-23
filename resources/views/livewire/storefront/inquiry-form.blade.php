@@ -1,7 +1,8 @@
 {{-- VR-14: see the reservation form; an inquiry is possible in every mode but the showcase. --}}
 @php($variantMode = $product !== null && $product->has_variants)
 @php($canInquire = $actions !== null && ($variantMode ? $actions->mode !== \App\Enums\SalesMode::Showcase : $actions->canInquire))
-<div x-data="{ open: @js((bool) ($open && $product !== null && $canInquire)) }" @if ($variantMode) x-cloak x-show="current && current.can.inquire" x-effect="$wire.variantId = current ? current.id : 0" @endif>
+{{-- AN-10: the root holds the Livewire snapshot with the contacts of a signed-in customer. --}}
+<div class="ym-hide-content ym-disable-keys" x-data="{ open: @js((bool) ($open && $product !== null && $canInquire)) }" @if ($variantMode) x-cloak x-show="current && current.can.inquire" x-effect="$wire.variantId = current ? current.id : 0" @endif>
     @if ($product !== null && $canInquire && $mustSignIn)
         <a href="{{ route('customer.login') }}" data-action="inquiry-login"
            class="inline-block rounded-btn border border-primary px-6 py-3 font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('account.actions.login_to_inquire') }}</a>

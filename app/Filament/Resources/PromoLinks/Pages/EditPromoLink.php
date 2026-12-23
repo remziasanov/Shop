@@ -25,6 +25,7 @@ class EditPromoLink extends EditRecord
         return [
             ViewAction::make(),
             PromoLinkActions::copy(),
+            PromoLinkActions::qr(),
             PromoLinkActions::check(),
             PromoLinkActions::preview(),
             DeleteAction::make(),

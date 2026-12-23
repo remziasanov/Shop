@@ -171,6 +171,7 @@ class InquiryForm extends Component
                 userAgent: $this->clientUserAgent(),
                 promoLinkId: $this->promoLinkId(),
                 channel: $this->orderChannel(),
+                source: $this->trafficSource(),
             ), $this->selectedVariantId());
         } catch (SalesException $e) {
             $this->addError('form', $e->getMessage());
@@ -178,6 +179,7 @@ class InquiryForm extends Component
             return;
         }
 
+        $this->markPurchase([$order->uuid]);
         $this->redirectRoute('order.thanks', ['uuid' => $order->uuid]);
     }
 
