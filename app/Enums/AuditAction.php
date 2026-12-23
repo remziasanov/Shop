@@ -52,6 +52,9 @@ enum AuditAction: string
     case MarketingIndexNowCheck = 'marketing.indexnow_check';
     case MarketingIndexNowKey = 'marketing.indexnow_key';
     case OrderDeskSettingsChanged = 'order_desk.settings_changed';
+    case ReportsRebuildRequested = 'order_desk.reports_rebuild';
+    case OrderCostsBackfillRequested = 'order_desk.costs_backfill';
+    case OrderManagersAssignRequested = 'order_desk.managers_assign';
 
     public function label(): string
     {

@@ -9,6 +9,7 @@ use App\Enums\OrderType;
 use App\Models\Import;
 use App\Models\Order;
 use App\Models\Product;
+use App\Services\Reports\SalesReportQuery;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -25,7 +26,7 @@ final class DashboardStats
 
     public const EXPIRING_HOURS = 24;
 
-    private const KEYS = ['requests', 'expiring', 'products', 'chart', 'channels'];
+    private const KEYS = ['requests', 'expiring', 'products', 'chart', 'channels', 'sales'];
 
     /**
      * New requests created today and during the last 7 days (today included), split by type.
@@ -159,6 +160,17 @@ final class DashboardStats
 
             return $result;
         });
+    }
+
+    /**
+     * RP-15: sales of today, of 7 and of 30 days, from the daily aggregates (one query).
+     *
+     * @return array{today: array{orders: int, revenue: int}, week: array{orders: int, revenue: int}, month: array{orders: int, revenue: int}}
+     */
+    public function sales(): array
+    {
+        /** @var array{today: array{orders: int, revenue: int}, week: array{orders: int, revenue: int}, month: array{orders: int, revenue: int}} */
+        return Cache::remember('dashboard:sales', self::TTL_SECONDS, fn (): array => app(SalesReportQuery::class)->recent());
     }
 
     public function lastImport(): ?Import

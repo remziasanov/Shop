@@ -29,13 +29,14 @@ dataset('schedule table', [
     'shop:phone-verification-balance' => ['shop:phone-verification-balance', '10 5 * * *'],
     'shop:feed' => ['shop:feed', '25 * * * *'],
     'shop:indexnow' => ['shop:indexnow', '*/10 * * * *'],
+    'shop:reports' => ['shop:reports', '4-59/10 * * * *'],
+    'shop:reports --refresh=35' => ['shop:reports --refresh=35', '40 2 * * *'],
 ]);
 
 it('registers every scheduled command exactly once with a 10 minute overlap mutex', function (string $command, string $expression): void {
     $events = collect(app(Schedule::class)->events())
-        ->filter(fn (Event $event): bool => str_ends_with((string) $event->command, ' '.$command)
-            || str_contains((string) $event->command, "'artisan' ".$command)
-            || str_contains((string) $event->command, 'artisan '.$command));
+        // Exact ending: «shop:reports» must not also match «shop:reports --refresh=35».
+        ->filter(fn (Event $event): bool => str_ends_with((string) $event->command, ' '.$command));
 
     expect($events)->toHaveCount(1);
 
@@ -46,7 +47,7 @@ it('registers every scheduled command exactly once with a 10 minute overlap mute
 })->with('schedule table');
 
 it('has no scheduled entries beyond the table', function (): void {
-    expect(app(Schedule::class)->events())->toHaveCount(19);
+    expect(app(Schedule::class)->events())->toHaveCount(21);
 });
 
 it('keeps scheduled commands within the one-minute budget', function (): void {

@@ -12,6 +12,7 @@ enum ExportType: string
     case CustomerOrdersXlsx = 'customer_orders_xlsx';
     case CustomerOrdersPdf = 'customer_orders_pdf';
     case PriceList = 'price_list';
+    case SalesReport = 'sales_report';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).

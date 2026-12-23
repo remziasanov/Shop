@@ -192,6 +192,10 @@ class ExportResource extends Resource
             return __('customer_export.admin.period', ['from' => $params['from'] ?? '…', 'until' => $params['until'] ?? '…']);
         }
 
+        if ($export->type === ExportType::SalesReport) {
+            return __('admin_orders.export.period', ['from' => $params['from'] ?? '…', 'until' => $params['to'] ?? '…']);
+        }
+
         if ($export->type === ExportType::Orders) {
             return self::describeOrderParams($params);
         }

@@ -57,6 +57,11 @@ Schedule::command('shop:telegram-prune')->dailyAt('04:15')->withoutOverlapping(1
 // PV-09: daily check of the phone verification provider balance (one HTTP call; the warning is queued).
 Schedule::command('shop:phone-verification-balance')->dailyAt('05:10')->withoutOverlapping(10);
 
+// RP-07, NF-83: sales reports, queue the recalculation of dirty days and re-mark the last 35 days at night (D-236).
+// Both do nothing while the reports are off.
+Schedule::command('shop:reports')->cron('4-59/10 * * * *')->withoutOverlapping(10);
+Schedule::command('shop:reports --refresh=35')->dailyAt('02:40')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

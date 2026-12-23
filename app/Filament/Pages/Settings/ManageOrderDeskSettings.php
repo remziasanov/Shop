@@ -14,6 +14,8 @@ use App\Filament\Pages\Settings\Sections\OrderDesk\PaymentTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\ReportsTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\TrackingTab;
 use App\Filament\Pages\Settings\Sections\OrderDesk\ViewsTab;
+use App\Services\Dashboard\DashboardStats;
+use App\Services\Reports\ReportDirtyDays;
 use App\Services\Users\AuditLogger;
 use App\Settings\OrderDeskSettings;
 use BackedEnum;
@@ -44,6 +46,9 @@ class ManageOrderDeskSettings extends SettingsPage
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClipboardDocumentList;
 
     protected static ?int $navigationSort = 64;
+
+    /** @var array{0: bool, 1: ReportSaleMode}|null the report settings before the save */
+    private ?array $reportsBefore = null;
 
     public static function getNavigationLabel(): string
     {
@@ -122,11 +127,27 @@ class ManageOrderDeskSettings extends SettingsPage
         return $data;
     }
 
+    protected function beforeSave(): void
+    {
+        $settings = app(OrderDeskSettings::class);
+        $this->reportsBefore = [$settings->reports_enabled, $settings->report_sale_mode];
+    }
+
     /**
      * NF-81: a change of this page goes to the journal, without the values.
      */
     protected function afterSave(): void
     {
         app(AuditLogger::class)->record(AuditAction::OrderDeskSettingsChanged);
+
+        // RP-08: switching the reports on or changing what counts as a sale recalculates everything.
+        $settings = app(OrderDeskSettings::class);
+
+        if ($this->reportsBefore !== null && $settings->reports_enabled
+            && (! $this->reportsBefore[0] || $settings->report_sale_mode !== $this->reportsBefore[1])) {
+            app(ReportDirtyDays::class)->rebuild();
+        }
+
+        app(DashboardStats::class)->forget();
     }
 }
