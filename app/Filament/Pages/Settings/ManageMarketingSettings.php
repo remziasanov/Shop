@@ -103,9 +103,17 @@ class ManageMarketingSettings extends SettingsPage
         return $data;
     }
 
+    /** The stored feed settings as they were before the save in progress. */
+    private string $feedBefore = '';
+
+    protected function beforeSave(): void
+    {
+        $this->feedBefore = $this->feedState();
+    }
+
     /**
-     * FD-02, FD-10, FD-15: the first enabling of IndexNow creates the key; saving the feed settings queues a rebuild,
-     * switching the feed off removes the published file.
+     * FD-02, FD-10, FD-15: the first enabling of IndexNow creates the key; a changed feed setting queues a rebuild (saving
+     * another tab does not), switching the feed off removes the published file.
      */
     protected function afterSave(): void
     {
@@ -117,10 +125,25 @@ class ManageMarketingSettings extends SettingsPage
 
         $feed = app(YmlFeedBuilder::class);
 
-        if ($settings->feed_enabled) {
-            $feed->request(FeedBuildTrigger::Settings);
-        } else {
+        if (! $settings->feed_enabled) {
             $feed->disable();
+        } elseif ($this->feedState() !== $this->feedBefore) {
+            $feed->request(FeedBuildTrigger::Settings);
         }
+    }
+
+    /**
+     * Every `feed_*` setting in a comparable form (the order of the chosen categories does not matter).
+     */
+    private function feedState(): string
+    {
+        $values = array_filter(
+            app(MarketingSettings::class)->toArray(),
+            fn (string $name): bool => str_starts_with($name, 'feed_'),
+            ARRAY_FILTER_USE_KEY,
+        );
+        sort($values['feed_category_ids']);
+
+        return json_encode($values, JSON_THROW_ON_ERROR);
     }
 }

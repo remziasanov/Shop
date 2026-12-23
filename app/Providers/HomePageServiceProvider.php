@@ -29,7 +29,7 @@ class HomePageServiceProvider extends ServiceProvider
             DB::afterCommit(static fn () => HomePageRenderer::forget());
         };
 
-        // «Продвижение» changes nothing on the home page or in the catalog, and IndexNow writes its state there (FD-20).
+        // «Продвижение» changes nothing on the home page or in the catalog.
         Event::listen(SettingsSaved::class, static function (SettingsSaved $event) use ($forget): void {
             if (! $event->settings instanceof MarketingSettings) {
                 $forget();

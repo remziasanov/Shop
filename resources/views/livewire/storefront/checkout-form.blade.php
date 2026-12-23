@@ -1,4 +1,4 @@
-<form wire:submit="submit" class="relative grid gap-6 lg:grid-cols-[1fr_22rem]" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif aria-label="{{ __('storefront_sales.checkout.title') }}">
+<form wire:submit="submit" class="ym-hide-content ym-disable-keys relative grid gap-6 lg:grid-cols-[1fr_22rem]" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif aria-label="{{ __('storefront_sales.checkout.title') }}">
     <div class="space-y-6">
         <x-storefront.form-error />
 

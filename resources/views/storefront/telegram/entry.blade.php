@@ -3,6 +3,8 @@
 <html lang="ru" @isset($theme) {!! $theme->htmlAttributes() !!} @endisset>
 <head>
     <meta charset="utf-8">
+    {{-- AN-10: this address may hold the UUID of a request (`?to=o_…`); no later page may get it as its referrer. --}}
+    <meta name="referrer" content="no-referrer">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex,nofollow">
     <meta name="csrf-token" content="{{ csrf_token() }}">

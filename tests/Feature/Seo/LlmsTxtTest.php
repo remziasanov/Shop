@@ -118,3 +118,21 @@ it('never shows hidden goods or other group prices in the feed, llms.txt or the 
             ->and($queued)->not->toContain($secretText);
     }
 });
+
+it('follows page changes at once, without waiting for the hour of the cache (FD-26)', function (): void {
+    $page = Page::factory()->create(['title' => 'Оптовикам', 'is_active' => true, 'visible_group_ids' => null]);
+    $text = fn (): string => $this->get('/llms.txt')->getContent();
+    expect($text())->toContain('Оптовикам');
+
+    $page->update(['visible_group_ids' => [CustomerGroup::retail()->id]]);
+    expect($text())->not->toContain('Оптовикам');
+
+    $page->update(['visible_group_ids' => null]);
+    expect($text())->toContain('Оптовикам');
+
+    $page->update(['is_active' => false]);
+    expect($text())->not->toContain('Оптовикам');
+
+    Page::factory()->create(['title' => 'Новая страница', 'is_active' => true, 'visible_group_ids' => null])->delete();
+    expect($text())->not->toContain('Новая страница');
+});

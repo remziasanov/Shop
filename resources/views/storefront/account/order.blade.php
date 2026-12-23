@@ -2,7 +2,7 @@
 
 {{-- AN-10: the address holds the UUID of the request; the next page must not see it as its referrer. --}}
 @push('head')
-    <meta name="referrer" content="origin">
+    <meta name="referrer" content="no-referrer">
 @endpush
 
 @section('content')

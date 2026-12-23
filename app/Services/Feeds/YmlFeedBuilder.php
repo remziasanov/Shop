@@ -141,6 +141,18 @@ final class YmlFeedBuilder
     }
 
     /**
+     * Start the build asked for while another one ran (FD-10).
+     */
+    public function servePending(): void
+    {
+        $pending = $this->pullPending();
+
+        if ($pending !== null) {
+            $this->request($pending);
+        }
+    }
+
+    /**
      * The trigger of a request that was held back, once.
      */
     public function pullPending(): ?FeedBuildTrigger

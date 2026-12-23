@@ -43,3 +43,44 @@ function ecBlocks(string $html): array
         'raw' => $match[3],
     ], $matches);
 }
+
+/**
+ * How often a value stands in the page outside every `ym-hide-content` block: in a text or in any attribute, the Livewire
+ * snapshots included.
+ *
+ * @return list<string> the tags that hold it
+ */
+function outsideHiddenBlocks(string $html, string $value): array
+{
+    $document = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $document->loadHTML('<?xml encoding="UTF-8">'.$html);
+    libxml_clear_errors();
+    $found = [];
+
+    foreach ((new DOMXPath($document))->query('//*') ?: [] as $element) {
+        $own = '';
+
+        foreach ($element->attributes ?? [] as $attribute) {
+            $own .= ' '.$attribute->value;
+        }
+
+        foreach ($element->childNodes as $child) {
+            $own .= $child instanceof DOMText ? $child->textContent : '';
+        }
+
+        if (! str_contains($own, $value)) {
+            continue;
+        }
+
+        for ($node = $element; $node instanceof DOMElement; $node = $node->parentNode) {
+            if (preg_match('/(^|\s)ym-hide-content(\s|$)/', $node->getAttribute('class')) === 1) {
+                continue 2;
+            }
+        }
+
+        $found[] = $element->nodeName;
+    }
+
+    return $found;
+}

@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * `/llms.txt` (FD-26): a short Markdown description of the shop for language models, built for the «Гость» group and
- * cached for an hour under the catalog version (a warm request runs no query).
+ * cached for an hour under the catalog version (a warm request runs no query). A saved or deleted page moves that version
+ * on (PageObserver flushes the menus), so a page hidden from the guest leaves the file at once.
  */
 final class LlmsTxtBuilder
 {

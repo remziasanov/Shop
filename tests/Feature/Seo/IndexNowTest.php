@@ -12,6 +12,8 @@ use App\Models\Import;
 use App\Models\IndexNowUrl;
 use App\Models\Page;
 use App\Models\Product;
+use App\Services\Catalog\CatalogVersion;
+use App\Services\Sales\CartAvailability;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowKey;
 use App\Services\Seo\IndexNowQueue;
@@ -19,8 +21,10 @@ use App\Settings\MarketingSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Spatie\LaravelSettings\Events\SettingsSaved;
 
 const INDEXNOW_KEY = '0123456789abcdef0123456789abcdef';
 
@@ -387,4 +391,27 @@ it('creates a 32 hex key, keeps it, and a new one lifts the pause (FD-15)', func
     setSettings(MarketingSettings::class, ['indexnow_paused_until' => now()->addDay()->toIso8601String()]);
     expect($keys->regenerate())->not->toBe($first)
         ->and(app(IndexNowClient::class)->pausedUntil())->toBeNull();
+});
+
+it('stores the answer without flushing the menu or cart caches (FD-20)', function (): void {
+    indexNowOn();
+    inProduction();
+    IndexNowUrl::factory()->create();
+    Http::fake(['*' => Http::response('', 403)]);
+    Cache::put(CartAvailability::CACHE_KEY, true, 600);
+    $version = CatalogVersion::current();
+    Event::fake([SettingsSaved::class]);
+
+    $this->artisan('shop:indexnow')->assertSuccessful();
+
+    Event::assertNotDispatched(SettingsSaved::class);
+    CatalogVersion::reset();
+    expect(CatalogVersion::current())->toBe($version)
+        ->and(Cache::has(CartAvailability::CACHE_KEY))->toBeTrue();
+
+    // A fresh instance (another request, the settings cache) sees the stored state.
+    app()->forgetInstance(MarketingSettings::class);
+    expect(app(MarketingSettings::class)->indexnow_last_response_code)->toBe(403)
+        ->and(app(IndexNowClient::class)->pausedUntil())->not->toBeNull()
+        ->and(app(MarketingSettings::class)->indexnow_key)->toBe(INDEXNOW_KEY);
 });

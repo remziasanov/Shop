@@ -159,7 +159,7 @@ it('keeps the UUID addresses of the cabinet and of a missing order away from the
     $order = Order::factory()->withItems()->create(['customer_id' => $customer->id]);
 
     $this->get(route('customer.orders.show', $order->uuid))->assertOk()
-        ->assertDontSee('data-metrika', false)->assertSee('<meta name="referrer" content="origin">', false);
+        ->assertDontSee('data-metrika', false)->assertSee('<meta name="referrer" content="no-referrer">', false);
     $this->get(route('customer.orders'))->assertOk()->assertDontSee('data-metrika', false);
     $this->get(route('customer.profile'))->assertOk()->assertSee('data-metrika', false)->assertSee('ym-hide-content', false);
     $this->get('/order/'.fake()->uuid())->assertNotFound()->assertDontSee('data-metrika', false);

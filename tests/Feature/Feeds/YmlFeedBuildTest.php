@@ -305,3 +305,70 @@ it('builds a few thousand products in bounded steps (NF-76)', function (): void 
         ->and(count(publishedFeed()->shop->offers->offer))->toBe(3000)
         ->and(microtime(true) - $started)->toBeLessThan(20.0);
 });
+
+it('serves a request held back during a build that failed, once (FD-09, FD-10)', function (): void {
+    feedSettings();
+    feedProduct('Лампа');
+    Queue::fake();
+    $builder = app(YmlFeedBuilder::class);
+    $build = $builder->request(FeedBuildTrigger::Schedule);
+    expect($builder->request(FeedBuildTrigger::Settings))->toBeNull();
+    Storage::disk('local')->delete('feeds/tmp/'.$build->run.'.part');
+    Storage::disk('local')->makeDirectory('feeds/tmp/'.$build->run.'.part');
+
+    app()->call([new BuildYmlFeed($build->run, 0), 'handle']);
+
+    $next = FeedBuild::query()->latest('id')->firstOrFail();
+    expect($build->refresh()->status)->toBe(FeedBuildStatus::Failed)
+        ->and($next->status)->toBe(FeedBuildStatus::Running)
+        ->and($next->trigger)->toBe(FeedBuildTrigger::Settings)
+        ->and($builder->pullPending())->toBeNull();
+    Queue::assertPushed(BuildYmlFeed::class, fn (BuildYmlFeed $job): bool => $job->run === $next->run && $job->cursor === 0);
+
+    // A second failure has nothing held back: no third build.
+    Storage::disk('local')->delete('feeds/tmp/'.$next->run.'.part');
+    Storage::disk('local')->makeDirectory('feeds/tmp/'.$next->run.'.part');
+    app()->call([new BuildYmlFeed($next->run, 0), 'handle']);
+    expect(FeedBuild::query()->count())->toBe(2);
+});
+
+it('serves the held-back request when the worker kills a job (FD-09)', function (): void {
+    feedSettings();
+    Queue::fake();
+    $builder = app(YmlFeedBuilder::class);
+    $build = $builder->request(FeedBuildTrigger::Schedule);
+    $builder->request(FeedBuildTrigger::Manual);
+
+    (new BuildYmlFeed($build->run, 0))->failed(new RuntimeException('timeout'));
+
+    expect($build->refresh()->status)->toBe(FeedBuildStatus::Failed)
+        ->and(FeedBuild::query()->latest('id')->firstOrFail()->trigger)->toBe(FeedBuildTrigger::Manual);
+});
+
+it('writes the same offers when the time budget splits the build into several jobs (FD-08, NF-76)', function (): void {
+    feedSettings();
+    $category = Category::factory()->create();
+    foreach (range(1, 9) as $i) {
+        feedProduct('Товар '.$i, [], $category);
+    }
+    $this->travelTo(now()->startOfSecond());
+    builtFeed();
+    $whole = Storage::disk('local')->get(YmlFeedBuilder::PATH);
+    Storage::disk('local')->delete(YmlFeedBuilder::PATH);
+    Queue::fake();
+    $small = app(YmlFeedBuilder::class)->withChunk(2);
+    $build = $small->request(FeedBuildTrigger::Manual);
+    $cursor = 0;
+    $jobs = 0;
+
+    while ($cursor !== null) {
+        // The deadline has passed already: every job reads one chunk and hands over.
+        $cursor = $small->step($build->run, $cursor, microtime(true) - 1);
+        $jobs++;
+    }
+    $small->finish($build->run);
+
+    expect($jobs)->toBeGreaterThanOrEqual(2)
+        ->and($build->refresh()->offers_count)->toBe(9)
+        ->and(Storage::disk('local')->get(YmlFeedBuilder::PATH))->toBe($whole);
+});

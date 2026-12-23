@@ -126,3 +126,18 @@ it('gives a viewer the page without the actions (NF-73)', function (): void {
         ->assertDontSee('Проверить')
         ->assertDontSee('Создать новый ключ');
 });
+
+it('queues a build only when a feed setting changed (FD-02, FD-10)', function (): void {
+    feedSettings(['feed_category_mode' => FeedCategoryMode::Only, 'feed_category_ids' => [Category::factory()->create()->id]]);
+    Queue::fake();
+
+    // The other tabs, and a save without any change.
+    Livewire::test(ManageMarketingSettings::class)->call('save')->assertHasNoFormErrors();
+    Livewire::test(ManageMarketingSettings::class)
+        ->fillForm(['llms_enabled' => false, 'metrika_enabled' => true, 'metrika_counter_id' => '123456', 'source_enabled' => false])
+        ->call('save')->assertHasNoFormErrors();
+    Queue::assertNothingPushed();
+
+    Livewire::test(ManageMarketingSettings::class)->fillForm(['feed_delivery' => false])->call('save')->assertHasNoFormErrors();
+    Queue::assertPushed(BuildYmlFeed::class, 1);
+});

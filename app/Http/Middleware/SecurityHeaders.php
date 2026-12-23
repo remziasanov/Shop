@@ -49,9 +49,20 @@ class SecurityHeaders
         }
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        // AN-10: a page whose address is a secret gives no referrer, so no later page (or its counter) learns it.
+        $response->headers->set('Referrer-Policy', $this->hasSecretAddress($request) ? 'no-referrer' : 'strict-origin-when-cross-origin');
 
         return $response;
+    }
+
+    /**
+     * The addresses that open something on their own: a request page or any other address with a UUID, the Mini App entry
+     * (`/tg?to=o_{uuid}`) and the redirect that follows it. Errors and redirects of these addresses count too.
+     */
+    private function hasSecretAddress(Request $request): bool
+    {
+        return $request->is('tg', 'tg/start', 'order/*')
+            || preg_match('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', rawurldecode($request->getRequestUri())) === 1;
     }
 
     /**

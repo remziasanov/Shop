@@ -86,6 +86,12 @@ final class MetrikaConfig
             'webvisor' => $this->settings->metrika_webvisor,
         ];
 
+        // «Спасибо» holds a link with a one-time Telegram token and the data of the request: no link tracking, click map or
+        // Webvisor there (the CSS classes of the link are a second layer only).
+        if ($addressReplaced) {
+            $params = [...$params, 'clickmap' => false, 'trackLinks' => false, 'webvisor' => false];
+        }
+
         if ($this->settings->metrika_ecommerce) {
             $params['ecommerce'] = 'dataLayer';
         }

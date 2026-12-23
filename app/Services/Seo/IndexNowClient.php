@@ -11,6 +11,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 
 /**
  * Sends queued addresses to IndexNow (FD-20, D-229): one POST of at most 500 URLs per run, at most 10 000 a day, no
@@ -175,20 +176,34 @@ final class IndexNowClient
             default => 'retry',
         };
 
-        // The request may take seconds: do not overwrite settings an admin saved meanwhile.
-        $settings = app(MarketingSettings::class);
-        $settings->refresh();
-        $settings->indexnow_last_response_at = now()->toIso8601String();
-        $settings->indexnow_last_response_code = $code;
+        $values = [
+            'indexnow_last_response_at' => now()->toIso8601String(),
+            'indexnow_last_response_code' => $code,
+        ];
 
         if ($state === 'sent') {
-            $settings->indexnow_paused_until = null;
+            $values['indexnow_paused_until'] = null;
         } elseif ($state === 'rejected') {
-            $settings->indexnow_paused_until = now()->addHours(self::PAUSE_HOURS)->toIso8601String();
+            $values['indexnow_paused_until'] = now()->addHours(self::PAUSE_HOURS)->toIso8601String();
         }
 
-        $settings->save();
+        $this->storeState($values);
 
         return $state;
+    }
+
+    /**
+     * Writes only the runtime properties of the sender, past `Settings::save()`: that fires `SettingsSaved`, which drops
+     * the menu and cart caches of the storefront, up to every ten minutes. Settings an admin saved meanwhile are read back,
+     * not overwritten, and the settings cache is refreshed.
+     *
+     * @param  array<string, string|int|null>  $values
+     */
+    private function storeState(array $values): void
+    {
+        $settings = app(MarketingSettings::class);
+        $settings->getRepository()->updatePropertiesPayload(MarketingSettings::group(), $values);
+        $settings->refresh();
+        app(SettingsCacheFactory::class)->build(MarketingSettings::repository())->put($settings);
     }
 }

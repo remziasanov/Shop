@@ -27,7 +27,8 @@ const push = (ecommerce) => {
 const load = () => {
     const element = counter();
 
-    if (!element?.hasAttribute('data-pending')) {
+    // window.shopSecretReferrer: see storefront/partials/metrika.blade.php (AN-10).
+    if (!element?.hasAttribute('data-pending') || window.shopSecretReferrer) {
         return;
     }
 

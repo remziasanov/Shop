@@ -89,6 +89,12 @@ it('renders a well-formed SVG without scripts, links or rasters (PM-30, PM-32)',
         ->and($svg)->toContain('fill="#000"')->toContain('fill="#fff"');
 });
 
+it('keeps the file extension out of the download path (PM-31)', function (string $format): void {
+    $link = PromoLink::factory()->create();
+
+    expect((string) parse_url(qrDownload($link, $format), PHP_URL_PATH))->toBe('/admin/promo-links/'.$link->id.'/qr/'.$format);
+})->with(['png', 'svg']);
+
 it('downloads PNG and SVG as private attachments named after the slug (PM-31)', function (): void {
     $link = PromoLink::factory()->create(['slug' => 'leaflet']);
     actingAs(staffWith(['promo_links.view']));
@@ -136,8 +142,9 @@ it('rejects an unknown size, target, format or link (PM-31)', function (): void 
     get(qrDownload($link, 'png', ['size' => '1024abc']))->assertStatus(422);
     get(qrDownload($link, 'png', ['size' => ['1024']]))->assertStatus(422);
     get(qrDownload($link, 'svg', ['target' => 'vk']))->assertStatus(422);
-    get('/admin/promo-links/'.$link->id.'/qr.gif')->assertNotFound();
-    get('/admin/promo-links/999999/qr.png')->assertNotFound();
+    get('/admin/promo-links/'.$link->id.'/qr/gif')->assertNotFound();
+    get('/admin/promo-links/999999/qr/png')->assertNotFound();
+    get('/admin/promo-links/'.$link->id.'/qr.png')->assertNotFound();
 });
 
 it('forbids staff without promo_links.view and sends a guest to the login page (PM-31)', function (): void {

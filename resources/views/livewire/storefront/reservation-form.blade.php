@@ -1,7 +1,8 @@
 {{-- VR-14: for a card with variants the button exists whenever the mode has a reservation; the picker of the page (`current`) shows it for the variants that can be reserved, the server decides again on submit. --}}
 @php($variantMode = $product !== null && $product->has_variants)
 @php($canReserve = $actions !== null && ($variantMode ? $actions->hasReservationButton() : $actions->canReserve))
-<div x-data="{ open: @js((bool) ($open && $product !== null && $canReserve)) }" @if ($variantMode) x-cloak x-show="current && current.can.reserve" x-effect="$wire.variantId = current ? current.id : 0" @endif>
+{{-- AN-10: the root holds the Livewire snapshot with the contacts of a signed-in customer. --}}
+<div class="ym-hide-content ym-disable-keys" x-data="{ open: @js((bool) ($open && $product !== null && $canReserve)) }" @if ($variantMode) x-cloak x-show="current && current.can.reserve" x-effect="$wire.variantId = current ? current.id : 0" @endif>
     @if ($product !== null && $canReserve && $mustSignIn)
         <a href="{{ route('customer.login') }}" data-action="reservation-login"
            class="inline-block rounded-btn border border-primary px-6 py-3 font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('account.actions.login_to_reserve') }}</a>
@@ -16,7 +17,7 @@
         @endif
 
         <x-storefront.modal id="reservation-{{ $productId }}" :title="__('storefront_sales.reservation.title')">
-            <form wire:submit="submit" class="ym-hide-content ym-disable-keys space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
+            <form wire:submit="submit" class="space-y-4" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif>
                 <p class="text-sm text-ink-mid">{{ __('storefront_sales.reservation.text', ['date' => $reservedUntil->format('d.m.Y H:i')]) }}</p>
                 @if ($variantMode)
                     <p class="text-sm font-medium" data-variant-label x-text="current ? current.label : ''"></p>

@@ -280,10 +280,11 @@ Route::middleware([FilamentAuthenticate::class])
     });
 
 // Stage 25 T4 (PM-31): download of a promo link QR code (`promo_links.view`, 60 requests a minute per staff member).
+// No file extension in the path: shared hosting may serve `*.png` / `*.svg` as static files without reaching PHP.
 Route::middleware([FilamentAuthenticate::class, 'throttle:60,1,promo-qr'])
     ->prefix((string) config('shop.admin_path'))
     ->group(function (): void {
-        Route::get('/promo-links/{promoLink}/qr.{format}', PromoLinkQrController::class)
+        Route::get('/promo-links/{promoLink}/qr/{format}', PromoLinkQrController::class)
             ->whereNumber('promoLink')
             ->whereIn('format', ['png', 'svg'])
             ->name('admin.promo-links.qr');
