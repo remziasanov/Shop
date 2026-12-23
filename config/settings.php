@@ -10,6 +10,7 @@ use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\NotificationSettings;
+use App\Settings\OrderDeskSettings;
 use App\Settings\PhoneVerificationSettings;
 use App\Settings\PricingSettings;
 use App\Settings\PromoSettings;
@@ -43,6 +44,7 @@ return [
         TelegramSettings::class,
         PhoneVerificationSettings::class,
         MarketingSettings::class,
+        OrderDeskSettings::class,
     ],
 
     /*

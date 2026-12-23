@@ -51,6 +51,9 @@ return [
         'block' => 'Блокировка',
         'anonymize' => 'Обезличивание',
         'decide' => 'Решение по заявке',
+        'payment' => 'Оплата',
+        'margin' => 'Маржа',
+        'manage' => 'Управление',
         'generate' => 'Генерация',
         'edit' => 'Редактирование',
     ],
@@ -77,6 +80,7 @@ return [
     'sections' => [
         'dashboard' => 'Дашборд',
         'orders' => 'Обращения',
+        'reports' => 'Отчёты',
         'customers' => 'Покупатели',
         'wholesale_applications' => 'Заявки на опт',
         'products' => 'Товары',
@@ -88,6 +92,7 @@ return [
         'search_misses' => 'Поиск: искали — не нашли',
         'imports' => 'Импорт',
         'exports' => 'Экспорт',
+        'table_views' => 'Представления таблиц',
         'prices' => 'Массовое изменение цен',
         'price_history' => 'История цен',
         'price_rules' => 'Правила цен',
@@ -111,6 +116,7 @@ return [
         'settings__telegram' => 'Настройки: Telegram',
         'settings__phone_verification' => 'Настройки: подтверждение телефона',
         'settings__marketing' => 'Настройки: продвижение',
+        'settings__order_desk' => 'Настройки: заказы и отчёты',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -120,6 +126,15 @@ return [
     'permission_labels' => [
         'orders' => [
             'update' => 'Смена статуса, продление, комментарии',
+            'create' => 'Создание заказа вручную',
+            'payment' => 'Отметка оплаты',
+        ],
+        'reports' => [
+            'margin' => 'Маржа и себестоимость',
+            'export' => 'Выгрузка отчёта в Excel',
+        ],
+        'table_views' => [
+            'manage' => 'Общие представления',
         ],
         'products' => [
             'bulk' => 'Массовые действия (кроме цен)',
@@ -161,6 +176,7 @@ return [
             'marketing.feed_rebuild' => 'Товарный фид: сборка вручную',
             'marketing.indexnow_check' => 'IndexNow: проверка',
             'marketing.indexnow_key' => 'IndexNow: новый ключ',
+            'order_desk.settings_changed' => 'Настройки «Заказы и отчёты» изменены',
             'search_synonym.created' => 'Группа синонимов создана',
             'search_synonym.updated' => 'Группа синонимов изменена',
             'search_synonym.deleted' => 'Группа синонимов удалена',

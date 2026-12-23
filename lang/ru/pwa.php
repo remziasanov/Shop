@@ -8,6 +8,7 @@ return [
         'web' => 'Сайт',
         'pwa' => 'Приложение',
         'telegram' => 'Telegram',
+        'manual' => 'Вручную',
     ],
 
     'install' => [

@@ -14,6 +14,7 @@ use App\Services\Analytics\SourceOptions;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
+use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Carbon\Carbon;
 use Filament\Actions\BulkActionGroup;
@@ -126,7 +127,7 @@ final class OrdersTable
                     ),
                 SelectFilter::make('channel')
                     ->label(__('pwa.admin.channel'))
-                    ->options(OrderChannel::options())
+                    ->options(fn (): array => OrderChannel::options(app(OrderDeskSettings::class)->manual_order_enabled))
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => $data['value'] ?? null])),
                 SelectFilter::make('source')
                     ->label(__('analytics.source.column'))

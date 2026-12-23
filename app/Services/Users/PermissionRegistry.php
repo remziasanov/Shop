@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -29,7 +29,7 @@ final class PermissionRegistry
      */
     private const MANAGER_DEFAULTS = [
         'dashboard.view',
-        'orders.view', 'orders.update', 'orders.export', 'orders.edit_items', 'orders.create_from_inquiry',
+        'orders.view', 'orders.update', 'orders.export', 'orders.edit_items', 'orders.create_from_inquiry', 'orders.create', 'orders.payment',
         'products.view', 'products.create', 'products.update', 'products.delete', 'products.bulk',
         'price_history.view',
         'price_rules.view',
@@ -67,7 +67,8 @@ final class PermissionRegistry
 
         $sections = [
             'dashboard' => ['view'],
-            'orders' => ['view', 'update', 'export', 'edit_items', 'create_from_inquiry', 'edit_prices', 'delete'],
+            'orders' => ['view', 'update', 'export', 'edit_items', 'create_from_inquiry', 'edit_prices', 'delete', 'create', 'payment'],
+            'reports' => ['view', 'margin', 'export'],
             'customers' => ['view', 'update', 'change_group', 'block', 'anonymize'],
             'wholesale_applications' => ['view', 'decide'],
             'products' => [...self::CRUD, 'bulk'],
@@ -79,6 +80,7 @@ final class PermissionRegistry
             'search_misses' => ['view', 'delete'],
             'imports' => ['view', 'run', 'full_sync'],
             'exports' => ['view', 'create'],
+            'table_views' => ['manage'],
             'prices' => ['bulk'],
             'price_history' => ['view'],
             'price_rules' => self::CRUD,

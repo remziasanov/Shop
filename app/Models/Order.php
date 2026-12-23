@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\AgeRestriction;
+use App\Enums\ConsentSource;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
+use App\Events\OrderChangedForReports;
 use App\Services\Stock\StockService;
 use App\Support\Money;
 use Carbon\CarbonInterface;
@@ -19,6 +22,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -67,6 +71,17 @@ use Illuminate\Support\Str;
  * @property int|null $telegram_account_id TM-05
  * @property int|null $source_order_id OE-12: the inquiry this order was created from
  * @property int|null $updated_by_user_id the staff member of the last edit or status change (OE-08)
+ * @property int|null $manager_id RP-12: the responsible staff member (written by services)
+ * @property int|null $created_by_user_id DO-03: the staff member who created a manual order
+ * @property string|null $manual_source DO-03: «Откуда заказ» of a manual order
+ * @property ConsentSource $consent_source DO-07: how the consent was given (`form` for the storefront)
+ * @property PaymentStatus $payment_status PS-03: computed from the payment journal by PaymentLedger
+ * @property string $paid_amount PS-03 (decimal string)
+ * @property CarbonInterface|null $paid_at when the request became fully paid
+ * @property string|null $shipping_carrier TR-04: code of the delivery service
+ * @property string|null $shipping_carrier_name snapshot of its name
+ * @property string|null $tracking_number TR-04
+ * @property string|null $tracking_url address typed in for a service without a template
  * @property string|null $utm_source AN-16: traffic source of the first visit (snapshot, not mass assignable)
  * @property string|null $utm_medium
  * @property string|null $utm_campaign
@@ -79,6 +94,9 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $updated_at
  * @property-read Collection<int, OrderChange> $editLog
  * @property-read Collection<int, OrderItem> $items
+ * @property-read Collection<int, OrderPayment> $payments
+ * @property-read User|null $manager
+ * @property-read User|null $createdBy
  * @property-read Collection<int, OrderStatusHistory> $statusHistory
  * @property-read Collection<int, TelegramMessage> $telegramMessages
  */
@@ -86,6 +104,13 @@ class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
     use HasFactory, SoftDeletes;
+
+    /** Column defaults, so a new model reads them before it is reloaded. */
+    protected $attributes = [
+        'consent_source' => 'form',
+        'payment_status' => 'unpaid',
+        'paid_amount' => '0.00',
+    ];
 
     protected $fillable = [
         'uuid',
@@ -127,6 +152,10 @@ class Order extends Model
         static::deleting(function (Order $order): void {
             app(StockService::class)->settleForDeletion($order);
         });
+
+        // RP-07: deletion and restoring change the sales of the day of the request.
+        static::deleted(fn (Order $order) => DB::afterCommit(fn () => OrderChangedForReports::dispatch($order)));
+        static::restored(fn (Order $order) => DB::afterCommit(fn () => OrderChangedForReports::dispatch($order)));
     }
 
     /**
@@ -161,6 +190,12 @@ class Order extends Model
             'source_order_id' => 'integer',
             'updated_by_user_id' => 'integer',
             'source_seen_at' => 'datetime',
+            'manager_id' => 'integer',
+            'created_by_user_id' => 'integer',
+            'consent_source' => ConsentSource::class,
+            'payment_status' => PaymentStatus::class,
+            'paid_amount' => 'decimal:2',
+            'paid_at' => 'datetime',
         ];
     }
 
@@ -224,6 +259,36 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class)->orderBy('id');
+    }
+
+    /**
+     * RP-12.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'manager_id');
+    }
+
+    /**
+     * DO-03.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    /**
+     * PS-02: the payment journal, oldest first.
+     *
+     * @return HasMany<OrderPayment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(OrderPayment::class)->orderBy('id');
     }
 
     /**

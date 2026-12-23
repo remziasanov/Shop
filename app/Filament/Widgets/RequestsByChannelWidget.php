@@ -7,6 +7,7 @@ namespace App\Filament\Widgets;
 use App\Enums\OrderChannel;
 use App\Services\Dashboard\DashboardStats;
 use App\Services\Users\PermissionService;
+use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -33,7 +34,7 @@ class RequestsByChannelWidget extends StatsOverviewWidget
 
     protected function getColumns(): int
     {
-        return 3;
+        return app(OrderDeskSettings::class)->manual_order_enabled ? 4 : 3;
     }
 
     protected function getStats(): array
@@ -41,8 +42,15 @@ class RequestsByChannelWidget extends StatsOverviewWidget
         $channels = app(DashboardStats::class)->requestsByChannel();
         $stats = [];
 
+        $withManual = app(OrderDeskSettings::class)->manual_order_enabled;
+
         foreach (OrderChannel::cases() as $channel) {
             $row = $channels[$channel->value];
+
+            // NF-81: «Вручную» appears once the feature is on, or while such orders are still within the period.
+            if ($channel === OrderChannel::Manual && ! $withManual && $row['count'] === 0) {
+                continue;
+            }
             $stats[] = Stat::make($channel->label(), $row['count'])
                 ->description(__('dashboard.channels.sum', ['sum' => Money::format($row['sum'])]));
         }
