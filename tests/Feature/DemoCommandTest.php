@@ -9,6 +9,8 @@ use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CategoryFilter;
 use App\Models\CustomerGroup;
+use App\Models\FeedBuild;
+use App\Models\IndexNowUrl;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\PriceHistory;
@@ -237,5 +239,9 @@ it('shows stage 25 on the demo catalog and switches nothing external on (NF-79)'
         ->and(app(PromoLinkQr::class)->url($link))->toBe('https://shop.test/go/demo-futbolka')
         ->and(app(PromoLinkQr::class)->warning($link))->toBeNull()
         ->and([$settings->feed_enabled, $settings->indexnow_enabled, $settings->metrika_enabled, $settings->metrika_counter_id])
-        ->toBe([false, false, false, null]);
+        ->toBe([false, false, false, null])
+        // Nothing is queued for IndexNow and no feed build is started.
+        ->and(IndexNowUrl::query()->count())->toBe(0)
+        ->and(FeedBuild::query()->count())->toBe(0)
+        ->and(Product::query()->where('sku', DemoFeatureSeeder::NO_PHOTO_SKU)->firstOrFail()->images()->count())->toBe(0);
 });

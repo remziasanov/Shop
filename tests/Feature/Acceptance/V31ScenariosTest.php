@@ -330,7 +330,9 @@ it('33. the catalog goes to search: the YML feed, IndexNow, llms.txt and JSON-LD
     expect($build->status)->toBe(FeedBuildStatus::Completed)
         ->and($build->offers_count)->toBe(3)
         ->and($build->skipped)->toMatchArray(['adult' => 1, 'no_photo' => 1, 'unavailable' => 1]);
-    Livewire::test(ManageMarketingSettings::class)->assertSee(__('feed.skipped.adult'))->assertSee(__('feed.skipped.no_photo'));
+    Livewire::test(ManageMarketingSettings::class)
+        ->assertSee(__('feed.state.offers', ['count' => 3]))
+        ->assertSee(__('feed.skipped.adult'))->assertSee(__('feed.skipped.no_photo'));
 
     // 18+ «выгружать с пометкой»: saving queues the rebuild.
     Livewire::test(ManageMarketingSettings::class)->fillForm(['feed_adult_mode' => FeedAdultMode::Mark->value])->call('save')->assertHasNoFormErrors();
@@ -529,10 +531,14 @@ it('34. the source of an order is visible: consent, Metrika e-commerce, traffic 
     // A new guest follows the code and orders: the source «flyer», the link and the click.
     v31NewVisitor();
     Livewire::withCookie(TrafficSourceResolver::COOKIE, '');
-    $target = (string) $this->get('/go/flyer', ['User-Agent' => 'Mozilla/5.0 (iPhone)'])->assertRedirect()->headers->get('Location');
-    $this->get($target)->assertOk();
+    $visit = $this->get('/go/flyer', ['User-Agent' => 'Mozilla/5.0 (iPhone)'])->assertRedirect();
+    // PM-24: the binding comes from the cookie the click has set, not from the test.
+    $linkCookie = $visit->getCookie('shop_pl')?->getValue();
+    expect($linkCookie)->toBe((string) $link->id);
+    $target = (string) $visit->headers->get('Location');
+    $this->withCookie('shop_pl', (string) $linkCookie)->get($target)->assertOk();
     expect(TrafficSource::from(session(TrafficSourceResolver::SESSION_KEY))->toArray()['utm_source'])->toBe('flyer');
-    Livewire::withCookie('shop_pl', (string) $link->id);
+    Livewire::withCookie('shop_pl', (string) $linkCookie);
     $order = v31Checkout(cartWith($table));
 
     expect([$order->utm_source, $order->promo_link_id])->toBe(['flyer', $link->id])
