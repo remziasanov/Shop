@@ -195,7 +195,8 @@ final class IndexNowClient
     /**
      * Writes only the runtime properties of the sender, past `Settings::save()`: that fires `SettingsSaved`, which drops
      * the menu and cart caches of the storefront, up to every ten minutes. Settings an admin saved meanwhile are read back,
-     * not overwritten, and the settings cache is refreshed.
+     * not overwritten. The settings cache is forgotten rather than written: a copy written here could be older than a save
+     * made a moment ago and would stay, the cache has no lifetime.
      *
      * @param  array<string, string|int|null>  $values
      */
@@ -204,6 +205,7 @@ final class IndexNowClient
         $settings = app(MarketingSettings::class);
         $settings->getRepository()->updatePropertiesPayload(MarketingSettings::group(), $values);
         $settings->refresh();
-        app(SettingsCacheFactory::class)->build(MarketingSettings::repository())->put($settings);
+        // After refresh(), which may cache what it has read. There is no per-class forget: the other groups are reloaded too.
+        app(SettingsCacheFactory::class)->build(MarketingSettings::repository())->clear();
     }
 }

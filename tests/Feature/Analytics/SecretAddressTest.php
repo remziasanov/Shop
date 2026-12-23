@@ -7,6 +7,8 @@ require_once __DIR__.'/../../Support/telegram_miniapp.php';
 use App\Enums\SalesMode;
 use App\Models\Order;
 use App\Models\TelegramAccount;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 
 /**
  * AN-10: an address that opens a request never becomes the referrer of a page with the counter, and the contacts of the
@@ -58,6 +60,42 @@ it('does not start the counter after a secret referrer', function (): void {
 
     expect($html)->toContain('window.shopSecretReferrer = ')->toContain('if (!window.shopSecretReferrer) {')
         ->and((string) file_get_contents(resource_path('js/analytics.js')))->toContain('window.shopSecretReferrer');
+});
+
+it('judges only a referrer of this site, by its path and query', function (string $referrer, bool $secret): void {
+    $node = (new ExecutableFinder)->find('node');
+
+    if ($node === null) {
+        $this->markTestSkipped('Node is not installed.');
+    }
+
+    // The script of the page itself, run with a stand-in browser.
+    preg_match('/<script data-secret-referrer>(.*?)<\/script>/s', $this->get('/')->getContent(), $script);
+    $browser = 'const window = {}; const document = { referrer: '.json_encode($referrer).' }; const location = { origin: "https://shop.test" };';
+    $process = new Process([$node, '-e', $browser.$script[1].' process.stdout.write(String(window.shopSecretReferrer));']);
+    $process->mustRun();
+
+    expect($process->getOutput())->toBe($secret ? 'true' : 'false');
+})->with([
+    'another site with a UUID' => ['https://mail.example.org/read/3f2b8a1e-1111-4222-8333-123456789abc', false],
+    'another site like the entry' => ['https://example.org/tg?to=x', false],
+    'a catalog page called tg' => ['https://shop.test/catalog/tg?page=2', false],
+    'the entry without a query' => ['https://shop.test/tg', false],
+    'no referrer' => ['', false],
+    'the entry with a request' => ['https://shop.test/tg?to=o_3f2b8a1e-1111-4222-8333-123456789abc', true],
+    'the redirect of the entry' => ['https://shop.test/tg/start?to=x', true],
+    'a request page' => ['https://shop.test/order/3f2b8a1e-1111-4222-8333-123456789abc', true],
+    'a UUID in the query' => ['https://shop.test/?from=3f2b8a1e-1111-4222-8333-123456789abc', true],
+]);
+
+it('refuses the counter and sends no referrer by one rule, the query included (N2)', function (): void {
+    $uuid = '3f2b8a1e-1111-4222-8333-123456789abc';
+
+    foreach (['/?from='.$uuid, '/catalog?x%5B%5D='.$uuid] as $url) {
+        $this->get($url)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->assertDontSee('data-metrika', false);
+    }
+
+    $this->get('/?from=plain')->assertOk()->assertSee('data-metrika', false);
 });
 
 it('starts the counter of «Спасибо» without link tracking, click map and Webvisor (R3)', function (): void {

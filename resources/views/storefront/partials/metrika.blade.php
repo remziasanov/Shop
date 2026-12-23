@@ -7,10 +7,22 @@
 @if ($metrika !== null && ! $__env->hasSection('staff') && ! $__env->hasSection('bare'))
     <div hidden data-metrika data-id="{{ $metrika['id'] }}" data-params="{{ json_encode($metrika['params']) }}" @if ($metrika['ecommerce']) data-ecommerce @endif @unless ($metrika['load']) data-pending @endunless></div>
     {{-- AN-10: the referrer policies keep secret addresses out; should a browser ignore them, the counter does not start on
-         a page whose referrer holds one (a UUID, the Mini App entry). resources/js/analytics.js asks the same function. --}}
-    <script>
+         a page whose referrer is such an address of this site: a UUID in the path or the query, or the Mini App entry with
+         a query. An address of another site does not count. resources/js/analytics.js reads the same flag. --}}
+    <script data-secret-referrer>
         window.dataLayer = window.dataLayer || [];
-        window.shopSecretReferrer = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\/tg(\/start)?\?/i.test(document.referrer);
+        window.shopSecretReferrer = (function () {
+            try {
+                var from = new URL(document.referrer);
+                var uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+                var plain = function (part) { try { return decodeURIComponent(part); } catch (e) { return part; } };
+
+                return from.origin === location.origin
+                    && (uuid.test(plain(from.pathname)) || uuid.test(plain(from.search)) || (/^\/tg(\/start)?$/.test(from.pathname) && from.search !== ''));
+            } catch (e) {
+                return false;
+            }
+        })();
     </script>
     @if ($metrika['load'])
         <script>

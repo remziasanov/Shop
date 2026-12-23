@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Spatie\LaravelSettings\Events\SettingsLoaded;
 use Spatie\LaravelSettings\Events\SettingsSaved;
 
 const INDEXNOW_KEY = '0123456789abcdef0123456789abcdef';
@@ -414,4 +415,27 @@ it('stores the answer without flushing the menu or cart caches (FD-20)', functio
     expect(app(MarketingSettings::class)->indexnow_last_response_code)->toBe(403)
         ->and(app(IndexNowClient::class)->pausedUntil())->not->toBeNull()
         ->and(app(MarketingSettings::class)->indexnow_key)->toBe(INDEXNOW_KEY);
+});
+
+it('leaves no stale settings copy when an admin saves while the answer is stored (FD-20)', function (): void {
+    config(['settings.cache.enabled' => true]);
+    indexNowOn();
+    inProduction();
+    IndexNowUrl::factory()->create();
+    Http::fake(['*' => Http::response('', 200)]);
+    $saved = false;
+    // The save lands right after the sender has read the settings back.
+    Event::listen(SettingsLoaded::class, function (SettingsLoaded $event) use (&$saved): void {
+        if (! $saved && $event->settings instanceof MarketingSettings && $event->settings->indexnow_last_response_code === 200) {
+            $saved = true;
+            $event->settings->getRepository()->updatePropertiesPayload('marketing', ['llms_intro' => 'Saved by the admin']);
+        }
+    });
+
+    $this->artisan('shop:indexnow')->assertSuccessful();
+    app()->forgetInstance(MarketingSettings::class);
+
+    expect($saved)->toBeTrue()
+        ->and(app(MarketingSettings::class)->llms_intro)->toBe('Saved by the admin')
+        ->and(app(MarketingSettings::class)->indexnow_last_response_code)->toBe(200);
 });

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\SecretAddress;
 use App\Support\TelegramMode;
 use Closure;
 use Illuminate\Http\Request;
@@ -61,8 +62,7 @@ class SecurityHeaders
      */
     private function hasSecretAddress(Request $request): bool
     {
-        return $request->is('tg', 'tg/start', 'order/*')
-            || preg_match('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', rawurldecode($request->getRequestUri())) === 1;
+        return $request->is('tg', 'tg/start', 'order/*') || SecretAddress::holdsUuid($request);
     }
 
     /**

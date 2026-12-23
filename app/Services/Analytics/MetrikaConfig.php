@@ -9,6 +9,7 @@ use App\Services\Themes\ActiveTheme;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\SeoSettings;
+use App\Support\SecretAddress;
 use App\Support\TelegramMode;
 use App\View\Composers\CookieBannerComposer;
 use Illuminate\Http\Request;
@@ -19,8 +20,6 @@ use Illuminate\Http\Request;
  */
 final class MetrikaConfig
 {
-    private const UUID = '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i';
-
     public function __construct(
         private readonly MarketingSettings $settings,
         private readonly LegalSettings $legal,
@@ -75,7 +74,7 @@ final class MetrikaConfig
             return null;
         }
 
-        if (! $addressReplaced && preg_match(self::UUID, $request->getPathInfo()) === 1) {
+        if (! $addressReplaced && SecretAddress::holdsUuid($request)) {
             return null;
         }
 
