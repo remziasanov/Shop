@@ -87,6 +87,8 @@ return [
         'guest' => 'Гость',
         'no_promo' => 'Без промокода',
         'no_manager' => 'Не назначен',
+        'deleted_group' => 'Удалённая группа',
+        'deleted_manager' => 'Удалённый сотрудник',
         'no_category' => 'Без категории',
         'deleted_products' => 'Удалённые товары',
     ],
@@ -102,6 +104,7 @@ return [
 
     'chart' => [
         'heading' => 'Выручка и заказы',
+        'customers' => 'Выручка новых и повторных покупателей',
     ],
 
     'dashboard' => [

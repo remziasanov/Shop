@@ -19,10 +19,13 @@ use App\Jobs\RecalculateReportDays;
 use App\Models\AdminAuditEntry;
 use App\Models\Export;
 use App\Models\Product;
+use App\Models\ReportDailyProduct;
 use App\Models\ReportDay;
 use App\Models\User;
 use App\Policies\ExportPolicy;
 use App\Services\Export\ExportManager;
+use App\Services\Reports\ReportPeriod;
+use App\Services\Reports\SalesReportQuery;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
@@ -218,6 +221,60 @@ it('exports the report from the aggregates with the totals of the page and no cu
     $export = app(ExportManager::class)->request(ExportType::SalesReport, ['from' => '2026-03-01', 'to' => '2026-03-15', 'compare' => true], $admin);
     expect(array_keys(reportFile($export)))->toContain('Оплата')
         ->and(reportFile($export)['Динамика'][0])->toContain(__('reports.export.previous_revenue'));
+});
+
+it('writes money and percents as formatted numbers (RP-14)', function (): void {
+    reportData();
+    $export = app(ExportManager::class)->request(ExportType::SalesReport, ['from' => '2026-03-10', 'to' => '2026-03-10'], User::factory()->admin()->create());
+    $sheets = reportFile($export);
+
+    // Revenue, share and margin percent are numbers, not text.
+    expect($sheets['Динамика'][1][2])->toEqual(2000)
+        ->and($sheets['Товары'][1][6])->toEqual(1)
+        ->and($sheets['Динамика'][1][10])->toEqualWithDelta(0.383, 0.0001);
+
+    $zip = new ZipArchive;
+    $zip->open(Storage::disk('local')->path((string) $export->file_path));
+    $styles = (string) $zip->getFromName('xl/styles.xml');
+    $zip->close();
+
+    // «#,##0.00» is the built-in format 4.
+    expect($styles)->toContain('numFmtId="4"')->toContain('formatCode="0.0%"');
+});
+
+it('walks all products of the file in batches, each exactly once (RP-14)', function (): void {
+    foreach ([[1, 0], [1, 5], [1, 7], [2, 0], [3, 1]] as [$product, $variant]) {
+        foreach (['2026-03-09', '2026-03-10'] as $day) {
+            ReportDailyProduct::factory()->create(['day' => $day, 'product_id' => $product, 'variant_id' => $variant, 'qty' => 1]);
+        }
+    }
+
+    $chunks = iterator_to_array(app(SalesReportQuery::class)->productChunks(ReportPeriod::make('custom', '2026-03-09', '2026-03-10'), 2), false);
+    $rows = array_merge(...$chunks);
+
+    expect(array_map(count(...), $chunks))->toBe([2, 2, 1])
+        ->and(array_map(fn (array $row): string => $row['product_id'].':'.$row['variant_id'].':'.$row['qty'], $rows))->toBe(['1:0:2', '1:5:2', '1:7:2', '2:0:2', '3:1:2']);
+});
+
+it('needs reports.view to download a report file (NF-85)', function (): void {
+    reportData();
+    $user = staffWith(['reports.view', 'reports.export']);
+    $export = app(ExportManager::class)->request(ExportType::SalesReport, ['from' => '2026-03-10', 'to' => '2026-03-10'], $user);
+
+    expect((new ExportPolicy)->download($user, $export))->toBeTrue();
+
+    $former = staffWith(['reports.export', 'exports.view']);
+    $export->forceFill(['user_id' => $former->id])->save();
+    expect((new ExportPolicy)->download($former, $export))->toBeFalse();
+});
+
+it('charts new and repeat buyers on «Покупатели» (RP-13)', function (): void {
+    reportData();
+    actingAs(User::factory()->admin()->create());
+
+    Livewire::test(SalesReports::class)->set('tab', 'customers')->assertSeeLivewire(SalesChartWidget::class);
+    Livewire::test(SalesChartWidget::class, ['from' => '2026-03-09', 'to' => '2026-03-10', 'granularity' => 'day', 'customers' => true])
+        ->assertSee(__('reports.chart.customers'));
 });
 
 it('leaves cost and margin out of the file without reports.margin and closes margin files (RP-14, NF-82)', function (): void {

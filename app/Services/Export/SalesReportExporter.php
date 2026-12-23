@@ -9,8 +9,8 @@ use App\Services\Reports\ReportFormat;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
 use App\Settings\OrderDeskSettings;
-use App\Support\Money;
 use Illuminate\Support\Facades\DB;
+use OpenSpout\Common\Entity\Cell;
 
 /**
  * RP-14: the sales report as an .xlsx file, built from the daily aggregates only: sums, quantities and names of
@@ -102,16 +102,16 @@ final class SalesReportExporter
         foreach ($series as $bucket => $m) {
             $average = ReportFormat::average($m['revenue'], $m['orders']);
             $row = [
-                ReportPeriod::bucketLabel((string) $bucket, $granularity), $m['orders'], $this->amount($m['revenue']), $this->amount($m['goods']),
-                $this->amount($m['delivery']), $this->amount($m['discount']), $m['qty'], $average === null ? null : $this->amount($average),
+                ReportPeriod::bucketLabel((string) $bucket, $granularity), $m['orders'], $book->money($m['revenue']), $book->money($m['goods']),
+                $book->money($m['delivery']), $book->money($m['discount']), $m['qty'], $book->money($average),
             ];
 
             if ($margin) {
-                $row = [...$row, $this->amount($m['cost']), $this->amount($m['costed'] - $m['cost']), $this->percent($m['costed'] - $m['cost'], $m['costed'])];
+                $row = [...$row, $book->money($m['cost']), $book->money($m['costed'] - $m['cost']), $book->percent($m['costed'] - $m['cost'], $m['costed'])];
             }
 
             if ($compare) {
-                $row = [...$row, $previous[$i]['orders'] ?? null, isset($previous[$i]) ? $this->amount($previous[$i]['revenue']) : null];
+                $row = [...$row, $previous[$i]['orders'] ?? null, $book->money($previous[$i]['revenue'] ?? null)];
             }
 
             $book->row($row);
@@ -125,20 +125,23 @@ final class SalesReportExporter
         $header = [__('reports.columns.product'), __('reports.columns.variant'), __('reports.columns.sku'), ...$this->metricHeader(['qty', 'orders', 'revenue']), __('reports.columns.share')];
         $book->header($margin ? [...$header, ...$this->metricHeader(['cost', 'margin', 'margin_percent'])] : $header);
 
-        $rows = $this->report->products($period, limit: null);
+        $rows = 0;
 
-        foreach ($rows as $product) {
-            $row = [$product['name'], $product['variant'], $product['sku'], $product['qty'], $product['orders'], $this->amount($product['revenue']), $this->percent($product['revenue'], $goods)];
+        foreach ($this->report->productChunks($period) as $chunk) {
+            foreach ($chunk as $product) {
+                $row = [$product['name'], $product['variant'], $product['sku'], $product['qty'], $product['orders'], $book->money($product['revenue']), $book->percent($product['revenue'], $goods)];
 
-            if ($margin) {
-                $m = $product['costed'] - $product['cost'];
-                $row = [...$row, $this->amount($product['cost']), $this->amount($m), $this->percent($m, $product['costed'])];
+                if ($margin) {
+                    $m = $product['costed'] - $product['cost'];
+                    $row = [...$row, $book->money($product['cost']), $book->money($m), $book->percent($m, $product['costed'])];
+                }
+
+                $book->row($row);
+                $rows++;
             }
-
-            $book->row($row);
         }
 
-        return count($rows);
+        return $rows;
     }
 
     private function categories(XlsxBook $book, ReportPeriod $period, int $goods, bool $margin): void
@@ -148,11 +151,11 @@ final class SalesReportExporter
         $book->header($margin ? [...$header, ...$this->metricHeader(['cost', 'margin', 'margin_percent'])] : $header);
 
         foreach ($this->report->categories($period) as $category) {
-            $row = [str_repeat('— ', max(0, $category['depth'] - 1)).$category['name'], $this->amount($category['revenue']), $category['qty'], $this->percent($category['revenue'], $goods)];
+            $row = [str_repeat('— ', max(0, $category['depth'] - 1)).$category['name'], $book->money($category['revenue']), $category['qty'], $book->percent($category['revenue'], $goods)];
 
             if ($margin) {
                 $m = $category['costed'] - $category['cost'];
-                $row = [...$row, $this->amount($category['cost']), $this->amount($m), $this->percent($m, $category['costed'])];
+                $row = [...$row, $book->money($category['cost']), $book->money($m), $book->percent($m, $category['costed'])];
             }
 
             $book->row($row);
@@ -174,7 +177,7 @@ final class SalesReportExporter
         $book->header($margin ? [...$header, ...$this->metricHeader(['cost', 'margin'])] : $header);
 
         foreach ($rows as $item) {
-            $book->row($this->breakdownRow([$item['label']], $item['metrics'], $revenue, $margin, $discount));
+            $book->row($this->breakdownRow($book, [$item['label']], $item['metrics'], $revenue, $margin, $discount));
         }
     }
 
@@ -195,26 +198,26 @@ final class SalesReportExporter
 
         foreach ($this->report->rows(ReportDimension::Campaign, $period) as $item) {
             $source = $item['key'] === '' ? '' : ($labels[SalesReportQuery::sourceOfCampaign($item['key'])] ?? '');
-            $book->row($this->breakdownRow([$item['label'], $source], $item['metrics'], $revenue, $margin, false));
+            $book->row($this->breakdownRow($book, [$item['label'], $source], $item['metrics'], $revenue, $margin, false));
         }
     }
 
     /**
      * @param  list<string>  $first
      * @param  Metrics  $m
-     * @return list<string|int|float|null>
+     * @return list<string|int|Cell>
      */
-    private function breakdownRow(array $first, array $m, int $revenue, bool $margin, bool $discount): array
+    private function breakdownRow(XlsxBook $book, array $first, array $m, int $revenue, bool $margin, bool $discount): array
     {
         $average = ReportFormat::average($m['revenue'], $m['orders']);
-        $row = [...$first, $m['orders'], $this->amount($m['revenue']), $average === null ? null : $this->amount($average), $this->percent($m['revenue'], $revenue)];
+        $row = [...$first, $m['orders'], $book->money($m['revenue']), $book->money($average), $book->percent($m['revenue'], $revenue)];
 
         if ($discount) {
-            $row[] = $this->amount($m['discount']);
+            $row[] = $book->money($m['discount']);
         }
 
         if ($margin) {
-            $row = [...$row, $this->amount($m['cost']), $this->amount($m['costed'] - $m['cost'])];
+            $row = [...$row, $book->money($m['cost']), $book->money($m['costed'] - $m['cost'])];
         }
 
         return $row;
@@ -227,17 +230,6 @@ final class SalesReportExporter
     private function metricHeader(array $keys): array
     {
         return array_map(fn (string $key): string => __('reports.metrics.'.$key), $keys);
-    }
-
-    /** A number cell with two decimals; the value comes from a decimal string, no arithmetic is done on it. */
-    private function amount(int $kopecks): float
-    {
-        return (float) Money::toRubles($kopecks);
-    }
-
-    private function percent(int $part, int $whole): string
-    {
-        return ReportFormat::percent($part, $whole);
     }
 
     /**

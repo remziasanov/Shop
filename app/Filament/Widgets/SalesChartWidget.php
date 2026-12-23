@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Widgets;
 
+use App\Enums\ReportDimension;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
 use App\Services\Users\PermissionService;
@@ -26,6 +27,10 @@ class SalesChartWidget extends ChartWidget
     #[Locked]
     public string $granularity = 'day';
 
+    /** RP-13: the revenue of new and repeat buyers instead of revenue and orders («Покупатели»). */
+    #[Locked]
+    public bool $customers = false;
+
     protected static bool $isLazy = false;
 
     protected ?string $pollingInterval = null;
@@ -41,7 +46,7 @@ class SalesChartWidget extends ChartWidget
 
     public function getHeading(): ?string
     {
-        return __('reports.chart.heading');
+        return __($this->customers ? 'reports.chart.customers' : 'reports.chart.heading');
     }
 
     protected function getType(): string
@@ -55,6 +60,24 @@ class SalesChartWidget extends ChartWidget
 
         $period = ReportPeriod::make('custom', $this->from, $this->to);
         $granularity = $period->granularity($this->granularity);
+        $labels = array_map(fn (string $bucket): string => ReportPeriod::bucketLabel($bucket, $granularity), $period->buckets($granularity));
+
+        if ($this->customers) {
+            $series = app(SalesReportQuery::class)->series($period, $granularity, ReportDimension::CustomerKind);
+            $datasets = [];
+
+            foreach (['new' => '#3b82f6', 'repeat' => '#10b981'] as $kind => $color) {
+                $datasets[] = [
+                    'label' => __('reports.labels.'.$kind),
+                    'data' => array_map(fn (string $bucket): string => Money::toRubles($series[$kind][$bucket]['revenue'] ?? 0), $period->buckets($granularity)),
+                    'borderColor' => $color,
+                    'tension' => 0.2,
+                ];
+            }
+
+            return ['datasets' => $datasets, 'labels' => $labels];
+        }
+
         $points = app(SalesReportQuery::class)->series($period, $granularity)[''] ?? [];
 
         return [
@@ -75,12 +98,16 @@ class SalesChartWidget extends ChartWidget
                     'tension' => 0.2,
                 ],
             ],
-            'labels' => array_map(fn (string $bucket): string => ReportPeriod::bucketLabel($bucket, $granularity), array_keys($points)),
+            'labels' => $labels,
         ];
     }
 
     protected function getOptions(): array
     {
+        if ($this->customers) {
+            return ['scales' => ['y' => ['beginAtZero' => true]]];
+        }
+
         return [
             'scales' => [
                 'y' => ['beginAtZero' => true, 'position' => 'left'],

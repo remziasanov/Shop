@@ -82,16 +82,16 @@ final class ReportDirtyDays
         $rows = [];
 
         for ($day = $from; $day <= $today; $day = $day->addDay()) {
-            $rows[] = ['day' => $day->format('Y-m-d'), 'dirty_at' => $now, 'computed_at' => null];
+            $rows[] = ['day' => $day->format('Y-m-d'), 'dirty_at' => $now, 'computed_at' => null, 'failed_attempts' => 0, 'retry_after' => null];
 
             if (count($rows) === self::CHUNK) {
-                ReportDay::query()->upsert($rows, ['day'], ['dirty_at', 'computed_at']);
+                ReportDay::query()->upsert($rows, ['day'], ['dirty_at', 'computed_at', 'failed_attempts', 'retry_after']);
                 $rows = [];
             }
         }
 
         if ($rows !== []) {
-            ReportDay::query()->upsert($rows, ['day'], ['dirty_at', 'computed_at']);
+            ReportDay::query()->upsert($rows, ['day'], ['dirty_at', 'computed_at', 'failed_attempts', 'retry_after']);
         }
 
         // RP-03: from now on the aggregates are calculated in the current zone.

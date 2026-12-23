@@ -51,7 +51,7 @@ class ReportsCommand extends Command
             return self::SUCCESS;
         }
 
-        if (ReportDay::query()->whereNotNull('dirty_at')->exists()) {
+        if (ReportDay::query()->due()->exists()) {
             RecalculateReportDays::dispatch();
             $this->line(__('reports.command.queued'));
         } else {

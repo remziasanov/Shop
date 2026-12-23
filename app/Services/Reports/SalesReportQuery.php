@@ -13,7 +13,10 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Variants\VariantLabel;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Generator;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,12 +25,15 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type Metrics array{orders: int, qty: int, goods: int, discount: int, delivery: int, revenue: int, costed: int, cost: int}
  * @phpstan-type Row array{key: string, label: string, metrics: Metrics}
+ * @phpstan-type ProductRow array{product_id: int, variant_id: int, name: string, variant: string, sku: string, qty: int, orders: int, revenue: int, costed: int, cost: int}
  */
 final class SalesReportQuery
 {
     public const BREAKDOWN_LIMIT = 200;
 
     public const PRODUCT_LIMIT = 100;
+
+    public const EXPORT_CHUNK = 1000;
 
     private const SEPARATOR = "\x1F";
 
@@ -75,20 +81,71 @@ final class SalesReportQuery
             ->groupBy('dim_hash', 'dim_key')
             ->get();
 
+        // Groups and staff are renamed and deleted: their rows take the newest name, and those gone are one row.
+        $table = match ($dimension) {
+            ReportDimension::Group => 'customer_groups',
+            ReportDimension::Manager => 'users',
+            default => null,
+        };
+        $latest = [];
+        $existing = [];
+
+        if ($table !== null) {
+            $latest = $this->latestLabels($dimension, $period);
+            $ids = $rows->pluck('dim_key')->filter(fn (mixed $key): bool => ctype_digit((string) $key))->all();
+            $existing = DB::table($table)->whereIn('id', $ids)->pluck('id')->mapWithKeys(fn (mixed $id): array => [(string) $id => true])->all();
+        }
+
         $result = [];
 
         foreach ($rows as $row) {
             $key = (string) $row->dim_key;
-            $result[] = [
-                'key' => $key,
-                'label' => $this->label($dimension, $key, $row->label === null ? null : (string) $row->label),
-                'metrics' => $this->metrics($row),
-            ];
+            $label = $row->label === null ? null : (string) $row->label;
+
+            if ($table !== null) {
+                $key = $key === '' || isset($existing[$key]) ? $key : SalesReportBuilder::DELETED;
+                $label = $key === SalesReportBuilder::DELETED ? null : ($latest[$key] ?? $label);
+            }
+
+            $metrics = $this->metrics($row);
+
+            if (isset($result[$key])) {
+                $result[$key]['metrics'] = $this->sum($result[$key]['metrics'], $metrics);
+
+                continue;
+            }
+
+            $result[$key] = ['key' => $key, 'label' => $this->label($dimension, $key, $label), 'metrics' => $metrics];
         }
+
+        $result = array_values($result);
 
         usort($result, fn (array $a, array $b): int => [$b['metrics']['revenue'], $a['label']] <=> [$a['metrics']['revenue'], $b['label']]);
 
         return $result;
+    }
+
+    /**
+     * The label of the latest day of each key that has one (a derived table: MySQL 5.7 has no window functions).
+     *
+     * @return array<string, string>
+     */
+    private function latestLabels(ReportDimension $dimension, ReportPeriod $period): array
+    {
+        $last = $this->sales($dimension, $period)->whereNotNull('label')->selectRaw('dim_hash, max(day) as day')->groupBy('dim_hash');
+
+        $rows = DB::table('report_daily_sales as sales')
+            ->joinSub($last, 'last', fn (JoinClause $join) => $join->on('sales.dim_hash', '=', 'last.dim_hash')->on('sales.day', '=', 'last.day'))
+            ->where('sales.dimension', $dimension->value)
+            ->get(['sales.dim_key', 'sales.label']);
+
+        $labels = [];
+
+        foreach ($rows as $row) {
+            $labels[(string) $row->dim_key] = (string) $row->label;
+        }
+
+        return $labels;
     }
 
     /**
@@ -155,9 +212,9 @@ final class SalesReportQuery
      *
      * @param  'qty'|'revenue'|'margin'  $sort
      * @param  list<int>|null  $categoryIds
-     * @return list<array{product_id: int, variant_id: int, name: string, variant: string, sku: string, qty: int, orders: int, revenue: int, costed: int, cost: int}>
+     * @return list<ProductRow>
      */
-    public function products(ReportPeriod $period, string $sort = 'revenue', bool $collapse = false, ?array $categoryIds = null, ?int $limit = self::PRODUCT_LIMIT): array
+    public function products(ReportPeriod $period, string $sort = 'revenue', bool $collapse = false, ?array $categoryIds = null, int $limit = self::PRODUCT_LIMIT): array
     {
         // «+ 0» keeps MySQL from walking a whole secondary index to get the groups in order: scanning and grouping in a
         // temporary table is several times faster on a year of rows (D-236). Valid on SQLite and MySQL 5.7 alike.
@@ -169,35 +226,83 @@ final class SalesReportQuery
             default => 'sum(goods_total)',
         };
 
-        $query = DB::table('report_daily_products')
-            ->whereBetween('day', [$period->first(), $period->last()])
-            ->selectRaw($select.', sum(qty) as qty, sum(orders_count) as orders, sum(goods_total) as revenue, '
-                .'sum(costed_goods_total) as costed, sum(cost_total) as cost')
+        $query = $this->productSums($period, $select)
             ->groupByRaw(implode(', ', $columns))
             ->orderByRaw($order.' desc')
-            ->orderByRaw(implode(', ', $columns));
+            ->orderByRaw(implode(', ', $columns))
+            ->limit($limit);
 
         if ($categoryIds !== null) {
             $query->whereIn('category_id', $categoryIds);
         }
 
-        if ($limit !== null) {
-            $query->limit($limit);
-        }
+        return $this->describeProducts($query->get(), $collapse);
+    }
 
-        $rows = $query->get();
+    /**
+     * RP-14: every product and variant of the period in batches, so that the export never holds them all. The batches
+     * follow the key (product, variant), which lets each one continue after the last row of the one before.
+     *
+     * @return Generator<int, list<ProductRow>>
+     */
+    public function productChunks(ReportPeriod $period, int $size = self::EXPORT_CHUNK): Generator
+    {
+        $product = null;
+        $variant = 0;
+
+        do {
+            $query = $this->productSums($period, 'product_id, variant_id')
+                ->groupBy('product_id', 'variant_id')
+                ->orderBy('product_id')
+                ->orderBy('variant_id')
+                ->limit($size);
+
+            if ($product !== null) {
+                $query->where('product_id', '>=', $product)
+                    ->where(fn (Builder $query) => $query->where('product_id', '>', $product)->orWhere('variant_id', '>', $variant));
+            }
+
+            $rows = $query->get();
+
+            if ($rows->isEmpty()) {
+                return;
+            }
+
+            $product = (int) $rows->last()->product_id;
+            $variant = (int) $rows->last()->variant_id;
+
+            yield $this->describeProducts($rows, false);
+        } while ($rows->count() === $size);
+    }
+
+    private function productSums(ReportPeriod $period, string $select): Builder
+    {
+        return DB::table('report_daily_products')
+            ->whereBetween('day', [$period->first(), $period->last()])
+            ->selectRaw($select.', sum(qty) as qty, sum(orders_count) as orders, sum(goods_total) as revenue, '
+                .'sum(costed_goods_total) as costed, sum(cost_total) as cost');
+    }
+
+    /**
+     * Adds names, variant labels and articles to grouped rows.
+     *
+     * @param  Collection<int, \stdClass>  $rows
+     * @return list<ProductRow>
+     */
+    private function describeProducts(Collection $rows, bool $collapse): array
+    {
         $names = [];
         $variants = [];
         $labels = [];
 
-        foreach ($rows->pluck('product_id')->filter()->unique()->chunk(1000) as $ids) {
+        foreach ($rows->pluck('product_id')->filter()->unique()->chunk(self::EXPORT_CHUNK) as $ids) {
             foreach (Product::withTrashed()->whereIn('id', $ids->all())->toBase()->get(['id', 'name', 'sku']) as $product) {
                 $names[(int) $product->id] = [(string) $product->name, (string) $product->sku];
             }
         }
 
         if (! $collapse) {
-            foreach ($rows->pluck('variant_id')->filter()->unique()->chunk(1000) as $ids) {
+            foreach ($rows->pluck('variant_id')->filter()->unique()->chunk(self::EXPORT_CHUNK) as $ids) {
                 $found = ProductVariant::withTrashed()->whereIn('id', $ids->all())->get(['id', 'product_id', 'sku']);
                 $labels += app(VariantLabel::class)->forMany($found);
 
@@ -348,9 +453,17 @@ final class SalesReportQuery
                 default => $label ?? $key,
             },
             ReportDimension::Campaign => $key === '' ? __('reports.labels.no_campaign') : ($label ?? $key),
-            ReportDimension::Group => $label ?? ($key === '' ? __('reports.labels.guest') : $key),
+            ReportDimension::Group => match ($key) {
+                '' => __('reports.labels.guest'),
+                SalesReportBuilder::DELETED => __('reports.labels.deleted_group'),
+                default => $label ?? '#'.$key,
+            },
             ReportDimension::Promo => $key === '' ? __('reports.labels.no_promo') : $key,
-            ReportDimension::Manager => $key === '' ? __('reports.labels.no_manager') : ($label ?? '#'.$key),
+            ReportDimension::Manager => match ($key) {
+                '' => __('reports.labels.no_manager'),
+                SalesReportBuilder::DELETED => __('reports.labels.deleted_manager'),
+                default => $label ?? '#'.$key,
+            },
             ReportDimension::Total => __('reports.labels.total'),
         };
     }

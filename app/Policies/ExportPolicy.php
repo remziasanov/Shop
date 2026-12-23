@@ -25,8 +25,10 @@ class ExportPolicy
 
     public function view(User $user, Export $export): bool
     {
-        // NF-82: a sales report with cost and margin needs `reports.margin` to be opened, whoever made it.
-        if ($export->type === ExportType::SalesReport && ($export->params['margin'] ?? false) === true && ! $this->allows($user, 'reports.margin')) {
+        // NF-82, NF-85: a sales report holds staff names, so it needs `reports.view` to be opened, and with cost and
+        // margin also `reports.margin`, whoever made it.
+        if ($export->type === ExportType::SalesReport
+            && (! $this->allows($user, 'reports.view') || (($export->params['margin'] ?? false) === true && ! $this->allows($user, 'reports.margin')))) {
             return false;
         }
 

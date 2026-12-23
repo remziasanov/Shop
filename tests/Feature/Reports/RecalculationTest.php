@@ -6,6 +6,7 @@ require_once __DIR__.'/../../Support/order_edit.php';
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\ReportSaleMode;
 use App\Jobs\AssignOrderManagers;
 use App\Jobs\BackfillOrderItemCosts;
 use App\Jobs\RecalculateReportDays;
@@ -24,11 +25,15 @@ use App\Services\Reports\SalesReportBuilder;
 use App\Services\Reports\SalesReportQuery;
 use App\Settings\OrderDeskSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-03-15 12:00:00', config('app.timezone')));
@@ -119,6 +124,120 @@ it('keeps a day dirty that changes while it is being calculated (RP-07)', functi
     rebuildDay();
 
     expect($changed)->toBeTrue()->and(dirtyDays())->toBe(['2026-03-10']);
+});
+
+it('uses a sale mode saved while the job is already running (RP-02)', function (): void {
+    reportSettings();
+    $days = ['2026-03-10', '2026-03-11', '2026-03-12'];
+
+    foreach ($days as $day) {
+        reportSale(attributes: ['status' => OrderStatus::New], at: $day.' 12:00:00');
+        app(ReportDirtyDays::class)->mark($day);
+    }
+
+    // The worker has loaded its settings before the change.
+    expect(app(OrderDeskSettings::class)->report_sale_mode)->toBe(ReportSaleMode::Placed);
+    $changed = false;
+
+    DB::listen(function (QueryExecuted $query) use (&$changed): void {
+        if (! $changed && str_contains($query->sql, 'order_items')) {
+            $changed = true;
+            // Another process: a settings instance of its own, then the rebuild of afterSave().
+            $other = new OrderDeskSettings;
+            $other->report_sale_mode = ReportSaleMode::Completed;
+            $other->save();
+            app(ReportDirtyDays::class)->markAll();
+        }
+    });
+
+    (new RecalculateReportDays)->handle(app(SalesReportBuilder::class), app(ReportDirtyDays::class));
+
+    expect($changed)->toBeTrue();
+    // Whatever was calculated with the old mode is still dirty; a finished chain leaves only the new mode.
+    RecalculateReportDays::dispatchSync();
+
+    expect(dirtyDays())->toBe([])
+        ->and((int) ReportDailySale::query()->where('dimension', 'total')->sum('orders_count'))->toBe(0);
+});
+
+it('backs off a day that keeps failing, reports it once per pause and goes on with the others (RP-07)', function (): void {
+    reportSettings();
+    reportSale(at: '2026-03-12 12:00:00');
+    app(ReportDirtyDays::class)->mark('2026-03-12');
+    app(ReportDirtyDays::class)->mark('2026-03-11');
+    $broken = true;
+
+    DB::listen(function (QueryExecuted $query) use (&$broken): void {
+        if ($broken && str_contains($query->sql, 'order_items')) {
+            throw new RuntimeException('broken day');
+        }
+    });
+    Exceptions::fake();
+
+    $this->artisan('shop:reports')->assertSuccessful();
+    $this->artisan('shop:reports')->assertSuccessful();
+
+    Exceptions::assertReportedCount(1);
+    expect(dirtyDays())->toBe(['2026-03-12'])
+        ->and(ReportDay::query()->due()->count())->toBe(0);
+
+    $this->travel(11)->minutes();
+    $this->artisan('shop:reports')->assertSuccessful();
+    Exceptions::assertReportedCount(2);
+    $day = ReportDay::query()->where('day', '2026-03-12')->firstOrFail();
+    expect($day->failed_attempts)->toBe(2)
+        ->and($day->retry_after->equalTo(now()->addMinutes(20)->startOfSecond()))->toBeTrue();
+
+    $broken = false;
+    $this->travel(21)->minutes();
+    $this->artisan('shop:reports')->assertSuccessful();
+    $day->refresh();
+
+    expect($day->failed_attempts)->toBe(0)
+        ->and($day->retry_after)->toBeNull()
+        ->and($day->dirty_at)->toBeNull();
+});
+
+it('marks the day of an order placed through the checkout (RP-07, RP-16)', function (): void {
+    reportSettings();
+    sales();
+
+    app(OrderService::class)->createFromCart(cartWith(sellable()), checkoutData());
+
+    expect(dirtyDays())->toBe(['2026-03-15']);
+});
+
+it('queues one job however often it is asked, with the file cache of production (RP-07)', function (): void {
+    $path = storage_path('framework/testing/reports-unique-'.getmypid());
+    config(['cache.default' => 'file', 'cache.stores.file.path' => $path, 'cache.stores.file.lock_path' => $path]);
+    Cache::forgetDriver('file');
+    Queue::fake();
+
+    RecalculateReportDays::dispatch();
+    RecalculateReportDays::dispatch();
+
+    Queue::assertPushed(RecalculateReportDays::class, 1);
+    (new UniqueLock(Cache::store('file')))->release(new RecalculateReportDays);
+    File::deleteDirectory($path);
+});
+
+it('reads a day in at most 8 queries per 500 orders (NF-84)', function (): void {
+    reportSettings();
+    $queries = function (string $day, int $count): int {
+        $orders = Order::factory()->count($count)->make(['created_at' => $day.' 12:00:00', 'status' => OrderStatus::Confirmed])
+            ->map(fn (Order $order, int $i): array => ['uuid' => (string) Str::uuid(), 'number' => $day.'-'.$i] + $order->getAttributes());
+        $orders->chunk(200)->each(fn ($chunk) => DB::table('orders')->insert($chunk->values()->all()));
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        rebuildDay($day);
+        $reads = count(array_filter(array_column(DB::getQueryLog(), 'query'), fn (string $sql): bool => str_starts_with(strtolower($sql), 'select')));
+        DB::disableQueryLog();
+
+        return $reads;
+    };
+
+    // The second chunk of 500 costs what one more chunk may cost.
+    expect($queries('2026-03-09', 1000) - $queries('2026-03-10', 500))->toBeLessThanOrEqual(8);
 });
 
 it('works newest first within its budget and queues a continuation (RP-07, NF-83)', function (): void {

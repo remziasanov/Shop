@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Keys of `report_daily_sales.dim_key` (RP-06; every UTM part cut to 100 characters, joined by \x1F): source
  * «source\x1Fmedium», «\x1E{manual source}» or '' (not known); campaign «source\x1Fmedium\x1Fcampaign» or '' (no
- * campaign); group id, «n:{name}» or ''.
+ * campaign); control characters are removed from every part. Group: the id, DELETED (a name without an id) or ''.
  */
 final class SalesReportBuilder
 {
@@ -32,6 +32,14 @@ final class SalesReportBuilder
 
     /** Starts the source key of a manual order; no UTM value begins with a control character. */
     public const MANUAL = "\x1E";
+
+    /** The key of a customer group that no longer exists. */
+    public const DELETED = 'deleted';
+
+    /** RP-07: the first pause after a failed attempt and the longest one, minutes; each attempt doubles it. */
+    private const BACKOFF_MINUTES = 10;
+
+    private const BACKOFF_MAX_MINUTES = 1440;
 
     /** A mark of a day that is being calculated: a later change writes a newer value and keeps the day dirty. */
     private const CLAIMED = '2000-01-01 00:00:00';
@@ -83,35 +91,44 @@ final class SalesReportBuilder
     public function recalculate(string $day): void
     {
         DB::table('report_days')->insertOrIgnore(['day' => $day, 'dirty_at' => now()]);
-        $read = DB::table('report_days')->where('day', $day)->value('dirty_at');
+        $state = DB::table('report_days')->where('day', $day)->first(['dirty_at', 'failed_attempts']);
+        $read = $state?->dirty_at;
+
+        // Counted before the work: a crash or a timeout backs off like an exception. replace() resets it.
+        $attempt = (int) ($state->failed_attempts ?? 0) + 1;
+        $pause = min(self::BACKOFF_MINUTES * 2 ** min($attempt - 1, 10), self::BACKOFF_MAX_MINUTES);
+        DB::table('report_days')->where('day', $day)->update(['failed_attempts' => $attempt, 'retry_after' => now()->addMinutes($pause)]);
 
         if ($read !== null) {
             DB::table('report_days')->where('day', $day)->where('dirty_at', $read)->update(['dirty_at' => self::CLAIMED]);
         }
 
-        $this->calculate($day);
+        // RP-02: read after the claim and from the store, not from the values a long running job loaded earlier. A mode
+        // saved before this point is used; a rebuild that comes later overwrites the claim, so the day stays dirty.
+        $settings = app(OrderDeskSettings::class);
+        $settings->refresh();
+
+        $this->calculate($day, $settings->report_sale_mode);
         $this->replace($day);
 
         $this->sales = [];
         $this->products = [];
         $this->categories = [];
 
-        $settings = app(OrderDeskSettings::class);
+        $settings->refresh();
 
         if ($settings->reports_timezone === null) {
-            $settings->refresh();
             $settings->reports_timezone = (string) config('app.timezone');
             $settings->save();
         }
     }
 
-    private function calculate(string $day): void
+    private function calculate(string $day, ReportSaleMode $mode): void
     {
         $this->sales = [];
         $this->products = [];
         $this->categories = [];
 
-        $mode = app(OrderDeskSettings::class)->report_sale_mode;
         $start = CarbonImmutable::createFromFormat('!Y-m-d', $day, (string) config('app.timezone'));
         assert($start instanceof CarbonImmutable);
 
@@ -257,13 +274,10 @@ final class SalesReportBuilder
         ];
 
         $source = $this->sourceKey($order);
-        [$utmSource, $utmMedium, $campaign] = array_map(
-            fn (mixed $part): string => mb_substr((string) $part, 0, self::PART_LENGTH),
-            [$order->utm_source, $order->utm_medium, $order->utm_campaign],
-        );
+        [$utmSource, $utmMedium, $campaign] = array_map($this->part(...), [$order->utm_source, $order->utm_medium, $order->utm_campaign]);
         $group = $order->customer_group_id !== null ? (string) $order->customer_group_id
-            : ((string) $order->customer_group_name !== '' ? 'n:'.$order->customer_group_name : '');
-        $code = (string) $order->promo_code;
+            : ((string) $order->customer_group_name !== '' ? self::DELETED : '');
+        $code = $this->part($order->promo_code);
 
         $this->add(ReportDimension::Total, '', null, $values);
         $this->add(ReportDimension::Channel, (string) $order->channel, null, $values);
@@ -292,19 +306,25 @@ final class SalesReportBuilder
     private function sourceKey(\stdClass $order): array
     {
         if ($order->channel === OrderChannel::Manual->value) {
-            $manual = (string) $order->manual_source;
+            $manual = $this->part($order->manual_source);
 
             return [self::MANUAL.$manual, $manual];
         }
 
-        $source = mb_substr((string) $order->utm_source, 0, self::PART_LENGTH);
-        $medium = mb_substr((string) $order->utm_medium, 0, self::PART_LENGTH);
+        $source = $this->part($order->utm_source);
+        $medium = $this->part($order->utm_medium);
 
         if ($source === '' && $medium === '') {
             return ['', null];
         }
 
         return [$source.self::SEPARATOR.$medium, trim($source.' / '.$medium, ' /')];
+    }
+
+    /** RP-06: one part of a key: without control characters (the separators among them) and cut to 100. */
+    private function part(mixed $value): string
+    {
+        return mb_substr((string) preg_replace('/\p{Cc}+/u', '', (string) $value), 0, self::PART_LENGTH);
     }
 
     /**
@@ -375,7 +395,7 @@ final class SalesReportBuilder
                 }
             }
 
-            DB::table('report_days')->where('day', $day)->update(['computed_at' => now()]);
+            DB::table('report_days')->where('day', $day)->update(['computed_at' => now(), 'failed_attempts' => 0, 'retry_after' => null]);
             DB::table('report_days')->where('day', $day)->where('dirty_at', self::CLAIMED)->update(['dirty_at' => null]);
         }, 3);
     }

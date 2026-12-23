@@ -11,9 +11,11 @@ use App\Enums\ReportDimension;
 use App\Enums\ReportSaleMode;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerGroup;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ReportDailySale;
+use App\Models\User;
 use App\Services\Orders\OrderService;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
@@ -108,13 +110,14 @@ it('computes the figures in kopecks and keeps the positions equal to «Това�
         ->and($totals['delivery'])->toBe(30000)
         ->and($totals['revenue'])->toBe($totals['goods'] + 30000);
 
-    $positions = app(SalesReportQuery::class)->products(ReportPeriod::make('custom', '2026-03-10', '2026-03-10'), limit: null);
+    $positions = app(SalesReportQuery::class)->products(ReportPeriod::make('custom', '2026-03-10', '2026-03-10'), limit: 1000);
     expect(array_sum(array_column($positions, 'revenue')))->toBe($totals['goods']);
 });
 
 it('keeps every cut equal to the total of the day (RP-06, RP-11)', function (): void {
     reportSale(attributes: ['promo_code' => 'A', 'promo_discount' => '5.00', 'manual_discount' => '2.00', 'utm_source' => 'yandex', 'utm_medium' => 'cpc', 'utm_campaign' => 'spring']);
-    reportSale(attributes: ['utm_source' => 'yandex', 'utm_medium' => 'cpc', 'manual_discount' => '3.00', 'customer_group_name' => 'Опт', 'customer_group_id' => null]);
+    $group = CustomerGroup::factory()->create(['name' => 'Опт']);
+    reportSale(attributes: ['utm_source' => 'yandex', 'utm_medium' => 'cpc', 'manual_discount' => '3.00', 'customer_group_name' => 'Опт', 'customer_group_id' => $group->id]);
     reportSale(attributes: ['channel' => OrderChannel::Manual, 'manual_source' => 'Телефон']);
     rebuildDay();
     $totals = dayTotals();
@@ -150,6 +153,45 @@ it('keeps long UTM values apart within the key of 320 characters (RP-06)', funct
     $keys = DB::table('report_daily_sales')->whereIn('dimension', ['source', 'campaign'])->orderBy('dimension')->pluck('dim_key')->all();
 
     expect(array_map(mb_strlen(...), $keys))->toBe([302, 201]);
+});
+
+it('removes control characters from key parts, so different UTM values stay apart (RP-06)', function (): void {
+    reportSale(attributes: ['utm_source' => 'a', 'utm_medium' => "b\x1Fc"]);
+    reportSale(attributes: ['utm_source' => "a\x1Fb", 'utm_medium' => 'c']);
+    reportSale(attributes: ['channel' => OrderChannel::Manual, 'manual_source' => "Тел\x1F\x1E"]);
+    rebuildDay();
+
+    $keys = DB::table('report_daily_sales')->where('dimension', 'source')->pluck('dim_key')->sort()->values()->all();
+
+    expect($keys)->toBe(["\x1EТел", "a\x1Fbc", "ab\x1Fc"]);
+});
+
+it('gives a renamed group and manager their newest name and merges the deleted ones (RP-11)', function (): void {
+    $group = CustomerGroup::factory()->create(['name' => 'Яблоко']);
+    $gone = CustomerGroup::factory()->create(['name' => 'Старая']);
+    $manager = User::factory()->create(['name' => 'Яна']);
+    $period = ReportPeriod::make('custom', '2026-03-09', '2026-03-10');
+    $query = app(SalesReportQuery::class);
+
+    $first = reportSale(attributes: ['customer_group_id' => $group->id, 'customer_group_name' => 'Яблоко', 'manager_id' => $manager->id], at: '2026-03-09 10:00:00');
+    reportSale(attributes: ['customer_group_id' => $gone->id, 'customer_group_name' => 'Старая'], at: '2026-03-09 11:00:00');
+    rebuildDay('2026-03-09');
+
+    $group->update(['name' => 'Арбуз']);
+    $manager->update(['name' => 'Анна']);
+    reportSale(attributes: ['customer_group_id' => $group->id, 'customer_group_name' => 'Арбуз', 'manager_id' => $manager->id]);
+    // A day calculated after the deletion of a group holds its name without an id.
+    reportSale(attributes: ['customer_group_id' => null, 'customer_group_name' => 'Старая']);
+    $gone->delete();
+    rebuildDay('2026-03-10');
+
+    $groups = collect($query->rows(ReportDimension::Group, $period))->mapWithKeys(fn (array $row): array => [$row['label'] => $row['metrics']['orders']])->all();
+    expect($groups)->toBe(['Арбуз' => 2, __('reports.labels.deleted_group') => 2])
+        ->and(collect($query->rows(ReportDimension::Manager, $period))->pluck('label')->all())->toContain('Анна')->not->toContain('Яна');
+
+    $first->forceFill(['manager_id' => null])->save();
+    $manager->delete();
+    expect(collect($query->rows(ReportDimension::Manager, $period))->pluck('label')->all())->toContain(__('reports.labels.deleted_manager'))->not->toContain('Анна');
 });
 
 it('counts the margin only on positions with a purchase price (RP-05)', function (): void {
