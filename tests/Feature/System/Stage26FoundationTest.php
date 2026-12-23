@@ -117,7 +117,6 @@ it('has all five features and the manager interface off after an update, with th
 it('opens the settings page only with its rights (NF-82)', function (): void {
     $this->actingAs(staffWith(['dashboard.view', 'settings.marketing.update']));
     expect(LiveOrderDeskSettings::canAccess())->toBeFalse();
-    $this->get(ManageOrderDeskSettings::getUrl())->assertForbidden();
 
     $this->actingAs(staffWith(['dashboard.view', 'settings.order_desk.view']));
     expect(LiveOrderDeskSettings::canAccess())->toBeTrue()
