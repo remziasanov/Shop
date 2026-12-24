@@ -1,5 +1,11 @@
 @extends('storefront.layouts.app')
 
+@if ($preloadImages !== [])
+    @push('head')
+        @include('storefront.partials.preload-images', ['images' => $preloadImages])
+    @endpush
+@endif
+
 @section('content')
     @include('storefront.partials.breadcrumbs')
 
@@ -10,7 +16,13 @@
         <div class="prose-content mb-6 max-w-3xl space-y-3 text-ink-soft [&_a]:text-primary [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5">{!! $description !!}</div>
     @endif
 
+@if ($blocksTopHtml !== '')
+    <div>{!! $blocksTopHtml !!}</div>
+@endif
     @include('storefront.partials.category-tiles', ['headingId' => 'subcategories'])
 
     @include('storefront.partials.listing')
+@if ($blocksBottomHtml !== '')
+    <div class="mt-8">{!! $blocksBottomHtml !!}</div>
+@endif
 @endsection

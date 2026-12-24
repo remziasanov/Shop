@@ -4,6 +4,7 @@ declare(strict_types=1);
 use App\Settings\AgeGateSettings;
 use App\Settings\AppearanceSettings;
 use App\Settings\CatalogSettings;
+use App\Settings\ContentSettings;
 use App\Settings\CustomerSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
@@ -48,6 +49,7 @@ return [
         MarketingSettings::class,
         OrderDeskSettings::class,
         ReviewSettings::class,
+        ContentSettings::class,
         DiscountSettings::class,
     ],
 

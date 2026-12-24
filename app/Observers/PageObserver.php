@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Models\Page;
+use App\Services\Blocks\BlockSaver;
 use App\Services\Catalog\RedirectService;
 use App\Services\Catalog\SlugService;
 use App\Services\Content\HtmlSanitizer;
@@ -17,6 +18,7 @@ final class PageObserver
         private readonly RedirectService $redirects,
         private readonly HtmlSanitizer $sanitizer,
         private readonly MenuService $menus,
+        private readonly BlockSaver $blocks,
     ) {}
 
     public function saving(Page $page): void
@@ -45,6 +47,8 @@ final class PageObserver
 
     public function deleted(Page $page): void
     {
+        // PB-06: the images of the blocks go with the page.
+        $this->blocks->deleteObsolete($page->blocks, null);
         $this->menus->flush();
     }
 }

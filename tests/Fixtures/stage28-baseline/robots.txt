@@ -1,0 +1,11 @@
+User-agent: *
+Disallow: /go/
+Disallow: /order/
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /search
+
+Sitemap: https://example.ru/sitemap.xml
+
+queries: 5

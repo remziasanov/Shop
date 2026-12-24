@@ -10,6 +10,7 @@ use App\Enums\RoundingStep;
 use App\Enums\SalesMode;
 use App\Enums\StockDisplay;
 use App\Settings\AppearanceSettings;
+use App\Settings\ContentSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
@@ -81,6 +82,14 @@ it('loads defaults of every settings group after migrations', function () {
     // NF-89: after an update reviews and automatic discounts are off.
     expect([app(ReviewSettings::class)->enabled, app(ReviewSettings::class)->requests_enabled, app(DiscountSettings::class)->enabled])->each->toBeFalse()
         ->and([$telegram->notify_review_status, $telegram->notify_review_reply, $telegram->notify_review_request])->each->toBeTrue();
+
+    // NF-97: after an update the blog and collections are off; the other values are those of section 39.
+    $content = app(ContentSettings::class);
+    expect([$content->blog_enabled, $content->collections_enabled, $content->blog_show_author, $content->blog_rss_full_text])->each->toBeFalse()
+        ->and([$content->blog_show_date, $content->blog_rss_enabled, $content->blog_in_llms, $content->collections_index_enabled, $content->collections_in_llms, $content->faq_json_ld])->each->toBeTrue()
+        ->and([$content->blog_title, $content->collections_title])->toBe(['Блог', 'Подборки'])
+        ->and([$content->blog_per_page, $content->blog_related_count, $content->blog_rss_count, $content->collections_index_min_products])->toBe([12, 3, 20, 1])
+        ->and([$content->blog_intro, $content->blog_default_author, $content->blog_meta_title, $content->collections_meta_title])->each->toBeNull();
 });
 
 it('mentions visit statistics in the default cookie banner but keeps an edited text (NF-78)', function () {

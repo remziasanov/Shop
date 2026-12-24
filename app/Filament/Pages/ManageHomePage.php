@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Enums\BlockPlace;
 use App\Exceptions\ImageProcessingException;
 use App\Filament\Support\HomeBlocksSchema;
 use App\Models\User;
+use App\Services\Blocks\BlockSchema;
 use App\Services\Home\HomeHtmlBlocks;
 use App\Services\Home\HomeImages;
 use App\Services\Users\PermissionService;
@@ -34,6 +36,9 @@ class ManageHomePage extends SettingsPage
 
     /** @var list<array<string, mixed>> Blocks stored before this save (for HTML merge and image cleanup). */
     protected array $storedBlocks = [];
+
+    /** @var list<array<string, mixed>> Blocks as the form sent them, with their uploads. */
+    protected array $submittedBlocks = [];
 
     /** @var list<array<string, mixed>> Blocks being saved. */
     protected array $savedBlocks = [];
@@ -107,7 +112,7 @@ class ManageHomePage extends SettingsPage
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->storedBlocks = array_values((array) app(HomePageSettings::class)->blocks);
-        $blocks = array_values((array) ($data['blocks'] ?? []));
+        $blocks = $this->submittedBlocks = array_values((array) ($data['blocks'] ?? []));
 
         try {
             $blocks = app(HomeImages::class)->apply($blocks, $this->storedBlocks);
@@ -115,7 +120,8 @@ class ManageHomePage extends SettingsPage
             throw ValidationException::withMessages(['data.blocks' => $e->getMessage()]);
         }
 
-        $data['blocks'] = $this->savedBlocks = app(HomeHtmlBlocks::class)->prepareForSave($this->user() ?? abort(403), $blocks, $this->storedBlocks);
+        $blocks = app(HomeHtmlBlocks::class)->prepareForSave($this->user() ?? abort(403), $blocks, $this->storedBlocks);
+        $data['blocks'] = $this->savedBlocks = app(BlockSchema::class)->clean(BlockPlace::Home, $blocks);
 
         return $data;
     }
@@ -123,6 +129,7 @@ class ManageHomePage extends SettingsPage
     protected function afterSave(): void
     {
         app(HomeImages::class)->deleteObsolete($this->storedBlocks, $this->savedBlocks);
+        app(HomeImages::class)->deleteUploads($this->submittedBlocks);
 
         // Show what was stored (processed images instead of the consumed uploads) so a second save is consistent.
         $this->form->fill($this->mutateFormDataBeforeFill(['blocks' => $this->savedBlocks]));

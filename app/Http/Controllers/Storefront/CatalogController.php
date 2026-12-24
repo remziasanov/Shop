@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Storefront;
 
+use App\Enums\BlockPlace;
 use App\Enums\StorefrontSection;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\BuildsListing;
@@ -12,6 +13,7 @@ use App\Models\Category;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Blocks\BlockRenderer;
 use App\Services\Catalog\AttributeFilterParser;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\CategoryTree;
@@ -50,7 +52,7 @@ class CatalogController extends Controller
     /**
      * SF-11: category with its description, subcategory tiles and the products of it and all subcategories.
      */
-    public function category(string $slug, CatalogFilterRequest $request, CategoryTree $tree, Breadcrumbs $breadcrumbs, HtmlSanitizer $sanitizer, SeoBuilder $seo, AgeGate $ageGate, AgeRestrictionResolver $ageLevels, ViewerContext $viewer, FilterSeoResolver $filterSeo): View|RedirectResponse
+    public function category(string $slug, CatalogFilterRequest $request, CategoryTree $tree, Breadcrumbs $breadcrumbs, HtmlSanitizer $sanitizer, SeoBuilder $seo, AgeGate $ageGate, AgeRestrictionResolver $ageLevels, ViewerContext $viewer, FilterSeoResolver $filterSeo, BlockRenderer $renderer): View|RedirectResponse
     {
         $category = Category::query()->where('slug', $slug)->firstOrFail();
         abort_unless($tree->isVisible($category->id), 404);
@@ -75,15 +77,25 @@ class CatalogController extends Controller
         $facetSeo = $filterSeo->resolve($category, $listing['filters'], $listing['paginator']->currentPage(), $listing['paginator']->total());
         $canonical = $facetSeo !== null ? $facetSeo->canonical : $this->canonical(route('catalog.category', $category->slug), $listing);
         $meta = $seo->category($category, $trail, $canonical, $facetSeo?->filtersText);
+        $description = $sanitizer->sanitize($category->description);
+        $meta = $this->noindexForPrivate($facetSeo?->robots !== null ? $meta->withRobots($facetSeo->robots) : $meta, $viewer->noindexUnlessGuestSees(fn ($guest): bool => $guest->allowsSection(StorefrontSection::Catalog) && $guest->canSeeCategory($category->id)));
+
+        // PB-04: blocks only on the first page without chosen filters (a sort order does not count).
+        $showBlocks = $facetSeo === null && ! $listing['filters']->hasFilters() && $listing['paginator']->currentPage() === 1;
+        $top = $renderer->place(BlockPlace::CategoryTop, $category->id, $showBlocks ? $category->blocks_top : null, $description === '');
+        $bottom = $renderer->place(BlockPlace::CategoryBottom, $category->id, $showBlocks ? $category->blocks_bottom : null);
 
         return view('storefront.catalog.category', $listing + [
             'category' => $category,
             'heading' => $facetSeo !== null ? $facetSeo->heading : $category->name,
-            'description' => $sanitizer->sanitize($category->description),
+            'description' => $description,
+            'blocksTopHtml' => $top['html'],
+            'blocksBottomHtml' => $bottom['html'],
+            'preloadImages' => $top['preload'],
             'tiles' => $this->tiles($node !== null ? $node->children : []),
             'breadcrumbs' => $trail,
             'canonical' => $canonical,
-            'seo' => $this->noindexForPrivate($facetSeo?->robots !== null ? $meta->withRobots($facetSeo->robots) : $meta, $viewer->noindexUnlessGuestSees(fn ($guest): bool => $guest->allowsSection(StorefrontSection::Catalog) && $guest->canSeeCategory($category->id))),
+            'seo' => $seo->withFaq($meta, $bottom['faq']),
         ]);
     }
 

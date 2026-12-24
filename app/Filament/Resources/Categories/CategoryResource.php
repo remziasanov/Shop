@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Categories;
 
 use App\Enums\AgeRestriction;
+use App\Enums\BlockPlace;
 use App\Enums\SalesMode;
 use App\Exceptions\CategoryTreeException;
 use App\Filament\Resources\Categories\Pages\CreateCategory;
@@ -12,12 +13,15 @@ use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Filament\Resources\Categories\Support\CategoryFiltersTab;
 use App\Filament\Resources\Products\Support\PhotoUpload;
+use App\Filament\Support\HomeBlocksSchema;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Age\AgeHint;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
+use App\Services\Home\HomeHtmlBlocks;
 use App\Services\Media\CategoryImageImporter;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -163,8 +167,22 @@ class CategoryResource extends Resource
                     ])->columns(1)->collapsible(),
                 ]),
                 CategoryFiltersTab::make(),
+                Tab::make(__('blocks.admin.tab'))->schema([
+                    Section::make(__('blocks.admin.blocks_top'))
+                        ->description(__('blocks.admin.category_hint'))
+                        ->schema([HomeBlocksSchema::builder(self::canEditHtml(), BlockPlace::CategoryTop, 'blocks_top')]),
+                    Section::make(__('blocks.admin.blocks_bottom'))
+                        ->schema([HomeBlocksSchema::builder(self::canEditHtml(), BlockPlace::CategoryBottom, 'blocks_bottom')]),
+                ]),
             ]),
         ]);
+    }
+
+    private static function canEditHtml(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && app(HomeHtmlBlocks::class)->canEdit($user);
     }
 
     public static function table(Table $table): Table

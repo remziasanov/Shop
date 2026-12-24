@@ -11,11 +11,12 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Throwable;
 
 /**
- * Banner images of the home page builder (5.2, NF-03, TZ section 2).
+ * Images of the block builder (5.2, NF-03, PB-06, TZ section 2): banners, slides and the «Изображение» block of every place.
  *
  * The admin form uploads a file into a private temporary directory; on save {@see apply()} turns it
  * into the public 1600 / 800 px variants and stores the result in the block data as
- * `{large, small, width, height}`. The upload itself is never kept. Images that are replaced, removed or
+ * `{large, small, width, height}`. The upload itself is kept until the owner is saved ({@see deleteUploads()}), so a
+ * save that fails can simply be repeated; abandoned ones are removed by `shop:cleanup`. Images that are replaced, removed or
  * belong to a deleted block are deleted by {@see deleteObsolete()}.
  *
  * Block data comes from the browser, so an existing image reference is only accepted when the same file
@@ -52,7 +53,6 @@ final class HomeImages
         }
 
         $created = [];
-        $temporary = [];
 
         try {
             foreach ($submitted as $index => $block) {
@@ -60,11 +60,13 @@ final class HomeImages
                 $data = is_array($block['data'] ?? null) ? $block['data'] : [];
 
                 if ($type === 'banner') {
-                    $data = $this->resolve($data, $known, $created, $temporary);
+                    $data = $this->resolve($data, $known, $created);
+                } elseif ($type === 'image') {
+                    $data = $this->resolve($data, $known, $created, ['image']);
                 } elseif ($type === 'slider') {
                     $slides = [];
                     foreach (is_array($data['slides'] ?? null) ? $data['slides'] : [] as $slide) {
-                        $slides[] = $this->resolve(is_array($slide) ? $slide : [], $known, $created, $temporary);
+                        $slides[] = $this->resolve(is_array($slide) ? $slide : [], $known, $created);
                     }
                     $data['slides'] = $slides;
                 }
@@ -80,11 +82,30 @@ final class HomeImages
             report($e);
 
             throw ImageProcessingException::corrupt($e);
-        } finally {
-            $this->filesystems->disk(self::TEMP_DISK)->delete($temporary);
         }
 
         return $submitted;
+    }
+
+    /**
+     * Delete the temporary uploads of the submitted blocks; call it once their owner is saved.
+     *
+     * @param  array<int|string, mixed>  $submitted  blocks as given to {@see apply()}
+     */
+    public function deleteUploads(array $submitted): void
+    {
+        $paths = [];
+
+        array_walk_recursive($submitted, function (mixed $value) use (&$paths): void {
+            // Only plain paths inside the temporary directory, whatever the browser sent.
+            if (is_string($value) && self::isTemporaryPath($value)) {
+                $paths[] = $value;
+            }
+        });
+
+        if ($paths !== []) {
+            $this->filesystems->disk(self::TEMP_DISK)->delete($paths);
+        }
     }
 
     /**
@@ -127,7 +148,7 @@ final class HomeImages
                 continue;
             }
 
-            if (($block['type'] ?? null) === 'banner') {
+            if (in_array($block['type'] ?? null, ['banner', 'image'], true)) {
                 $collect($block['data']);
             } elseif (($block['type'] ?? null) === 'slider') {
                 foreach (is_array($block['data']['slides'] ?? null) ? $block['data']['slides'] : [] as $slide) {
@@ -179,12 +200,12 @@ final class HomeImages
      * @param  array<string, mixed>  $data
      * @param  array<string, array{large: string, small: string, width: int, height: int}>  $known
      * @param  list<string>  $created
-     * @param  list<string>  $temporary
+     * @param  list<string>  $fields
      * @return array<string, mixed>
      */
-    private function resolve(array $data, array $known, array &$created, array &$temporary): array
+    private function resolve(array $data, array $known, array &$created, array $fields = self::FIELDS): array
     {
-        foreach (self::FIELDS as $field) {
+        foreach ($fields as $field) {
             $upload = $data[$field.'_upload'] ?? null;
             $remove = (bool) ($data[$field.'_remove'] ?? false);
             unset($data[$field.'_upload'], $data[$field.'_remove']);
@@ -199,7 +220,6 @@ final class HomeImages
                     throw ImageProcessingException::notFound();
                 }
 
-                $temporary[] = $path;
                 $image = $this->processor->processBannerImage($this->filesystems->disk(self::TEMP_DISK)->path($path));
                 array_push($created, $image['large'], $image['small']);
                 $data[$field] = $image;

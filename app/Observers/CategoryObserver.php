@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Models\Category;
+use App\Services\Blocks\BlockSaver;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\RedirectService;
 use App\Services\Catalog\SlugService;
@@ -22,6 +23,7 @@ final class CategoryObserver
         private readonly CategoryTree $tree,
         private readonly RedirectService $redirects,
         private readonly PriceRuleRecalculator $prices,
+        private readonly BlockSaver $blocks,
     ) {}
 
     public function saving(Category $category): void
@@ -85,6 +87,10 @@ final class CategoryObserver
         if ($category->image_path) {
             Storage::disk('public')->delete($category->image_path);
         }
+
+        // PB-06: the images of the blocks go with the category.
+        $this->blocks->deleteObsolete($category->blocks_top, null);
+        $this->blocks->deleteObsolete($category->blocks_bottom, null);
 
         $this->flush();
     }
