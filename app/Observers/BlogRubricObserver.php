@@ -38,7 +38,8 @@ final class BlogRubricObserver
     public function updated(BlogRubric $rubric): void
     {
         if ($rubric->wasChanged('slug')) {
-            $this->redirects->record('/blog/rubric/'.$rubric->getOriginal('slug'), '/blog/rubric/'.$rubric->slug);
+            $live = ($rubric->is_active || (bool) $rubric->getOriginal('is_active')) && $rubric->posts()->visible()->exists();
+            $this->redirects->record('/blog/rubric/'.$rubric->getOriginal('slug'), '/blog/rubric/'.$rubric->slug, $live);
         }
     }
 

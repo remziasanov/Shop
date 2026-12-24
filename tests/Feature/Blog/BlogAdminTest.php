@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AuditAction;
 use App\Enums\BlogPostStatus;
+use App\Enums\SystemRole;
 use App\Filament\Resources\Blog\BlogPosts\BlogPostResource;
 use App\Filament\Resources\Blog\BlogPosts\Pages\CreateBlogPost;
 use App\Filament\Resources\Blog\BlogPosts\Pages\EditBlogPost;
@@ -17,6 +18,8 @@ use App\Models\User;
 use App\Services\Blog\BlogPostSaver;
 use App\Services\Blog\BlogPublisher;
 use App\Services\Home\HomeImages;
+use App\Services\Users\PermissionRegistry;
+use App\Services\Users\PermissionService;
 use Filament\Forms\Components\RichEditor;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
@@ -319,4 +322,89 @@ it('manages rubrics: creation, posts count, deletion clears the rubric of articl
 it('refuses the admin pages without blog.view (BL-23)', function (): void {
     $this->actingAs(staffWith(['dashboard.view']))->get(BlogPostResource::getUrl())->assertForbidden();
     $this->actingAs(staffWith(['dashboard.view', 'blog.view']))->get(BlogPostResource::getUrl())->assertOk();
+});
+
+it('accepts only the date format of the picker (BL-22)', function (): void {
+    $admin = blogAdmin();
+    $saver = app(BlogPostSaver::class);
+
+    foreach (['garbage-date', 'tomorrow', '+1 day', '2026-13-40 10:00', ['x']] as $value) {
+        expect(fn () => $saver->save(null, ['title' => 'A', 'status' => 'published', 'published_at' => $value], $admin))
+            ->toThrow(ValidationException::class);
+    }
+
+    expect(BlogPost::query()->count())->toBe(0);
+    expect($saver->save(null, ['title' => 'A', 'status' => 'published', 'published_at' => '2026-12-28 09:00:00'], $admin)->published_at->format('Y-m-d H:i'))->toBe('2026-12-28 09:00');
+});
+
+it('copies an article without a cover when a variant of its file is missing (BL-22)', function (): void {
+    $admin = blogAdmin();
+    $saver = app(BlogPostSaver::class);
+    $post = $saver->save(null, ['title' => 'A', 'cover_alt' => 'alt', 'new_cover' => coverUpload()], $admin);
+    Storage::disk('public')->delete($post->coverFile(480));
+
+    $copy = $saver->duplicate($post, $admin);
+
+    expect($copy->only(['cover_path', 'cover_width', 'cover_height', 'cover_alt']))
+        ->toBe(['cover_path' => null, 'cover_width' => null, 'cover_height' => null, 'cover_alt' => null])
+        ->and(Storage::disk('public')->files('blog'))->toHaveCount(2);
+});
+
+it('refuses a copy without blog.create (BL-23)', function (): void {
+    $post = BlogPost::factory()->create();
+    $editor = staffWith(['dashboard.view', 'blog.view', 'blog.update']);
+    $this->actingAs($editor);
+
+    expect(fn () => app(BlogPostSaver::class)->duplicate($post, $editor))->toThrow(AuthorizationException::class);
+    Livewire::test(ListBlogPosts::class)->assertTableActionHidden('copy', $post);
+    expect(BlogPost::query()->count())->toBe(1);
+});
+
+it('gives the «Менеджер» role every blog right by default (BL-23, NF-98)', function (): void {
+    $manager = User::factory()->create(['role_id' => roleId(SystemRole::Manager)]);
+
+    foreach (['view', 'create', 'update', 'delete', 'publish'] as $action) {
+        expect(PermissionRegistry::managerDefaults())->toContain('blog.'.$action)
+            ->and(app(PermissionService::class)->allows($manager, 'blog.'.$action))->toBeTrue();
+    }
+});
+
+it('drops an article from the list, RSS, «Читайте также» and the home block at once (BL-12)', function (string $operation): void {
+    $admin = blogAdmin();
+    article(['slug' => 'ostaetsya', 'title' => 'Остаётся на месте', 'published_at' => now()->subWeek()]);
+    $post = article(['title' => 'Исчезающая статья']);
+    storeHomeBlocks([homeBlock('posts', ['title' => 'Из блога', 'count' => 3])]);
+    $urls = ['/blog', '/blog/rss.xml', '/blog/ostaetsya', '/'];
+
+    foreach ($urls as $url) {
+        $this->get($url)->assertOk()->assertSee('Исчезающая статья');
+    }
+
+    match ($operation) {
+        'unpublish' => app(BlogPublisher::class)->unpublish($post, $admin),
+        'delete' => app(BlogPostSaver::class)->delete($post, $admin),
+        'reschedule' => app(BlogPublisher::class)->publish($post, $admin, now()->addWeek()),
+    };
+
+    foreach ($urls as $url) {
+        expect(str_contains((string) $this->get($url)->assertOk()->getContent(), 'Исчезающая статья'))->toBeFalse($url);
+    }
+})->with(['unpublish', 'delete', 'reschedule']);
+
+it('escapes the rubric name, the cover alt and the meta fields and cleans content:encoded (NF-101)', function (): void {
+    enableBlog(['blog_rss_full_text' => true]);
+    $payload = '"><script>alert(1)</script>';
+    $rubric = BlogRubric::factory()->create(['name' => $payload, 'slug' => 'r', 'description' => $payload, 'meta_title' => $payload, 'meta_description' => $payload]);
+    $post = article(['slug' => 'x', 'rubric_id' => $rubric->id, 'cover_alt' => $payload, 'meta_title' => $payload, 'meta_description' => $payload,
+        'content' => '<p onclick="alert(2)">ok<img src="/a.png" onerror="alert(3)"></p><script>alert(4)</script><a href="javascript:alert(5)">l</a>']);
+    $post->forceFill(['cover_path' => 'blog/abc.webp', 'cover_width' => 1600, 'cover_height' => 800])->save();
+
+    foreach (['/blog', '/blog/rubric/r', '/blog/x', '/blog/rss.xml'] as $url) {
+        expect($this->get($url)->assertOk()->getContent())->not->toContain('<script>alert')->not->toContain('onerror')->not->toContain('javascript:alert');
+    }
+
+    $xml = simplexml_load_string($this->get('/blog/rss.xml')->getContent());
+    $encoded = (string) $xml->channel->item[0]->children('content', true)->encoded;
+
+    expect($encoded)->toContain('ok')->not->toContain('<script')->not->toContain('onclick')->not->toContain('onerror')->not->toContain('javascript:');
 });

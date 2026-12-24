@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\BlockPlace;
+use App\Enums\CategoryAccessMode;
+use App\Enums\StorefrontSection;
 use App\Models\BlogPost;
 use App\Models\BlogRubric;
 use App\Models\Category;
@@ -135,6 +137,21 @@ it('builds and caches the cards of an article per group (BL-07, PB-05)', functio
 
     expect($retail)->toContain(Money::format(100000))->and($wholesale)->toContain(Money::format(90000))
         ->and(array_filter(array_keys(invade(Cache::store()->getStore())->storage), fn (string $key): bool => str_starts_with($key, 'blocks:article:')))->toHaveCount(2);
+});
+
+it('leaves out products of a hidden category and the whole block without the «Каталог» section (BL-07, PB-09)', function (): void {
+    $open = Category::factory()->create();
+    $closed = Category::factory()->create();
+    $shown = groupProduct($open, 'Открытый товар');
+    $hidden = groupProduct($closed, 'Закрытый товар', ['base_price' => '555.00']);
+    article(['slug' => 'a', 'blocks' => [homeBlock('products', ['source' => 'manual', 'product_ids' => [$shown->id, $hidden->id], 'title' => 'Блок товаров'])]]);
+
+    configureGuest([], CategoryAccessMode::AllExcept, [$closed]);
+    $this->get('/blog/a')->assertOk()->assertSee('Открытый товар')->assertDontSee('Закрытый товар')->assertDontSee(Money::format(55500));
+
+    $sections = array_values(array_filter(StorefrontSection::cases(), fn (StorefrontSection $section): bool => $section !== StorefrontSection::Catalog));
+    configureGuest(['visible_sections' => array_map(fn (StorefrontSection $section): string => $section->value, $sections)], CategoryAccessMode::All);
+    $this->get('/blog/a')->assertOk()->assertDontSee('Блок товаров')->assertDontSee('Открытый товар');
 });
 
 it('sanitizes the article text and escapes plain fields (BL-02, NF-101)', function (): void {

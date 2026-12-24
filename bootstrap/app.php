@@ -14,6 +14,7 @@ use App\Http\Middleware\TelegramCookieMode;
 use App\Http\Middleware\ThemePreviewHeaders;
 use App\Http\Middleware\ThrottleByClientNetwork;
 use App\Http\Middleware\ValidateCustomerSession;
+use App\Services\Blog\BlogRedirects;
 use App\Services\Catalog\RedirectService;
 use App\Services\Notifications\MailDeliveryException;
 use App\Support\SanitizedQueryException;
@@ -104,6 +105,11 @@ return Application::configure(basePath: dirname(__DIR__))
             $target = app(RedirectService::class)->find($path);
 
             if ($target === null || $target === $path || ! RedirectService::isSafeTarget($target)) {
+                return null;
+            }
+
+            // BL-01, NF-101: a blog redirect is served only while the blog is on and leads to a page the viewer may open.
+            if (str_starts_with($path, '/blog/') && ! app(BlogRedirects::class)->allows($target)) {
                 return null;
             }
 

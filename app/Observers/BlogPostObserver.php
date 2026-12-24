@@ -55,7 +55,7 @@ final class BlogPostObserver
     public function updated(BlogPost $post): void
     {
         if ($post->wasChanged('slug')) {
-            $this->redirects->record('/blog/'.$post->getOriginal('slug'), '/blog/'.$post->slug);
+            $this->redirects->record('/blog/'.$post->getOriginal('slug'), '/blog/'.$post->slug, $post->isVisible() || $this->wasVisible($post));
         }
     }
 
@@ -66,7 +66,7 @@ final class BlogPostObserver
         }
 
         // A draft changes nothing visitors see; the original values still hold the state before this save.
-        if ($post->isVisible() || (! $post->wasRecentlyCreated && $this->wasVisible($post))) {
+        if ($post->isVisible() || $this->wasVisible($post)) {
             $this->cache->changed();
         }
     }

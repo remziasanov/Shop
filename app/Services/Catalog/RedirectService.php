@@ -18,8 +18,11 @@ final class RedirectService
 {
     /**
      * Register that content moved from $oldPath to $newPath.
+     *
+     * @param  bool  $live  false for content visitors cannot see (a draft): its moves never remove or replace a
+     *                      redirect of another address, so it cannot break the old link of a live page
      */
-    public function record(string $oldPath, string $newPath): void
+    public function record(string $oldPath, string $newPath, bool $live = true): void
     {
         $old = $this->normalizePath($oldPath);
         $new = $this->normalizePath($newPath);
@@ -28,14 +31,19 @@ final class RedirectService
             return;
         }
 
-        DB::transaction(function () use ($old, $new): void {
-            // The new path is live again: it must not be a redirect source (loop).
-            Redirect::query()->where('from_path', $new)->delete();
+        DB::transaction(function () use ($old, $new, $live): void {
+            // The new path is live again: it must not be a redirect source (loop). Content that is not live only takes
+            // back its own former address.
+            Redirect::query()->where('from_path', $new)->when(! $live, fn ($query) => $query->where('to_path', $old))->delete();
 
             // Everything that pointed to the old path now points to the new one (no chains).
             Redirect::query()->where('to_path', $old)->update(['to_path' => $new]);
 
-            Redirect::query()->updateOrCreate(['from_path' => $old], ['to_path' => $new]);
+            if ($live) {
+                Redirect::query()->updateOrCreate(['from_path' => $old], ['to_path' => $new]);
+            } else {
+                Redirect::query()->firstOrCreate(['from_path' => $old], ['to_path' => $new]);
+            }
         });
     }
 

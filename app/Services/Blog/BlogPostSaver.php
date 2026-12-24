@@ -85,6 +85,10 @@ final class BlogPostSaver
             'related_ids' => ['nullable', 'array', 'max:'.self::MAX_RELATED],
         ])->validate();
 
+        if ($this->publisher->canPublish($user)) {
+            $this->assertDate($data['published_at'] ?? null);
+        }
+
         $post ??= (new BlogPost)->forceFill(['created_by_user_id' => $user->id]);
         $upload = $this->upload($data['new_cover'] ?? null);
         $cover = $upload !== null ? $this->processCover($upload) : null;
@@ -163,11 +167,20 @@ final class BlogPostSaver
                 $extension = pathinfo($post->cover_path, PATHINFO_EXTENSION);
                 $path = 'blog/'.Str::uuid()->toString().'.'.$extension;
 
+                $copied = [];
+
                 foreach (array_combine($post->coverFiles(), BlogPost::coverFilesOf($path)) as $from => $to) {
-                    $this->copyFile($from, $to, $created);
+                    $this->copyFile($from, $to, $copied);
                 }
 
-                $copy->cover_path = $path;
+                // A cover is all three variants: with one missing the copy goes without a cover.
+                if (count($copied) === count($post->coverFiles())) {
+                    array_push($created, ...$copied);
+                    $copy->cover_path = $path;
+                } else {
+                    $this->disk()->delete($copied);
+                    $copy->forceFill(['cover_width' => null, 'cover_height' => null, 'cover_alt' => null]);
+                }
             }
 
             DB::transaction(fn (): bool => $copy->save());
@@ -263,6 +276,24 @@ final class BlogPostSaver
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($value ?? [])), fn (int $id): bool => $id > 0 && $id !== $ownId)));
 
         return $ids === [] ? null : array_slice($ids, 0, self::MAX_RELATED);
+    }
+
+    /**
+     * Only the format of the picker: relative words and unreadable strings are refused (BL-22).
+     *
+     * @throws ValidationException
+     */
+    private function assertDate(mixed $value): void
+    {
+        if ($value === null || $value === '' || $value instanceof CarbonInterface) {
+            return;
+        }
+
+        $validator = Validator::make(['published_at' => $value], ['published_at' => ['date_format:Y-m-d H:i,Y-m-d H:i:s']]);
+
+        if ($validator->fails()) {
+            throw ValidationException::withMessages(['data.published_at' => $validator->errors()->first('published_at')]);
+        }
     }
 
     private function date(mixed $value): ?CarbonInterface
