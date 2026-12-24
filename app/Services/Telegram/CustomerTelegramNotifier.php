@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Export;
 use App\Models\Order;
+use App\Models\Review;
 use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
@@ -127,6 +128,46 @@ class CustomerTelegramNotifier
             null,
             'tracking:'.$order->id.':'.substr(hash('sha256', (string) $order->tracking_number), 0, 16),
             fn (): array => [$this->builder->tracking($order), $this->builder->markup($order, withTracking: true)],
+        );
+    }
+
+    /** RV-25: one message per decision. */
+    public function reviewStatus(Review $review, Customer $customer, bool $published): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::ReviewStatus,
+            null,
+            $customer,
+            'review-status:'.$review->id.':'.$review->status->value.':'.($review->moderated_at?->getTimestamp() ?? 0),
+            fn (): array => [$this->builder->reviewStatus($review->loadMissing('product'), $published), $this->builder->markup(null)],
+        );
+    }
+
+    /** RV-25: one message per review; a changed reply is not announced again. */
+    public function reviewReply(Review $review, Customer $customer): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::ReviewReply,
+            null,
+            $customer,
+            'review-reply:'.$review->id,
+            fn (): array => [$this->builder->reviewReply($review->loadMissing('product')), $this->builder->markup(null)],
+        );
+    }
+
+    /**
+     * RV-26: one reminder per order.
+     *
+     * @param  list<array{name: string, url: string, image: string|null}>  $links
+     */
+    public function reviewRequest(Order $order, array $links): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::ReviewRequest,
+            $order,
+            null,
+            'review-request:'.$order->id,
+            fn (): array => [$this->builder->reviewRequest($order, $links), $this->builder->markup($order)],
         );
     }
 

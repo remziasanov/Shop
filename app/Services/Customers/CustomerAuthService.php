@@ -16,6 +16,7 @@ use App\Models\CustomerGroup;
 use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
+use App\Services\Reviews\ReviewLinker;
 use App\Services\Wishlist\WishlistMerger;
 use App\Settings\CustomerSettings;
 use App\Support\AtomicRateLimiter;
@@ -692,6 +693,7 @@ final class CustomerAuthService
     {
         try {
             $this->orderLinker->link($customer);
+            app(ReviewLinker::class)->link($customer);
         } catch (\Throwable $e) {
             report($e);
         }

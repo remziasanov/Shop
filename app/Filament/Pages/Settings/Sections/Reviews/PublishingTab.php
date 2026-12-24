@@ -12,14 +12,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Публикация» (RV-06, RV-09…RV-11, RV-13). Hidden until the feature exists: the owning task switches `isLive()` on.
+ * «Публикация» (RV-06, RV-09…RV-11, RV-13). Live since the reviews of stage 27.
  */
 final class PublishingTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

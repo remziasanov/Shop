@@ -8,6 +8,7 @@ use App\Enums\ExportStatus;
 use App\Enums\ExportType;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\ReviewStatus;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Models\Category;
 use App\Models\Export;
@@ -187,6 +188,12 @@ class ExportResource extends Resource
     {
         $params = $export->params ?? [];
         $parts = [];
+
+        if ($export->type === ExportType::Reviews) {
+            $status = ReviewStatus::tryFrom((string) ($params['status'] ?? ''));
+
+            return $status === null ? __('reviews.export.all') : $status->label();
+        }
 
         if ($export->type->isCustomerOrders()) {
             return __('customer_export.admin.period', ['from' => $params['from'] ?? '…', 'until' => $params['until'] ?? '…']);

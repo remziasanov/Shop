@@ -9,6 +9,7 @@ use App\Enums\ExportType;
 use App\Jobs\ExportCatalog;
 use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
+use App\Jobs\ExportReviews;
 use App\Jobs\ExportSalesReport;
 use App\Models\Export;
 use App\Models\User;
@@ -36,6 +37,7 @@ final class ExportManager
         private readonly OrdersExporter $orders,
         private readonly PromoBatchExporter $promoBatches,
         private readonly SalesReportExporter $salesReport,
+        private readonly ReviewsExporter $reviews,
         private readonly PermissionService $permissions,
     ) {}
 
@@ -52,6 +54,7 @@ final class ExportManager
             ExportType::Orders => $this->orders->count($filters),
             ExportType::PromoBatch => $this->promoBatches->count($filters),
             ExportType::SalesReport => $this->salesReport->count($filters),
+            ExportType::Reviews => $this->reviews->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -67,6 +70,7 @@ final class ExportManager
             ExportType::PromoBatch => 'promo_codes.generate',
             ExportType::Catalog => 'exports.create',
             ExportType::SalesReport => 'reports.export',
+            ExportType::Reviews => 'reviews.export',
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
@@ -79,7 +83,16 @@ final class ExportManager
             $filters['margin'] = $user !== null && $this->permissions->allows($user, 'reports.margin');
         }
 
+        // RV-30: order numbers only for those who see requests; decided here and kept with the export.
+        if ($type === ExportType::Reviews) {
+            $filters['order_number'] = $user !== null && $this->permissions->allows($user, 'orders.view');
+        }
+
         $rows = $this->count($type, $filters);
+
+        if ($type === ExportType::Reviews && $rows > ReviewsExporter::MAX_ROWS) {
+            throw new InvalidArgumentException(__('reviews.export.too_many', ['max' => ReviewsExporter::MAX_ROWS]));
+        }
 
         $export = Export::query()->create([
             'user_id' => $user?->id,
@@ -100,6 +113,7 @@ final class ExportManager
             ExportType::Orders => ExportOrders::dispatch($export->id),
             ExportType::PromoBatch => ExportPromoBatch::dispatch($export->id),
             ExportType::SalesReport => ExportSalesReport::dispatch($export->id),
+            ExportType::Reviews => ExportReviews::dispatch($export->id),
         };
 
         return $export;
@@ -123,6 +137,7 @@ final class ExportManager
                 ExportType::Orders => $this->orders->export($params, $disk->path($relative)),
                 ExportType::PromoBatch => $this->promoBatches->export($params, $disk->path($relative)),
                 ExportType::SalesReport => $this->salesReport->export($params, $disk->path($relative)),
+                ExportType::Reviews => $this->reviews->export($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {

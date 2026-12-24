@@ -7,6 +7,7 @@ namespace App\Services\System;
 use App\Enums\ImportStatus;
 use App\Models\Import;
 use App\Models\IndexNowUrl;
+use App\Models\Review;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Export\CustomerExportService;
@@ -14,6 +15,7 @@ use App\Services\Export\ExportManager;
 use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Import\ImportWizard;
 use App\Services\PhoneVerification\PhoneVerificationService;
+use App\Services\Reviews\ReviewPhotos;
 use App\Services\Search\SearchMissRecorder;
 use App\Services\Stock\BackInStockService;
 use App\Services\Users\AuditLogger;
@@ -46,11 +48,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, file_cache: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, file_cache: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'file_cache' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'file_cache' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -59,6 +61,8 @@ final class Cleanup
             'exports' => fn (): int => $this->exports->purgeOlderThan(null, $deadline),
             // CX-07: files and rows of customer exports past `expires_at` (24 hours by default).
             'customer_exports' => fn (): int => $this->customerExports->purgeExpired($deadline),
+            // NF-91: folders of review photos left without a review.
+            'review_files' => fn (): int => $this->purgeReviewFiles($deadline),
             'livewire' => fn (): int => $this->purgeLivewire($deadline),
             // RB-12: the admin action journal is kept for `shop.audit_retention_days` days.
             'audit_log' => fn (): int => app(AuditLogger::class)->purgeOlderThan(),
@@ -95,6 +99,42 @@ final class Cleanup
         }
 
         return $summary;
+    }
+
+    /**
+     * RV-07: `reviews/{id}` without a review row, older than a day.
+     */
+    private function purgeReviewFiles(float $deadline): int
+    {
+        $disk = app(ReviewPhotos::class)->disk();
+        $purged = 0;
+        $threshold = now()->subDay()->getTimestamp();
+
+        foreach (array_chunk($disk->directories(ReviewPhotos::ROOT), 500) as $chunk) {
+            if (microtime(true) >= $deadline) {
+                break;
+            }
+
+            $ids = array_values(array_filter(array_map(fn (string $path): int => (int) basename($path), $chunk)));
+            $existing = array_flip(Review::query()->whereKey($ids)->pluck('id')->all());
+
+            foreach ($chunk as $directory) {
+                if (isset($existing[(int) basename($directory)])) {
+                    continue;
+                }
+
+                $files = $disk->allFiles($directory);
+
+                if (array_filter($files, fn (string $file): bool => $disk->lastModified($file) > $threshold) !== []) {
+                    continue;
+                }
+
+                $disk->deleteDirectory($directory);
+                $purged++;
+            }
+        }
+
+        return $purged;
     }
 
     /**

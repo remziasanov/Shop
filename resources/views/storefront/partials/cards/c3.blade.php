@@ -8,6 +8,7 @@
     <h3 class="mt-2 flex-1 px-1 font-body text-sm font-medium leading-snug">
         <a href="{{ $view->url }}" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $product->name }}</a>
     </h3>
+    @include('storefront.partials.rating')
 
     <div class="mt-2 flex items-center justify-between gap-2 pl-1">
         <div class="min-w-0">

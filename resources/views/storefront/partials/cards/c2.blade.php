@@ -7,6 +7,7 @@
     <h3 class="mt-3 flex-1 font-body text-sm font-medium leading-snug">
         <a href="{{ $view->url }}" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $product->name }}</a>
     </h3>
+    @include('storefront.partials.rating')
 
     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         @include('storefront.partials.price', ['view' => $view, 'class' => 'min-w-0'])

@@ -43,6 +43,7 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $edited_at
  * @property bool $resubmitted
  * @property CarbonInterface $consent_at
+ * @property string|null $notify_email RV-25: the confirmed e-mail of a guest, encrypted
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  * @property-read Product $product
@@ -59,6 +60,9 @@ class Review extends Model
     protected $attributes = ['status' => 'pending', 'verified_purchase' => false, 'resubmitted' => false];
 
     protected $fillable = ['rating', 'body'];
+
+    /** @var list<string> */
+    protected $hidden = ['notify_email', 'author_key'];
 
     protected static function booted(): void
     {
@@ -91,7 +95,13 @@ class Review extends Model
             'edited_at' => 'datetime',
             'resubmitted' => 'boolean',
             'consent_at' => 'datetime',
+            'notify_email' => 'encrypted',
         ];
+    }
+
+    public function isPublished(): bool
+    {
+        return $this->status === ReviewStatus::Published;
     }
 
     /**

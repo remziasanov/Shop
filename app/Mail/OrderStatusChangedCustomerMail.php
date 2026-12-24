@@ -8,7 +8,10 @@ use App\Enums\OrderStatus;
 use App\Mail\Concerns\StripsMarkdownEscapes;
 use App\Models\Order;
 use App\Services\Orders\TrackingLink;
+use App\Services\Reviews\ReviewLinks;
+use App\Services\Reviews\ReviewOrderPage;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -28,8 +31,13 @@ class OrderStatusChangedCustomerMail extends Mailable
         $this->stripMarkdownEscapesFromTextPart();
     }
 
-    public static function shouldNotify(OrderStatus $status): bool
+    public static function shouldNotify(OrderStatus $status, ?Order $order = null): bool
     {
+        // RV-04: while reviews are on, a guest buyer is mailed about the completed order to get the review link.
+        if ($status === OrderStatus::Completed) {
+            return $order !== null && self::reviewLink($order) !== null;
+        }
+
         // TR-06: «Отправлен» is reported only while tracking is on and the shop wants to tell about shipping.
         if ($status === OrderStatus::Shipped) {
             $desk = app(OrderDeskSettings::class);
@@ -38,6 +46,21 @@ class OrderStatusChangedCustomerMail extends Mailable
         }
 
         return in_array($status, self::NOTIFIABLE, true);
+    }
+
+    /**
+     * RV-04: the signed review page of a guest's completed order; null while reviews are off, for an account and when
+     * nothing is left to rate.
+     */
+    public static function reviewLink(Order $order): ?string
+    {
+        if (! app(ReviewSettings::class)->enabled || $order->customer_id !== null || blank($order->customer_email)) {
+            return null;
+        }
+
+        $page = app(ReviewOrderPage::class);
+
+        return $page->rateable($order) && $page->openProducts($order)->isNotEmpty() ? ReviewLinks::order($order) : null;
     }
 
     public function envelope(): Envelope
@@ -54,6 +77,7 @@ class OrderStatusChangedCustomerMail extends Mailable
         return new Content(markdown: 'mail.order-status-changed', with: [
             'order' => $this->order->loadMissing('items'),
             'statusLabel' => $this->statusLabel(),
+            'reviewUrl' => $this->status === OrderStatus::Completed ? self::reviewLink($this->order) : null,
             'tracking' => $this->status === OrderStatus::Shipped ? app(TrackingLink::class)->block($this->order) : null,
         ]);
     }

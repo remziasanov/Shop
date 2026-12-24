@@ -11,10 +11,12 @@ use App\Models\Export;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Page;
+use App\Models\Review;
 use App\Models\WholesaleApplication;
 use App\Services\Notifications\HtmlEscaper;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
+use App\Services\Reviews\ReviewLinks;
 use App\Settings\GeneralSettings;
 use App\Settings\TelegramSettings;
 use App\Support\Money;
@@ -235,8 +237,52 @@ class CustomerTelegramMessageBuilder
         return ['inline_keyboard' => [[$button], [['text' => __('telegram_notify.button.stop'), 'callback_data' => self::STOP_CALLBACK]]]];
     }
 
+    /** RV-25: a review published, or rejected / hidden with the reason. */
+    public function reviewStatus(Review $review, bool $published): string
+    {
+        $key = $published ? 'published' : 'rejected';
+        $lines = [
+            '<b>'.$this->e(__('reviews.notify.'.$key.'.title')).'</b>',
+            $this->e(__('reviews.notify.'.$key.'.body', ['product' => mb_strimwidth($review->product->name, 0, self::NAME_LIMIT, '…')])),
+        ];
+
+        if (! $published && filled($review->reject_reason)) {
+            $lines[] = $this->e(__('reviews.notify.reason', ['reason' => $review->reject_reason]));
+        }
+
+        return $this->join($lines);
+    }
+
+    /** RV-25: the reply of the shop. */
+    public function reviewReply(Review $review): string
+    {
+        return $this->join([
+            '<b>'.$this->e(__('reviews.notify.reply.title')).'</b>',
+            $this->e(__('reviews.notify.reply.body', ['product' => mb_strimwidth($review->product->name, 0, self::NAME_LIMIT, '…')])),
+            '',
+            $this->e(mb_strimwidth((string) $review->reply, 0, 500, '…')),
+        ]);
+    }
+
     /**
-     * The inline keyboard: «Открыть заказ» (and «Позвонить в магазин» for an expiring reservation), then «Не присылать
+     * RV-26: the reminder; no prices, discounts or promo codes.
+     *
+     * @param  list<array{name: string, url: string, image: string|null}>  $links
+     */
+    public function reviewRequest(Order $order, array $links): string
+    {
+        return $this->join([
+            '<b>'.$this->e(__('reviews.request.title', ['number' => $order->number])).'</b>',
+            $this->e(__('reviews.request.intro')),
+            '',
+            ...array_map(fn (array $link): string => '• <a href="'.$this->e($link['url']).'">'.$this->e($link['name']).'</a>', $links),
+            '',
+            '<a href="'.$this->e(ReviewLinks::unsubscribe($order)).'">'.$this->e(__('reviews.request.unsubscribe')).'</a>',
+        ]);
+    }
+
+    /**
+     * The inline keyboard: «Открыть заказ" (and «Позвонить в магазин» for an expiring reservation), then «Не присылать
      * уведомления». Without an order the first button opens the shop.
      *
      * @return array<string, mixed>

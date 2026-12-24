@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Export\CustomerExportService;
 use App\Services\PhoneVerification\PhoneVerificationService;
+use App\Services\Reviews\ReviewAccountErasure;
 use App\Services\Users\AuditLogger;
 use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ use Illuminate\Support\Str;
  *
  *  - The customer: name «Удалённый покупатель», e-mail `deleted-{id}@anonymous.invalid`, no phone, a random password,
  *    blocked, `anonymized_at` set, every session ended. The row stays, so requests keep pointing at it.
- *  - Deleted: favorites and «back in stock» requests (by the customer and by the old address, NF-69), the Telegram account (kept without customer data when a staff user is linked, TG-06), addresses, company, cabinet notifications, history exports (CX-06), e-mail codes, phone verification records (PV-08), carts. Features with personal data of their
+ *  - Deleted: favorites and «back in stock» requests (by the customer and by the old address, NF-69), the Telegram account (kept without customer data when a staff user is linked, TG-06), addresses, company, cabinet notifications, history exports (CX-06), e-mail codes, phone verification records (PV-08), carts, reviews by the setting and review reminder refusals (RV-29). Features with personal data of their
  *    own (wholesale applications) erase it in a listener of {@see CustomerAnonymizing}, which fires first, inside
  *    the transaction.
  *  - Requests of the customer (guest requests with the verified address are linked first) lose name, phone, e-mail, delivery address, comment, user agent and consent IP; items,
@@ -122,6 +123,8 @@ final class CustomerAnonymizer
             CustomerAddress::query()->where('customer_id', $locked->id)->delete();
             CustomerCompany::query()->where('customer_id', $locked->id)->delete();
             CustomerNotification::query()->where('customer_id', $locked->id)->delete();
+            // RV-29: reviews (deleted or left without a name, by the setting) and refusals of review reminders.
+            app(ReviewAccountErasure::class)->erase($locked, $oldEmail, $locked->phone);
             // NF-69: favorites and «back in stock» requests, also the ones left as a guest with the same address.
             WishlistItem::query()->where('customer_id', $locked->id)->delete();
             StockSubscription::query()->where('customer_id', $locked->id)->delete();
@@ -146,6 +149,7 @@ final class CustomerAnonymizer
                 'email' => 'deleted-'.$locked->id.'@'.self::EMAIL_DOMAIN,
                 'phone' => null,
                 'phone_verified_at' => null,
+                'review_requests' => null,
                 'password' => Str::random(64),
                 'remember_token' => Str::random(60),
                 'is_blocked' => true,

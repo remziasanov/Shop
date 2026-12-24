@@ -6,10 +6,14 @@ namespace App\Services\Seo;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Access\ViewerContext;
 use App\Services\Catalog\ProductView;
 use App\Services\Feeds\Gtin;
+use App\Services\Reviews\ReviewListing;
+use App\Services\Reviews\ReviewRating;
 use App\Services\Variants\VariantPickerData;
 use App\Settings\GeneralSettings;
+use App\Settings\ReviewSettings;
 use App\Settings\SeoSettings;
 use App\Support\Money;
 use Closure;
@@ -158,7 +162,7 @@ final class SeoBuilder
             ogImage: $images[0] ?? $this->defaultImage(),
             ogUrl: $url,
             jsonLd: [
-                $this->productJsonLd($product, $view, $url, $description, $images, $variants),
+                $this->productJsonLd($product, $view, $url, $description, $images, $variants) + $this->ratingJsonLd($product),
                 ...$this->breadcrumbList($breadcrumbs, $url),
             ],
         );
@@ -246,6 +250,49 @@ final class SeoBuilder
         }
 
         return $view->unitKopecks ?? Money::fromRubles($product->final_price);
+    }
+
+    /**
+     * RV-20: `aggregateRating` and up to five reviews with a text of the first page, on the product page only, from
+     * published reviews only, the numbers those of the page. No query of its own: the reviews block's cache is used.
+     *
+     * @return array<string, mixed>
+     */
+    private function ratingJsonLd(Product $product): array
+    {
+        $settings = app(ReviewSettings::class);
+        $count = (int) $product->reviews_count;
+
+        if (! $settings->enabled || ! $settings->json_ld_enabled || $count < max(1, $settings->json_ld_min_reviews) || app(ViewerContext::class)->isPrivate()) {
+            return [];
+        }
+
+        $reviews = [];
+
+        foreach (app(ReviewListing::class)->summary($product)['items'] as $item) {
+            if ($item['body'] === null || count($reviews) >= 5) {
+                continue;
+            }
+
+            $reviews[] = [
+                '@type' => 'Review',
+                'author' => ['@type' => 'Person', 'name' => $item['author']],
+                'datePublished' => $item['iso'],
+                'reviewRating' => ['@type' => 'Rating', 'ratingValue' => $item['rating'], 'bestRating' => 5, 'worstRating' => 1],
+                'reviewBody' => Str::limit($item['body'], 500, '…'),
+            ];
+        }
+
+        return array_filter([
+            'aggregateRating' => [
+                '@type' => 'AggregateRating',
+                'ratingValue' => ReviewRating::decimal((int) $product->rating_sum, $count),
+                'reviewCount' => $count,
+                'bestRating' => 5,
+                'worstRating' => 1,
+            ],
+            'review' => $reviews,
+        ]);
     }
 
     /**

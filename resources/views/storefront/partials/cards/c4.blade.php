@@ -13,6 +13,7 @@
     <h3 class="mt-2 font-body text-sm font-medium leading-snug">
         <a href="{{ $view->url }}" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $product->name }}</a>
     </h3>
+    @include('storefront.partials.rating')
 
     <ul @class(['mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid', 'font-mono' => $monoSpecs]) data-card-specs>
         @foreach ($specs as $spec)

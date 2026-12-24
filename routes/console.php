@@ -62,6 +62,9 @@ Schedule::command('shop:phone-verification-balance')->dailyAt('05:10')->withoutO
 Schedule::command('shop:reports')->cron('4-59/10 * * * *')->withoutOverlapping(10);
 Schedule::command('shop:reports --refresh=35')->dailyAt('02:40')->withoutOverlapping(10);
 
+// RV-28: review reminders, 10:00–20:00 of the application time zone. Does nothing while reviews or reminders are off.
+Schedule::command('shop:review-requests')->hourlyAt(35)->between('10:00', '20:00')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

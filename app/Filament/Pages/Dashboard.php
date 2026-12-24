@@ -15,6 +15,7 @@ use App\Filament\Widgets\PromoTopWidget;
 use App\Filament\Widgets\RequestsByChannelWidget;
 use App\Filament\Widgets\RequestsChartWidget;
 use App\Filament\Widgets\RequestsStatsWidget;
+use App\Filament\Widgets\ReviewsPendingWidget;
 use App\Filament\Widgets\SalesStatsWidget;
 use App\Filament\Widgets\WholesaleApplicationsWidget;
 use App\Models\User;
@@ -77,6 +78,7 @@ class Dashboard extends BaseDashboard
             SalesStatsWidget::class,
             NewCustomersWidget::class,
             WholesaleApplicationsWidget::class,
+            ReviewsPendingWidget::class,
             ProductsStatsWidget::class,
             RequestsChartWidget::class,
             LastImportWidget::class,

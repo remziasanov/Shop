@@ -11,6 +11,12 @@
 @include('mail.partials.tracking', ['tracking' => $tracking])
 
 @endif
+@if ($reviewUrl !== null)
+<x-mail::button :url="$reviewUrl">
+{{ __('reviews.request.button') }}
+</x-mail::button>
+
+@endif
 @if ($order->items->isNotEmpty())
 @include('mail.partials.items', ['order' => $order])
 @endif

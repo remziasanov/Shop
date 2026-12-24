@@ -10,6 +10,7 @@ use App\Filament\Resources\Products\Support\MapsProductFormData;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
 use App\Filament\Resources\Products\Support\VariantSwitchActions;
 use App\Filament\Resources\Products\Tables\ProductsTable;
+use App\Filament\Resources\Reviews\Actions\ReviewsLink;
 use App\Models\Product;
 use App\Services\Catalog\ProductDuplicator;
 use Filament\Actions\Action;
@@ -32,6 +33,7 @@ class EditProduct extends EditRecord
     {
         return [
             ProductsTable::openOnSiteAction(),
+            ReviewsLink::make('product_id'),
             ...VariantSwitchActions::make(),
             Action::make('duplicate')
                 ->label(__('admin_products.actions.duplicate'))

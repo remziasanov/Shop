@@ -11,14 +11,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Общее» (RV-01, RV-02, RV-05, RV-19, RV-20). Hidden until the feature exists: the owning task switches `isLive()` on.
+ * «Общее» (RV-01, RV-02, RV-05, RV-19, RV-20). Live since the reviews of stage 27.
  */
 final class GeneralTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

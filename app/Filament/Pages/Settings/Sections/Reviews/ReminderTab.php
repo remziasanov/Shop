@@ -11,14 +11,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Напоминание» (RV-26, RV-27). Hidden until the feature exists: the owning task switches `isLive()` on.
+ * «Напоминание» (RV-26, RV-27). Live since the reviews of stage 27.
  */
 final class ReminderTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
