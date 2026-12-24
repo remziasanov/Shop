@@ -190,6 +190,7 @@ return [
             'variant' => 'Модификация',
             'category' => 'Категория',
             'filter_category' => 'Категория каталога',
+            'collection' => 'Подборка',
             'filter_category_hint' => 'Пусто — весь каталог.',
             'filter_query' => 'Параметры фильтра и сортировки',
             'filter_query_hint' => 'Строка запроса без «?», например: sort=price&brand=nike',

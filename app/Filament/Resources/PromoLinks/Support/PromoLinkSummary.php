@@ -6,6 +6,7 @@ namespace App\Filament\Resources\PromoLinks\Support;
 
 use App\Enums\PromoLinkTargetType;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PromoLink;
@@ -24,6 +25,7 @@ final class PromoLinkSummary
             PromoLinkTargetType::Product => $label.': '.self::product($link),
             PromoLinkTargetType::Variant => $label.': '.self::product($link).self::variant($link),
             PromoLinkTargetType::Category => $label.': '.(Category::query()->whereKey($link->target_id)->value('name') ?? '#'.$link->target_id),
+            PromoLinkTargetType::Collection => $label.': '.(Collection::query()->whereKey($link->target_id)->value('name') ?? '#'.$link->target_id),
             PromoLinkTargetType::CatalogFilter, PromoLinkTargetType::Url => (string) $link->target_url,
         };
     }

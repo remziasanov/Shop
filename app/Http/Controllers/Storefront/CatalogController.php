@@ -14,11 +14,8 @@ use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Blocks\BlockRenderer;
-use App\Services\Catalog\AttributeFilterParser;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\CategoryTree;
-use App\Services\Catalog\OptionFilterParser;
-use App\Services\Catalog\OptionSelection;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Seo\FilterSeoResolver;
 use App\Services\Seo\SeoBuilder;
@@ -64,7 +61,7 @@ class CatalogController extends Controller
         $ageGate->setPageLevel($ageLevels->forCategoryId($category->id));
 
         // FL-07: one URL per selection; a raw or differently ordered query string goes to the normalized one.
-        $normalized = $this->normalizedUrl($request, $category);
+        $normalized = $this->normalizedFilterUrl($request, $category->id, route('catalog.category', $category->slug));
 
         if ($normalized !== null) {
             return redirect()->to($normalized, 301);
@@ -97,47 +94,6 @@ class CatalogController extends Controller
             'canonical' => $canonical,
             'seo' => $seo->withFaq($meta, $bottom['faq']),
         ]);
-    }
-
-    /**
-     * FL-07: the normalized URL of a category request with characteristic or option filters (`a[...]`, `o[...]`, VR-19) when its query string is
-     * not the normalized one (raw `a[x][]=…`, empty min/max, another order, a value of a built-in parameter written
-     * differently); null when it already is, when `a[...]` holds no valid filter, or for anything but GET. Other parameters (utm_*, …) are kept as they are.
-     * The group's restrictions are not applied: a permanent redirect must not depend on who asks.
-     */
-    private function normalizedUrl(CatalogFilterRequest $request, Category $category): ?string
-    {
-        if (! $request->isMethod('GET') || ! ($request->query->has('a') || $request->query->has('o') || $request->query->has(OptionSelection::AVAILABLE_PARAM))) {
-            return null;
-        }
-
-        $filters = $request->filters()
-            ->withAttributes(app(AttributeFilterParser::class)->parse($request->query(), $category->id))
-            ->withOptions(app(OptionFilterParser::class)->parse($request->query(), $category->id));
-
-        // Nothing valid in `a[...]` / `o[...]` (unknown slugs, no set yet): the page shows the whole category, nothing to normalize.
-        if ($filters->attributes->isEmpty() && $filters->options->isEmpty()) {
-            return null;
-        }
-
-        $normalized = $filters->toQuery(true);
-
-        if ($filters->page > 1) {
-            $normalized['page'] = $filters->page;
-        }
-
-        $known = ['sort', 'price_from', 'price_to', 'in_stock', 'brands', 'flags', 'page', 'a', 'o', OptionSelection::AVAILABLE_PARAM];
-        $raw = $request->query();
-        $rawKnown = array_intersect_key($raw, array_flip($known));
-
-        if (http_build_query($rawKnown) === http_build_query($normalized)) {
-            return null;
-        }
-
-        $query = $normalized + array_diff_key($raw, array_flip($known));
-        $url = route('catalog.category', $category->slug);
-
-        return $query === [] ? $url : $url.'?'.http_build_query($query);
     }
 
     private function noindexForPrivate(SeoMeta $meta, bool $private): SeoMeta

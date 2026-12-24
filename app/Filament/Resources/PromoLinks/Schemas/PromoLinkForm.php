@@ -10,10 +10,12 @@ use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Contracts\CollectionScope;
 use App\Services\Promo\PromoLinkResolver;
 use App\Services\Promo\PromoLinkSaver;
 use App\Services\Search\SearchNormalizer;
 use App\Services\Variants\VariantLabel;
+use App\Settings\ContentSettings;
 use Closure;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -61,7 +63,7 @@ final class PromoLinkForm
                 ->schema([
                     Select::make('target_type')
                         ->label(__('promo_admin.links.fields.target_type'))
-                        ->options(PromoLinkTargetType::options())
+                        ->options(fn (?Model $record): array => self::targetTypes($record instanceof PromoLink ? $record : null))
                         ->default(PromoLinkTargetType::Product->value)
                         ->required()
                         ->native(false)
@@ -105,6 +107,13 @@ final class PromoLinkForm
                         ->native(false)
                         ->required()
                         ->visible(fn (Get $get): bool => $type($get) === PromoLinkTargetType::Category),
+                    Select::make('collection_id')
+                        ->label(__('promo_admin.links.fields.collection'))
+                        ->options(fn (): array => app(CollectionScope::class)->options())
+                        ->searchable()
+                        ->native(false)
+                        ->required()
+                        ->visible(fn (Get $get): bool => $type($get) === PromoLinkTargetType::Collection),
                     Select::make('filter_category_id')
                         ->label(__('promo_admin.links.fields.filter_category'))
                         ->helperText(__('promo_admin.links.fields.filter_category_hint'))
@@ -184,6 +193,22 @@ final class PromoLinkForm
                     PromoLink::UTM_KEYS,
                 )),
         ]);
+    }
+
+    /**
+     * CL-01: the «Подборка» destination is offered only while collections are on (or the link already has it).
+     *
+     * @return array<string, string>
+     */
+    private static function targetTypes(?PromoLink $record): array
+    {
+        $options = PromoLinkTargetType::options();
+
+        if (! app(ContentSettings::class)->collections_enabled && $record?->target_type !== PromoLinkTargetType::Collection) {
+            unset($options[PromoLinkTargetType::Collection->value]);
+        }
+
+        return $options;
     }
 
     /**

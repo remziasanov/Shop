@@ -48,6 +48,7 @@ final class PromoLinkSaver
             'target_id' => match ($type) {
                 PromoLinkTargetType::Product, PromoLinkTargetType::Variant => $this->int($state['product_id'] ?? null),
                 PromoLinkTargetType::Category => $this->int($state['category_id'] ?? null),
+                PromoLinkTargetType::Collection => $this->int($state['collection_id'] ?? null),
                 default => null,
             },
             'variant_id' => $type === PromoLinkTargetType::Variant ? $this->int($state['variant_id'] ?? null) : null,
@@ -90,6 +91,7 @@ final class PromoLinkSaver
             'product_id' => in_array($link->target_type, [PromoLinkTargetType::Product, PromoLinkTargetType::Variant], true) ? $link->target_id : null,
             'variant_id' => $link->variant_id,
             'category_id' => $link->target_type === PromoLinkTargetType::Category ? $link->target_id : null,
+            'collection_id' => $link->target_type === PromoLinkTargetType::Collection ? $link->target_id : null,
             'filter_category_id' => null,
             'filter_query' => null,
             'target_url' => $link->target_type === PromoLinkTargetType::Url ? $link->target_url : null,

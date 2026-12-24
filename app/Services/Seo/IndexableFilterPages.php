@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Services\Access\AccessSet;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\StorefrontFilterSets;
+use App\Services\Collections\Collections;
 use App\Settings\CatalogSettings;
 use Illuminate\Support\Facades\DB;
 use WeakMap;
@@ -35,6 +36,7 @@ final class IndexableFilterPages
         private readonly StorefrontFilterSets $sets,
         private readonly CategoryTree $tree,
         private readonly CatalogSettings $settings,
+        private readonly Collections $collections,
     ) {
         $this->stats = new WeakMap;
     }
@@ -77,7 +79,8 @@ final class IndexableFilterPages
             }
 
             foreach ($stats['values'] as $valueId => $slug) {
-                if (($totals[$valueId] ?? 0) >= $min) {
+                // CL-20 (б): a collection that replaces the filter page takes its place in the sitemap.
+                if (($totals[$valueId] ?? 0) >= $min && $this->collections->filterPageCollection($category->id, $attribute->id, $valueId) === null) {
                     $paths[] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
                 }
             }

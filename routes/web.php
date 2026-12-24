@@ -35,6 +35,7 @@ use App\Http\Controllers\Storefront\BlogFeedController;
 use App\Http\Controllers\Storefront\CartController;
 use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
+use App\Http\Controllers\Storefront\CollectionController;
 use App\Http\Controllers\Storefront\FeedController;
 use App\Http\Controllers\Storefront\HomeController;
 use App\Http\Controllers\Storefront\IndexNowKeyController;
@@ -59,6 +60,7 @@ use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\EnsureBlogEnabled;
+use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Http\Middleware\StorefrontOpen;
@@ -135,6 +137,12 @@ Route::middleware(EnsureBlogEnabled::class)->prefix('blog')->group(function () u
     Route::get('/rubric/{slug}', [BlogController::class, 'rubric'])->name('blog.rubric');
     Route::get('/{slug}', [BlogController::class, 'show'])->name('blog.show');
 });
+// ---- Stage 28: collections (CL-01) ----
+Route::middleware(EnsureCollectionsEnabled::class)->group(function (): void {
+    Route::get('/collections', [CollectionController::class, 'index'])->name('collections.index');
+    Route::get('/collections/{slug}', [CollectionController::class, 'show'])->name('collections.show');
+});
+// ---- /Stage 28: collections ----
 Route::get('/search', SearchController::class)->name('search');
 Route::get('/search/suggest', SearchSuggestController::class)->middleware('throttle:60,1')->name('search.suggest');
 

@@ -6,12 +6,14 @@ namespace App\Services\Promo;
 
 use App\Enums\PromoLinkTargetType;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\PromoLink;
 use App\Services\Access\CatalogAccess;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Collections;
 use Carbon\CarbonInterface;
 
 /**
@@ -101,6 +103,11 @@ final class PromoLinkResolver
 
                 return is_string($slug) ? '/catalog/'.rawurlencode($slug) : null;
 
+            case PromoLinkTargetType::Collection:
+                $slug = $link->target_id === null ? null : Collection::query()->whereKey($link->target_id)->value('slug');
+
+                return is_string($slug) ? '/collections/'.rawurlencode($slug) : null;
+
             case PromoLinkTargetType::CatalogFilter:
                 $url = (string) $link->target_url;
 
@@ -143,6 +150,12 @@ final class PromoLinkResolver
                 $id = (int) $link->target_id;
 
                 return $id > 0 && $this->tree->isVisible($id) && $access->canSeeCategory($id);
+
+            case PromoLinkTargetType::Collection:
+                // CL-23: the id is stored, the address is never taken from the request.
+                $collection = $link->target_id === null ? null : Collection::query()->find($link->target_id);
+
+                return $collection !== null && app(Collections::class)->isAvailable($collection, $access);
 
             case PromoLinkTargetType::CatalogFilter:
                 // `/catalog/{slug}?…`: the category of the path must be visible too; plain `/catalog` is always open.

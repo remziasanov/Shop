@@ -108,6 +108,7 @@ class ManageContentSettings extends SettingsPage
      */
     protected function afterSave(): void
     {
+        // Menus, blocks and the storefront depend on these switches.
         CatalogVersion::bump();
         app(AuditLogger::class)->record(AuditAction::ContentSettingsChanged);
     }

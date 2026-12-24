@@ -2,6 +2,7 @@
 @php
     $facets ??= [];
     $chips ??= [];
+    $showInStock ??= true;
     $activeCount = $filters->activeCount();
     $mobileColumns ??= 2;
     // TH-13: L1 keeps the filters in a left column; L2 and L3 put them above the grid as chips and a panel that opens from them
@@ -37,7 +38,9 @@
                     {{ __('storefront.filters.open', ['count' => $activeCount]) }}
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M6 12h12M10 19h4"/></svg>
                 </button>
+@if ($showInStock)
                 <a href="{{ $chipUrl(['in_stock' => $filters->inStock ? null : '1']) }}" class="{{ $chipClass }} {{ $filters->inStock ? $chipOn : $chipOff }}" @if ($filters->inStock) aria-current="true" @endif data-chip="in_stock">{{ __('storefront.filters.in_stock') }}</a>
+@endif
                 @foreach ($flagOptions as $flag)
                     @php($flagOn = in_array($flag, $filters->flags, true))
                     @php($flagsNext = $flagOn ? array_values(array_diff($filters->flags, [$flag])) : [...$filters->flags, $flag])
@@ -97,10 +100,12 @@
             </fieldset>
             @endif
 
+@if ($showInStock)
             <label class="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="in_stock" value="1" @checked($filters->inStock) class="h-4 w-4 rounded-btn border-line-strong accent-primary">
                 {{ __('storefront.filters.in_stock') }}
             </label>
+@endif
 
             @if ($brands !== [])
                 <fieldset>

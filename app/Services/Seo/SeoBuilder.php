@@ -6,6 +6,7 @@ namespace App\Services\Seo;
 
 use App\Models\BlogPost;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\ProductView;
@@ -200,6 +201,84 @@ final class SeoBuilder
             ogUrl: $url,
             jsonLd: $this->breadcrumbList($breadcrumbs, $url),
         );
+    }
+
+    /**
+     * CL-17: meta of a collection page; `$page` > 1 is named in the title.
+     *
+     * @param  list<array{name: string, url: string|null}>  $breadcrumbs
+     */
+    public function collection(Collection $collection, string $canonical, array $breadcrumbs, int $page = 1, ?string $image = null): SeoMeta
+    {
+        $title = $this->text($collection->meta_title) ?: $collection->name.' — '.$this->shop();
+        $description = $this->text($collection->meta_description)
+            ?: $this->text($collection->summary)
+            ?: Str::limit($this->excerpt($collection->description), 160);
+
+        return new SeoMeta(
+            title: $page > 1 ? $title.' — '.__('collections.seo.page', ['page' => $page]) : $title,
+            description: Str::limit($description, self::DESCRIPTION_LIMIT, '…'),
+            canonical: $canonical,
+            ogImage: $image !== null ? $this->absolute($image) : $this->defaultImage(),
+            ogUrl: $canonical,
+            jsonLd: $this->breadcrumbList($breadcrumbs, $canonical),
+        );
+    }
+
+    /**
+     * CL-17: meta of the list of collections.
+     *
+     * @param  list<array{name: string, url: string|null}>  $breadcrumbs
+     */
+    public function collectionList(string $heading, ?string $metaTitle, ?string $metaDescription, string $canonical, array $breadcrumbs, int $page = 1): SeoMeta
+    {
+        $title = $this->text($metaTitle) ?: $heading.' — '.$this->shop();
+
+        return new SeoMeta(
+            title: $page > 1 ? $title.' — '.__('collections.seo.page', ['page' => $page]) : $title,
+            description: $this->text($metaDescription),
+            canonical: $canonical,
+            ogImage: $this->defaultImage(),
+            ogUrl: $canonical,
+            jsonLd: $this->breadcrumbList($breadcrumbs, $canonical),
+        );
+    }
+
+    /**
+     * CL-18: `CollectionPage` with an `ItemList` of the products of the current page: names and addresses only, no
+     * prices, availability or ratings. The products are the ones already loaded for the listing, no query.
+     *
+     * @param  int  $total  products of the collection for a guest
+     * @param  int  $offset  products on the previous pages
+     * @param  list<Product>  $products
+     */
+    public function withItemList(SeoMeta $meta, string $name, int $total, int $offset, array $products): SeoMeta
+    {
+        if (TelegramMode::active()) {
+            return $meta;
+        }
+
+        $items = [];
+
+        foreach (array_slice($products, 0, 30) as $index => $product) {
+            $items[] = [
+                '@type' => 'ListItem',
+                'position' => $offset + $index + 1,
+                'url' => route('product.show', $product->slug),
+                'name' => $product->name,
+            ];
+        }
+
+        $page = array_filter([
+            '@context' => 'https://schema.org',
+            '@type' => 'CollectionPage',
+            'name' => $name,
+            'description' => $meta->description !== '' ? $meta->description : null,
+            'url' => $meta->canonical,
+            'mainEntity' => ['@type' => 'ItemList', 'numberOfItems' => $total, 'itemListElement' => $items],
+        ], fn (mixed $value): bool => $value !== null);
+
+        return new SeoMeta($meta->title, $meta->description, $meta->canonical, $meta->robots, $meta->ogType, $meta->ogTitle, $meta->ogDescription, $meta->ogImage, $meta->ogUrl, [...$meta->jsonLd, $page]);
     }
 
     /**

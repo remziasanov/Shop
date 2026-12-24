@@ -22,6 +22,7 @@ return [
         'category' => 'Категория',
         'catalog_filter' => 'Каталог с фильтрами',
         'url' => 'Страница магазина',
+        'collection' => 'Подборка',
     ],
 
     'batch_statuses' => [

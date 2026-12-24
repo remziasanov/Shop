@@ -8,6 +8,7 @@ use App\Enums\AttributeType;
 use App\Models\Category;
 use App\Services\Catalog\CatalogFilters;
 use App\Services\Catalog\FilterChips;
+use App\Services\Collections\Collections;
 use App\Settings\CatalogSettings;
 
 /**
@@ -23,7 +24,10 @@ use App\Settings\CatalogSettings;
  */
 final class FilterSeoResolver
 {
-    public function __construct(private readonly CatalogSettings $settings) {}
+    public function __construct(
+        private readonly CatalogSettings $settings,
+        private readonly Collections $collections,
+    ) {}
 
     /**
      * @param  int|null  $total  products of the page's selection (all pages); a single-value page with fewer than
@@ -60,12 +64,15 @@ final class FilterSeoResolver
             && ($total === null || $total >= max(1, $this->settings->seo_single_value_min_products));
 
         if ($indexable) {
+            // CL-20 (б): a collection with the same choice is the canonical page of these products.
+            $collection = $this->collections->filterPageCollection($category->id, $single->attributeId, $single->valueIds()[0]);
+
             return new FilterSeo(
-                canonical: $url.'?'.http_build_query($selection->toQuery()),
+                canonical: $collection ?? $url.'?'.http_build_query($selection->toQuery()),
                 robots: null,
                 filtersText: $text,
                 heading: $category->name.' — '.$text,
-                indexable: true,
+                indexable: $collection === null,
             );
         }
 

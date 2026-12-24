@@ -43,19 +43,28 @@ final class CatalogQuery
      * @param  string|null  $search  search phrase (D-019); null = no search
      * @param  array<string, mixed>  $extraQuery  additional query string parameters kept in pagination links
      */
-    public function paginate(CatalogFilters $filters, ?array $categoryIds = null, ?string $search = null, array $extraQuery = []): CatalogResult
+    public function paginate(CatalogFilters $filters, ?array $categoryIds = null, ?string $search = null, array $extraQuery = [], ?ProductScope $scope = null): CatalogResult
     {
         // CG-13: the viewer's group decides which categories, filters and sorts exist at all.
         $filters = $filters->restrictedTo($this->viewer->access());
-        $query = $this->filtered($this->base($categoryIds, $search), $filters, true);
-        $this->applySort($query, $filters->sort);
+        $query = $this->filtered($this->base($categoryIds, $search, $scope), $filters, true);
+        $sort = $filters->sort;
+
+        // CL-11: «По умолчанию» of a scoped listing means the order of the scope.
+        if ($sort === CatalogSort::Default && $scope !== null) {
+            $sort = $scope->orderByDefault($query);
+        }
+
+        if ($sort !== null) {
+            $this->applySort($query, $sort);
+        }
 
         $products = $query
             ->with('mainImage')
             ->paginate($this->perPage())
             ->appends($extraQuery + $filters->toQuery());
 
-        return new CatalogResult($products, $this->brands($filters, $categoryIds, $search));
+        return new CatalogResult($products, $scope === null || $scope->offersBrands() ? $this->brands($filters, $categoryIds, $search, $scope) : []);
     }
 
     /**
@@ -68,20 +77,21 @@ final class CatalogQuery
      * @param  bool  $withoutOptions  leave out the option filters and the availability switch (option facets count variants themselves, VR-19)
      * @return Builder<Product>
      */
-    public function selection(CatalogFilters $filters, ?array $categoryIds, ?string $search = null, array $exceptAttributes = [], bool $withoutOptions = false): Builder
+    public function selection(CatalogFilters $filters, ?array $categoryIds, ?string $search = null, array $exceptAttributes = [], bool $withoutOptions = false, ?ProductScope $scope = null): Builder
     {
         $filters = $filters->restrictedTo($this->viewer->access());
 
-        return $this->filtered($this->base($categoryIds, $search), $filters, true, $exceptAttributes, $withoutOptions);
+        return $this->filtered($this->base($categoryIds, $search, $scope), $filters, true, $exceptAttributes, $withoutOptions);
     }
 
     /**
      * @param  list<int>|null  $categoryIds
      * @return Builder<Product>
      */
-    private function base(?array $categoryIds, ?string $search): Builder
+    private function base(?array $categoryIds, ?string $search, ?ProductScope $scope = null): Builder
     {
         $query = Product::query()->storefront();
+        $scope?->apply($query);
 
         if ($categoryIds !== null) {
             $query->whereIn('category_id', $categoryIds);
@@ -107,30 +117,13 @@ final class CatalogQuery
             $this->optionFilters->apply($query, $filters->options);
         }
 
-        if ($filters->priceFrom !== null || $filters->priceTo !== null) {
-            // Products with a hidden price (SF-36) never match a price range.
-            $query->where('price_on_request', false);
-        }
-
         // GP-08: the range is checked against the price of the viewer's group.
-        $groupId = $this->groupId();
-
-        if ($filters->priceFrom !== null) {
-            // VR-07: a card with variants spans its cheapest … dearest variant; it matches when its dearest variant reaches the bound.
-            $from = Money::toRubles($filters->priceFrom);
-            $query->where(fn (Builder $price) => $price
-                ->whereRaw(GroupPriceSql::price($groupId).' >= CAST(? AS DECIMAL(12,2))', [$from])
-                ->orWhereRaw(GroupPriceSql::variantAtLeast($groupId), [$from]));
-        }
-
-        if ($filters->priceTo !== null) {
-            $query->whereRaw(GroupPriceSql::price($groupId).' <= CAST(? AS DECIMAL(12,2))', [Money::toRubles($filters->priceTo)]);
+        if ($filters->priceFrom !== null || $filters->priceTo !== null) {
+            self::priceRange($query, $this->groupId(), $filters->priceFrom, $filters->priceTo);
         }
 
         if ($filters->inStock && $this->sales->stock_tracking) {
-            $query->where(function (Builder $stock): void {
-                $stock->whereNull('stock_qty')->orWhereRaw('stock_qty - reserved_qty > 0');
-            });
+            self::inStock($query);
         }
 
         if ($withBrands && $filters->brands !== []) {
@@ -155,9 +148,48 @@ final class CatalogQuery
     }
 
     /**
+     * The price range of a listing or of a collection rule, in kopecks, against the price of the group (GP-08).
+     * Products with a hidden price (SF-36) never match a range.
+     *
      * @param  Builder<Product>  $query
      */
-    private function applySort(Builder $query, CatalogSort $sort): void
+    public static function priceRange(Builder $query, ?int $groupId, ?int $from, ?int $to): void
+    {
+        if ($from === null && $to === null) {
+            return;
+        }
+
+        $query->where('price_on_request', false);
+
+        if ($from !== null) {
+            // VR-07: a card with variants spans its cheapest … dearest variant; it matches when its dearest variant reaches the bound.
+            $rubles = Money::toRubles($from);
+            $query->where(fn (Builder $price) => $price
+                ->whereRaw(GroupPriceSql::price($groupId).' >= CAST(? AS DECIMAL(12,2))', [$rubles])
+                ->orWhereRaw(GroupPriceSql::variantAtLeast($groupId), [$rubles]));
+        }
+
+        if ($to !== null) {
+            $query->whereRaw(GroupPriceSql::price($groupId).' <= CAST(? AS DECIMAL(12,2))', [Money::toRubles($to)]);
+        }
+    }
+
+    /**
+     * The condition of the «В наличии» filter.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public static function inStock(Builder $query): void
+    {
+        $query->where(function (Builder $stock): void {
+            $stock->whereNull('stock_qty')->orWhereRaw('stock_qty - reserved_qty > 0');
+        });
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     */
+    public function applySort(Builder $query, CatalogSort $sort): void
     {
         match ($sort) {
             CatalogSort::Default => $query->orderBy('sort_order')->orderByDesc('created_at')->orderByDesc('id'),
@@ -185,13 +217,13 @@ final class CatalogQuery
      * @param  list<int>|null  $categoryIds
      * @return list<string>
      */
-    private function brands(CatalogFilters $filters, ?array $categoryIds, ?string $search): array
+    private function brands(CatalogFilters $filters, ?array $categoryIds, ?string $search, ?ProductScope $scope = null): array
     {
         if (! $this->viewer->access()->allowsSection(StorefrontSection::Brands)) {
             return [];
         }
 
-        $brands = $this->filtered($this->base($categoryIds, $search), $filters, false)
+        $brands = $this->filtered($this->base($categoryIds, $search, $scope), $filters, false)
             ->reorder()
             ->whereNotNull('brand')
             ->where('brand', '!=', '')
