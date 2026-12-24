@@ -29,6 +29,8 @@ final readonly class EditData
         public ?string $customerComment = null,
         public ?string $managerComment = null,
         public bool $notifyCustomer = false,
+        /** DS-19: the «Автоматические скидки» checkbox; null = leave as the order has it. */
+        public ?bool $autoDiscounts = null,
     ) {}
 
     /**
@@ -70,6 +72,7 @@ final readonly class EditData
             'customerComment' => $this->customerComment,
             'managerComment' => $this->managerComment,
             'notifyCustomer' => $this->notifyCustomer,
+            'autoDiscounts' => $this->autoDiscounts,
         ], $changes));
     }
 }

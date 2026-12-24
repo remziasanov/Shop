@@ -1,4 +1,8 @@
 <div x-on:card-added.window="$wire.$refresh()">
+    @if ($promo['pricing']?->needsChannel)
+        {{-- DS-17: a rule limited to the installed app. --}}
+        <span hidden x-data x-init="if (window.shopPwa && window.shopPwa.standalone()) { $wire.set('channel', 'pwa') }"></span>
+    @endif
     {{-- CA-13: result of «Повторить заказ». --}}
     @if (session('reorder_report'))
         <p role="status" class="mb-4 rounded-card border border-success-line bg-success-wash p-4 text-success-deep" data-reorder-report>{{ session('reorder_report') }}</p>
@@ -116,12 +120,15 @@
                                        wire:model.live.debounce.600ms="qtys.{{ $pid }}"
                                        class="w-20 rounded-btn border border-line-strong px-2 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                             </div>
-                            @php($lineDiscount = $promo['applied'] ? $promo['result']->discountFor($line->item->id) : 0)
+                            @php($lineDiscount = $promo['pricing']?->lineDiscount($line->item->id) ?? 0)
                             <p class="w-28 text-right font-semibold" data-line-total>
                                 @if ($lineDiscount > 0)
-                                    {{-- PM-13: the price of the row before and after the promo code. --}}
+                                    {{-- PM-13, DS-14: the price of the row before and after the discounts. --}}
                                     <s class="block text-sm font-normal text-muted" data-line-old>{{ \App\Support\Money::format($line->lineTotal) }}</s>
                                     <span data-line-new>{{ \App\Support\Money::format($line->lineTotal - $lineDiscount) }}</span>
+                                    @foreach ($promo['pricing']->lineNotes($line->item->id) as $note)
+                                        <span class="block text-xs font-normal text-success-ink" data-line-rule>{{ $note }}</span>
+                                    @endforeach
                                 @else
                                     {{ \App\Support\Money::format($line->lineTotal) }}
                                 @endif
@@ -139,11 +146,17 @@
             </div>
 
             <aside class="h-fit rounded-card border border-line p-4" aria-label="{{ __('storefront_sales.checkout.your_order') }}">
+                @php($pricing = $promo['pricing'])
+                @php($autoRows = $pricing?->rows() ?? [])
                 @php($promoShown = $promo['applied'] && ($promo['discount'] > 0 || $promo['freeDelivery']))
-                <p class="flex justify-between {{ $promoShown ? 'text-sm' : 'text-lg font-semibold' }}"><span>{{ __($summary->hasReservation ? 'storefront_sales.cart.order_total' : 'storefront_sales.cart.items_total') }}</span> <span data-items-total>{{ \App\Support\Money::format($summary->itemsTotal) }}</span></p>
+                @php($discounted = $promoShown || $autoRows !== [])
+                <p class="flex justify-between {{ $discounted ? 'text-sm' : 'text-lg font-semibold' }}"><span>{{ __($summary->hasReservation ? 'storefront_sales.cart.order_total' : 'storefront_sales.cart.items_total') }}</span> <span data-items-total>{{ \App\Support\Money::format($summary->itemsTotal) }}</span></p>
                 @if ($summary->hasReservation)
                     <p class="mt-1 flex justify-between text-sm" data-reservation-total><span>{{ __('storefront_sales.cart.reservation_total') }}</span> <span>{{ \App\Support\Money::format($summary->reservationTotal) }}</span></p>
                 @endif
+                @foreach ($autoRows as $row)
+                    <p class="mt-1 flex justify-between gap-3 text-sm text-success-ink" data-auto-discount><span>{{ $row['label'] }}</span> <span class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</span></p>
+                @endforeach
                 @if ($promoShown)
                     @if ($promo['discount'] > 0)
                         <p class="mt-1 flex justify-between text-sm text-success-ink" data-promo-discount><span>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</span> <span>−{{ \App\Support\Money::format($promo['discount']) }}</span></p>
@@ -151,7 +164,15 @@
                     @if ($promo['freeDelivery'])
                         <p class="mt-1 flex justify-between text-sm text-success-ink" data-promo-free-delivery><span>{{ __('storefront_sales.checkout.delivery_price') }}</span> <span>{{ __('promo.box.free_delivery') }}</span></p>
                     @endif
-                    <p class="mt-2 flex justify-between border-t border-line pt-2 text-lg font-semibold"><span>{{ __('promo.box.total') }}</span> <span data-promo-total>{{ \App\Support\Money::format($summary->itemsTotal - $promo['discount']) }}</span></p>
+                @endif
+                @if ($pricing?->partial)
+                    <p class="mt-1 text-sm text-ink-soft" role="status" data-discount-partial>{{ __('discounts.cart.partial') }}</p>
+                @endif
+                @if ($discounted)
+                    <p class="mt-2 flex justify-between border-t border-line pt-2 text-lg font-semibold"><span>{{ __('promo.box.total') }}</span> <span data-promo-total>{{ \App\Support\Money::format($summary->itemsTotal - $pricing->discount()) }}</span></p>
+                @endif
+                @if ($pricing?->hint !== null)
+                    <p class="mt-2 rounded-btn border border-line bg-surface-2 p-2 text-sm text-ink-high" data-discount-hint>{{ $pricing->hint }}</p>
                 @endif
                 @unless ($promo['freeDelivery'])
                     <p class="mt-1 text-sm text-muted">{{ __('storefront_sales.cart.delivery_hint') }}</p>
@@ -185,7 +206,7 @@
             <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
                 <p class="min-w-0 flex-1">
                     <span class="block text-xs text-muted">{{ __($summary->hasReservation ? 'storefront_sales.cart.order_total' : 'mobile.checkout.bar_total') }}</span>
-                    <span class="block truncate text-lg font-bold leading-tight" data-sticky-total>{{ \App\Support\Money::format($summary->itemsTotal - ($promo['applied'] ? $promo['discount'] : 0)) }}</span>
+                    <span class="block truncate text-lg font-bold leading-tight" data-sticky-total>{{ \App\Support\Money::format($summary->itemsTotal - ($promo['pricing']?->discount() ?? 0)) }}</span>
                 </p>
                 @if ($summary->canProceed() && $mustSignIn)
                     <a href="{{ route('customer.login', ['back' => 'checkout']) }}" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 text-center font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" data-tg-main data-sticky-checkout>{{ __('account.actions.login_to_order') }}</a>

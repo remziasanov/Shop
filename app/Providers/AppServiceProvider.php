@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Enums\PromoTargetType;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
 use App\Events\OrderItemsChanged;
@@ -13,10 +14,13 @@ use App\Http\Middleware\EnsureTelegramStaff;
 use App\Listeners\ApplyShopNameToMail;
 use App\Listeners\MarkReportDayDirty;
 use App\Models\Category;
+use App\Models\DiscountRule;
+use App\Models\DiscountRuleTarget;
 use App\Models\Product;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Content\MenuService;
+use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
 use App\Services\Media\ImageProcessor;
@@ -32,6 +36,7 @@ use App\Services\Themes\FontRegistry;
 use App\Services\Themes\ThemeRegistry;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\DiscountSettings;
 use App\Settings\PhoneVerificationSettings;
 use App\Settings\TelegramSettings;
 use App\Support\ClientIpKey;
@@ -176,6 +181,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->forgetCartFlagOnChanges();
+        $this->keepDiscountRulesFresh();
 
         // NF-12: passwords of at least 10 characters everywhere (user form, password reset).
         Password::defaults(fn () => Password::min(10));
@@ -213,6 +219,35 @@ class AppServiceProvider extends ServiceProvider
         if (str_starts_with(strtolower($url), 'https://')) {
             URL::forceScheme('https');
         }
+    }
+
+    /**
+     * DS-13: every change of a rule or of the discount settings starts a new version of the cached rules; a deleted
+     * category or product takes its target with it (DS-04).
+     */
+    private function keepDiscountRulesFresh(): void
+    {
+        $bump = fn () => $this->app->make(DiscountRuleRepository::class)->bump();
+
+        foreach ([DiscountRule::class, DiscountRuleTarget::class] as $model) {
+            $model::saved($bump);
+            $model::deleted($bump);
+        }
+
+        Event::listen(SettingsSaved::class, function (SettingsSaved $event) use ($bump): void {
+            if ($event->settings instanceof DiscountSettings) {
+                $bump();
+            }
+        });
+
+        $drop = function (PromoTargetType $type, int $id) use ($bump): void {
+            if (DiscountRuleTarget::query()->where('target_type', $type)->where('target_id', $id)->delete() > 0) {
+                $bump();
+            }
+        };
+
+        Category::deleted(fn (Category $category) => $drop(PromoTargetType::Category, (int) $category->id));
+        Product::forceDeleted(fn (Product $product) => $drop(PromoTargetType::Product, (int) $product->id));
     }
 
     /**

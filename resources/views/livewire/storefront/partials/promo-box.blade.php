@@ -6,6 +6,8 @@
             <p class="font-medium {{ $promo['applied'] ? 'text-success-ink' : 'text-warn-ink' }}" data-promo-applied role="status">
                 @if ($promo['applied'])
                     {{ __('promo.box.applied', ['code' => $promo['code']]) }}
+                @elseif ($promo['result']?->failure === \App\Enums\PromoFailure::AutoDiscountBetter)
+                    {{ __('discounts.cart.code_not_better', ['code' => $promo['code']]) }}
                 @else
                     {{ __('promo.box.not_applied', ['code' => $promo['code'], 'reason' => $promo['failure']]) }}
                 @endif

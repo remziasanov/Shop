@@ -181,6 +181,7 @@ class EditOrderContents extends Page
             'delivery_address' => $order->delivery_address,
             'delivery_price' => Money::toRubles(Money::fromRubles($order->delivery_price)),
             'manual_discount' => Money::toRubles(Money::fromRubles((string) $order->manual_discount)),
+            'auto_discounts' => ! $order->auto_discount_disabled,
             'customer_comment' => $order->customer_comment,
             'manager_comment' => $order->manager_comment,
             'notify' => $this->isInquiry() ? $notifications->notify_customer_new : $notifications->notify_customer_order_changed,
@@ -191,6 +192,7 @@ class EditOrderContents extends Page
     {
         $canPrices = $this->canEditPrices();
         $showDelivery = $this->order()->type !== OrderType::Reservation;
+        $hasRules = ! $this->isInquiry() && $this->order()->discounts()->exists();
 
         return $schema
             ->statePath('data')
@@ -305,6 +307,12 @@ class EditOrderContents extends Page
                             ->required()
                             ->suffix('₽')
                             ->readOnly(! $canPrices),
+                        // DS-19: only the rules that are already on the order.
+                        Toggle::make('auto_discounts')
+                            ->label(__('order_edit.page.auto_discounts'))
+                            ->helperText(__('order_edit.page.auto_discounts_help'))
+                            ->visible($hasRules)
+                            ->disabled(! $canPrices),
                     ]),
 
                 Section::make(__('order_edit.page.contacts'))
@@ -663,6 +671,7 @@ class EditOrderContents extends Page
                 $state['customer_comment'] ?? null,
                 $state['manager_comment'] ?? null,
                 (bool) ($state['notify'] ?? false),
+                autoDiscounts: $canPrices && array_key_exists('auto_discounts', $state) ? (bool) $state['auto_discounts'] : null,
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

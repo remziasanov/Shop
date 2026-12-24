@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\PromoRedemption;
 use App\Services\Catalog\CategoryTree;
+use App\Support\DiscountMath;
 use App\Support\Money;
 use Carbon\CarbonInterface;
 
@@ -20,7 +21,8 @@ use Carbon\CarbonInterface;
  * database are the code with its groups / targets and the redemptions of the customer (per-customer limit); it changes
  * nothing. Usage is counted by {@see PromoRedemptionService}. Money is integer kopecks, shares are computed with bcmath.
  *
- * Per row: `regular` is unit price × qty (after group / tier price and promotions). A row without `promoOldPrice` is
+ * Per row: `regular` is unit price × qty (after group / tier price and promotions) less the row's automatic discounts
+ * (DS-12; the minimum amount still uses the undiscounted sum). A row without `promoOldPrice` is
  * discounted from `regular`. A row on promotion is skipped unless the code applies to discounted items (PM-05); then
  * with «суммируется» the discount is taken from `regular`, without it the code price is computed from the pre-promotion
  * total and the buyer pays the smaller of that and `regular` (PM-06, «лучшая цена»).
@@ -166,7 +168,8 @@ final class PromoService
                 continue;
             }
 
-            $regular = $line->regularTotal();
+            // DS-12: the code is taken from what the automatic discounts left of the row.
+            $regular = $line->remainder();
 
             if ($line->promoOldPrice === null) {
                 $items[] = ['line' => $line, 'regular' => $regular, 'base' => $regular, 'floor' => null];
@@ -195,8 +198,8 @@ final class PromoService
         $bases = array_map(fn (array $item): int => $item['base'], $items);
 
         $shares = $code->type === PromoType::Percent
-            ? $this->percentShares($bases, Money::fromRubles($code->value))
-            : $this->fixedShares($bases, Money::fromRubles($code->value));
+            ? DiscountMath::percentShares($bases, Money::fromRubles($code->value))
+            : DiscountMath::fixedShares($bases, Money::fromRubles($code->value));
 
         $discounts = [];
 
@@ -211,59 +214,6 @@ final class PromoService
         }
 
         return $discounts;
-    }
-
-    /**
-     * Percent of every base, half-up to the kopeck. `$hundredths` is the percent × 100 (10.50 % = 1050).
-     *
-     * @param  list<int>  $bases
-     * @return list<int>
-     */
-    private function percentShares(array $bases, int $hundredths): array
-    {
-        $hundredths = max(0, min(10000, $hundredths));
-
-        return array_map(
-            fn (int $base): int => (int) bcdiv(bcadd(bcmul((string) $base, (string) $hundredths), '5000'), '10000', 0),
-            $bases,
-        );
-    }
-
-    /**
-     * A fixed amount (at most the sum of the bases) split in proportion to the bases by the largest remainder method,
-     * so that the shares add up to exactly the amount; ties go to the earlier row.
-     *
-     * @param  list<int>  $bases
-     * @return list<int>
-     */
-    private function fixedShares(array $bases, int $amount): array
-    {
-        $sum = array_sum($bases);
-        $amount = max(0, min($amount, $sum));
-
-        if ($sum === 0 || $amount === 0) {
-            return array_fill(0, count($bases), 0);
-        }
-
-        $shares = [];
-        $remainders = [];
-        $given = 0;
-
-        foreach ($bases as $i => $base) {
-            $product = bcmul((string) $amount, (string) $base);
-            $shares[$i] = (int) bcdiv($product, (string) $sum, 0);
-            $remainders[$i] = (int) bcmod($product, (string) $sum);
-            $given += $shares[$i];
-        }
-
-        $order = array_keys($bases);
-        usort($order, fn (int $a, int $b): int => $remainders[$b] <=> $remainders[$a] ?: $a <=> $b);
-
-        for ($left = $amount - $given, $k = 0; $left > 0; $left--, $k++) {
-            $shares[$order[$k]]++;
-        }
-
-        return $shares;
     }
 
     /**

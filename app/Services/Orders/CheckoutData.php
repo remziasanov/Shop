@@ -46,5 +46,9 @@ final readonly class CheckoutData
         public OrderChannel $channel = OrderChannel::Web,
         /** AN-16: the traffic source of the first visit. */
         public ?TrafficSource $source = null,
+        /** DS-15: the total discount, automatic and promo (kopecks), the form showed; null = not compared. */
+        public ?int $shownDiscount = null,
+        /** RV-27: the «Напомнить оценить покупку» checkbox. */
+        public bool $reviewRequest = false,
     ) {}
 }

@@ -15,6 +15,7 @@ use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeGate;
+use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\EditPlan;
 use App\Services\Orders\EditPreviewPresenter;
@@ -27,6 +28,7 @@ use App\Services\Sales\CheckoutMethods;
 use App\Services\Users\PermissionService;
 use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use App\Support\Money;
 use App\Support\QtyLimit;
 use Carbon\CarbonImmutable;
@@ -103,6 +105,7 @@ class CreateOrder extends Page
             'items' => [],
             'promo_code' => null,
             'manual_discount' => '0.00',
+            'apply_discounts' => true,
             'delivery_method' => null,
             'delivery_price' => null,
             'delivery_address' => null,
@@ -116,6 +119,7 @@ class CreateOrder extends Page
             'consent' => false,
             'consent_source' => null,
             'age_confirmed' => false,
+            'review_request' => false,
             'notify' => $desk->manual_notify_customer,
         ]);
     }
@@ -239,6 +243,10 @@ class CreateOrder extends Page
                             ->placeholder(fn (Get $get): string => $this->listPriceText($get('product_id'), $get('variant_id'), $get('qty'))),
                     ]),
                 Text::make(__('order_desk.manual.hints.price_empty')),
+                // DS-20.
+                Toggle::make('apply_discounts')
+                    ->label(__('order_desk.manual.fields.apply_discounts'))
+                    ->visible(fn (): bool => app(AutoDiscounts::class)->enabled()),
                 TextInput::make('promo_code')
                     ->label(__('order_desk.manual.fields.promo_code'))
                     ->maxLength(64),
@@ -340,6 +348,10 @@ class CreateOrder extends Page
                 Checkbox::make('age_confirmed')
                     ->label(fn (Get $get): string => __('order_desk.manual.fields.age_confirmed', ['age' => $this->ageLevel($get('items')) ?? '']))
                     ->visible(fn (Get $get): bool => $this->ageLevel($get('items')) !== null),
+                // RV-27: unticked by default, only while the reminders are on.
+                Checkbox::make('review_request')
+                    ->label(__('order_desk.manual.fields.review_request'))
+                    ->visible(fn (): bool => app(ReviewSettings::class)->enabled && app(ReviewSettings::class)->requests_enabled),
             ]);
     }
 
@@ -537,6 +549,8 @@ class CreateOrder extends Page
             notifyCustomer: (bool) ($state['notify'] ?? false),
             paymentReceived: (bool) ($state['payment_received'] ?? false),
             paymentAmount: $paymentAmount,
+            applyDiscounts: (bool) ($state['apply_discounts'] ?? true),
+            reviewRequest: (bool) ($state['review_request'] ?? false),
         );
     }
 

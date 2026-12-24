@@ -17,6 +17,7 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\PromoLinks\PromoLinkResource;
 use App\Models\Order;
+use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
@@ -229,6 +230,12 @@ final class OrderInfolist
                             ->url(fn (Order $record): ?string => $record->promo_code_id !== null && $record->promoCode !== null && Gate::allows('view', $record->promoCode)
                                 ? PromoCodeResource::getUrl('view', ['record' => $record->promoCode])
                                 : null),
+                        TextEntry::make('auto_discounts')
+                            ->label(__('discounts.title'))
+                            ->visible(fn (Order $record): bool => bccomp((string) $record->auto_discount, '0', 2) > 0)
+                            ->state(fn (Order $record): array => $record->discounts()->get()->filter(fn (OrderDiscount $d): bool => bccomp($d->amount, '0', 2) > 0)
+                                ->map(fn (OrderDiscount $d): string => $d->name.': −'.Money::format(Money::fromRubles($d->amount)))->values()->all())
+                            ->listWithLineBreaks(),
                         TextEntry::make('promo_discount')
                             ->label(__('promo_admin.order.discount'))
                             ->formatStateUsing(fn (?string $state): string => self::money($state ?? '0', '—')),
@@ -368,6 +375,7 @@ final class OrderInfolist
     {
         return $order->promo_code !== null
             || $order->promo_link_id !== null
+            || bccomp((string) $order->auto_discount, '0', 2) > 0
             || bccomp((string) $order->promo_discount, '0', 2) > 0
             || bccomp((string) $order->manual_discount, '0', 2) > 0;
     }

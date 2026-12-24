@@ -134,7 +134,7 @@ final class SalesReportBuilder
 
         $query = DB::table('orders')
             ->select([
-                'id', 'channel', 'total', 'items_total', 'promo_discount', 'manual_discount', 'delivery_price', 'utm_source',
+                'id', 'channel', 'total', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'delivery_price', 'utm_source',
                 'utm_medium', 'utm_campaign', 'manual_source', 'customer_id', 'customer_phone', 'customer_group_id',
                 'customer_group_name', 'promo_code', 'manager_id', 'payment_status',
             ])
@@ -157,7 +157,7 @@ final class SalesReportBuilder
         $items = DB::table('order_items')
             ->whereIn('order_id', $orders->pluck('id')->all())
             ->orderBy('id')
-            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'promo_discount', 'cost_price']);
+            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'auto_discount', 'promo_discount', 'cost_price']);
 
         $unknown = $items->pluck('product_id')->filter()->unique()
             ->reject(fn (mixed $id): bool => isset($this->categories[(int) $id]))->values()->all();
@@ -212,14 +212,15 @@ final class SalesReportBuilder
      */
     private function addOrder(\stdClass $order, Collection $items, bool $repeat): void
     {
+        $auto = Money::fromRubles($order->auto_discount);
         $promo = Money::fromRubles($order->promo_discount);
         $manual = Money::fromRubles($order->manual_discount);
-        $goods = max(0, Money::fromRubles($order->items_total) - $promo - $manual);
+        $goods = max(0, Money::fromRubles($order->items_total) - $auto - $promo - $manual);
 
         $bases = [];
 
         foreach ($items as $item) {
-            $bases[(int) $item->id] = Money::fromRubles($item->total) - Money::fromRubles($item->promo_discount);
+            $bases[(int) $item->id] = Money::fromRubles($item->total) - Money::fromRubles($item->auto_discount) - Money::fromRubles($item->promo_discount);
         }
 
         // The revenue of the positions adds up to the «Товары» figure of the order.
@@ -266,7 +267,7 @@ final class SalesReportBuilder
             'orders_count' => 1,
             'items_qty' => $qty,
             'goods_total' => $goods,
-            'discount_total' => $promo + $manual,
+            'discount_total' => $auto + $promo + $manual,
             'delivery_total' => Money::fromRubles($order->delivery_price),
             'revenue' => Money::fromRubles($order->total),
             'costed_goods_total' => $costed,
@@ -294,8 +295,9 @@ final class SalesReportBuilder
         } else {
             $this->add(ReportDimension::Promo, $code, $code, [...$values, 'discount_total' => $promo]);
 
-            if ($manual !== 0) {
-                $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual]));
+            // RP-04: the manual and the automatic discounts stay in «без промокода».
+            if ($manual + $auto !== 0) {
+                $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual + $auto]));
             }
         }
     }

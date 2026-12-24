@@ -44,6 +44,10 @@ final readonly class ManualOrderData
         public bool $notifyCustomer = false,
         public bool $paymentReceived = false,
         public ?int $paymentAmount = null,
+        /** DS-20: «Применить автоматические скидки»; acts only while the feature is on. */
+        public bool $applyDiscounts = true,
+        /** RV-27: «Покупатель согласен на напоминание об отзыве»; counts only while the reminders are on. */
+        public bool $reviewRequest = false,
     ) {}
 
     /**

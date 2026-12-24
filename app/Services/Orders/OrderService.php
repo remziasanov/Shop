@@ -11,6 +11,7 @@ use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PromoFailure;
 use App\Enums\StatusChangeSource;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
@@ -34,6 +35,10 @@ use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Discounts\AutoDiscounts;
+use App\Services\Discounts\DiscountLine;
+use App\Services\Discounts\DiscountResult;
+use App\Services\Discounts\PromoCombiner;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Pricing\Priceable;
@@ -51,6 +56,7 @@ use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\OrderItemSnapshot;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
 use App\Support\QtyLimit;
@@ -89,6 +95,8 @@ final class OrderService
         private readonly PhoneVerificationGate $phones,
         private readonly OrderDeskSettings $desk,
         private readonly ShippingCarriers $carriers,
+        private readonly AutoDiscounts $autoDiscounts,
+        private readonly PromoCombiner $combiner,
     ) {}
 
     /**
@@ -311,6 +319,7 @@ final class OrderService
                     channel: $data->channel,
                     phoneVerified: $phoneVerified,
                     source: $data->source,
+                    reviewRequest: $this->reviewRequestAllowed($data),
                 );
 
                 // MR-05: the two requests of one checkout point at each other.
@@ -377,16 +386,35 @@ final class OrderService
             ]));
         }
 
-        // PM-11: the promo code is locked after the products and variants, validated again and counted atomically.
         $promoViewer = PromoViewer::fromContext($this->viewer, $email, $phone);
+        $promoLines = array_map(
+            fn (array $line): PromoLine => PromoLine::make(self::promoKey($line['product'], $line['variant']), $line['product'], $line['variant']?->id, $line['qty'], $line['price'], PromoLine::oldPriceOf($line['resolved'])),
+            $lines,
+        );
+        $code = $lockedCart->promo_code !== null && $lockedCart->promo_code !== '' ? $lockedCart->promo_code : null;
+
+        // DS-15, DS-12: the automatic discounts are calculated again from the locked rows and the current rules, then
+        // the code variant is chosen without counting anything.
+        $rules = $this->autoDiscounts->rules();
+        $discountLines = [];
+
+        if ($rules !== []) {
+            foreach ($lines as $i => $line) {
+                $cost = $line['variant']->cost_price ?? $line['product']->cost_price;
+                $discountLines[] = DiscountLine::fromPromoLine($promoLines[$i], $cost === null ? null : Money::fromRubles((string) $cost));
+            }
+        }
+
+        $outcome = $this->combiner->choose($promoLines, $discountLines, $rules, $this->autoDiscounts->context($promoViewer->groupId, $data->channel), $rules === [] ? null : $code, $promoViewer);
+        $discounts = $outcome->discounts;
+        $autoDiscount = $discounts->total();
+
+        // PM-11: the promo code is locked after the products and variants, validated again and counted atomically. A
+        // code that lost to the automatic discounts stays in the cart and is not counted (DS-12).
         $promo = null;
 
-        if ($lockedCart->promo_code !== null && $lockedCart->promo_code !== '') {
-            $promoLines = array_map(
-                fn (array $line): PromoLine => PromoLine::make(self::promoKey($line['product'], $line['variant']), $line['product'], $line['variant']?->id, $line['qty'], $line['price'], PromoLine::oldPriceOf($line['resolved'])),
-                $lines,
-            );
-            $promo = $this->promos->claim($lockedCart->promo_code, $promoLines, $promoViewer);
+        if ($code !== null && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
+            $promo = $this->promos->claim($code, $outcome->lines, $promoViewer);
 
             if (! $promo->isApplied()) {
                 // Back to the cart with the reason; the code leaves the cart, nothing was counted. The flag stops the
@@ -400,6 +428,12 @@ final class OrderService
         }
 
         $promoDiscount = $promo === null ? 0 : $promo->discount;
+
+        // DS-15: the buyer never gets less than the page showed. Thrown inside the transaction, so that a use of the code
+        // that was just counted is rolled back with everything else.
+        if ($data->shownDiscount !== null && $autoDiscount + $promoDiscount < $data->shownDiscount) {
+            throw new CartChangedException([__('discounts.cart.changed')]);
+        }
         // PM-02: the free-delivery code zeroes the price over the «free from» rule of the method (SF-45).
         $deliveryPrice = $promo?->freeDelivery ? 0 : $delivery->priceFor($itemsTotal);
 
@@ -412,8 +446,8 @@ final class OrderService
             'delivery_price' => Money::toRubles($deliveryPrice),
             'payment_method' => $payment->name,
             'items_total' => Money::toRubles($itemsTotal),
-            // PM-18: items_total - promo_discount - manual_discount (0 at creation) + delivery_price.
-            'total' => Money::toRubles($itemsTotal - $promoDiscount + $deliveryPrice),
+            // PM-18, DS-18: items_total - auto_discount - promo_discount - manual_discount (0 at creation) + delivery_price.
+            'total' => Money::toRubles($itemsTotal - $autoDiscount - $promoDiscount + $deliveryPrice),
             'customer_comment' => $this->blankToNull($data->comment),
             'age_confirmed_level' => $ageLevel,
             'channel' => $data->channel,
@@ -423,7 +457,9 @@ final class OrderService
             'promo_code' => $promo?->code?->code,
             'promo_discount' => Money::toRubles($promoDiscount),
             'promo_link_id' => $this->promos->validLinkId($data->promoLinkId),
-        ], $promo, $data->source);
+            'auto_discount' => Money::toRubles($autoDiscount),
+            'review_request_allowed' => $this->reviewRequestAllowed($data),
+        ], $promo, $data->source, $discounts);
 
         if ($promo !== null) {
             $this->promos->record($order, $promo, $promoViewer);
@@ -444,7 +480,7 @@ final class OrderService
      *
      * @throws SalesException
      */
-    private function storeReservation(array $lines, string $name, string $phone, ?string $email, ?CarbonInterface $desiredDate, ?string $comment, string $ip, ?string $userAgent, ?AgeRestriction $ageLevel, ?int $promoLinkId, bool $viaCart, OrderChannel $channel = OrderChannel::Web, bool $phoneVerified = false, ?TrafficSource $source = null): Order
+    private function storeReservation(array $lines, string $name, string $phone, ?string $email, ?CarbonInterface $desiredDate, ?string $comment, string $ip, ?string $userAgent, ?AgeRestriction $ageLevel, ?int $promoLinkId, bool $viaCart, OrderChannel $channel = OrderChannel::Web, bool $phoneVerified = false, ?TrafficSource $source = null, bool $reviewRequest = false): Order
     {
         $reservedUntil = now()->addHours($this->settings->reservation_hours);
 
@@ -475,6 +511,7 @@ final class OrderService
             // PM-07, PM-24: no promo code, but the order is attributed to the promo link.
             'promo_link_id' => $this->promos->validLinkId($promoLinkId),
             'reserved_via_cart' => $viaCart,
+            'review_request_allowed' => $reviewRequest,
         ], source: $source);
 
         $this->stock->holdForReservation($order);
@@ -1076,7 +1113,7 @@ final class OrderService
      * @param  array<string, mixed>  $promoFields  promo snapshot and attribution (PM-18, PM-24), not mass-assignable
      * @param  TrafficSource|null  $source  where the visitor first came from (AN-16)
      */
-    private function createRecord(OrderType $type, array $attributes, string $ip, ?string $userAgent, array $lines, array $promoFields = [], ?PromoResult $promo = null, ?TrafficSource $source = null): Order
+    private function createRecord(OrderType $type, array $attributes, string $ip, ?string $userAgent, array $lines, array $promoFields = [], ?PromoResult $promo = null, ?TrafficSource $source = null, ?DiscountResult $discounts = null): Order
     {
         $order = new Order($attributes);
         // TM-05: a request from the Mini App remembers the Telegram account, a guest's too, so that its statuses reach the chat.
@@ -1110,7 +1147,7 @@ final class OrderService
 
         foreach ($lines as $line) {
             // VR-12: the snapshot keeps the article, barcode and label of the variant even when it is deleted later.
-            $order->items()->create($this->snapshots->for($line['product'], $line['variant']) + [
+            $item = $order->items()->make($this->snapshots->for($line['product'], $line['variant']) + [
                 'price' => $line['price'] === null ? null : Money::toRubles($line['price']),
                 'qty' => $line['qty'],
                 'total' => $line['price'] === null ? null : Money::toRubles($line['price'] * $line['qty']),
@@ -1121,9 +1158,35 @@ final class OrderService
                 // PM-18: the share of the promo discount of this line.
                 'promo_discount' => Money::toRubles($promo?->discountFor(self::promoKey($line['product'], $line['variant'])) ?? 0),
             ]);
+            // DS-18: not mass assignable.
+            $item->forceFill(['auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'])) ?? 0)])->save();
+        }
+
+        // DS-18: the snapshot of the rules that gave a discount.
+        foreach ($discounts->rules ?? [] as $position => $applied) {
+            $order->discounts()->create([
+                'discount_rule_id' => $applied->rule->id,
+                'name' => $applied->rule->name(),
+                'type' => $applied->rule->type,
+                'value' => $applied->rule->rawValue,
+                'amount' => Money::toRubles($applied->amount),
+                'position' => $position,
+            ]);
         }
 
         return $order->load('items');
+    }
+
+    /** RV-27: the checkbox counts only while the reminders are on. */
+    private function reviewRequestAllowed(CheckoutData $data): bool
+    {
+        if (! $data->reviewRequest) {
+            return false;
+        }
+
+        $reviews = app(ReviewSettings::class);
+
+        return $reviews->enabled && $reviews->requests_enabled;
     }
 
     /**

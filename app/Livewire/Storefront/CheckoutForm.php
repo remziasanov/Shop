@@ -6,6 +6,7 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\AgeRestriction;
 use App\Enums\CheckoutChoice;
+use App\Enums\OrderChannel;
 use App\Enums\PhoneVerificationPurpose;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\SalesException;
@@ -19,10 +20,12 @@ use App\Services\Age\AgeGate;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Services\Customers\CustomerAddressService;
+use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use App\Services\Sales\CheckoutMethods;
+use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
@@ -77,6 +80,16 @@ class CheckoutForm extends Component
      */
     #[Locked]
     public array $shownTargets = [];
+
+    /**
+     * DS-15: the total discount (automatic and promo, kopecks) the page showed last; only compared, never used in the
+     * calculation. Null while automatic discounts are off.
+     */
+    #[Locked]
+    public ?int $shownDiscount = null;
+
+    /** RV-27: «Напомнить оценить покупку» (only while the reminders are on). */
+    public bool $reviewRequest = false;
 
     public function mount(CheckoutMethods $methods): void
     {
@@ -298,6 +311,8 @@ class CheckoutForm extends Component
                 shownTargets: $this->shownTargets === [] ? null : $this->shownTargets,
                 channel: $this->orderChannel(),
                 source: $this->trafficSource(),
+                shownDiscount: $this->shownDiscount,
+                reviewRequest: $this->reviewRequest,
             ));
         } catch (CartChangedException $e) {
             // SF-46: the cart was already corrected; the customer re-checks it and confirms again.
@@ -334,6 +349,9 @@ class CheckoutForm extends Component
             ->all();
         // PM-02: a free delivery code zeroes the price; PM-18: total = items - promo discount + delivery. MR-08: order part only.
         $deliveryPrice = $hasOrder && $selected !== null && ! $promo['freeDelivery'] ? $selected->priceFor($summary->itemsTotal) : 0;
+        $autoDiscount = $promo['pricing']?->autoDiscount() ?? 0;
+        $this->shownDiscount = app(AutoDiscounts::class)->enabled() ? $autoDiscount + $promo['discount'] : null;
+        $reviews = app(ReviewSettings::class);
 
         return view('livewire.storefront.checkout-form', [
             'summary' => $summary,
@@ -342,7 +360,8 @@ class CheckoutForm extends Component
             'selectedDelivery' => $selected,
             'deliveryPrice' => $deliveryPrice,
             'promo' => $promo,
-            'total' => ($summary !== null ? $summary->itemsTotal : 0) - $promo['discount'] + $deliveryPrice,
+            'total' => ($summary !== null ? $summary->itemsTotal : 0) - $autoDiscount - $promo['discount'] + $deliveryPrice,
+            'askReviewRequest' => $reviews->enabled && $reviews->requests_enabled,
             'hasOrder' => $hasOrder,
             'hasReservation' => $hasReservation,
             'hasFlexible' => $summary !== null && $summary->hasFlexible,
@@ -354,6 +373,11 @@ class CheckoutForm extends Component
             'savedAddresses' => $customer !== null ? app(CustomerAddressService::class)->listFor($customer) : [],
             'accountLocked' => app(PhoneVerificationGate::class)->accountBlocked($customer),
         ]);
+    }
+
+    protected function pricingChannel(): OrderChannel
+    {
+        return $this->orderChannel();
     }
 
     protected function summaryChoice(): CheckoutChoice

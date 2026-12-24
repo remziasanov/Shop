@@ -132,11 +132,24 @@ final class EcommercePayload
             'id' => $item->product_id === null ? $item->sku : self::offerId($item->product_id, $item->variant_id),
             'name' => $item->name,
             'variant' => $item->variant_label,
-            'price' => $item->price === null ? null : Money::toRubles(Money::fromRubles($item->price)),
+            'price' => $item->price === null ? null : Money::toRubles(self::soldPrice($item)),
             'quantity' => $item->qty,
         ], fn (mixed $value): bool => $value !== null && $value !== ''))->values()->all();
 
         return ['currencyCode' => self::CURRENCY, 'purchase' => ['actionField' => $action, 'products' => $products]];
+    }
+
+    /** DS-17: the unit price of a line with an automatic discount is the price after it and after the promo code. */
+    private static function soldPrice(OrderItem $item): int
+    {
+        $price = Money::fromRubles($item->price);
+        $auto = Money::fromRubles((string) $item->auto_discount);
+
+        if ($auto <= 0 || $item->qty < 1) {
+            return $price;
+        }
+
+        return intdiv(max(0, Money::fromRubles((string) $item->total) - $auto - Money::fromRubles((string) $item->promo_discount)), $item->qty);
     }
 
     /**

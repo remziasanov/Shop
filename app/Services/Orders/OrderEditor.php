@@ -12,6 +12,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Enums\PriceSource;
+use App\Enums\PromoFailure;
 use App\Enums\SalesMode;
 use App\Enums\StatusChangeSource;
 use App\Events\OrderChangedForReports;
@@ -20,8 +21,10 @@ use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
 use App\Jobs\SendMailNotification;
 use App\Models\CustomerGroup;
+use App\Models\DiscountRule;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
@@ -34,6 +37,11 @@ use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Discounts\AutoDiscounts;
+use App\Services\Discounts\DiscountEngine;
+use App\Services\Discounts\DiscountLine;
+use App\Services\Discounts\DiscountRuleRepository;
+use App\Services\Discounts\PromoCombiner;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Pricing\ResolvedPrice;
@@ -41,6 +49,7 @@ use App\Services\Promo\PromoLine;
 use App\Services\Promo\PromoRedemptionService;
 use App\Services\Promo\PromoResult;
 use App\Services\Promo\PromoService;
+use App\Services\Promo\PromoViewer;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Stock\StockChange;
 use App\Services\Stock\StockEffect;
@@ -50,6 +59,7 @@ use App\Services\Users\PermissionService;
 use App\Services\Variants\OrderItemSnapshot;
 use App\Settings\NotificationSettings;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
 use App\Support\PhoneNormalizer;
@@ -82,6 +92,10 @@ final class OrderEditor
         private readonly StockService $stock,
         private readonly PriceResolver $resolver,
         private readonly PromoService $promos,
+        private readonly AutoDiscounts $autoDiscounts,
+        private readonly DiscountEngine $engine,
+        private readonly DiscountRuleRepository $discountRules,
+        private readonly PromoCombiner $combiner,
         private readonly OrderItemSnapshot $snapshots,
         private readonly PermissionService $permissions,
         private readonly OrderNumberGenerator $numbers,
@@ -504,13 +518,14 @@ final class OrderEditor
         $pricing = $this->manualPricing($data, $context);
         $applied = null;
 
-        // PM-11: the code is locked and counted last, after the products and variants.
+        // PM-11: the code is locked and counted last, after the products and variants. A code that lost to the
+        // automatic discounts is not counted (DS-12).
         $claim = function (EditPlan $plan) use (&$applied, $code, $viewer, $pricing, $context, $order): void {
-            if ($code === '') {
+            if ($code === '' || $plan->promoLost) {
                 return;
             }
 
-            $applied = $this->redemptions->claim($code, $this->promoLines($plan, $context->priceGroup), $viewer);
+            $applied = $this->redemptions->claim($code, $this->promoLines($plan, $context->priceGroup, withDiscounts: true), $viewer);
 
             if (! $applied->isApplied()) {
                 throw new SalesException((string) $applied->message);
@@ -616,9 +631,18 @@ final class OrderEditor
             'consent_source' => $context->consentSource,
             'manual_source' => $context->source,
             'created_by_user_id' => $actor->id,
+            'review_request_allowed' => $data->reviewRequest && $this->reviewRequestsOn(),
         ]);
 
         return $order;
+    }
+
+    /** RV-27. */
+    private function reviewRequestsOn(): bool
+    {
+        $reviews = app(ReviewSettings::class);
+
+        return $reviews->enabled && $reviews->requests_enabled;
     }
 
     private function manualEditData(ManualOrderData $data, ManualOrderContext $context): EditData
@@ -636,6 +660,44 @@ final class OrderEditor
             $data->managerComment,
             $data->notifyCustomer,
         );
+    }
+
+    /**
+     * DS-20: the automatic discounts of a manual order (the group of the buyer, the channel «Вручную») and then the code
+     * variant of DS-12, with the lines of the plan carrying both.
+     */
+    private function manualDiscounts(ManualOrderData $data, ManualOrderContext $context, EditPlan $plan, CustomerGroup $group, string $code, PromoViewer $viewer): ?PromoResult
+    {
+        $rules = $data->applyDiscounts ? $this->autoDiscounts->rules() : [];
+
+        if ($rules === [] && $code === '') {
+            return null;
+        }
+
+        $lines = $this->promoLines($plan, $group);
+        $discountLines = [];
+
+        foreach ($lines as $line) {
+            $planned = $plan->lines[$line->key];
+            $discountLines[] = DiscountLine::fromPromoLine($line, $this->costOf($planned), $planned->source === PriceSource::Manual);
+        }
+
+        $outcome = $this->combiner->choose($lines, $discountLines, $rules, $this->autoDiscounts->context($viewer->groupId, OrderChannel::Manual), $code, $viewer);
+        $plan->discounts = $outcome->discounts;
+        $plan->autoDiscount = $outcome->discounts->total();
+
+        foreach ($plan->lines as $index => $planned) {
+            $planned->autoDiscount = $outcome->discounts->lineFor($index);
+        }
+
+        return $outcome->promo;
+    }
+
+    private function costOf(PlannedLine $line): ?int
+    {
+        $cost = $line->variant->cost_price ?? $line->product?->cost_price;
+
+        return $cost === null ? null : Money::fromRubles((string) $cost);
     }
 
     /**
@@ -672,7 +734,7 @@ final class OrderEditor
     }
 
     /**
-     * DO-05, DO-06: the delivery price (typed in, or by the rules of the method) and the promo code of the plan. Without a
+     * DO-05, DO-06, DS-20: the delivery price (typed in, or by the rules of the method), the automatic discounts and the promo code of the plan. Without a
      * claimed result the code is only evaluated; a code that does not apply refuses the order.
      *
      * @return Closure(EditPlan, CustomerGroup, ?PromoResult=): void
@@ -685,11 +747,20 @@ final class OrderEditor
         return function (EditPlan $plan, CustomerGroup $group, ?PromoResult $claimed = null) use ($data, $context, $viewer, $code): void {
             $plan->deliveryPrice = $data->deliveryPrice ?? $context->delivery?->priceFor($plan->newItemsTotal) ?? 0;
 
-            if ($code === '') {
+            // The claimed result already stands on the discounts calculated before the claim.
+            $evaluated = $claimed === null ? $this->manualDiscounts($data, $context, $plan, $group, $code, $viewer) : null;
+            $result = $claimed ?? $evaluated;
+
+            if ($code === '' || $result === null) {
                 return;
             }
 
-            $result = $claimed ?? $this->promos->evaluate($this->promoLines($plan, $group), $code, $viewer);
+            if ($result->failure === PromoFailure::AutoDiscountBetter) {
+                $plan->promoLost = true;
+                $plan->warnings[] = __('discounts.cart.code_not_better', ['code' => $result->code->code ?? $code]);
+
+                return;
+            }
 
             if (! $result->isApplied()) {
                 throw new SalesException((string) $result->message);
@@ -712,13 +783,14 @@ final class OrderEditor
     /**
      * @return list<PromoLine>
      */
-    private function promoLines(EditPlan $plan, CustomerGroup $group): array
+    private function promoLines(EditPlan $plan, CustomerGroup $group, bool $withDiscounts = false): array
     {
         $lines = [];
 
         foreach ($plan->lines as $index => $line) {
             if ($line->product !== null) {
-                $lines[] = PromoLine::make($index, $line->product, $line->variant?->id, $line->qty, $line->price, $this->promoOldPrice($line, $group));
+                $promoLine = PromoLine::make($index, $line->product, $line->variant?->id, $line->qty, $line->price, $this->promoOldPrice($line, $group));
+                $lines[] = $withDiscounts ? $promoLine->withAutoDiscount($line->autoDiscount) : $promoLine;
             }
         }
 
@@ -727,8 +799,9 @@ final class OrderEditor
 
     private function retotal(EditPlan $plan): void
     {
-        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
         $plan->orderFields['delivery_price'] = Money::toRubles($plan->deliveryPrice);
+        $plan->orderFields['auto_discount'] = Money::toRubles($plan->autoDiscount);
         $plan->orderFields['promo_discount'] = Money::toRubles($plan->promoDiscount);
         $plan->orderFields['total'] = Money::toRubles($plan->newTotal);
     }
@@ -1142,7 +1215,8 @@ final class OrderEditor
     }
 
     /**
-     * Totals in kopecks (OE-06): items, promo (recalculated on the new rows), delivery, the manager's discount.
+     * Totals in kopecks (OE-06, DS-19): items, automatic discounts and promo (recalculated on the new rows), delivery, the
+     * manager's discount.
      */
     private function planTotals(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices, ?Closure $pricing = null): void
     {
@@ -1168,7 +1242,10 @@ final class OrderEditor
             $itemsChanged = $itemsChanged || $line->isNew() || $line->qty !== $line->oldQty || $line->priceChanged();
         }
 
-        if ($order->promo_code !== null && $order->promo_code !== '' && ($order->promo_code_id === null || ! $itemsChanged)) {
+        $this->planAutoDiscounts($order, $data, $plan, $group, $canPrices, $itemsChanged);
+        $discountsChanged = $itemsChanged || $plan->autoToggled;
+
+        if ($order->promo_code !== null && $order->promo_code !== '' && ($order->promo_code_id === null || ! $discountsChanged)) {
             // The code was deleted after the order was placed (it cannot be evaluated), or the positions are as they were
             // (a re-save must not move the discount): the stored discount stays, capped by the items total.
             $plan->promoKept = true;
@@ -1185,7 +1262,7 @@ final class OrderEditor
                     continue;
                 }
 
-                $promoLines[] = PromoLine::make($index, $line->product, $line->variant?->id, $line->qty, $line->price, $this->promoOldPrice($line, $group));
+                $promoLines[] = PromoLine::make($index, $line->product, $line->variant?->id, $line->qty, $line->price, $this->promoOldPrice($line, $group))->withAutoDiscount($line->autoDiscount);
             }
 
             $plan->promo = $this->promos->recalculateForOrder($order, $promoLines);
@@ -1200,7 +1277,86 @@ final class OrderEditor
             $pricing($plan, $group);
         }
 
-        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+    }
+
+    /**
+     * DS-19: only the rules already on the order (`order_discounts`), with their current parameters, and only when the
+     * items or the checkbox changed. The period, the activity, the group, the channel and the switch are not checked:
+     * the discount was promised. A rule that no longer holds keeps its row with a zero amount.
+     */
+    private function planAutoDiscounts(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices, bool $itemsChanged): void
+    {
+        $plan->oldAutoDiscount = Money::fromRubles((string) $order->auto_discount);
+        /** @var Collection<int, OrderDiscount> $rows */
+        $rows = $order->exists ? $order->discounts()->get() : new Collection;
+
+        if ($rows->isEmpty()) {
+            return;
+        }
+
+        $enabled = ! $order->auto_discount_disabled;
+        $wanted = $data->autoDiscounts ?? $enabled;
+        $plan->autoToggled = $wanted !== $enabled;
+
+        if ($plan->autoToggled) {
+            $this->assertMayPrice($canPrices);
+            $plan->orderFields['auto_discount_disabled'] = ! $wanted;
+        }
+
+        if (! $wanted) {
+            foreach ($rows as $row) {
+                $plan->discountRows[$row->id] = 0;
+            }
+
+            return;
+        }
+
+        // Nothing changed, or a rule of the order was removed from the database (it cannot be calculated): keep.
+        if ((! $itemsChanged && ! $plan->autoToggled) || $rows->contains(fn (OrderDiscount $row): bool => $row->discount_rule_id === null)) {
+            foreach ($plan->lines as $line) {
+                $line->autoDiscount = $line->item === null ? 0 : min(Money::fromRubles((string) $line->item->auto_discount), $line->total());
+                $plan->autoDiscount += $line->autoDiscount;
+            }
+
+            return;
+        }
+
+        $rules = DiscountRule::query()->whereKey($rows->pluck('discount_rule_id')->all())->with(['targets', 'groups'])->get()
+            ->map(fn (DiscountRule $rule) => $this->discountRules->fromModel($rule))->all();
+        $lines = [];
+
+        foreach ($plan->lines as $index => $line) {
+            $lines[] = new DiscountLine(
+                $index,
+                $line->product->id ?? 0,
+                $line->variant?->id,
+                $line->product?->category_id,
+                $line->product?->brand,
+                $line->qty,
+                $line->price,
+                $this->promoOldPrice($line, $group) !== null,
+                $line->product === null || $line->source === PriceSource::Manual,
+                $this->costOf($line),
+            );
+        }
+
+        $result = $this->engine->evaluate($lines, array_values($rules), $this->autoDiscounts->context($order->customer_group_id, $order->channel, ignoreGates: true));
+        $amounts = [];
+
+        foreach ($result->rules as $applied) {
+            $amounts[$applied->rule->id] = $applied->amount;
+        }
+
+        foreach ($rows as $row) {
+            $plan->discountRows[$row->id] = $amounts[$row->discount_rule_id] ?? 0;
+        }
+
+        foreach ($plan->lines as $index => $line) {
+            $line->autoDiscount = $result->lineFor($index);
+        }
+
+        $plan->autoDiscount = $result->total();
     }
 
     /**
@@ -1281,6 +1437,7 @@ final class OrderEditor
         $money = [
             'delivery_price' => [$plan->deliveryPrice, Money::fromRubles($order->delivery_price), OrderChangeKind::Delivery],
             'manual_discount' => [$plan->manualDiscount, Money::fromRubles((string) $order->manual_discount), OrderChangeKind::Discount],
+            'auto_discount' => [$plan->autoDiscount, $plan->oldAutoDiscount, OrderChangeKind::Discount],
             'promo_discount' => [$plan->promoDiscount, $plan->oldPromoDiscount, OrderChangeKind::Discount],
             'items_total' => [$plan->newItemsTotal, $plan->oldItemsTotal, OrderChangeKind::Field],
             'total' => [$plan->newTotal, $plan->oldTotal, OrderChangeKind::Field],
@@ -1397,7 +1554,10 @@ final class OrderEditor
 
         $threshold = $this->notifications->order_discount_warning_percent;
 
-        if ($threshold > 0 && $plan->manualDiscount > 0 && $plan->newItemsTotal > 0 && $plan->manualDiscount * 100 > $plan->newItemsTotal * $threshold) {
+        // DS-19: the warning counts the three discounts together.
+        $discount = $plan->autoDiscount + $plan->promoDiscount + $plan->manualDiscount;
+
+        if ($threshold > 0 && $discount > 0 && $plan->newItemsTotal > 0 && $discount * 100 > $plan->newItemsTotal * $threshold) {
             $plan->warnings[] = __('order_edit.warnings.big_discount', ['percent' => $threshold]);
         }
 
@@ -1431,12 +1591,29 @@ final class OrderEditor
                 'price_source' => $line->source,
                 'tier_min_qty' => $line->tierMinQty,
                 'retail_price' => $line->retailPrice === null ? null : Money::toRubles($line->retailPrice),
+                'auto_discount' => Money::toRubles($line->autoDiscount),
                 'promo_discount' => Money::toRubles($line->promoDiscount),
                 'stock_applied_qty' => $plan->effectFor($index)->appliedQty ?? min($item->stock_applied_qty ?? 0, $line->qty),
             ])->save();
         }
 
         $order->forceFill($plan->orderFields)->save();
+
+        foreach ($plan->discountRows as $rowId => $amount) {
+            OrderDiscount::query()->whereKey($rowId)->update(['amount' => Money::toRubles($amount)]);
+        }
+
+        // DS-20: the snapshot of the rules of a new manual order.
+        foreach ($plan->discounts->rules ?? [] as $position => $applied) {
+            $order->discounts()->create([
+                'discount_rule_id' => $applied->rule->id,
+                'name' => $applied->rule->name(),
+                'type' => $applied->rule->type,
+                'value' => $applied->rule->rawValue,
+                'amount' => Money::toRubles($applied->amount),
+                'position' => $position,
+            ]);
+        }
 
         // PS-03: a new total moves the status of a marked order (also while the switch is off, so the data stays true).
         if ($order->payment_status !== PaymentStatus::Unpaid) {

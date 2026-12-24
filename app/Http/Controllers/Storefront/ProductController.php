@@ -15,6 +15,7 @@ use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\RelatedProducts;
 use App\Services\Catalog\SpecLinker;
+use App\Services\Discounts\ProductDiscountHints;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Variants\VariantPicker;
 use App\Settings\CatalogSettings;
@@ -27,7 +28,7 @@ class ProductController extends Controller
      * SF-30…SF-32, SF-34…SF-36. Inactive or soft-deleted products and products of invisible
      * categories are 404 (SF-16); the redirect handler may still turn that into a 301 (SF-80).
      */
-    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog): View
+    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog, ProductDiscountHints $discountHints): View
     {
         $viewer->requireSection(StorefrontSection::Catalog);
 
@@ -72,6 +73,8 @@ class ProductController extends Controller
             'product' => $product,
             'ecDetail' => $ecDetail,
             'view' => $view,
+            // DS-16: 0 queries with the rules cached.
+            'discountHints' => $discountHints->for($product, $view),
             'gallery' => $gallery,
             'picker' => $picker,
             'specs' => $specLinks->link($product, $product->category, $product->specs()),
