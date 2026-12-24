@@ -42,6 +42,6 @@ class CreateCategory extends CreateRecord
      */
     protected function handleRecordCreation(array $data): Model
     {
-        return $this->guardTree(fn (): Model => $this->saveWithImage($data, fn (array $clean): Model => parent::handleRecordCreation($clean)));
+        return $this->keepingBlockFiles(fn (): Model => $this->guardTree(fn (): Model => $this->saveWithImage($data, fn (array $clean): Model => parent::handleRecordCreation($clean))));
     }
 }

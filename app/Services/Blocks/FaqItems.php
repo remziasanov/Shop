@@ -26,7 +26,8 @@ final class FaqItems
         }
 
         foreach ($items as $item) {
-            $question = self::plain($item['question']);
+            // The question is plain text already: «<» and «>» in it are not markup.
+            $question = self::collapse($item['question']);
             $answer = self::plain($item['answer']);
             $key = mb_strtolower($question);
 
@@ -47,6 +48,11 @@ final class FaqItems
         $spaced = preg_replace('~<(br|/p|/li|/h[2-4]|/blockquote|/tr|/td)\b[^>]*>~i', '$0 ', $html) ?? $html;
         $text = html_entity_decode(strip_tags($spaced), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
+        return self::collapse($text);
+    }
+
+    private static function collapse(string $text): string
+    {
         return trim(preg_replace('/[\s\x{00a0}]+/u', ' ', $text) ?? '');
     }
 }

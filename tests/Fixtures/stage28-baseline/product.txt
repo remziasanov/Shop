@@ -162,7 +162,7 @@
     <span class="sr-only">Избранное, товаров в избранном:</span>
     <span class="absolute right-0 top-0 min-w-5 rounded-full bg-primary px-1 text-center text-xs font-medium leading-5 text-on-primary" data-wl-count hidden></span>
 </a>
-    <span wire:key="lw-1051967533-1" wire:snapshot="X" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cart-updated&quot;]}" wire:id="X" wire:name="storefront.mini-cart" class="contents">
+    <span wire:key="lw-X-1" wire:snapshot="X" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cart-updated&quot;]}" wire:id="X" wire:name="storefront.mini-cart" class="contents">
     <a href="https://example.ru/cart" class="relative inline-flex h-11 w-11 items-center justify-center rounded-btn hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
        aria-label="Корзина, товаров: 0">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l3-8H5.4M7 13L5.4 5M7 13l-2 4h13M9 21a1 1 0 100-2 1 1 0 000 2zm9 0a1 1 0 100-2 1 1 0 000 2z"/></svg>
@@ -419,7 +419,7 @@
                     <span>Поиск</span>
                 </a>
             </li>
-                            <li wire:key="lw-1051967533-0" wire:snapshot="X" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cart-updated&quot;]}" wire:id="X" wire:name="storefront.mini-cart">
+                            <li wire:key="lw-X-0" wire:snapshot="X" wire:effects="{&quot;partials&quot;:[],&quot;listeners&quot;:[&quot;cart-updated&quot;]}" wire:id="X" wire:name="storefront.mini-cart">
     <a href="https://example.ru/cart" class="relative flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-xs hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary text-ink-soft"
        aria-label="Корзина, товаров: 0"  data-bar-item="cart">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l3-8H5.4M7 13L5.4 5M7 13l-2 4h13M9 21a1 1 0 100-2 1 1 0 000 2zm9 0a1 1 0 100-2 1 1 0 000 2z"/></svg>
@@ -470,7 +470,7 @@
     </div>
     
     
-    <script src="https://example.ru/livewire-8090f8a0/livewire.min.js?id=13d63228"   data-csrf="CSRF" data-module-url="https://example.ru/livewire-8090f8a0" data-update-uri="https://example.ru/livewire-8090f8a0/update" data-navigate-once="true"></script>
+    <script src="https://example.ru/livewire-X/livewire.min.js?id=X"   data-csrf="CSRF" data-module-url="https://example.ru/livewire-X" data-update-uri="https://example.ru/livewire-X/update" data-navigate-once="true"></script>
     
 </body>
 </html>

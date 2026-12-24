@@ -7,17 +7,22 @@ namespace App\Filament\Concerns;
 use App\Enums\BlockPlace;
 use App\Models\User;
 use App\Services\Blocks\BlockSaver;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Throwable;
 
 /**
  * Block fields of a create / edit page (PB-06). The page names its fields in {@see blockFields()} and calls
- * {@see fillBlocks()} before filling the form, {@see saveBlocks()} before saving and {@see cleanBlocks()} after it.
+ * {@see fillBlocks()} before filling the form, {@see saveBlocks()} before saving, wraps the saving in {@see keepingBlockFiles()} and calls {@see cleanBlocks()} after it.
  * The work itself is done by {@see BlockSaver}.
  */
 trait EditsBlocks
 {
     /** @var array<string, array<int|string, mixed>|null> blocks stored before this save */
     private array $previousBlocks = [];
+
+    /** @var array<string, list<array<string, mixed>>|null> blocks prepared for this save */
+    private array $preparedBlocks = [];
 
     /**
      * @return array<string, BlockPlace> model attribute => place
@@ -45,16 +50,43 @@ trait EditsBlocks
      */
     protected function saveBlocks(array $data, ?Model $record = null): array
     {
-        foreach ($this->blockFields() as $field => $place) {
-            if (! array_key_exists($field, $data)) {
-                continue;
-            }
+        $this->previousBlocks = $this->preparedBlocks = [];
 
-            $this->previousBlocks[$field] = $record?->getAttribute($field);
-            $data[$field] = app(BlockSaver::class)->prepare($place, $this->blockUser(), $data[$field], $this->previousBlocks[$field], 'data.'.$field);
+        try {
+            foreach ($this->blockFields() as $field => $place) {
+                if (! array_key_exists($field, $data)) {
+                    continue;
+                }
+
+                $this->previousBlocks[$field] = $record?->getAttribute($field);
+                $data[$field] = $this->preparedBlocks[$field] = app(BlockSaver::class)->prepare($place, $this->blockUser(), $data[$field], $this->previousBlocks[$field], 'data.'.$field);
+            }
+        } catch (Throwable $e) {
+            $this->discardBlocks();
+
+            throw $e;
         }
 
         return $data;
+    }
+
+    /**
+     * Saves the owner; when that fails or halts, the files just created for its blocks are deleted.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $save
+     * @return T
+     */
+    protected function keepingBlockFiles(Closure $save): mixed
+    {
+        try {
+            return $save();
+        } catch (Throwable $e) {
+            $this->discardBlocks();
+
+            throw $e;
+        }
     }
 
     protected function cleanBlocks(Model $record): void
@@ -62,6 +94,15 @@ trait EditsBlocks
         foreach ($this->previousBlocks as $field => $previous) {
             app(BlockSaver::class)->deleteObsolete($previous, $record->getAttribute($field));
         }
+    }
+
+    private function discardBlocks(): void
+    {
+        foreach ($this->preparedBlocks as $field => $prepared) {
+            app(BlockSaver::class)->discard($this->previousBlocks[$field] ?? null, $prepared);
+        }
+
+        $this->preparedBlocks = [];
     }
 
     private function blockUser(): User

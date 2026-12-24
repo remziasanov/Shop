@@ -8,6 +8,7 @@ use App\Enums\BlockPlace;
 use App\Filament\Concerns\EditsBlocks;
 use App\Filament\Resources\Pages\PageResource;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class CreatePage extends CreateRecord
 {
@@ -30,5 +31,13 @@ class CreatePage extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         return $this->saveBlocks($data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordCreation(array $data): Model
+    {
+        return $this->keepingBlockFiles(fn (): Model => parent::handleRecordCreation($data));
     }
 }

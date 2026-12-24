@@ -86,7 +86,7 @@ final class IndexNowEvents
      */
     public function categoryUpdating(Category $category): void
     {
-        if ($category->isDirty(self::CATEGORY_FIELDS) && $this->ready()) {
+        if (($category->isDirty(self::CATEGORY_FIELDS) || $this->blocksChanged($category, ['blocks_top', 'blocks_bottom'])) && $this->ready()) {
             $this->categoryBefore[$category] = $this->guestSeesCategory(
                 (bool) $category->getOriginal('is_active'),
                 $category->getOriginal('parent_id'),
@@ -134,7 +134,7 @@ final class IndexNowEvents
 
     public function pageUpdated(Page $page): void
     {
-        if (! $page->wasChanged(self::PAGE_FIELDS) || ! $this->ready()) {
+        if (! ($page->wasChanged(self::PAGE_FIELDS) || $this->blocksChanged($page, ['blocks'])) || ! $this->ready()) {
             return;
         }
 
@@ -150,6 +150,23 @@ final class IndexNowEvents
         if ($this->ready() && $this->guestSeesPage((bool) $page->is_active, $page->visible_group_ids)) {
             $this->queue->add([$this->pagePath($page->slug)]);
         }
+    }
+
+    /**
+     * Page blocks are visible content of the owner's page. Loose comparison on purpose: MySQL reorders the keys of a
+     * stored JSON object, which is not a change.
+     *
+     * @param  list<string>  $fields
+     */
+    private function blocksChanged(Category|Page $owner, array $fields): bool
+    {
+        foreach ($fields as $field) {
+            if ($owner->getAttribute($field) != $owner->getOriginal($field)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function productPath(string $slug): string

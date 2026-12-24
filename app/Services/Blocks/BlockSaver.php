@@ -50,7 +50,11 @@ final class BlockSaver
     public function prepare(BlockPlace $place, User $user, ?array $submitted, ?array $previous, string $errorKey): ?array
     {
         $previous = array_values($previous ?? []);
-        $merged = $this->html->prepareForSave($user, array_values($submitted ?? []), $previous);
+        // Types the place does not allow are dropped before any upload of theirs is processed.
+        $merged = array_values(array_filter(
+            $this->html->prepareForSave($user, array_values($submitted ?? []), $previous),
+            fn (array $block): bool => is_string($block['type'] ?? null) && $place->allows($block['type']),
+        ));
 
         if ($place->isLimited() && count($merged) > self::MAX_BLOCKS) {
             throw ValidationException::withMessages([$errorKey => __('blocks.errors.too_many', ['max' => self::MAX_BLOCKS])]);
@@ -72,6 +76,20 @@ final class BlockSaver
         }
 
         return $clean === [] ? null : $clean;
+    }
+
+    /**
+     * The owner was not saved: delete at once the files {@see prepare()} created for it. Not tied to a commit, because
+     * the surrounding transaction is about to be rolled back.
+     *
+     * @param  array<int|string, mixed>|null  $previous  blocks still stored
+     * @param  array<int|string, mixed>|null  $prepared  result of {@see prepare()}
+     */
+    public function discard(?array $previous, ?array $prepared): void
+    {
+        if ($prepared !== null) {
+            $this->images->deleteObsolete(array_values($prepared), array_values($previous ?? []));
+        }
     }
 
     /**

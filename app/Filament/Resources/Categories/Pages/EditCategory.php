@@ -71,7 +71,7 @@ class EditCategory extends EditRecord
         $rows = array_values((array) ($data['filters'] ?? []));
         unset($data['filters_own'], $data['filters']);
 
-        return $this->guardTree(fn (): Model => $this->saveWithImage($data, function (array $clean) use ($record, $own, $rows): Model {
+        return $this->keepingBlockFiles(fn (): Model => $this->guardTree(fn (): Model => $this->saveWithImage($data, function (array $clean) use ($record, $own, $rows): Model {
             $saved = parent::handleRecordUpdate($record, $clean);
 
             if ($saved instanceof Category) {
@@ -86,7 +86,7 @@ class EditCategory extends EditRecord
             }
 
             return $saved;
-        }));
+        })));
     }
 
     /**

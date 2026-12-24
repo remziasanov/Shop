@@ -9,6 +9,7 @@ use App\Filament\Concerns\EditsBlocks;
 use App\Filament\Resources\Pages\PageResource;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class EditPage extends EditRecord
 {
@@ -59,5 +60,13 @@ class EditPage extends EditRecord
             PageResource::openOnSiteAction(),
             DeleteAction::make(),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        return $this->keepingBlockFiles(fn (): Model => parent::handleRecordUpdate($record, $data));
     }
 }

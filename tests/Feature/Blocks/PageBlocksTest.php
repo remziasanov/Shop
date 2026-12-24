@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Enums\AttributeType;
 use App\Enums\BlockPlace;
 use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\Pages\Pages\CreatePage;
 use App\Filament\Resources\Pages\Pages\EditPage;
+use App\Jobs\ProcessImportChunk;
+use App\Jobs\ProcessImportPhotos;
 use App\Models\Category;
+use App\Models\CustomerGroup;
+use App\Models\IndexNowUrl;
 use App\Models\Page;
 use App\Models\Product;
 use App\Models\User;
@@ -18,15 +23,23 @@ use App\Services\Blog\BlogPostCard;
 use App\Services\Blog\Contracts\BlogPosts;
 use App\Services\Collections\CollectionTile;
 use App\Services\Collections\Contracts\CollectionScope;
+use App\Services\Seo\SeoBuilder;
+use App\Services\Themes\ThemePreview;
 use App\Settings\ContentSettings;
+use App\Settings\MarketingSettings;
+use App\Support\TelegramMode;
 use Filament\Forms\Components\Builder\Block;
+use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Tests\Support\ImportFiles;
+use Tests\Support\ImportHarness;
 
 require_once __DIR__.'/../../Support/home.php';
 
@@ -266,7 +279,8 @@ it('keeps product blocks away from a group without the catalog (PB-09)', functio
 // ------------------------------------------------------------------ posts and collections (PB-03, BL-14)
 
 it('renders nothing and asks no source while the blog and collections are off (PB-03)', function (): void {
-    app()->bind(BlogPosts::class, fn () => Mockery::mock(BlogPosts::class)->shouldNotReceive('latest')->getMock());
+    // Sources that have something to show: only the switches keep the blocks away.
+    fakeContentSources();
     Product::factory()->create(['sku' => 'IN-COLLECTION', 'name' => 'Из подборки']);
     $page = Page::factory()->create(['blocks' => [
         homeBlock('posts', ['title' => 'Свежие статьи']),
@@ -353,4 +367,170 @@ it('offers the articles and collections blocks only while on, and keeps a saved 
 
     contentSettings(['blog_enabled' => true, 'collections_enabled' => true]);
     expect($types(Page::factory()->create()))->toContain('posts', 'collections');
+});
+
+// ------------------------------------------------------------------ review of PR #84
+
+it('keeps «<» and «>» of a question in the FAQPage (PB-14)', function (): void {
+    $page = Page::factory()->create(['blocks' => faqBlocks("Цена  <1000\n и >500?")]);
+
+    $faq = jsonLdOf($this->get($page->url())->getContent(), 'FAQPage');
+
+    expect($faq[0]['mainEntity'][0]['name'])->toBe('Цена <1000 и >500?');
+});
+
+it('adds no FAQPage to a page that is not indexed (PB-14)', function (): void {
+    // The guest does not see the page, so for the customer who does it is noindex.
+    $group = CustomerGroup::factory()->create();
+    signInCustomer($this, makeCustomer(['customer_group_id' => $group->id]));
+    $page = Page::factory()->create(['visible_group_ids' => [$group->id], 'blocks' => faqBlocks()]);
+
+    $html = $this->get($page->url())->assertOk()->assertSee('noindex', false)->assertSee('Как доставить?')->getContent();
+
+    expect(jsonLdOf($html, 'FAQPage'))->toBe([]);
+});
+
+it('adds no FAQPage inside Telegram (PB-14)', function (): void {
+    // The Mini App layout prints no JSON-LD itself, so the builder is asked directly.
+    $builder = app(SeoBuilder::class);
+    $meta = $builder->page('Страница', null, null, null, 'https://example.ru/page/a');
+    $items = [['question' => 'Q', 'answer' => 'A']];
+
+    expect($builder->withFaq($meta, $items)->jsonLd)->toHaveCount(count($meta->jsonLd) + 1);
+
+    app('session.store')->put(TelegramMode::SESSION_KEY, true);
+
+    expect($builder->withFaq($meta, $items))->toBe($meta);
+});
+
+it('keeps the cached blocks of one customer group away from another (PB-05, PB-09)', function (): void {
+    Product::factory()->featured()->create(['name' => 'Розничный секрет']);
+    $blocks = [homeBlock('products', ['source' => 'hits'])];
+    $page = Page::factory()->create(['blocks' => $blocks]);
+    $group = CustomerGroup::factory()->create(['visible_sections' => []]);
+
+    $this->get($page->url())->assertSee('Розничный секрет');
+    signInCustomer($this, makeCustomer(['customer_group_id' => $group->id]));
+    nextRequest();
+    $this->get($page->url())->assertOk()->assertDontSee('Розничный секрет');
+});
+
+it('renders page blocks fresh in a theme preview and stores nothing (PB-05, TH-30)', function (): void {
+    $page = Page::factory()->create(['blocks' => [homeBlock('text', ['content' => '<p>из блока</p>'])]]);
+
+    $this->actingAs(staffWith(['dashboard.view', 'settings.appearance.update']))
+        ->withSession([ThemePreview::SESSION_KEY => ['theme_id' => 'monohrom', 'overrides' => []]])
+        ->get($page->url())->assertOk()->assertSee('из блока');
+
+    expect(array_filter(array_keys(invade(Cache::store()->getStore())->storage), fn (string $key): bool => str_starts_with($key, 'blocks:')))->toBe([]);
+});
+
+it('shows no blocks on the indexed page of one characteristic value (PB-04, FL-14)', function (): void {
+    attrMigrated();
+    $category = Category::factory()->create(['blocks_top' => [homeBlock('text', ['content' => '<p>над товарами</p>'])], 'blocks_bottom' => faqBlocks()]);
+    $material = facetAttr('material', AttributeType::List, ['name' => 'Материал', 'index_single_value' => true]);
+    $cotton = facetValue($material, 'cotton', 'Хлопок', 1);
+    facetSet($category, [$material]);
+    facetProduct($category, [[$material, $cotton]]);
+
+    $this->followingRedirects()->get(route('catalog.category', $category->slug).'?a[material][]=cotton')->assertOk()
+        ->assertSee('Хлопок')->assertDontSee('над товарами')->assertDontSee('Как доставить?');
+});
+
+it('never adopts or deletes a file named by the request that the owner does not hold (PB-06)', function (): void {
+    Storage::disk('public')->put('home/foreign-1600.webp', 'x');
+    Storage::disk('public')->put('home/foreign-800.webp', 'x');
+    $page = Page::factory()->create();
+    $foreign = ['large' => 'home/foreign-1600.webp', 'small' => 'home/foreign-800.webp', 'width' => 1600, 'height' => 600];
+
+    $saved = app(BlockSaver::class)->prepare(BlockPlace::Page, User::factory()->admin()->create(), [homeBlock('image', ['image' => $foreign, 'image_alt' => 'x'])], $page->blocks, 'data.blocks');
+    app(BlockSaver::class)->deleteObsolete($saved, null);
+
+    expect($saved[0]['data']['image'])->toBeNull();
+    Storage::disk('public')->assertExists(['home/foreign-1600.webp', 'home/foreign-800.webp']);
+});
+
+it('drops a submitted html block on create without html_block.edit (PB-06)', function (): void {
+    $this->actingAs(staffWith(['dashboard.view', 'pages.view', 'pages.create']));
+
+    Livewire::test(CreatePage::class)->fillForm([
+        'title' => 'Новая с HTML',
+        'blocks' => [homeBlock('html', ['html' => '<i>injected</i>']), homeBlock('text', ['content' => '<p>t</p>'])],
+    ])->call('create')->assertHasNoFormErrors();
+
+    expect(array_column(Page::query()->where('title', 'Новая с HTML')->sole()->blocks, 'type'))->toBe(['text']);
+});
+
+it('does not process an upload of a block type the place does not allow (PB-02)', function (): void {
+    $path = UploadedFile::fake()->image('a.jpg', 100, 100)->storeAs('tmp/home-images', 'a.jpg', 'local');
+
+    $saved = app(BlockSaver::class)->prepare(BlockPlace::CategoryBottom, User::factory()->admin()->create(), [homeBlock('banner', ['image_upload' => $path])], null, 'data.blocks_bottom');
+
+    expect($saved)->toBeNull()
+        ->and(Storage::disk('public')->allFiles())->toBe([]);
+});
+
+it('deletes the images processed for an owner whose save fails or halts (PB-06)', function (Closure $failure, ?string $thrown): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $category = Category::factory()->create();
+    Category::updating($failure);
+
+    $test = Livewire::test(EditCategory::class, ['record' => $category->getRouteKey()])
+        ->fillForm(['blocks_top' => [homeBlock('image', ['image_upload' => [UploadedFile::fake()->image('a.jpg', 900, 300)], 'image_alt' => 'x'])]]);
+
+    $thrown === null ? $test->call('save') : expect(fn () => $test->call('save'))->toThrow($thrown);
+
+    expect($category->refresh()->blocks_top)->toBeNull()
+        ->and(Storage::disk('public')->allFiles())->toBe([]);
+})->with([
+    'halt' => [fn () => throw new Halt, null],
+    'error' => [fn () => throw new RuntimeException('boom'), RuntimeException::class],
+]);
+
+it('deletes the block images with their category (PB-06)', function (): void {
+    Storage::disk('public')->put('home/c-1600.webp', 'x');
+    Storage::disk('public')->put('home/c-800.webp', 'x');
+    Storage::disk('public')->put('home/d-1600.webp', 'x');
+    Storage::disk('public')->put('home/d-800.webp', 'x');
+    $category = Category::factory()->create([
+        'blocks_top' => [homeBlock('banner', ['image' => bannerImage('c')])],
+        'blocks_bottom' => [homeBlock('image', ['image' => bannerImage('d')])],
+    ]);
+
+    $category->delete();
+
+    expect(Storage::disk('public')->allFiles())->toBe([]);
+});
+
+it('leaves category blocks alone when the Excel import updates a category (PB-08)', function (): void {
+    Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    $blocks = [homeBlock('text', ['content' => '<p>t</p>'])];
+    $category = Category::factory()->create(['name' => 'Мебель', 'blocks_top' => $blocks, 'blocks_bottom' => $blocks]);
+
+    ImportHarness::run(ImportHarness::analyzed(ImportFiles::xlsx([
+        'Товары' => [['Артикул', 'Название', 'Категория', 'Цена'], ['A-1', 'Стол', 'Мебель', '100']],
+        'Категории' => [['Путь', 'Описание'], ['Мебель', '<p>Новое</p>']],
+    ])));
+
+    expect($category->refresh()->description)->toBe('<p>Новое</p>')
+        ->and($category->blocks_top)->toEqual($blocks)
+        ->and($category->blocks_bottom)->toEqual($blocks);
+});
+
+// ------------------------------------------------------------------ IndexNow (FD-17)
+
+it('queues a page or a category whose blocks alone changed (FD-17)', function (): void {
+    $page = Page::factory()->create();
+    $category = Category::factory()->create();
+    setSettings(MarketingSettings::class, ['indexnow_enabled' => true, 'indexnow_key' => str_repeat('a', 32)]);
+    $block = [homeBlock('text', ['content' => '<p>новое</p>'])];
+
+    $page->update(['blocks' => $block]);
+    $category->update(['blocks_bottom' => $block]);
+    expect(IndexNowUrl::query()->pluck('path')->sort()->values()->all())->toBe(['/catalog/'.$category->slug, '/page/'.$page->slug]);
+
+    IndexNowUrl::query()->delete();
+    $page->refresh()->update(['blocks' => $block]);
+    $category->refresh()->update(['blocks_bottom' => $block]);
+    expect(IndexNowUrl::query()->count())->toBe(0);
 });
