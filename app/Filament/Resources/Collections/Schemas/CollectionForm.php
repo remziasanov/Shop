@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\Access\CatalogAccess;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Collections\CollectionFilter;
+use App\Services\Collections\CollectionRules;
 use App\Services\Collections\CollectionSaver;
 use App\Services\Home\HomeHtmlBlocks;
 use App\Services\Media\CategoryImageImporter;
@@ -188,7 +189,12 @@ final class CollectionForm
                     ->maxItems(50)
                     ->searchable()
                     ->native(false)
-                    ->options(fn (): array => Product::query()->whereNotNull('brand')->where('brand', '!=', '')->distinct()->orderBy('brand')->limit(1000)->pluck('brand', 'brand')->all()),
+                    ->getSearchResultsUsing(function (string $search): array {
+                        $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
+
+                        return self::brandOptions(fn (Builder $query) => $query->whereRaw("brand like ? escape '!'", [$like])->limit(50));
+                    })
+                    ->getOptionLabelsUsing(fn (array $values): array => self::brandOptions(fn (Builder $query) => $query->whereIn('brand', $values))),
                 Repeater::make('rule_attributes')
                     ->label(__('collections.admin.fields.attributes'))
                     ->maxItems(3)
@@ -214,7 +220,14 @@ final class CollectionForm
                     ]),
                 Section::make()->columns(['default' => 1, 'md' => 2])->schema([
                     TextInput::make('rule_price_from')->label(__('collections.admin.fields.price_from'))->inputMode('decimal')->regex('/^\s*\d{1,9}([.,]\d{1,2})?\s*$/'),
-                    TextInput::make('rule_price_to')->label(__('collections.admin.fields.price_to'))->inputMode('decimal')->regex('/^\s*\d{1,9}([.,]\d{1,2})?\s*$/'),
+                    TextInput::make('rule_price_to')->label(__('collections.admin.fields.price_to'))->inputMode('decimal')->regex('/^\s*\d{1,9}([.,]\d{1,2})?\s*$/')
+                        ->rules([fn (Get $get): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                            $rules = CollectionRules::fromForm(['rule_price_from' => $get('rule_price_from'), 'rule_price_to' => $value]);
+
+                            if ($rules->priceFrom !== null && $rules->priceTo !== null && $rules->priceTo < $rules->priceFrom) {
+                                $fail(__('collections.errors.price_range'));
+                            }
+                        }]),
                     CheckboxList::make('rule_flags')->label(__('collections.admin.fields.flags'))->options([
                         'hit' => __('storefront.labels.hit'),
                         'new' => __('storefront.labels.new'),
@@ -256,6 +269,18 @@ final class CollectionForm
     private static function isManual(mixed $mode): bool
     {
         return $mode === null || $mode === CollectionMode::Manual || $mode === CollectionMode::Manual->value;
+    }
+
+    /**
+     * @param  \Closure(Builder<Product>): mixed  $constrain
+     * @return array<string, string> existing brands, name => name
+     */
+    private static function brandOptions(\Closure $constrain): array
+    {
+        $query = Product::query()->whereNotNull('brand')->where('brand', '!=', '')->distinct()->orderBy('brand');
+        $constrain($query);
+
+        return $query->pluck('brand', 'brand')->all();
     }
 
     /**

@@ -69,6 +69,12 @@ final class CollectionCounts
         Cache::put($this->key($collectionId, $access), $count, self::TTL);
     }
 
+    /** Like {@see put()}, but writes only when nothing is cached, so a page view costs no file write. */
+    public function add(int $collectionId, AccessSet $access, int $count): void
+    {
+        Cache::add($this->key($collectionId, $access), $count, self::TTL);
+    }
+
     private function branch(Collection $collection, AccessSet $access): QueryBuilder
     {
         $query = Product::query()->visibleTo($access);

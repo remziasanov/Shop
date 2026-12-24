@@ -166,3 +166,12 @@ it('lists guest-indexable collections in order for the sitemap (CL-21)', functio
 
     expect(array_map(fn (Collection $c): string => $c->name, app(Collections::class)->indexable()))->toBe(['А', 'Б']);
 });
+
+it('takes the current collection when an earlier one with the same rules is outside its period (CL-20, CL-09)', function (array $period): void {
+    colRules(singleValueRules(), ['sort_order' => 1] + $period);
+    $current = colRules(singleValueRules(), ['sort_order' => 2]);
+    CatalogVersion::bump();
+
+    expect(colCanonical((string) $this->get(filterPageUrl())->getContent()))->toBe(route('collections.show', $current->slug))
+        ->and(app(IndexableFilterPages::class)->pathsFor($this->category, app(CatalogAccess::class)->guest()))->toBe([]);
+})->with(['finished' => [['ends_at' => '2000-01-01 00:00:00']], 'not started' => [['starts_at' => '2099-01-01 00:00:00']]]);

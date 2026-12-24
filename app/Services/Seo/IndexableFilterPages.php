@@ -66,6 +66,8 @@ final class IndexableFilterPages
         $categoryIds = $this->tree->descendantIds($category->id);
         $base = route('catalog.category', $category->slug, false);
         $paths = [];
+        /** @var list<array{int, int}> $pairs */
+        $pairs = [];
 
         foreach ($indexable as $attribute) {
             $stats = $this->statsFor($attribute->id, $access);
@@ -79,14 +81,15 @@ final class IndexableFilterPages
             }
 
             foreach ($stats['values'] as $valueId => $slug) {
-                // CL-20 (б): a collection that replaces the filter page takes its place in the sitemap.
-                if (($totals[$valueId] ?? 0) >= $min && $this->collections->filterPageCollection($category->id, $attribute->id, $valueId) === null) {
-                    $paths[] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
+                if (($totals[$valueId] ?? 0) >= $min) {
+                    $pairs[] = [$attribute->id, $valueId];
+                    $paths[$attribute->id.':'.$valueId] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
                 }
             }
         }
 
-        return $paths;
+        // CL-20 (б): a collection that replaces a filter page takes its place in the sitemap.
+        return array_values(array_diff_key($paths, $this->collections->filterPageCollections($category->id, $pairs)));
     }
 
     /**

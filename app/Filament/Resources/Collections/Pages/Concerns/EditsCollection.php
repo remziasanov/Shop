@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Collections\Pages\Concerns;
 
 use App\Enums\BlockPlace;
+use App\Enums\StorefrontSection;
 use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\User;
+use App\Services\Access\AccessSet;
 use App\Services\Access\CatalogAccess;
 use App\Services\Collections\CollectionRules;
 use App\Services\Collections\Collections;
@@ -49,9 +51,39 @@ trait EditsCollection
 
         $access = app(CatalogAccess::class);
         $group = CustomerGroup::query()->find((int) ($state['preview_group_id'] ?? 0)) ?? $access->guestGroup();
-        $result = app(Collections::class)->preview($rules, $access->for($group));
+        $groupAccess = $access->for($group);
+        $missing = $this->missingFor($rules, $groupAccess);
+
+        // CL-06: a group lacking what a condition needs gets 404, so no products are listed for it.
+        if ($missing !== []) {
+            $this->rulesPreview = [__('collections.admin.check_hidden', ['sections' => implode(', ', $missing)])];
+
+            return;
+        }
+
+        $result = app(Collections::class)->preview($rules, $groupAccess);
 
         $this->rulesPreview = [__('collections.admin.check_result', ['count' => $result['count']]), ...$result['names']];
+    }
+
+    /**
+     * @return list<string> names of the sections (or prices) the group lacks for these rules
+     */
+    private function missingFor(CollectionRules $rules, AccessSet $access): array
+    {
+        $missing = [];
+
+        foreach ([StorefrontSection::Catalog, ...$rules->sections()] as $section) {
+            if (! $access->allowsSection($section)) {
+                $missing[] = $section->label();
+            }
+        }
+
+        if ($rules->needsPrices() && ! $access->showsPrices()) {
+            $missing[] = __('collections.admin.prices');
+        }
+
+        return $missing;
     }
 
     /**

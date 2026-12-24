@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AuditAction;
 use App\Enums\CollectionMode;
 use App\Enums\PromoLinkTargetType;
+use App\Enums\StorefrontSection;
 use App\Filament\Pages\Settings\ManageContentSettings;
 use App\Filament\Resources\Collections\CollectionResource;
 use App\Filament\Resources\Collections\Pages\CreateCollection;
@@ -15,6 +16,7 @@ use App\Filament\Resources\PromoLinks\Pages\CreatePromoLink;
 use App\Models\AdminAuditEntry;
 use App\Models\Category;
 use App\Models\Collection;
+use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Models\PromoLink;
 use App\Models\User;
@@ -362,4 +364,27 @@ it('does not widen a collection when the form is saved after every value of a co
         ->and(app(CollectionScope::class)->apply($query = Product::query()->storefront(), $collection->id))->toBeTrue()
         ->and($query->count())->toBe(0)
         ->and($product->exists)->toBeTrue();
+});
+
+it('refuses «Цена до» below «Цена от» in the form and in the saver (CL-04)', function (): void {
+    Livewire::test(CreateCollection::class)
+        ->fillForm(['name' => 'Цены', 'mode' => 'rules', 'rule_price_from' => '5000', 'rule_price_to' => '100'])
+        ->call('create')
+        ->assertHasFormErrors(['rule_price_to']);
+
+    expect(fn () => app(CollectionSaver::class)->save(null, ['name' => 'Цены', 'mode' => 'rules', 'rule_price_from' => '5000', 'rule_price_to' => '100']))
+        ->toThrow(ValidationException::class)
+        ->and(Collection::query()->count())->toBe(0)
+        ->and(app(CollectionSaver::class)->save(null, ['name' => 'Ровно', 'mode' => 'rules', 'rule_price_from' => '100', 'rule_price_to' => '100'])->rules)->toEqual(['price_from' => 10000, 'price_to' => 10000]);
+});
+
+it('does not list products for a group that could not open the collection (CL-06, CL-25)', function (): void {
+    groupProduct($this->category, 'Хит', ['is_featured' => true]);
+    $group = CustomerGroup::factory()->create(['visible_sections' => [StorefrontSection::Catalog->value]]);
+
+    $page = Livewire::test(CreateCollection::class)
+        ->fillForm(['name' => 'Проба', 'mode' => 'rules', 'rule_flags' => ['hit'], 'preview_group_id' => $group->id])
+        ->call('checkRules');
+
+    expect($page->get('rulesPreview'))->toBe(['Группа не увидит подборку (нет раздела: '.StorefrontSection::Featured->label().').']);
 });

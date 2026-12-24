@@ -114,7 +114,7 @@ class CollectionController extends Controller
 
         // The unfiltered total of a guest is the guest number: no query of its own.
         if (! $filtered && $access->cacheKey() === $guest->cacheKey()) {
-            $counts->put($collection->id, $guest, $paginator->total());
+            $counts->add($collection->id, $guest, $paginator->total());
         }
 
         $empty = ! $filtered && $paginator->total() === 0;

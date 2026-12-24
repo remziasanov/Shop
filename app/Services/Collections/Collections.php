@@ -24,6 +24,16 @@ use Illuminate\Support\Facades\Storage;
  */
 final class Collections
 {
+    /** What the storefront reads of a collection outside its own page (no description, blocks or meta). */
+    public const COLUMNS = ['id', 'name', 'slug', 'summary', 'image_path', 'mode', 'rules', 'default_sort', 'is_active', 'starts_at', 'ends_at', 'visible_group_ids', 'sort_order'];
+
+    /**
+     * The filter page map of one catalog version, read once per instance (the sitemap asks thousands of times).
+     *
+     * @var array<string, array<string, list<array{id: int, slug: string, rules: array<string, mixed>, starts: int|null, ends: int|null}>>>
+     */
+    private array $filterPagesMemo = [];
+
     public function __construct(
         private readonly CollectionCounts $counts,
         private readonly CollectionFilters $filters,
@@ -96,7 +106,7 @@ final class Collections
 
         $ids === null ? $query->where('in_index', true) : $query->whereIn('id', $ids);
 
-        $collections = $query->get()->filter(fn (Collection $collection): bool => $this->isAvailable($collection, $access))->values();
+        $collections = $query->get(self::COLUMNS)->filter(fn (Collection $collection): bool => $this->isAvailable($collection, $access))->values();
 
         if ($ids !== null) {
             $order = array_flip($ids);
@@ -184,34 +194,64 @@ final class Collections
      */
     public function filterPageCollection(int $categoryId, int $attributeId, int $valueId): ?string
     {
-        if (! $this->enabled()) {
-            return null;
-        }
-
-        $entry = $this->filterPages()[$categoryId.':'.$attributeId.':'.$valueId] ?? null;
-
-        if ($entry === null) {
-            return null;
-        }
-
-        $now = now()->getTimestamp();
-
-        if (($entry['starts'] !== null && $entry['starts'] > $now) || ($entry['ends'] !== null && $entry['ends'] < $now)) {
-            return null;
-        }
-
-        $collection = (new Collection)->forceFill(['id' => $entry['id'], 'mode' => CollectionMode::Rules->value, 'rules' => $entry['rules']]);
-        $count = $this->counts->for([$collection], $this->catalog->guest())[$entry['id']] ?? 0;
-
-        return $count >= $this->minProducts() ? route('collections.show', $entry['slug']) : null;
+        return $this->filterPageCollections($categoryId, [[$attributeId, $valueId]])[$attributeId.':'.$valueId] ?? null;
     }
 
     /**
-     * @return array<string, array{id: int, slug: string, rules: array<string, mixed>, starts: int|null, ends: int|null}>
+     * The same for many values of one category at once: the numbers of all matching collections are one lookup.
+     *
+     * @param  list<array{int, int}>  $pairs  [attribute id, value id]
+     * @return array<string, string> «attribute:value» => address, only for the pages a collection replaces
+     */
+    public function filterPageCollections(int $categoryId, array $pairs): array
+    {
+        if ($pairs === [] || ! $this->enabled()) {
+            return [];
+        }
+
+        $map = $this->filterPages();
+        $now = now()->getTimestamp();
+        $found = [];
+
+        foreach ($pairs as [$attributeId, $valueId]) {
+            // The first one inside its period: a finished or future twin does not hide a current one.
+            foreach ($map[$categoryId.':'.$attributeId.':'.$valueId] ?? [] as $entry) {
+                if (($entry['starts'] === null || $entry['starts'] <= $now) && ($entry['ends'] === null || $entry['ends'] >= $now)) {
+                    $found[$attributeId.':'.$valueId] = $entry;
+
+                    break;
+                }
+            }
+        }
+
+        if ($found === []) {
+            return [];
+        }
+
+        $counts = $this->counts->for(array_values(array_map(
+            fn (array $entry): Collection => (new Collection)->forceFill(['id' => $entry['id'], 'mode' => CollectionMode::Rules->value, 'rules' => $entry['rules']]),
+            $found,
+        )), $this->catalog->guest());
+        $min = $this->minProducts();
+        $urls = [];
+
+        foreach ($found as $key => $entry) {
+            if (($counts[$entry['id']] ?? 0) >= $min) {
+                $urls[$key] = route('collections.show', $entry['slug']);
+            }
+        }
+
+        return $urls;
+    }
+
+    /**
+     * @return array<string, list<array{id: int, slug: string, rules: array<string, mixed>, starts: int|null, ends: int|null}>>
      */
     private function filterPages(): array
     {
-        return Cache::remember('collections:filter-pages:'.CatalogVersion::current(), CollectionCounts::TTL, function (): array {
+        $version = CatalogVersion::current();
+
+        return $this->filterPagesMemo[$version] ??= Cache::remember('collections:filter-pages:'.$version, CollectionCounts::TTL, function (): array {
             $guest = $this->catalog->guest();
             $map = [];
 
@@ -227,7 +267,7 @@ final class Collections
                     continue;
                 }
 
-                $map[$page['category_id'].':'.$page['attribute_id'].':'.$page['value_id']] ??= [
+                $map[$page['category_id'].':'.$page['attribute_id'].':'.$page['value_id']][] = [
                     'id' => $collection->id,
                     'slug' => $collection->slug,
                     'rules' => $rules->toArray(),

@@ -81,6 +81,10 @@ final class CollectionSaver
                 throw ValidationException::withMessages(['data.rule_categories' => __('collections.errors.rules_required')]);
             }
 
+            if ($rules->priceFrom !== null && $rules->priceTo !== null && $rules->priceTo < $rules->priceFrom) {
+                throw ValidationException::withMessages(['data.rule_price_to' => __('collections.errors.price_range')]);
+            }
+
             // CL-24: the other mode's list and rules are kept, the chosen mode acts.
             if ($rules->toArray() !== [] || $mode === CollectionMode::Rules) {
                 $values['rules'] = $rules->toArray();
