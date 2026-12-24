@@ -86,7 +86,7 @@ class EditCategory extends EditRecord
             }
 
             return $saved;
-        })));
+        })), $record);
     }
 
     /**

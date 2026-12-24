@@ -63,11 +63,11 @@ function baselineDocument(string $url): string
     $body = preg_replace([
         '~name="_token" value="[^"]*"~', '~name="csrf-token" content="[^"]*"~', '~home-(cat|bento)-[A-Za-z0-9]{6}~',
         '~data-csrf="[^"]*"~', '~wire:snapshot="[^"]*"~', '~wire:id="[^"]*"~',
-        '~wire:key="lw-\d+-~', '~livewire-[0-9a-f]{8}(?![0-9a-f])~', '~(livewire(?:\.min)?\.js\?id=)[0-9a-f]+~',
+        '~wire:key="lw-[^"]*"~', '~livewire-[0-9a-f]{8}(?![0-9a-f])~', '~(livewire(?:\.min)?\.js\?id=)[0-9a-f]+~',
     ], [
         'name="_token" value="CSRF"', 'name="csrf-token" content="CSRF"', 'home-$1-ID',
         'data-csrf="CSRF"', 'wire:snapshot="X"', 'wire:id="X"',
-        'wire:key="lw-X-', 'livewire-X', '$1X',
+        'wire:key="lw-X"', 'livewire-X', '$1X',
     ], $body);
 
     return $body."\nqueries: ".$queries."\n";

@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Turns the blocks of an editor form into the value to store, for every place (PB-06, PB-07): uploads become image
  * files, «HTML» blocks are kept from storage for users without `html_block.edit`, the whitelist and the limits apply.
- * Call {@see deleteObsolete()} after the owner is saved. The home page uses the same steps in its own page.
+ * Call {@see deleteObsolete()} and {@see deleteUploads()} after the owner is saved, {@see discard()} when it is not. The home page uses the same steps in its own page.
  */
 final class BlockSaver
 {
@@ -82,7 +82,7 @@ final class BlockSaver
      * The owner was not saved: delete at once the files {@see prepare()} created for it. Not tied to a commit, because
      * the surrounding transaction is about to be rolled back.
      *
-     * @param  array<int|string, mixed>|null  $previous  blocks still stored
+     * @param  array<int|string, mixed>|null  $previous  every block still stored (their files are kept)
      * @param  array<int|string, mixed>|null  $prepared  result of {@see prepare()}
      */
     public function discard(?array $previous, ?array $prepared): void
@@ -90,6 +90,16 @@ final class BlockSaver
         if ($prepared !== null) {
             $this->images->deleteObsolete(array_values($prepared), array_values($previous ?? []));
         }
+    }
+
+    /**
+     * Delete the temporary uploads of a saved form, after the surrounding transaction commits.
+     *
+     * @param  array<int|string, mixed>|null  $submitted  blocks as given to {@see prepare()}
+     */
+    public function deleteUploads(?array $submitted): void
+    {
+        DB::afterCommit(fn () => $this->images->deleteUploads($submitted ?? []));
     }
 
     /**

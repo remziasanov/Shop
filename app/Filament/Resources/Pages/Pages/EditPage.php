@@ -67,6 +67,6 @@ class EditPage extends EditRecord
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return $this->keepingBlockFiles(fn (): Model => parent::handleRecordUpdate($record, $data));
+        return $this->keepingBlockFiles(fn (): Model => parent::handleRecordUpdate($record, $data), $record);
     }
 }

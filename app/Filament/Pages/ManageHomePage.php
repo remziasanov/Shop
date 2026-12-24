@@ -37,6 +37,9 @@ class ManageHomePage extends SettingsPage
     /** @var list<array<string, mixed>> Blocks stored before this save (for HTML merge and image cleanup). */
     protected array $storedBlocks = [];
 
+    /** @var list<array<string, mixed>> Blocks as the form sent them, with their uploads. */
+    protected array $submittedBlocks = [];
+
     /** @var list<array<string, mixed>> Blocks being saved. */
     protected array $savedBlocks = [];
 
@@ -109,7 +112,7 @@ class ManageHomePage extends SettingsPage
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->storedBlocks = array_values((array) app(HomePageSettings::class)->blocks);
-        $blocks = array_values((array) ($data['blocks'] ?? []));
+        $blocks = $this->submittedBlocks = array_values((array) ($data['blocks'] ?? []));
 
         try {
             $blocks = app(HomeImages::class)->apply($blocks, $this->storedBlocks);
@@ -126,6 +129,7 @@ class ManageHomePage extends SettingsPage
     protected function afterSave(): void
     {
         app(HomeImages::class)->deleteObsolete($this->storedBlocks, $this->savedBlocks);
+        app(HomeImages::class)->deleteUploads($this->submittedBlocks);
 
         // Show what was stored (processed images instead of the consumed uploads) so a second save is consistent.
         $this->form->fill($this->mutateFormDataBeforeFill(['blocks' => $this->savedBlocks]));

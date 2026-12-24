@@ -23,6 +23,7 @@ use App\Services\Blog\BlogPostCard;
 use App\Services\Blog\Contracts\BlogPosts;
 use App\Services\Collections\CollectionTile;
 use App\Services\Collections\Contracts\CollectionScope;
+use App\Services\Home\HomeImages;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Themes\ThemePreview;
 use App\Settings\ContentSettings;
@@ -37,6 +38,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
@@ -534,3 +536,85 @@ it('queues a page or a category whose blocks alone changed (FD-17)', function ()
     $category->refresh()->update(['blocks_bottom' => $block]);
     expect(IndexNowUrl::query()->count())->toBe(0);
 });
+
+/** @return array{0: Page, 1: list<string>} a page with one stored image block and its files */
+function pageWithImage(): array
+{
+    Storage::disk('public')->put('home/old-1600.webp', 'x');
+    Storage::disk('public')->put('home/old-800.webp', 'x');
+
+    return [Page::factory()->create(['blocks' => [homeBlock('image', ['image' => bannerImage('old'), 'image_alt' => 'x'])]]), ['home/old-1600.webp', 'home/old-800.webp']];
+}
+
+/** @param  array<int|string, mixed>|null  $blocks */
+function assertBlockFilesExist(?array $blocks): void
+{
+    foreach (app(HomeImages::class)->images($blocks ?? []) as $image) {
+        Storage::disk('public')->assertExists([$image['large'], $image['small']]);
+    }
+}
+
+/** Opens the editor of the owner and adds a second image block with a new upload. */
+function addImageBlock(string $screen, Page|Category $owner, string $field): Testable
+{
+    $test = Livewire::test($screen, ['record' => $owner->getRouteKey()]);
+    $blocks = array_values($test->get('data.'.$field) ?? []);
+    $blocks[] = homeBlock('image', ['image_upload' => [UploadedFile::fake()->image('new.jpg', 900, 300)], 'image_alt' => 'y']);
+
+    return $test->fillForm([$field => $blocks]);
+}
+
+it('keeps the stored images and drops only the new ones when the save fails after the update (PB-06)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    [$page, $old] = pageWithImage();
+    Page::updated(fn () => throw new RuntimeException('boom'));
+
+    $test = addImageBlock(EditPage::class, $page, 'blocks');
+    expect(fn () => $test->call('save'))->toThrow(RuntimeException::class);
+
+    expect($page->refresh()->blocks)->toHaveCount(1);
+    assertBlockFilesExist($page->blocks);
+    expect(Storage::disk('public')->allFiles())->toEqualCanonicalizing($old);
+});
+
+it('keeps the files the row references when something fails after the commit (PB-06)', function (string $screen, string $model, string $field): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $owner = $model::factory()->create();
+    $model::updated(fn () => DB::afterCommit(fn () => throw new RuntimeException('late')));
+
+    $test = addImageBlock($screen, $owner, $field);
+    expect(fn () => $test->call('save'))->toThrow(RuntimeException::class);
+
+    expect($owner->refresh()->{$field})->toHaveCount(1)
+        ->and(Storage::disk('public')->allFiles())->toHaveCount(2);
+    assertBlockFilesExist($owner->{$field});
+})->with([
+    'page' => [EditPage::class, Page::class, 'blocks'],
+    'category' => [EditCategory::class, Category::class, 'blocks_top'],
+]);
+
+it('lets a halted save be repeated with the same upload, which is deleted only then (PB-06)', function (string $screen, string $model, string $field): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $owner = $model::factory()->create();
+    $halt = true;
+    $model::updating(function () use (&$halt): void {
+        if ($halt) {
+            throw new Halt;
+        }
+    });
+
+    $test = addImageBlock($screen, $owner, $field)->call('save');
+    expect($owner->refresh()->{$field})->toBeNull()
+        ->and(Storage::disk('public')->allFiles())->toBe([])
+        ->and(Storage::disk('local')->allFiles('tmp/home-images'))->toHaveCount(1);
+
+    $halt = false;
+    $test->call('save')->assertHasNoFormErrors();
+
+    expect($owner->refresh()->{$field})->toHaveCount(1)
+        ->and(Storage::disk('local')->allFiles('tmp/home-images'))->toBe([]);
+    assertBlockFilesExist($owner->{$field});
+})->with([
+    'page' => [EditPage::class, Page::class, 'blocks'],
+    'category' => [EditCategory::class, Category::class, 'blocks_top'],
+]);

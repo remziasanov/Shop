@@ -37,6 +37,11 @@ class CreateCategory extends CreateRecord
         return $this->saveBlocks($data);
     }
 
+    protected function afterCreate(): void
+    {
+        $this->cleanBlocks($this->getRecord());
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */

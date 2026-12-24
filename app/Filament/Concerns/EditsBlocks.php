@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Blocks\BlockSaver;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -23,6 +24,9 @@ trait EditsBlocks
 
     /** @var array<string, list<array<string, mixed>>|null> blocks prepared for this save */
     private array $preparedBlocks = [];
+
+    /** @var array<string, array<int|string, mixed>|null> blocks as the form sent them, with their uploads */
+    private array $submittedBlocks = [];
 
     /**
      * @return array<string, BlockPlace> model attribute => place
@@ -50,7 +54,7 @@ trait EditsBlocks
      */
     protected function saveBlocks(array $data, ?Model $record = null): array
     {
-        $this->previousBlocks = $this->preparedBlocks = [];
+        $this->previousBlocks = $this->preparedBlocks = $this->submittedBlocks = [];
 
         try {
             foreach ($this->blockFields() as $field => $place) {
@@ -59,10 +63,11 @@ trait EditsBlocks
                 }
 
                 $this->previousBlocks[$field] = $record?->getAttribute($field);
+                $this->submittedBlocks[$field] = $data[$field];
                 $data[$field] = $this->preparedBlocks[$field] = app(BlockSaver::class)->prepare($place, $this->blockUser(), $data[$field], $this->previousBlocks[$field], 'data.'.$field);
             }
         } catch (Throwable $e) {
-            $this->discardBlocks();
+            $this->discardBlocks($record);
 
             throw $e;
         }
@@ -71,19 +76,25 @@ trait EditsBlocks
     }
 
     /**
-     * Saves the owner; when that fails or halts, the files just created for its blocks are deleted.
+     * Saves the owner in one transaction; when that fails or halts, the files just created for its blocks are deleted,
+     * except those the stored row turns out to reference (something may fail after the commit).
      *
      * @template T
      *
      * @param  Closure(): T  $save
+     * @param  Model|null  $record  the owner being edited
      * @return T
      */
-    protected function keepingBlockFiles(Closure $save): mixed
+    protected function keepingBlockFiles(Closure $save, ?Model $record = null): mixed
     {
+        $saved = null;
+
         try {
-            return $save();
+            return DB::transaction(function () use ($save, &$saved): mixed {
+                return $saved = $save();
+            });
         } catch (Throwable $e) {
-            $this->discardBlocks();
+            $this->discardBlocks($saved instanceof Model ? $saved : $record);
 
             throw $e;
         }
@@ -94,12 +105,20 @@ trait EditsBlocks
         foreach ($this->previousBlocks as $field => $previous) {
             app(BlockSaver::class)->deleteObsolete($previous, $record->getAttribute($field));
         }
+
+        // Only now: until the owner is saved a retry needs the uploads.
+        foreach ($this->submittedBlocks as $submitted) {
+            app(BlockSaver::class)->deleteUploads($submitted);
+        }
     }
 
-    private function discardBlocks(): void
+    private function discardBlocks(?Model $owner): void
     {
+        $stored = $owner?->getKey() !== null ? $owner->newQuery()->find($owner->getKey()) : null;
+
         foreach ($this->preparedBlocks as $field => $prepared) {
-            app(BlockSaver::class)->discard($this->previousBlocks[$field] ?? null, $prepared);
+            $kept = array_merge($this->previousBlocks[$field] ?? [], $stored?->getAttribute($field) ?? []);
+            app(BlockSaver::class)->discard($kept, $prepared);
         }
 
         $this->preparedBlocks = [];
