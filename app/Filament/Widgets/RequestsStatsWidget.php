@@ -65,10 +65,11 @@ class RequestsStatsWidget extends StatsOverviewWidget
 
     private function ordersUrl(?OrderType $type, ?string $from): string
     {
-        $query = ['activeTab' => $type === null ? 'all' : $type->value];
+        // The names of the address, not of the properties: ListRecords reads `tab` and `filters`.
+        $query = ['tab' => $type === null ? 'all' : $type->value];
 
         if ($from !== null) {
-            $query['tableFilters'] = ['period' => ['created_from' => $from]];
+            $query['filters'] = ['period' => ['created_from' => $from]];
         }
 
         return OrderResource::getUrl('index', $query);

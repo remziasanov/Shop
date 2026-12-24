@@ -24,6 +24,7 @@ use App\Services\Customers\CustomerAdminService;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Mail;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -273,6 +274,23 @@ it('shows new registrations on the dashboard widget (CA-23)', function (): void 
     expect(NewCustomersWidget::canView())->toBeFalse();
     actingAs($this->admin);
     expect(NewCustomersWidget::canView())->toBeTrue();
+});
+
+it('opens the customers list filtered by the clicked number (CA-23)', function (): void {
+    actingAs($this->admin);
+    $verified = makeCustomer(['created_at' => now()->subDays(2)]);
+    $unverified = makeCustomer(['created_at' => now()->subDays(3), 'email_verified_at' => null]);
+    $old = makeCustomer(['created_at' => now()->subDays(30), 'email_verified_at' => null]);
+    $stats = (new ReflectionMethod(NewCustomersWidget::class, 'getStats'))->invoke(new NewCustomersWidget);
+
+    $follow = function (string $url): Testable {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return Livewire::withQueryParams($query)->test(ListCustomers::class);
+    };
+
+    $follow($stats[0]->getUrl())->assertCanSeeTableRecords([$verified, $unverified])->assertCanNotSeeTableRecords([$old]);
+    $follow($stats[1]->getUrl())->assertCanSeeTableRecords([$unverified])->assertCanNotSeeTableRecords([$verified, $old]);
 });
 
 it('lists the customer menu item under Продажи', function (): void {

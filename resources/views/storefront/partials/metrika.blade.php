@@ -24,6 +24,10 @@
             }
         })();
     </script>
+    {{-- AN-06: the `add` event of the plain «В корзину» form, flashed once by CartController. --}}
+    @if ($metrika['ecommerce'] && session()->has(\App\Services\Analytics\EcommercePayload::FLASH_ADD))
+        <script type="application/json" data-ec="add">{!! session(\App\Services\Analytics\EcommercePayload::FLASH_ADD) !!}</script>
+    @endif
     @if ($metrika['load'])
         <script>
             if (!window.shopSecretReferrer) {

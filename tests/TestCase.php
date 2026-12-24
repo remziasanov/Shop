@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Services\Catalog\CatalogVersion;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\ParallelTesting;
 
 abstract class TestCase extends BaseTestCase
 {
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->isolateFiles();
 
         // The catalog version is memoized in a static: every test starts without the previous test's token.
         CatalogVersion::reset();
@@ -22,5 +26,41 @@ abstract class TestCase extends BaseTestCase
         // storage/logs), ImageFetcher turns it into an import warning, StaffMessageSync drops it. Tests that swap the
         // HTTP factory call this again.
         Http::preventStrayRequests();
+    }
+
+    /**
+     * Two test runs in one checkout must not share (and wipe) files under `storage/framework/testing`, so every process
+     * gets its own token with its PID:
+     * - `Storage::fake()` writes to `disks/<disk>_test_<token>`; the token is set after the parent's set-up, so the
+     *   database, cache prefix and view path of a parallel run keep Laravel's own token;
+     * - the heartbeat, price boundaries and sitemap paths of phpunit.xml get the token as a suffix.
+     * What the process created is removed when it ends.
+     */
+    private function isolateFiles(): void
+    {
+        static $token = null;
+
+        if ($token === null) {
+            $token = ($_SERVER['TEST_TOKEN'] ?? '0').'_'.getmypid();
+            $patterns = [storage_path('framework/testing/disks').'/*_test_'.$token, storage_path('framework/testing').'/*_'.$token.'*'];
+
+            register_shutdown_function(static function () use ($patterns): void {
+                $files = new Filesystem;
+
+                foreach ($patterns as $pattern) {
+                    foreach (glob($pattern) ?: [] as $path) {
+                        is_dir($path) ? $files->deleteDirectory($path) : $files->delete($path);
+                    }
+                }
+            });
+        }
+
+        ParallelTesting::resolveTokenUsing(static fn (): string => $token);
+
+        foreach (['shop.heartbeat_path', 'shop.pricing_boundaries_path', 'shop.sitemap_dir'] as $key) {
+            if (is_string($path = config($key))) {
+                config([$key => $path.'_'.$token]);
+            }
+        }
     }
 }

@@ -594,6 +594,13 @@ document.addEventListener('alpine:init', () => {
                 }));
 
                 if (response.ok) {
+                    // AN-06: the same event as of the Livewire button (resources/js/analytics.js).
+                    if (data.ecommerce) {
+                        window.dispatchEvent(new CustomEvent('shop-ec', {
+                            detail: { payload: { action: 'add', product: data.ecommerce } },
+                        }));
+                    }
+
                     window.Livewire?.dispatch('cart-updated');
                     // RL-06: the cart page re-reads the cart after a card of one of its blocks was added.
                     window.dispatchEvent(new CustomEvent('card-added'));

@@ -43,11 +43,11 @@ class NewCustomersWidget extends StatsOverviewWidget
         return [
             Stat::make(__('customers.widget.new_week'), $week)
                 ->description(__('customers.widget.new_week_hint', ['today' => $today]))
-                ->url(CustomerResource::getUrl('index', ['tableFilters' => ['registered' => $period]])),
+                ->url(CustomerResource::getUrl('index', ['filters' => ['registered' => $period]])),
             Stat::make(__('customers.widget.unverified'), $unverified)
                 ->description(__('customers.widget.unverified_hint'))
                 ->color($unverified > 0 ? 'warning' : 'gray')
-                ->url(CustomerResource::getUrl('index', ['tableFilters' => ['registered' => $period, 'verified' => ['value' => 0]]])),
+                ->url(CustomerResource::getUrl('index', ['filters' => ['registered' => $period, 'verified' => ['value' => 0]]])),
         ];
     }
 }

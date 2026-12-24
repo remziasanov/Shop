@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Enums\ImportStatus;
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\SystemStatus;
+use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Widgets\LastImportWidget;
 use App\Filament\Widgets\ProductsStatsWidget;
 use App\Filament\Widgets\RequestsChartWidget;
@@ -21,6 +23,7 @@ use App\Services\Dashboard\DashboardStats;
 use App\Services\System\Heartbeat;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 use function Pest\Laravel\actingAs;
@@ -111,6 +114,30 @@ it('shows the request numbers in the stats widget', function (): void {
         ->assertSee('Резервы истекают в ближайшие 24 часа');
 
     Livewire::test(ProductsStatsWidget::class)->assertSee('Активных товаров');
+});
+
+it('opens the orders list with the tab and the period of the clicked number (AD-10)', function (): void {
+    seedRequests();
+    actingAs(User::factory()->admin()->create());
+    $stats = (new ReflectionMethod(RequestsStatsWidget::class, 'getStats'))->invoke(new RequestsStatsWidget);
+
+    $follow = function (string $url): Testable {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return Livewire::withQueryParams($query)->test(ListOrders::class);
+    };
+
+    $today = Order::query()->where('created_at', '>=', now()->startOfDay())->get();
+    $follow($stats[0]->getUrl())
+        ->assertSet('activeTab', 'all')
+        ->assertCountTableRecords($today->count())
+        ->assertCanSeeTableRecords($today);
+
+    $weekOrders = Order::query()->where('type', OrderType::Order->value)->where('created_at', '>=', now()->startOfDay()->subDays(6))->get();
+    $follow($stats[1]->getUrl())
+        ->assertSet('activeTab', 'order')
+        ->assertCountTableRecords($weekOrders->count())
+        ->assertCanSeeTableRecords($weekOrders);
 });
 
 it('feeds the chart widget with 30 points', function (): void {

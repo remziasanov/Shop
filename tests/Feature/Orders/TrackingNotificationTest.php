@@ -137,6 +137,17 @@ it('mails one number once, also after A, B and A again (TR-06)', function (): vo
         ->and($titles->filter(fn (string $title): bool => str_contains($title, SendOrderTrackingMail::MARK_FIELD)))->toBeEmpty();
 });
 
+it('keeps the mark of a sent mail out of the change log of the order, not out of the table (TR-06)', function (): void {
+    tracking();
+    $order = ship(shipmentOrder(), cdek('FIRST111'));
+    Mail::fake();
+    setTracking($order, cdek('AAAA1111'), notify: true);
+
+    expect(OrderChange::query()->where('order_id', $order->id)->where('field', SendOrderTrackingMail::MARK_FIELD)->count())->toBe(1)
+        ->and($order->editLog()->pluck('field')->all())->not->toBeEmpty()->not->toContain(SendOrderTrackingMail::MARK_FIELD)
+        ->and($order->load('editLog')->editLog->pluck('field')->all())->not->toContain(SendOrderTrackingMail::MARK_FIELD);
+});
+
 it('sends no queued mail after its switch was turned off (PS-07, TR-06)', function (): void {
     tracking();
     payments(['payment_notify_paid' => true]);
