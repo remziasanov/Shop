@@ -193,6 +193,91 @@ it('sends add with the quantity that got into the cart (AN-06)', function (): vo
         ]]);
 });
 
+it('flashes the add event of the plain card form to the next page, once (AN-06)', function (): void {
+    metrika();
+    $product = sellable(['base_price' => '300.00', 'stock_qty' => 10, 'brand' => 'Acme']);
+    $expected = ['currencyCode' => 'RUB', 'add' => ['products' => [[
+        'id' => (string) $product->id, 'name' => $product->name, 'brand' => 'Acme', 'category' => $product->category->name, 'price' => 300, 'quantity' => 2,
+    ]]]];
+
+    $this->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id, 'qty' => 2])
+        ->assertRedirect(route('catalog.index'))->assertSessionHas(EcommercePayload::FLASH_ADD);
+
+    $page = $this->get(route('catalog.index'))->assertOk();
+    // «Back» must not render this page again from the HTTP cache and count the add twice: the header cart is a Livewire
+    // component, so Livewire sends `no-store` with every page that has a card form.
+    expect($page->headers->get('Cache-Control'))->toContain('no-store');
+    $blocks = ecBlocks($page->getContent());
+
+    expect($blocks)->toHaveCount(1)
+        ->and($blocks[0]['kind'])->toBe('add')
+        ->and($blocks[0]['data'])->toEqual($expected)
+        ->and($blocks[0]['raw'])->toContain('"price":300.00')
+        ->and(ecBlocks($this->get(route('catalog.index'))->getContent()))->toBe([]);
+});
+
+it('keeps the flashed add in the page while the consent is pending: no loader, nothing leaves (AN-03, AN-06)', function (): void {
+    metrika();
+    $product = sellable(['stock_qty' => 10]);
+
+    $this->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id]);
+    $html = $this->get(route('catalog.index'))->assertOk()->getContent();
+
+    expect(ecBlocks($html))->toHaveCount(1)
+        ->and($html)->toContain('data-pending')->not->toContain('mc.yandex.ru');
+});
+
+it('flashes nothing in the Mini App while the counter is off there (AN-06, AN-09)', function (): void {
+    metrika(['metrika_miniapp' => false], banner: false);
+    connectTelegramBot(['miniapp_enabled' => true]);
+    $product = sellable(['stock_qty' => 10]);
+
+    $this->withSession(tgSessionValues())->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id])
+        ->assertSessionHas('cart_flash')->assertSessionMissing(EcommercePayload::FLASH_ADD);
+});
+
+it('prints the flashed add in the Mini App too, on a page the browser does not keep (AN-06, AN-09)', function (): void {
+    metrika(banner: false);
+    connectTelegramBot(['miniapp_enabled' => true]);
+    $product = sellable(['stock_qty' => 10]);
+
+    $this->withSession(tgSessionValues())->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id]);
+    $page = $this->get(route('catalog.index'))->assertOk()->assertSee('data-tg-topbar', false);
+
+    expect(ecBlocks($page->getContent()))->toHaveCount(1)
+        ->and($page->headers->get('Cache-Control'))->toContain('no-store');
+});
+
+it('answers the card script with the unit that got into the cart (AN-06)', function (): void {
+    metrika();
+    $product = sellable(['base_price' => '300.00', 'stock_qty' => 10]);
+
+    $this->postJson(route('cart.add'), ['product_id' => $product->id, 'qty' => 2])->assertOk()
+        ->assertJsonPath('ecommerce.id', (string) $product->id)
+        ->assertJsonPath('ecommerce.price', '300.00')
+        ->assertJsonPath('ecommerce.quantity', 2)
+        ->assertSessionMissing(EcommercePayload::FLASH_ADD);
+});
+
+it('sends nothing from the card form without the counter or e-commerce, or when the add is refused (AN-06)', function (): void {
+    $product = sellable(['stock_qty' => 3]);
+
+    $nothing = function () use ($product): void {
+        $this->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id])
+            ->assertSessionHas('cart_flash')->assertSessionMissing(EcommercePayload::FLASH_ADD);
+        $this->postJson(route('cart.add'), ['product_id' => $product->id])->assertOk()->assertJsonMissingPath('ecommerce');
+    };
+
+    $nothing();
+    metrika(['metrika_ecommerce' => false]);
+    $product->update(['stock_qty' => 10]);
+    $nothing();
+
+    metrika(['metrika_ecommerce' => true]);
+    $this->from(route('catalog.index'))->post(route('cart.add'), ['product_id' => $product->id + 1000])
+        ->assertSessionHas('cart_error')->assertSessionMissing(EcommercePayload::FLASH_ADD);
+});
+
 it('sends add and remove for the changes made on the cart page only (AN-06)', function (): void {
     metrika();
     $product = sellable(['base_price' => '100.00', 'stock_qty' => 10]);

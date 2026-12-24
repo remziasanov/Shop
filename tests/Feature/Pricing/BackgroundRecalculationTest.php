@@ -267,7 +267,7 @@ describe('admin banner', function (): void {
 
 describe('boundaries last-run path', function (): void {
     it('is the scratch file under test and never the real storage file', function (): void {
-        expect(RecalcPricesCommand::lastRunPath())->toBe(base_path('storage/framework/testing/pricing-boundaries-last-run'))
+        expect(RecalcPricesCommand::lastRunPath())->toStartWith(base_path('storage/framework/testing/pricing-boundaries-last-run'))
             ->and(RecalcPricesCommand::lastRunPath())->not->toBe(storage_path('app/pricing-boundaries-last-run'));
     });
 

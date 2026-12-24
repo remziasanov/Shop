@@ -24,6 +24,9 @@ final class EcommercePayload
 {
     public const CURRENCY = 'RUB';
 
+    /** Session flash of the plain «В корзину» form: the encoded `add` block of the next page. */
+    public const FLASH_ADD = 'cart_ecommerce_add';
+
     public function __construct(private readonly CategoryTree $categories) {}
 
     /**
@@ -71,6 +74,17 @@ final class EcommercePayload
         $label = $variant === null ? null : app(VariantLabel::class)->for($variant);
 
         return $this->product($product, $variant?->id, $label, $price, $quantity);
+    }
+
+    /**
+     * AN-06: the data layer object of the `add` event printed into a page (the Livewire components send the unit itself).
+     *
+     * @param  array<string, string|int>  $product
+     * @return array<string, mixed>
+     */
+    public function add(array $product): array
+    {
+        return ['currencyCode' => self::CURRENCY, 'add' => ['products' => [$product]]];
     }
 
     /**

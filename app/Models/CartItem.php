@@ -26,6 +26,12 @@ class CartItem extends Model
     /** @use HasFactory<CartItemFactory> */
     use HasFactory;
 
+    /**
+     * Not stored: how much the last `CartService::add()` changed the quantity of the row, read and written under the lock
+     * of the cart. Zero or less when the stock limit let nothing in.
+     */
+    public int $addedQty = 0;
+
     protected $fillable = ['cart_id', 'product_id', 'variant_id', 'qty', 'price_at_add'];
 
     protected static function booted(): void

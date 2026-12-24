@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderChangeKind;
+use App\Jobs\SendOrderTrackingMail;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One row of the immutable change log of an order (OE-07): a field or an item, old and new value, who and when.
- * Rows of one save share `batch_uuid`. Written only by `OrderEditor`; there is no interface to edit them.
+ * Rows of one save share `batch_uuid`; there is no interface to edit them. Written by `OrderEditor` (contents, fields,
+ * manager), `OrderService` (tracking number), `PaymentLedger` (payments) and `SendOrderTrackingMail`, whose mark of a
+ * sent mail is a service row: not a change of the order, left out of {@see Order::editLog()}.
  *
  * @property int $id
  * @property int $order_id
@@ -29,6 +32,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class OrderChange extends Model
 {
+    /** `field` values of service rows (bookkeeping), hidden from the change log of the order. */
+    public const SERVICE_FIELDS = [SendOrderTrackingMail::MARK_FIELD];
+
     public $timestamps = false;
 
     protected $fillable = ['order_id', 'batch_uuid', 'kind', 'field', 'order_item_id', 'item_label', 'old_value', 'new_value', 'user_id', 'created_at'];

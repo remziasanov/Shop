@@ -358,11 +358,22 @@ final class DemoOrderSeeder
                 $orders->changeStatus($reservation, OrderStatus::Reserved, $actor, quiet: true);
                 $orders->changeStatus($reservation, OrderStatus::Completed, $actor, quiet: true);
             }
+        } catch (Throwable $e) {
+            $warnings[] = 'demo reservation: '.$e->getMessage();
+        } finally {
+            Carbon::setTestNow(null);
+        }
 
-            $this->expiredReservation();
+        try {
+            $this->expiredReservation($warnings);
+        } catch (Throwable $e) {
+            $warnings[] = 'demo expired reservation: '.$e->getMessage();
+        } finally {
+            Carbon::setTestNow(null);
+        }
 
+        try {
             if (! $this->exists(self::INQUIRY)) {
-                Carbon::setTestNow(null);
                 $this->at(1, self::INQUIRY);
                 $orders->createInquiry($this->product(20), new InquiryData(
                     1, 'Демо-покупатель '.self::INQUIRY, sprintf('+7900000%04d', self::INQUIRY),
@@ -370,7 +381,7 @@ final class DemoOrderSeeder
                 ));
             }
         } catch (Throwable $e) {
-            $warnings[] = 'demo reservation or inquiry: '.$e->getMessage();
+            $warnings[] = 'demo inquiry: '.$e->getMessage();
         } finally {
             Carbon::setTestNow(null);
         }
@@ -378,9 +389,12 @@ final class DemoOrderSeeder
 
     /**
      * A reservation that ran out, written at a past moment through the same expiry as the schedule. That expiry takes
-     * every overdue hold, so it runs only when no hold of the shop itself was overdue then.
+     * every overdue hold, so it runs only when no hold of the shop itself was overdue then; otherwise it is left out with
+     * a warning.
+     *
+     * @param  list<string>  $warnings
      */
-    private function expiredReservation(): void
+    private function expiredReservation(array &$warnings): void
     {
         if ($this->exists(self::EXPIRED_RESERVATION)) {
             return;
@@ -395,6 +409,8 @@ final class DemoOrderSeeder
             ->exists();
 
         if ($overdue) {
+            $warnings[] = (string) __('demo.expired_reservation_skipped');
+
             return;
         }
 

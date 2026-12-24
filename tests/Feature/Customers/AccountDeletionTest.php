@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\AuditAction;
+use App\Enums\OrderChangeKind;
 use App\Enums\VerificationPurpose;
 use App\Events\CustomerAnonymizing;
+use App\Jobs\SendOrderTrackingMail;
 use App\Models\AdminAuditEntry;
 use App\Models\Cart;
 use App\Models\Customer;
@@ -13,6 +15,7 @@ use App\Models\CustomerCompany;
 use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
+use App\Models\OrderChange;
 use App\Models\OrderItem;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\CustomerAuthService;
@@ -24,6 +27,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 /**
  * CA-16, CA-17, CA-24 (TZ 17.3): deleting the account by a code, anonymization, retention commands.
@@ -60,6 +64,11 @@ function customerWithData(): array
         'delivery_price' => '300.00',
     ]);
     OrderItem::factory()->create(['order_id' => $order->id, 'name' => 'Товар', 'price' => '1000.00', 'qty' => 2, 'total' => '2000.00']);
+    // The mark of a sent tracking mail (TR-06): its value is a hash of the customer's tracking number.
+    OrderChange::query()->create([
+        'order_id' => $order->id, 'batch_uuid' => (string) Str::uuid(), 'kind' => OrderChangeKind::Delivery,
+        'field' => SendOrderTrackingMail::MARK_FIELD, 'new_value' => hash('sha256', 'RU123456789'), 'created_at' => now(),
+    ]);
 
     return [$customer, $order];
 }
@@ -104,6 +113,9 @@ it('wipes personal data, keeps amounts and items and writes a journal entry with
         ->and($order->status->value)->toBe('new')
         ->and($order->items()->count())->toBe(1)
         ->and($order->items()->first()->total)->toBe('2000.00');
+
+    $mark = OrderChange::query()->where('order_id', $order->id)->where('field', SendOrderTrackingMail::MARK_FIELD)->firstOrFail();
+    expect($mark->new_value)->toBeNull()->and($mark->old_value)->toBeNull();
 
     // Somebody else is untouched.
     expect($otherOrder->fresh()->customer_name)->toBe('Другой Человек')

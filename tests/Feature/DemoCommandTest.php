@@ -322,3 +322,37 @@ it('marks the report days of the demo requests, and again when they are removed,
 
     expect(Order::withTrashed()->count())->toBe(0)->and($dirty())->toBe($days);
 });
+
+it('warns that the expired demo reservation was left out next to a long-overdue hold, and still adds the inquiry (NF-88)', function (): void {
+    Mail::fake();
+    Queue::fake();
+    User::factory()->admin()->create();
+    $own = Order::factory()->reservation()->status(OrderStatus::Reserved)->reservedUntil(now()->subDays(60))->create();
+
+    $this->artisan('shop:demo', ['--no-images' => true])
+        ->expectsOutputToContain('Истёкший демо-резерв пропущен')
+        ->assertSuccessful();
+
+    expect($own->refresh()->status)->toBe(OrderStatus::Reserved)
+        ->and(Order::query()->where('customer_email', 'demo-order-33@example.com')->exists())->toBeFalse()
+        ->and(Order::query()->where('customer_email', 'demo-order-32@example.com')->exists())->toBeTrue();
+});
+
+it('keeps the demo inquiry and the expired reservation when the demo reservation fails (NF-88)', function (): void {
+    Mail::fake();
+    Queue::fake();
+    User::factory()->admin()->create();
+    Order::creating(function (Order $order): void {
+        if ($order->customer_email === 'demo-order-31@example.com') {
+            throw new RuntimeException('reservation refused');
+        }
+    });
+
+    $this->artisan('shop:demo', ['--no-images' => true])
+        ->expectsOutputToContain('demo reservation: reservation refused')
+        ->assertSuccessful();
+
+    expect(Order::query()->where('customer_email', 'demo-order-31@example.com')->exists())->toBeFalse()
+        ->and(Order::query()->where('customer_email', 'demo-order-32@example.com')->exists())->toBeTrue()
+        ->and(Order::query()->where('customer_email', 'demo-order-33@example.com')->exists())->toBeTrue();
+});

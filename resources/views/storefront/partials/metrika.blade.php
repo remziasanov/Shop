@@ -24,6 +24,11 @@
             }
         })();
     </script>
+    {{-- AN-06: the `add` event of the plain «В корзину» form, flashed once by CartController. Such a page is not kept in the
+         HTTP cache («Back» would count the add again): its header cart is a Livewire component, which sends `no-store`. --}}
+    @if ($metrika['ecommerce'] && session()->has(\App\Services\Analytics\EcommercePayload::FLASH_ADD))
+        <script type="application/json" data-ec="add">{!! session(\App\Services\Analytics\EcommercePayload::FLASH_ADD) !!}</script>
+    @endif
     @if ($metrika['load'])
         <script>
             if (!window.shopSecretReferrer) {

@@ -314,7 +314,9 @@ class Order extends Model
      */
     public function editLog(): HasMany
     {
-        return $this->hasMany(OrderChange::class)->orderBy('id');
+        return $this->hasMany(OrderChange::class)
+            ->where(fn (Builder $query) => $query->whereNull('field')->orWhereNotIn('field', OrderChange::SERVICE_FIELDS))
+            ->orderBy('id');
     }
 
     /**

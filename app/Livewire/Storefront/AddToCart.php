@@ -7,7 +7,6 @@ namespace App\Livewire\Storefront;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Livewire\Storefront\Concerns\SelectsVariant;
-use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -79,41 +78,27 @@ class AddToCart extends Component
 
         try {
             app(ViewerContext::class)->assertNotPreview();
-            $cart = $carts->getOrCreate(request());
-            $before = $this->trackedQty($cart, $product->id);
-            $item = $carts->add($cart, $product, $qty, $this->selectedVariantId());
+            $item = $carts->add($carts->getOrCreate(request()), $product, $qty, $this->selectedVariantId());
         } catch (SalesException $e) {
             $this->addError('cart', $e->getMessage());
 
             return;
         }
 
-        $this->trackAdd($product, $item, $item->qty - ($before ?? $item->qty));
+        $this->trackAdd($product, $item);
         $this->qty = 1;
         $this->dispatch('cart-updated');
         $this->dispatch('cart-toast', message: __('storefront_sales.toast.added'));
     }
 
     /**
-     * The quantity of the row before the add, only while Metrika e-commerce is on.
+     * AN-06: the `add` event with what really got into the cart, only while Metrika e-commerce is on.
      */
-    private function trackedQty(Cart $cart, int $productId): ?int
+    private function trackAdd(Product $product, CartItem $item): void
     {
-        if (! app(MetrikaConfig::class)->tracksEcommerce()) {
-            return null;
-        }
-
-        return (int) CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->where('variant_key', $this->selectedVariantId() ?? 0)->value('qty');
-    }
-
-    /**
-     * AN-06: the `add` event with what really got into the cart.
-     */
-    private function trackAdd(Product $product, CartItem $item, int $added): void
-    {
-        if ($added > 0) {
+        if ($item->addedQty > 0 && app(MetrikaConfig::class)->tracksEcommerce()) {
             $variant = $item->variant_id === null ? null : ProductVariant::query()->find($item->variant_id);
-            $this->dispatch('shop-ec', payload: ['action' => 'add', 'product' => app(EcommercePayload::class)->cartUnit($product, $variant, $item->qty, $added)]);
+            $this->dispatch('shop-ec', payload: ['action' => 'add', 'product' => app(EcommercePayload::class)->cartUnit($product, $variant, $item->qty, $item->addedQty)]);
         }
     }
 

@@ -175,3 +175,13 @@ it('reports a missing cart instead of a product error when the cart is gone', fu
     expect(fn () => $this->carts->add($goneCart, $product, 1))->toThrow(SalesException::class, __('sales.cart.gone'))
         ->and(fn () => $this->carts->update($goneCart, $product->id, 2))->toThrow(SalesException::class, __('sales.cart.gone'));
 });
+
+it('tells how much an add changed the row, under the stock limit too (AN-06)', function (): void {
+    $product = sellable(['stock_qty' => 3]);
+
+    expect($this->carts->add($this->cart, $product, 2)->addedQty)->toBe(2)
+        ->and($this->carts->add($this->cart, $product, 5)->addedQty)->toBe(1)
+        ->and($this->carts->add($this->cart, $product, 1)->addedQty)->toBe(0)
+        ->and($this->carts->quantityOf($this->cart, $product->id))->toBe(3)
+        ->and($this->carts->quantityOf($this->cart, $product->id + 1))->toBe(0);
+});

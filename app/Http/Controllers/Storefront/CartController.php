@@ -7,7 +7,10 @@ namespace App\Http\Controllers\Storefront;
 use App\Exceptions\SalesException;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
+use App\Services\Analytics\EcommercePayload;
+use App\Services\Analytics\MetrikaConfig;
 use App\Services\Cart\CartService;
 use App\Support\QtyLimit;
 use Illuminate\Contracts\View\View;
@@ -31,7 +34,7 @@ class CartController extends Controller
      * here without a `variant_id` (VR-12); listings link such cards to the product page instead. The cart rules (sales
      * mode, visibility, stock) are checked in {@see CartService::add()} (SF-41).
      */
-    public function add(Request $request, CartService $carts, ViewerContext $viewer): JsonResponse|RedirectResponse
+    public function add(Request $request, CartService $carts, ViewerContext $viewer, MetrikaConfig $metrika, EcommercePayload $events): JsonResponse|RedirectResponse
     {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
@@ -43,15 +46,25 @@ class CartController extends Controller
             $viewer->assertNotPreview();
             $product = Product::query()->storefront()->find((int) $data['product_id'])
                 ?? throw new SalesException(__('storefront_sales.add.not_found'));
-            $carts->add($carts->getOrCreate($request), $product, (int) ($data['qty'] ?? 1), isset($data['variant_id']) ? (int) $data['variant_id'] : null);
+            $item = $carts->add($carts->getOrCreate($request), $product, (int) ($data['qty'] ?? 1), isset($data['variant_id']) ? (int) $data['variant_id'] : null);
         } catch (SalesException $e) {
             return $request->expectsJson()
                 ? response()->json(['message' => $e->getMessage()], 422)
                 : back()->with('cart_error', $e->getMessage());
         }
 
+        // AN-06: what really got into the cart.
+        $unit = $item->addedQty > 0 && $metrika->tracksEcommerce()
+            ? $events->cartUnit($product, $item->variant_id === null ? null : ProductVariant::query()->find($item->variant_id), $item->qty, $item->addedQty)
+            : null;
+
         if ($request->expectsJson()) {
-            return response()->json(['message' => __('storefront_sales.toast.added')]);
+            return response()->json(['message' => __('storefront_sales.toast.added'), ...($unit === null ? [] : ['ecommerce' => $unit])]);
+        }
+
+        if ($unit !== null) {
+            // Read once by storefront/partials/metrika.blade.php on the page the visitor returns to.
+            $request->session()->flash(EcommercePayload::FLASH_ADD, EcommercePayload::encode($events->add($unit)));
         }
 
         return back()->with('cart_flash', __('storefront_sales.toast.added'));
