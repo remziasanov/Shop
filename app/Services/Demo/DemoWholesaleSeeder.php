@@ -11,6 +11,7 @@ use App\Enums\OptionDisplayType;
 use App\Enums\PromoLinkTargetType;
 use App\Enums\PromoScope;
 use App\Enums\PromoType;
+use App\Enums\StockMovementReason;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CustomerGroup;
@@ -26,6 +27,8 @@ use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryFilterService;
 use App\Services\Catalog\JsonAttributeMigrator;
 use App\Services\Pricing\PriceTierService;
+use App\Services\Stock\StockContext;
+use App\Services\Stock\StockService;
 use App\Services\Variants\OptionService;
 use App\Services\Variants\VariantService;
 use Throwable;
@@ -103,7 +106,6 @@ final class DemoWholesaleSeeder
                 'short_description' => $name.': только для оптовых покупателей.',
                 'description' => '<p>Демонстрационный товар для оптовых покупателей.</p>',
                 'base_price' => $price.'.00',
-                'stock_qty' => 500,
                 'unit' => 'шт',
                 'is_active' => true,
                 'sort_order' => 200 + $index,
@@ -115,6 +117,10 @@ final class DemoWholesaleSeeder
 
             $isNew = ! $kit->exists;
             $kit->save();
+
+            if (! $kit->has_variants) {
+                app(StockService::class)->setStock($kit, 500, StockContext::because($isNew ? StockMovementReason::Initial : StockMovementReason::Manual));
+            }
             $report[$isNew ? 'products_created' : 'products_updated']++;
             $products[] = $kit;
         }

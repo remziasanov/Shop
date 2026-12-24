@@ -6,6 +6,7 @@ namespace App\Services\Variants;
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\StockMovementReason;
 use App\Exceptions\VariantException;
 use App\Models\CartItem;
 use App\Models\OptionType;
@@ -13,6 +14,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductVariantValue;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Settings\CatalogSettings;
 use App\Support\Money;
@@ -143,9 +145,15 @@ final class VariantService
         return DB::transaction(function () use ($product, $axisOptionTypeIds, $currentDataValueIds): ?ProductVariant {
             $locked = $this->lockCard($product);
 
-            if (! $locked->has_variants) {
+            $switching = ! $locked->has_variants;
+
+            if ($switching) {
                 $this->assertNoUnfinishedRequests($locked);
             }
+
+            // SJ-06: the card's own figures before they become the aggregate of the variants.
+            $ownStock = $locked->stock_qty;
+            $ownReserved = (int) $locked->reserved_qty;
 
             $this->setAxes($locked, $axisOptionTypeIds);
 
@@ -158,7 +166,13 @@ final class VariantService
             }
 
             if ($currentDataValueIds !== null) {
-                return $this->createFromCurrentData($locked, $currentDataValueIds);
+                $first = $this->createFromCurrentData($locked, $currentDataValueIds);
+
+                if ($switching) {
+                    $this->stock->recordVariantsEnabled($locked, $ownStock, $ownReserved);
+                }
+
+                return $first;
             }
 
             // No variant yet: the card is sold out (stock 0) until variants exist, not "not tracked" (VR-08, D-114).
@@ -166,6 +180,10 @@ final class VariantService
             $product->stock_qty = 0;
             $product->reserved_qty = 0;
             $product->syncOriginalAttributes(['stock_qty', 'reserved_qty']);
+
+            if ($switching) {
+                $this->stock->recordVariantsEnabled($locked, $ownStock, $ownReserved);
+            }
 
             return null;
         });
@@ -213,6 +231,9 @@ final class VariantService
 
             $this->assertNoUnfinishedRequests($locked);
 
+            // SJ-06: before the variants go, so that the rows of the card are told apart from theirs.
+            $this->stock->clearReservedOfCard($locked);
+
             $ids = ProductVariant::withTrashed()->where('product_id', $locked->id)->pluck('id')->all();
 
             foreach (array_chunk($ids, self::CHUNK_SIZE) as $chunk) {
@@ -222,8 +243,6 @@ final class VariantService
             }
 
             DB::table('product_options')->where('product_id', $locked->id)->delete();
-
-            $this->stock->clearReservedOfCard($locked);
 
             // The observer prices the card from its own fields again (has_variants is dirty).
             $locked->has_variants = false;
@@ -300,7 +319,8 @@ final class VariantService
                 throw VariantException::notVariantCard();
             }
 
-            $valueIds = $this->validatedValues($card, (array) ($data['values'] ?? []));
+            $label = '';
+            $valueIds = $this->validatedValues($card, (array) ($data['values'] ?? []), $label);
             $total = ProductVariant::query()->where('product_id', $card->id)->count() + 1;
 
             if ($total > $this->maxVariants()) {
@@ -330,7 +350,8 @@ final class VariantService
             $this->writeValues($variant, $valueIds);
 
             if (array_key_exists('stock_qty', $data)) {
-                $this->stock->setStock($variant, $this->normalizedStock($data['stock_qty']));
+                $this->stock->setStock($variant, $this->normalizedStock($data['stock_qty']), StockContext::because(StockMovementReason::Initial)
+                    ->withVariantLabels([$variant->id => $label]));
             }
 
             return $variant->unsetRelation('product');
@@ -353,8 +374,11 @@ final class VariantService
             $locked = ProductVariant::withTrashed()->whereKey($variant->id)->lockForUpdate()->firstOrFail();
             $locked->setRelation('product', $card);
 
+            $label = null;
+
             if (array_key_exists('values', $data)) {
-                $valueIds = $this->validatedValues($card, (array) $data['values']);
+                $label = '';
+                $valueIds = $this->validatedValues($card, (array) $data['values'], $label);
                 $hash = self::comboHash(array_keys($valueIds));
 
                 if ($hash !== $locked->combo_hash) {
@@ -382,7 +406,9 @@ final class VariantService
             $locked->save();
 
             if (array_key_exists('stock_qty', $data)) {
-                $this->stock->setStock($locked, $this->normalizedStock($data['stock_qty']));
+                $context = StockContext::because(StockMovementReason::Manual);
+                $this->stock->setStock($locked, $this->normalizedStock($data['stock_qty']),
+                    $label === null ? $context : $context->withVariantLabels([$locked->id => $label]));
             }
 
             $variant->setRawAttributes(ProductVariant::withTrashed()->whereKey($locked->id)->firstOrFail()->getAttributes(), true);
@@ -440,9 +466,16 @@ final class VariantService
     {
         $qty = $this->normalizedStock($qty);
 
-        return $this->bulk($variantIds, function (ProductVariant $variant) use ($qty): void {
-            $this->stock->setStock($variant, $qty);
-        });
+        // SJ-03: the labels of a whole chunk are looked up at once.
+        $labels = [];
+        /** @param Collection<int, ProductVariant> $variants */
+        $lookUp = function (iterable $variants) use (&$labels): void {
+            $labels = app(VariantLabel::class)->forMany($variants);
+        };
+
+        return $this->bulk($variantIds, function (ProductVariant $variant) use ($qty, &$labels): void {
+            $this->stock->setStock($variant, $qty, StockContext::because(StockMovementReason::Bulk)->withVariantLabels($labels));
+        }, $lookUp);
     }
 
     /**
@@ -486,18 +519,22 @@ final class VariantService
      * @param  list<int>  $variantIds
      * @param  callable(ProductVariant): void  $apply
      */
-    private function bulk(array $variantIds, callable $apply): int
+    private function bulk(array $variantIds, callable $apply, ?callable $prepare = null): int
     {
         $count = 0;
 
         foreach (array_chunk(array_values(array_unique(array_map('intval', $variantIds))), self::CHUNK_SIZE) as $chunk) {
             // The card aggregates are refreshed at the end of the chunk, inside its transaction (card rows locked first).
-            DB::transaction(function () use ($chunk, $apply, &$count): void {
-                $this->aggregator->batch(function () use ($chunk, $apply, &$count): void {
+            DB::transaction(function () use ($chunk, $apply, $prepare, &$count): void {
+                $this->aggregator->batch(function () use ($chunk, $apply, $prepare, &$count): void {
                     $variants = ProductVariant::query()->whereIn('id', $chunk)->orderBy('id')->get();
 
                     // Card rows first, ascending (19.5), then the variants one by one.
                     $cards = Product::withTrashed()->whereIn('id', $variants->pluck('product_id')->unique()->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+                    if ($prepare !== null) {
+                        $prepare($variants);
+                    }
 
                     foreach ($variants as $variant) {
                         $variant->setRelation('product', $cards->get($variant->product_id));
@@ -549,20 +586,28 @@ final class VariantService
      *
      * @throws VariantException
      */
-    private function validatedValues(Product $card, array $valueIds): array
+    private function validatedValues(Product $card, array $valueIds, string &$label = ''): array
     {
-        $axisIds = DB::table('product_options')->where('product_id', $card->id)->pluck('option_type_id')->map(fn (mixed $id): int => (int) $id)->all();
+        $axisIds = DB::table('product_options')->where('product_id', $card->id)->orderBy('sort_order')->orderBy('option_type_id')
+            ->pluck('option_type_id')->map(fn (mixed $id): int => (int) $id)->all();
         $ids = array_values(array_unique(array_map('intval', $valueIds)));
 
         if ($axisIds === [] || count($ids) !== count($axisIds)) {
             throw VariantException::valuesInvalid();
         }
 
-        $types = DB::table('option_values')->whereIn('id', $ids)->pluck('option_type_id', 'id')->map(fn (mixed $id): int => (int) $id)->all();
+        $rows = DB::table('option_values as ov')->join('option_types as ot', 'ot.id', '=', 'ov.option_type_id')
+            ->whereIn('ov.id', $ids)->get(['ov.id', 'ov.option_type_id', 'ov.value', 'ot.name'])->keyBy('id');
+        $types = $rows->map(fn (object $row): int => (int) $row->option_type_id)->all();
 
         if (count($types) !== count($ids) || count(array_unique($types)) !== count($axisIds) || array_diff(array_values($types), $axisIds) !== []) {
             throw VariantException::valuesInvalid();
         }
+
+        // SJ-03: the label the stock journal records, from the rows just read (the format of VariantLabel).
+        $byAxis = $rows->sortBy(fn (object $row): int => (int) array_search((int) $row->option_type_id, $axisIds, true));
+        $label = $byAxis->map(fn (object $row): string => __('variants.label.pair', ['option' => $row->name, 'value' => $row->value]))
+            ->implode(__('variants.label.separator'));
 
         return $types;
     }

@@ -135,7 +135,8 @@ class PriceHistoryResource extends Resource
                     ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all()),
                 SelectFilter::make('source')
                     ->label(__('admin_pricing.history.columns.source'))
-                    ->options(PriceChangeSource::options()),
+                    // «Приёмка» (RC-07) joins the filter together with the receiving itself.
+                    ->options(array_diff_key(PriceChangeSource::options(), [PriceChangeSource::Receiving->value => true])),
                 Filter::make('period')
                     ->schema([
                         DatePicker::make('from')->label(__('admin_pricing.history.filters.from')),

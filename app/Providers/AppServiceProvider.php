@@ -34,6 +34,7 @@ use App\Services\PhoneVerification\PhoneVerificationGateway;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Pricing\PriceRuleRepository;
 use App\Services\Sales\CartAvailability;
+use App\Services\Stock\StockJournal;
 use App\Services\Telegram\MiniApp\MiniAppConfig;
 use App\Services\Themes\ActiveTheme;
 use App\Services\Themes\FontRegistry;
@@ -92,6 +93,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(PriceChangeContext::class);
         // Holds the deferred-refresh state of bulk variant operations (VR-06).
         $this->app->singleton(VariantAggregator::class);
+        // SJ-05: keeps the context of a running import for the journal rows written inside it.
+        $this->app->scoped(StockJournal::class);
         $this->app->singleton(HtmlSanitizer::class);
         $this->app->singleton(PermissionService::class);
         $this->app->singleton(ImageProcessor::class);

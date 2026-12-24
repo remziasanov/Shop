@@ -15,6 +15,7 @@ use App\Enums\PriceSource;
 use App\Enums\PromoFailure;
 use App\Enums\SalesMode;
 use App\Enums\StatusChangeSource;
+use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderItemsChanged;
 use App\Exceptions\ConcurrentEditException;
@@ -52,6 +53,7 @@ use App\Services\Promo\PromoService;
 use App\Services\Promo\PromoViewer;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Stock\StockChange;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockEffect;
 use App\Services\Stock\StockService;
 use App\Services\Users\AuditLogger;
@@ -265,7 +267,7 @@ final class OrderEditor
                 return new EditResult($order, false, null, $plan->oldTotal, $plan->oldTotal);
             }
 
-            $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges);
+            $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges, $this->stockContext($actor, $plan));
             $this->finish($order, $plan);
 
             // Last lock of the order, products, variants, promo code sequence (19.5, 22.6).
@@ -903,20 +905,51 @@ final class OrderEditor
 
         $plan = $this->build($order, $data, $actor, true, $pricing);
         $adjust($plan);
-        $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges);
+        // SJ-04: the items of a new order are a creation, not an edit. The promo code is locked and the number taken
+        // after the products (19.5) and before the journal row, which carries the number.
+        $plan->effects = $this->stock->applyItemChanges(
+            $order,
+            $plan->stockChanges,
+            $this->stockContext($actor, $plan)->withReason(StockMovementReason::OrderCreated),
+            function (array $effects) use ($order, $plan, $afterStock): void {
+                $plan->effects = $effects;
 
-        if ($afterStock !== null) {
-            $afterStock($plan);
-        }
+                if ($afterStock !== null) {
+                    $afterStock($plan);
+                }
 
-        $order->number = $this->numbers->next(OrderType::Order);
-        $order->save();
+                $order->number = $this->numbers->next(OrderType::Order);
+                $order->save();
+            },
+        );
         $this->finish($order, $plan, $showCost);
         $this->persist($order, $plan);
         $order->version = 1;
         $order->syncOriginalAttribute('version');
 
         return $plan;
+    }
+
+    /**
+     * SJ-05: the staff member and, for existing positions, the stored variant labels of the journal rows.
+     */
+    private function stockContext(User $actor, EditPlan $plan): StockContext
+    {
+        $labels = [];
+
+        foreach ($plan->lines as $line) {
+            if ($line->variant !== null && $line->variantLabel !== null) {
+                $labels[$line->variant->id] = $line->variantLabel;
+            }
+        }
+
+        foreach ([...array_map(fn (PlannedLine $line): ?OrderItem => $line->item, $plan->lines), ...$plan->removed] as $item) {
+            if ($item !== null && $item->variant_id !== null && $item->variant_label !== null) {
+                $labels[(int) $item->variant_id] = $item->variant_label;
+            }
+        }
+
+        return StockContext::by($actor, StatusChangeSource::Admin)->withVariantLabels($labels);
     }
 
     /**
@@ -1116,7 +1149,8 @@ final class OrderEditor
         $variant = $unit instanceof ProductVariant ? $unit : null;
         $qty = $request['qty'];
         $name = $item !== null ? $item->name : ($product->name ?? '');
-        $label = $item !== null ? $item->displayName() : $this->snapshotName($product, $variant);
+        $variantLabel = null;
+        $label = $item !== null ? $item->displayName() : $this->snapshotName($product, $variant, $variantLabel);
 
         if ($qty < 1 || $qty > QtyLimit::MAX) {
             throw new SalesException(__('order_edit.errors.qty_invalid', ['name' => $label, 'max' => QtyLimit::MAX]));
@@ -1141,7 +1175,7 @@ final class OrderEditor
             if ($request['price'] !== null && $request['price'] !== $resolved->unitPrice) {
                 $this->assertMayPrice($canPrices);
 
-                return new PlannedLine(null, $product, $variant, $qty, $request['price'], PriceSource::Manual, null, $resolved->retailPrice, 0, null, $name, $label);
+                return new PlannedLine(null, $product, $variant, $qty, $request['price'], PriceSource::Manual, null, $resolved->retailPrice, 0, null, $name, $label, $variantLabel);
             }
 
             if ($product->price_on_request && ($request['price'] === null)) {
@@ -1149,7 +1183,7 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.price_required', ['name' => $label]));
             }
 
-            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label);
+            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label, $variantLabel);
         }
 
         $oldPrice = $item->price === null ? 0 : Money::fromRubles($item->price);
@@ -1175,13 +1209,14 @@ final class OrderEditor
         return new PlannedLine($item, $product, $variant, $qty, $oldPrice, $item->price_source, $item->tier_min_qty, $retail, $item->qty, $oldPrice, $name, $label);
     }
 
-    private function snapshotName(?Product $product, ?ProductVariant $variant): string
+    private function snapshotName(?Product $product, ?ProductVariant $variant, ?string &$variantLabel = null): string
     {
         if ($product === null) {
             return '';
         }
 
         $snapshot = $this->snapshots->for($product, $variant);
+        $variantLabel = $snapshot['variant_label'];
 
         return $snapshot['variant_label'] !== null ? $snapshot['name'].' ('.$snapshot['variant_label'].')' : $snapshot['name'];
     }

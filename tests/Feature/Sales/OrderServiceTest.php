@@ -138,8 +138,8 @@ it('reduces quantity to the stock left and removes sold out items', function () 
     $none = sellable(['stock_qty' => 5]);
     $cart = cartWith($few, $none);
     $cart->items()->where('product_id', $few->id)->update(['qty' => 4]);
-    $few->update(['stock_qty' => 2]);
-    $none->update(['stock_qty' => 0]);
+    $few->forceFill(['stock_qty' => 2])->save();
+    $none->forceFill(['stock_qty' => 0])->save();
 
     try {
         $this->orders->createFromCart($cart, checkoutData());

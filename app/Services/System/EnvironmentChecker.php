@@ -9,13 +9,18 @@ use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
+use App\Enums\StocktakeStatus;
 use App\Models\BlogPost;
 use App\Models\Collection;
 use App\Models\DiscountRule;
 use App\Models\FeedBuild;
 use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\ReportDay;
 use App\Models\Review;
+use App\Models\StockMovement;
+use App\Models\Stocktake;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
@@ -30,6 +35,7 @@ use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
@@ -56,6 +62,12 @@ class EnvironmentChecker
     private const MIN_MEMORY_BYTES = 128 * 1024 * 1024;
 
     private const MIN_EXECUTION_SECONDS = 30;
+
+    /** D-276: the journal size to warn about. */
+    private const LARGE_JOURNAL_ROWS = 5_000_000;
+
+    /** SJ-08: units of each kind compared with the journal. */
+    private const JOURNAL_SAMPLE = 100;
 
     private const PHOTOS_SIZE_CACHE_KEY = 'system.photos_size';
 
@@ -112,6 +124,11 @@ class EnvironmentChecker
             'blog' => fn () => $this->blog(),
             'collections' => fn () => $this->collectionsState(),
             'content_run' => fn () => $this->contentRun(),
+            'warehouse' => fn () => $this->warehouse(),
+            'stock_journal' => fn () => $this->stockJournal(),
+            'stock_journal_match' => fn () => $this->stockJournalMatch(),
+            'stocktake_open' => fn () => $this->stocktakeOpen(),
+            'low_stock_digest' => fn () => $this->lowStockDigest(),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -750,6 +767,117 @@ class EnvironmentChecker
 
         return $this->result('content_run', $stale ? CheckStatus::Warning : CheckStatus::Ok,
             $last->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'), $stale ? __('system.hints.cron') : null);
+    }
+
+    /** NF-112: the features of stage 29 that are switched on. */
+    private function warehouse(): CheckResult
+    {
+        $settings = app(WarehouseSettings::class);
+        $on = [];
+
+        foreach (['journal' => $settings->journal_enabled, 'receiving' => $settings->receiving_enabled, 'stocktaking' => $settings->stocktaking_enabled, 'low_stock' => $settings->low_stock_enabled, 'returns' => $settings->returns_enabled] as $tab => $enabled) {
+            if ($enabled) {
+                $on[] = __('warehouse.settings.tabs.'.$tab);
+            }
+        }
+
+        return $this->result('warehouse', CheckStatus::Ok, $on === [] ? __('system.values.off') : implode(', ', $on));
+    }
+
+    /** NF-112, D-276: the size of the journal and the date of its oldest row. */
+    private function stockJournal(): CheckResult
+    {
+        $count = StockMovement::query()->count();
+
+        if ($count === 0) {
+            return $this->result('stock_journal', CheckStatus::Ok, __('system.values.journal_empty'));
+        }
+
+        $oldest = StockMovement::query()->orderBy('created_at')->orderBy('id')->value('created_at');
+        $large = $count > self::LARGE_JOURNAL_ROWS;
+
+        return $this->result('stock_journal', $large ? CheckStatus::Warning : CheckStatus::Ok,
+            __('system.values.journal', ['count' => $count, 'date' => Carbon::parse($oldest)->format('d.m.Y')]),
+            $large ? __('system.hints.stock_journal') : null);
+    }
+
+    /**
+     * SJ-08: the last journal row of a unit equals its figures, checked for up to 200 random units. Cards with variants
+     * are aggregates and are left out.
+     */
+    private function stockJournalMatch(): CheckResult
+    {
+        $checked = 0;
+        $wrong = [];
+        $products = Product::query()->where('has_variants', false)
+            ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.product_id', 'products.id')->where('stock_movements.is_variant_row', false))
+            ->inRandomOrder()->limit(self::JOURNAL_SAMPLE)->get(['id', 'sku', 'stock_qty', 'reserved_qty'])->keyBy('id');
+        $variants = ProductVariant::query()
+            ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.variant_id', 'product_variants.id'))
+            ->inRandomOrder()->limit(self::JOURNAL_SAMPLE)->get(['id', 'sku', 'stock_qty', 'reserved_qty'])->keyBy('id');
+
+        foreach (['product_id' => $products, 'variant_id' => $variants] as $column => $units) {
+            if ($units->isEmpty()) {
+                continue;
+            }
+
+            $latest = StockMovement::query()->selectRaw('MAX(id) as id')
+                ->whereIn($column, $units->modelKeys())
+                ->when($column === 'product_id', fn ($query) => $query->where('is_variant_row', false))
+                ->groupBy($column)
+                ->pluck('id');
+
+            foreach (StockMovement::query()->whereKey($latest->all())->get() as $movement) {
+                $unit = $units->get($movement->{$column});
+
+                if ($unit === null) {
+                    continue;
+                }
+
+                $checked++;
+
+                if ($movement->stock_after !== $unit->stock_qty || $movement->reserved_after !== $unit->reserved_qty) {
+                    $wrong[] = $unit->sku;
+                }
+            }
+        }
+
+        if ($wrong === []) {
+            return $this->result('stock_journal_match', CheckStatus::Ok, __('system.values.journal_match', ['checked' => $checked]));
+        }
+
+        return $this->result('stock_journal_match', CheckStatus::Warning,
+            __('system.values.journal_mismatch', ['count' => count($wrong), 'checked' => $checked, 'items' => implode(', ', array_slice($wrong, 0, 5))]),
+            __('system.hints.stock_journal_match'));
+    }
+
+    /** NF-112: a stocktake that was started and not posted. */
+    private function stocktakeOpen(): CheckResult
+    {
+        $open = Stocktake::query()->where('status', '!=', StocktakeStatus::Posted->value)->orderBy('id')->first();
+
+        if ($open === null) {
+            return $this->result('stocktake_open', CheckStatus::Ok, __('system.values.no'));
+        }
+
+        return $this->result('stocktake_open', CheckStatus::Ok, __('system.values.stocktake_open', [
+            'number' => $open->number,
+            'days' => (int) ($open->created_at?->diffInDays(now()) ?? 0),
+        ]));
+    }
+
+    /** NF-112: the day of the last «low stock» digest. */
+    private function lowStockDigest(): CheckResult
+    {
+        $settings = app(WarehouseSettings::class);
+
+        if (! $settings->low_stock_enabled) {
+            return $this->result('low_stock_digest', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        return $this->result('low_stock_digest', CheckStatus::Ok, $settings->low_stock_digest_sent_on === null
+            ? __('system.values.never')
+            : Carbon::parse($settings->low_stock_digest_sent_on)->format('d.m.Y'));
     }
 
     private function scheduler(): CheckResult

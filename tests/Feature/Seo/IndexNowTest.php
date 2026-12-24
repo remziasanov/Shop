@@ -82,7 +82,7 @@ it('queues both addresses of a changed slug, never for price or stock (FD-17)', 
     $product = quietProduct(['slug' => 'old']);
     indexNowOn();
 
-    $product->update(['base_price' => '5.00', 'stock_qty' => 1, 'sort_order' => 5]);
+    $product->forceFill(['base_price' => '5.00', 'stock_qty' => 1, 'sort_order' => 5])->save();
     expect(queuedPaths())->toBe([]);
 
     $product->slug = 'new';

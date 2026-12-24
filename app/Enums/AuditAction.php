@@ -86,6 +86,15 @@ enum AuditAction: string
     case CollectionEnabled = 'collection.enabled';
     case CollectionDisabled = 'collection.disabled';
     case CollectionDeleted = 'collection.deleted';
+    case WarehouseSettingsChanged = 'warehouse.settings_changed';
+    case StockAdjusted = 'stock.adjusted';
+    case StockReceiptPosted = 'stock_receipt.posted';
+    case StockReceiptCancelled = 'stock_receipt.cancelled';
+    case StockReceiptDeleted = 'stock_receipt.deleted';
+    case StocktakePosted = 'stocktake.posted';
+    case OrderReturnPosted = 'order_return.posted';
+    case OrderReturnCancelled = 'order_return.cancelled';
+    case OrderReturnDeleted = 'order_return.deleted';
 
     public function label(): string
     {

@@ -38,6 +38,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property CarbonInterface|null $price_calculated_at
  * @property int|null $stock_qty
  * @property int $reserved_qty
+ * @property int|null $low_stock_threshold LS-02: null = the threshold of the card, 0 = do not watch
  * @property bool $is_active
  * @property int $sort_order
  * @property CarbonInterface|null $deleted_at
@@ -60,6 +61,7 @@ class ProductVariant extends Model implements Priceable, Stockable
         'fixed_price',
         'is_active',
         'sort_order',
+        'low_stock_threshold',
     ];
 
     /**
@@ -77,6 +79,7 @@ class ProductVariant extends Model implements Priceable, Stockable
             'price_calculated_at' => 'datetime',
             'stock_qty' => 'integer',
             'reserved_qty' => 'integer',
+            'low_stock_threshold' => 'integer',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];

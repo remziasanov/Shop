@@ -9,6 +9,8 @@ enum PriceChangeSource: string
     case Manual = 'manual';
     case Import = 'import';
     case Bulk = 'bulk';
+    /** RC-07. */
+    case Receiving = 'receiving';
 
     public function label(): string
     {

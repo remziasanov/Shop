@@ -15,6 +15,7 @@ return [
         'discount' => 'Скидка',
         'stock' => 'Остаток',
         'payment' => 'Оплата',
+        'return' => 'Возврат',
     ],
 
     'fields' => [

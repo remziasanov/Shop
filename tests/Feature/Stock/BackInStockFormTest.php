@@ -46,10 +46,10 @@ describe('where the button is (BS-01)', function (): void {
         $product = sellable(['stock_qty' => 0, 'sales_mode' => SalesMode::Cart]);
 
         match ($case) {
-            'in stock' => $product->update(['stock_qty' => 3]),
+            'in stock' => $product->forceFill(['stock_qty' => 3])->save(),
             'backorder' => sales(['allow_backorder' => true]),
             'shop does not track stock' => sales(['stock_tracking' => false]),
-            'unit not tracked' => $product->update(['stock_qty' => null]),
+            'unit not tracked' => $product->forceFill(['stock_qty' => null])->save(),
             'price on request' => $product->update(['price_on_request' => true]),
             'switched off' => bisSettings(['stock_subscriptions_enabled' => false]),
         };
