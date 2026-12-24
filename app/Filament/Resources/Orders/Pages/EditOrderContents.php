@@ -192,7 +192,7 @@ class EditOrderContents extends Page
     {
         $canPrices = $this->canEditPrices();
         $showDelivery = $this->order()->type !== OrderType::Reservation;
-        $hasRules = ! $this->isInquiry() && $this->order()->discounts()->exists();
+        $hasRules = ! $this->isInquiry() && app(OrderEditor::class)->mayHaveDiscounts($this->order()) && $this->order()->discounts()->exists();
 
         return $schema
             ->statePath('data')

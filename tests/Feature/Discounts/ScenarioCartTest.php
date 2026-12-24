@@ -21,6 +21,7 @@ use App\Services\Cart\CartService;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
@@ -200,6 +201,29 @@ it('rolls back the counted use when the claimed code gives less than shown (DS-1
         ->and(PromoRedemption::query()->count())->toBe(0)
         ->and(Order::query()->count())->toBe(0);
 });
+
+it('refuses the code variant when the claimed code no longer beats the automatic discounts (DS-12)', function (array $change): void {
+    ['socks' => $socks, 'shirt' => $shirt] = $this->data;
+    $cart = cartOf([[$socks, 3], [$shirt, 3]], 'SPRING10');
+    $changed = false;
+    // The code changes between the evaluation without a lock and the claim; no shown sum is passed.
+    DB::listen(function (QueryExecuted $query) use (&$changed, $change): void {
+        if (! $changed && preg_match('/from .promo_codes. where .code./', $query->sql)) {
+            $changed = true;
+            DB::table('promo_codes')->where('code', 'SPRING10')->update($change);
+        }
+    });
+
+    expect(fn () => promoCheckout($cart))->toThrow(CartChangedException::class, '')
+        ->and($changed)->toBeTrue()
+        ->and(PromoCode::query()->where('code', 'SPRING10')->value('usage_count'))->toBe(0)
+        ->and(Order::query()->count())->toBe(0)
+        ->and($cart->refresh()->promo_code)->toBe('SPRING10');
+})->with([
+    'lowered to 5 %' => [['value' => '5.00']],
+    'nothing left to take' => [['value' => '0.00']],
+    'turned into free delivery' => [['type' => 'free_delivery', 'value' => null]],
+]);
 
 it('gives nothing to a wholesale group that is not listed and follows the channel (DS-06, DS-17)', function (): void {
     ['socks' => $socks, 'shirt' => $shirt] = $this->data;

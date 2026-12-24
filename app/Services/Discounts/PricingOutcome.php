@@ -19,6 +19,8 @@ final readonly class PricingOutcome
         public DiscountResult $discounts,
         public ?PromoResult $promo,
         public array $lines,
+        /** Variant A: every automatic discount, without the code. */
+        public DiscountResult $all,
         /** The variant with the code won, but some automatic discounts are not part of it. */
         public bool $partial = false,
     ) {}

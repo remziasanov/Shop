@@ -61,6 +61,7 @@ use App\Settings\NotificationSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
+use App\Support\DiscountMath;
 use App\Support\Money;
 use App\Support\PhoneNormalizer;
 use App\Support\QtyLimit;
@@ -1289,7 +1290,7 @@ final class OrderEditor
     {
         $plan->oldAutoDiscount = Money::fromRubles((string) $order->auto_discount);
         /** @var Collection<int, OrderDiscount> $rows */
-        $rows = $order->exists ? $order->discounts()->get() : new Collection;
+        $rows = $order->exists && $this->mayHaveDiscounts($order) ? $order->discounts()->get() : new Collection;
 
         if ($rows->isEmpty()) {
             return;
@@ -1306,14 +1307,14 @@ final class OrderEditor
 
         if (! $wanted) {
             foreach ($rows as $row) {
-                $plan->discountRows[$row->id] = 0;
+                $plan->discountRows[$row->id] = ['amount' => 0, 'rule' => null];
             }
 
             return;
         }
 
-        // Nothing changed, or a rule of the order was removed from the database (it cannot be calculated): keep.
-        if ((! $itemsChanged && ! $plan->autoToggled) || $rows->contains(fn (OrderDiscount $row): bool => $row->discount_rule_id === null)) {
+        // Nothing changed: keep.
+        if (! $itemsChanged && ! $plan->autoToggled) {
             foreach ($plan->lines as $line) {
                 $line->autoDiscount = $line->item === null ? 0 : min(Money::fromRubles((string) $line->item->auto_discount), $line->total());
                 $plan->autoDiscount += $line->autoDiscount;
@@ -1348,15 +1349,69 @@ final class OrderEditor
             $amounts[$applied->rule->id] = $applied->amount;
         }
 
-        foreach ($rows as $row) {
-            $plan->discountRows[$row->id] = $amounts[$row->discount_rule_id] ?? 0;
-        }
-
         foreach ($plan->lines as $index => $line) {
             $line->autoDiscount = $result->lineFor($index);
         }
 
-        $plan->autoDiscount = $result->total();
+        $byId = [];
+
+        foreach ($rules as $rule) {
+            $byId[$rule->id] = $rule;
+        }
+
+        foreach ($rows as $row) {
+            $rule = $byId[$row->discount_rule_id] ?? null;
+            $plan->discountRows[$row->id] = $rule === null
+                ? ['amount' => $this->keepOrphanDiscount($plan, Money::fromRubles($row->amount)), 'rule' => null]
+                : ['amount' => $amounts[$rule->id] ?? 0, 'rule' => $rule];
+        }
+
+        $plan->autoDiscount = array_sum(array_map(fn (PlannedLine $line): int => $line->autoDiscount, $plan->lines));
+    }
+
+    /** NF-89: with the feature off, an order that never had a discount is not asked for its rules. */
+    public function mayHaveDiscounts(Order $order): bool
+    {
+        return $this->autoDiscounts->enabled() || $order->auto_discount_disabled
+            || Money::fromRubles((string) $order->auto_discount) > 0;
+    }
+
+    /**
+     * DS-19: the rule of a snapshot row is gone and cannot be calculated: its amount stays. It goes back to the rows that
+     * held a discount (as much as each held), the rest to what is left of the others; never more than a row has left.
+     * Rows with a manager price take none.
+     *
+     * @return int the kopecks placed, at most `$amount`
+     */
+    private function keepOrphanDiscount(EditPlan $plan, int $amount): int
+    {
+        $held = [];
+        $room = [];
+
+        foreach ($plan->lines as $index => $line) {
+            if ($line->source === PriceSource::Manual) {
+                continue;
+            }
+
+            $room[$index] = $line->total() - $line->autoDiscount;
+            $before = $line->item === null ? 0 : Money::fromRubles((string) $line->item->auto_discount);
+            $held[$index] = max(0, min($room[$index], $before - $line->autoDiscount));
+        }
+
+        $placed = 0;
+
+        foreach ([$held, null] as $bases) {
+            $bases ??= $room;
+            $shares = array_combine(array_keys($bases), DiscountMath::fixedShares(array_values($bases), $amount - $placed));
+
+            foreach ($shares as $index => $share) {
+                $plan->lines[$index]->autoDiscount += $share;
+                $room[$index] -= $share;
+                $placed += $share;
+            }
+        }
+
+        return $placed;
     }
 
     /**
@@ -1599,8 +1654,15 @@ final class OrderEditor
 
         $order->forceFill($plan->orderFields)->save();
 
-        foreach ($plan->discountRows as $rowId => $amount) {
-            OrderDiscount::query()->whereKey($rowId)->update(['amount' => Money::toRubles($amount)]);
+        foreach ($plan->discountRows as $rowId => $row) {
+            $values = ['amount' => Money::toRubles($row['amount'])];
+
+            // DS-19: after a recalculation the snapshot describes the rule that gave the amount.
+            if ($row['rule'] !== null) {
+                $values += ['name' => $row['rule']->name(), 'type' => $row['rule']->type->value, 'value' => $row['rule']->rawValue];
+            }
+
+            OrderDiscount::query()->whereKey($rowId)->update($values);
         }
 
         // DS-20: the snapshot of the rules of a new manual order.

@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Models\OrderItem;
 use App\Services\Discounts\DiscountResult;
+use App\Services\Discounts\DiscountRuleData;
 use App\Services\Promo\PromoResult;
 use App\Services\Stock\StockChange;
 use App\Services\Stock\StockEffect;
@@ -56,7 +57,10 @@ final class EditPlan
     /** The rules of a new (manual) order, to be written as its snapshot. */
     public ?DiscountResult $discounts = null;
 
-    /** @var array<int, int> existing `order_discounts` row id => amount after the edit */
+    /**
+     * @var array<int, array{amount: int, rule: DiscountRuleData|null}> existing `order_discounts` row id => amount after
+     *                                                                  the edit; `rule` when the snapshot is refreshed
+     */
     public array $discountRows = [];
 
     /** DS-12: the typed code of a manual order lost to the automatic discounts and is not counted. */

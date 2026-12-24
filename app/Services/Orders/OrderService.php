@@ -415,8 +415,14 @@ final class OrderService
 
         if ($code !== null && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
             $promo = $this->promos->claim($code, $outcome->lines, $promoViewer);
+            // DS-12: the claim read the code under lock; variant A is compared with what it gave once more.
+            $all = $outcome->all->total();
 
             if (! $promo->isApplied()) {
+                if ($all > 0 && $promo->failure === PromoFailure::NoDiscount) {
+                    return new CartChangedException([__('discounts.cart.changed')]);
+                }
+
                 // Back to the cart with the reason; the code leaves the cart, nothing was counted. The flag stops the
                 // `shop_promo` cookie code from being re-applied (and refused again) — the customer must retype it.
                 $lockedCart->promo_code = null;
@@ -424,6 +430,11 @@ final class OrderService
                 $lockedCart->save();
 
                 return new CartChangedException([(string) $promo->message]);
+            }
+
+            // Thrown inside the transaction: the use that was just counted is rolled back.
+            if ($all > 0 && ($promo->freeDelivery ? $autoDiscount < $all : $autoDiscount + $promo->discount <= $all)) {
+                throw new CartChangedException([__('discounts.cart.changed')]);
             }
         }
 

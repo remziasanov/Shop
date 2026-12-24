@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Enums\OrderChannel;
+use App\Livewire\Storefront\CheckoutForm;
+use App\Models\Cart;
+use App\Models\CartItem;
 use App\Models\CustomerGroup;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Discounts\DiscountContext;
@@ -10,6 +13,7 @@ use App\Services\Discounts\DiscountEngine;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountRuleRepository;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 /**
  * NF-92: cart and checkout get at most 3 extra queries on a cold cache of rules and none on a warm one.
@@ -73,3 +77,43 @@ it('reads the rules once and calculates a large cart from the cache without quer
         ->and($count(fn () => $repository->active()))->toBe(0)
         ->and($count(fn () => app(DiscountEngine::class)->evaluate($lines, $repository->active(), new DiscountContext(1, OrderChannel::Web, now()))))->toBe(0);
 });
+
+it('adds the rule queries and one promo evaluation to a checkout submit with a code (DS-12, NF-92)', function (string $code, int $extra): void {
+    ['socks' => $socks, 'shirt' => $shirt] = scenario38();
+    $run = function () use ($socks, $shirt, $code): array {
+        $cart = Cart::factory()->create();
+        CartItem::factory()->forProduct($socks, 3)->create(['cart_id' => $cart->id]);
+        CartItem::factory()->forProduct($shirt, 3)->create(['cart_id' => $cart->id]);
+        $cart->forceFill(['promo_code' => $code])->save();
+        $form = Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class);
+        $this->travel(10)->seconds();
+        resetFormGuard();
+        fillCheckout($form);
+        // The submit itself finds the cache of the rules cold.
+        app(DiscountRuleRepository::class)->bump();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $form->call('submit')->assertHasNoErrors();
+        DB::disableQueryLog();
+        $queries = array_column(DB::getQueryLog(), 'query');
+
+        return [
+            'rules' => count(preg_grep('/from .discount_rule/', $queries)),
+            'codes' => count(preg_grep('/from .promo_codes. where .code./', $queries)),
+        ];
+    };
+
+    discountsOn(enabled: false);
+    $off = $run();
+    discountsOn();
+    $cold = $run();
+
+    expect($off['rules'])->toBe(0)
+        ->and($cold['rules'])->toBeGreaterThan(0)
+        ->and($cold['rules'])->toBeLessThanOrEqual(3)
+        // One read of the code without the lock; a code that lost is not read again under it.
+        ->and($cold['codes'] - $off['codes'])->toBe($extra);
+})->with([
+    'the code wins and is claimed' => ['SPRING10', 1],
+    'the code loses' => ['MINI5', 0],
+]);

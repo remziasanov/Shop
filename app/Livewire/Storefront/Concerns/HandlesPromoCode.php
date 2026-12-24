@@ -98,6 +98,12 @@ trait HandlesPromoCode
         return app(OrderChannelResolver::class)->resolve(null);
     }
 
+    /** DS-14: the hint to the next step is shown on the cart page only. */
+    protected function showsDiscountHint(): bool
+    {
+        return true;
+    }
+
     public function removePromo(): void
     {
         $this->promoError = null;
@@ -134,7 +140,7 @@ trait HandlesPromoCode
             $state['hint'] = __('promo.box.saved', ['code' => $auto->code->code, 'reason' => $auto->message]);
         }
 
-        $pricing = app(CartPricing::class)->for($cart, $summary, $this->pricingChannel());
+        $pricing = app(CartPricing::class)->for($cart, $summary, $this->pricingChannel(), withHint: $this->showsDiscountHint());
         $state['pricing'] = $pricing;
         $result = $pricing->promo;
 

@@ -28,7 +28,7 @@ final class CartPricing
         private readonly PromoCartService $promos,
     ) {}
 
-    public function for(Cart $cart, CartSummary $summary, OrderChannel $channel = OrderChannel::Web, ?PromoViewer $viewer = null): CartPricingResult
+    public function for(Cart $cart, CartSummary $summary, OrderChannel $channel = OrderChannel::Web, ?PromoViewer $viewer = null, bool $withHint = true): CartPricingResult
     {
         $viewer ??= $this->promos->viewer();
         $rules = $this->auto->rules();
@@ -50,10 +50,9 @@ final class CartPricing
         $outcome = $this->combiner->choose($lines, $discountLines, $rules, $context, $cart->promo_code, $viewer);
         $hint = null;
 
-        if ($rules !== []) {
+        if ($rules !== [] && $withHint) {
             // The hint is measured against all discounts, whether or not the code won.
-            $all = $this->engine->evaluate($discountLines, $rules, $context);
-            $hint = $this->engine->hint($discountLines, $rules, $context, $all)?->text();
+            $hint = $this->engine->hint($discountLines, $rules, $context, $outcome->all)?->text();
         }
 
         $needsChannel = array_filter($rules, fn (DiscountRuleData $rule): bool => in_array(OrderChannel::Pwa->value, $rule->channels, true)) !== [];

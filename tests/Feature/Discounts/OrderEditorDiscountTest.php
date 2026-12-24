@@ -8,10 +8,12 @@ use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderStatus;
+use App\Filament\Resources\Orders\Pages\EditOrderContents;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderDiscount;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Orders\EditData;
@@ -19,7 +21,12 @@ use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Settings\NotificationSettings;
+use App\Support\OrderDiscountLines;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+
+use function Pest\Laravel\actingAs;
 
 /**
  * DS-19, DS-20: the order editor and the manual order.
@@ -221,4 +228,63 @@ it('keeps the discounted price in the snapshot after the rule is edited or archi
     $percent->forceFill(['value' => '90.00', 'public_name' => 'Другое', 'type' => DiscountRuleType::Percent, 'is_active' => false])->save();
 
     expect($order->refresh()->auto_discount)->toBe('847.00')->and($order->discounts[1]->name)->toBe('−10 % от 5 000 ₽');
+});
+
+it('refreshes the snapshot from the rule after a recalculation, and not otherwise (DS-19)', function (): void {
+    ['socks' => $socks, 'shirt' => $shirt, 'percent' => $percent] = $this->data;
+    $order = placedOrder($socks, $shirt);
+    $percent->forceFill(['value' => '20.00', 'public_name' => 'Новое −20 %'])->save();
+
+    saveEdit($order, editData($order, ['customerName' => 'Пётр Петров']));
+    expect($order->refresh()->discounts()->get()[1]->name)->toBe('−10 % от 5 000 ₽');
+
+    saveEdit($order, withQty($order, $shirt, 4));
+    $row = $order->refresh()->discounts()->get()[1];
+
+    expect($row->name)->toBe('Новое −20 %')
+        ->and($row->value)->toBe('20.00')
+        ->and($row->amount)->toBe('1592.00')
+        ->and(OrderDiscountLines::for($order)[1]['label'])->toBe('Скидка «Новое −20 %»');
+
+    // Switched off: the amounts go to zero, the description stays.
+    $percent->forceFill(['public_name' => 'Ещё раз'])->save();
+    saveEdit($order, editData($order, ['autoDiscounts' => false]));
+    expect($order->discounts()->get()[1]->name)->toBe('Новое −20 %');
+});
+
+it('keeps only the row whose rule is gone and recalculates the others (DS-18, DS-19)', function (): void {
+    ['socks' => $socks, 'shirt' => $shirt] = $this->data;
+    $order = placedOrder($socks, $shirt);
+    OrderDiscount::query()->where('order_id', $order->id)->where('position', 0)->update(['discount_rule_id' => null]);
+
+    saveEdit($order, withQty($order, $shirt, 1));
+    $order->refresh()->load(['items', 'discounts']);
+
+    // 2 740 ₽ is below the «−10 %» threshold; the «2+1» amount stays, spread over the lines that held a discount.
+    expect($order->discounts->pluck('amount')->all())->toBe(['250.00', '0.00'])
+        ->and($order->auto_discount)->toBe('250.00')
+        ->and($order->items->sum(fn ($item): float => (float) $item->auto_discount))->toBe(250.0)
+        ->and($order->total)->toBe('2490.00');
+
+    // The line that held it is removed: the amount moves to what is left, the invariant holds.
+    $data = editData($order);
+    saveEdit($order, $data->with(['items' => array_values(array_filter($data->items, fn (EditItem $item): bool => $item->itemId === $order->items->firstWhere('product_id', $shirt->id)->id))]));
+    $order->refresh()->load(['items', 'discounts']);
+
+    expect($order->auto_discount)->toBe('250.00')
+        ->and($order->items->sum(fn ($item): float => (float) $item->auto_discount))->toBe(250.0)
+        ->and($order->discounts->sum(fn ($row): float => (float) $row->amount))->toBe(250.0);
+});
+
+it('does not ask for the rules of an order without discounts while the feature is off (NF-89)', function (): void {
+    discountsOn(enabled: false);
+    ['shirt' => $shirt] = $this->data;
+    $order = editableOrder([[$shirt, 2]]);
+    actingAs(User::factory()->admin()->create());
+
+    DB::enableQueryLog();
+    Livewire::test(EditOrderContents::class, ['record' => $order->getRouteKey()])->assertOk();
+    saveEdit($order, withQty($order, $shirt, 3));
+
+    expect(preg_grep('/order_discounts|discount_rule/', array_column(DB::getQueryLog(), 'query')))->toBe([]);
 });

@@ -35,11 +35,11 @@ final class PromoCombiner
         $withAll = $this->apply($lines, $all);
 
         if ($code === null || $code === '') {
-            return new PricingOutcome($all, null, $withAll);
+            return new PricingOutcome($all, null, $withAll, $all);
         }
 
         if ($all->total() === 0) {
-            return new PricingOutcome($all, $this->promos->evaluate($lines, $code, $viewer), $withAll);
+            return new PricingOutcome($all, $this->promos->evaluate($lines, $code, $viewer), $withAll, $all);
         }
 
         $combinable = $this->engine->evaluate($discountLines, array_values(array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->combinesWithPromo)), $context);
@@ -47,15 +47,15 @@ final class PromoCombiner
         $promo = $this->promos->evaluate($withCombinable, $code, $viewer);
 
         if ($promo->isApplied() && $promo->freeDelivery) {
-            return new PricingOutcome($all, $promo, $withAll);
+            return new PricingOutcome($all, $promo, $withAll, $all);
         }
 
         if ($promo->isApplied()) {
             if ($combinable->total() + $promo->discount > $all->total()) {
-                return new PricingOutcome($combinable, $promo, $withCombinable, $combinable->lines !== $all->lines);
+                return new PricingOutcome($combinable, $promo, $withCombinable, $all, $combinable->lines !== $all->lines);
             }
 
-            return new PricingOutcome($all, $this->lost($promo->code), $withAll);
+            return new PricingOutcome($all, $this->lost($promo->code), $withAll, $all);
         }
 
         // The code is only useless because of the discounts (not by itself): the discounts are the better deal.
@@ -63,11 +63,11 @@ final class PromoCombiner
             $alone = $this->promos->evaluate($lines, $code, $viewer);
 
             if ($alone->isApplied()) {
-                return new PricingOutcome($all, $this->lost($alone->code), $withAll);
+                return new PricingOutcome($all, $this->lost($alone->code), $withAll, $all);
             }
         }
 
-        return new PricingOutcome($all, $promo, $withAll);
+        return new PricingOutcome($all, $promo, $withAll, $all);
     }
 
     private function lost(?PromoCode $code): PromoResult

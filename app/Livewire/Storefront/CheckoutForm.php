@@ -375,6 +375,11 @@ class CheckoutForm extends Component
         ]);
     }
 
+    protected function showsDiscountHint(): bool
+    {
+        return false;
+    }
+
     protected function pricingChannel(): OrderChannel
     {
         return $this->orderChannel();
