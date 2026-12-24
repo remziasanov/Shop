@@ -42,19 +42,47 @@
         @endif
     </section>
 
+    @if ($payment !== null)
+        <section class="mt-4 rounded-card border border-line bg-surface p-4" aria-labelledby="staff-payment" data-staff-payment>
+            <h2 id="staff-payment" class="font-semibold">{{ __('payments.title') }}</h2>
+            <p class="mt-2 text-sm font-medium">{{ $payment->notRequired() ? __('payments.not_required') : $payment->status->label() }}</p>
+            @unless ($payment->notRequired())
+                <p class="text-sm">{{ __('payments.paid_of', ['paid' => \App\Support\Money::format($payment->paid), 'total' => \App\Support\Money::format($payment->total)]) }}</p>
+                @if ($payment->remaining() > 0)
+                    <p class="text-sm text-ink-mid">{{ __('payments.remaining', ['amount' => \App\Support\Money::format($payment->remaining())]) }}</p>
+                @endif
+            @endunless
+        </section>
+    @endif
+
+    @if ($tracking !== null)
+        <section class="mt-4 rounded-card border border-line bg-surface p-4" aria-labelledby="staff-tracking" data-staff-tracking>
+            <h2 id="staff-tracking" class="font-semibold">{{ __('order_desk.tracking.block') }}</h2>
+            <p class="mt-2 text-sm">{{ $tracking['carrier'] }} · {{ $tracking['number'] }}</p>
+            @if ($tracking['url'] !== null)
+                <p class="text-sm"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" data-tg-browser class="inline-flex min-h-11 items-center text-primary underline">{{ __('order_desk.tracking.follow') }}</a></p>
+            @endif
+        </section>
+    @endif
+
     <section class="mt-4 rounded-card border border-line bg-surface p-4" aria-labelledby="staff-actions">
         <h2 id="staff-actions" class="font-semibold">{{ __('telegram_staff.workplace.actions') }}</h2>
         @if (! $canUpdate)
             <p class="mt-2 text-sm text-ink-mid" data-staff-view-only>{{ __('telegram_staff.workplace.view_only') }}</p>
-        @elseif ($actions === [])
+        @endif
+        @if ($actions === [] && $canUpdate)
             <p class="mt-2 text-sm text-ink-mid">{{ __('telegram_staff.workplace.no_actions') }}</p>
-        @else
+        @elseif ($actions !== [])
             <div class="mt-3 flex flex-wrap gap-2">
                 @foreach ($actions as $action)
                     @continue($action === \App\Enums\StaffOrderAction::Extend)
                     <button type="button" wire:click="act('{{ $action->value }}')" wire:loading.attr="disabled" data-action="{{ $action->value }}"
-                            class="min-h-11 rounded-btn border px-4 font-medium {{ $action->isDangerous() ? 'border-danger-line bg-danger-wash text-danger-ink' : 'border-line-strong bg-surface text-ink' }}">
-                        {{ $action->isDangerous() && $armed === $action->value ? __('telegram_staff.workplace.cancel_sure') : $action->label($order->type) }}
+                            class="min-h-11 rounded-btn border px-4 font-medium {{ $action === \App\Enums\StaffOrderAction::Cancel ? 'border-danger-line bg-danger-wash text-danger-ink' : 'border-line-strong bg-surface text-ink' }}">
+                        @if ($action->isDangerous() && $armed === $action->value)
+                            {{ $action === \App\Enums\StaffOrderAction::Paid ? __('telegram_staff.action.paid_sure', ['amount' => \App\Support\Money::format($payment?->remaining() ?? 0)]) : __('telegram_staff.workplace.cancel_sure') }}
+                        @else
+                            {{ $action->label($order->type) }}
+                        @endif
                     </button>
                 @endforeach
             </div>

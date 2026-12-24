@@ -25,7 +25,7 @@ class CustomerTelegramPreferences
     {
         return array_values(array_filter(
             CustomerTelegramEvent::cases(),
-            fn (CustomerTelegramEvent $event): bool => (bool) $this->settings->{$event->settingName()},
+            fn (CustomerTelegramEvent $event): bool => (bool) $this->settings->{$event->settingName()} && $event->featureEnabled(),
         ));
     }
 

@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Pages;
 
+use App\Enums\AdminTable;
 use App\Enums\ExportType;
 use App\Enums\OrderType;
+use App\Filament\Concerns\HasSavedViews;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Export\OrdersExporter;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderQuery;
+use App\Settings\OrderDeskSettings;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
@@ -27,6 +31,8 @@ use Illuminate\Support\Facades\Gate;
  */
 class ListOrders extends ListRecords
 {
+    use HasSavedViews;
+
     protected static string $resource = OrderResource::class;
 
     /**
@@ -56,9 +62,62 @@ class ListOrders extends ListRecords
         return $tabs;
     }
 
+    /** The filter values of the address are there before the table is built. */
+    public function mount(): void
+    {
+        parent::mount();
+
+        $this->dropMalformedFilterValues();
+    }
+
+    /** Runs after every property a client has changed. */
+    public function updated(string $property): void
+    {
+        if (str_starts_with($property, 'tableFilters') || str_starts_with($property, 'tableDeferredFilters')) {
+            $this->dropMalformedFilterValues();
+        }
+    }
+
+    /**
+     * A filter value is a scalar, or a list of scalars under `values`. A request may send anything: what has another
+     * shape is dropped here, before the table reads it (Filament itself fails on an array where it expects a value).
+     */
+    private function dropMalformedFilterValues(): void
+    {
+        foreach (['tableFilters', 'tableDeferredFilters'] as $property) {
+            foreach ($this->{$property} ?? [] as $name => $fields) {
+                if (! is_array($fields)) {
+                    unset($this->{$property}[$name]);
+
+                    continue;
+                }
+
+                foreach ($fields as $field => $value) {
+                    if ($field === 'values') {
+                        $this->{$property}[$name][$field] = array_values(array_filter((array) $value, is_scalar(...)));
+                    } elseif ($value !== null && ! is_scalar($value)) {
+                        $this->{$property}[$name][$field] = null;
+                    }
+                }
+            }
+        }
+    }
+
+    public function savedViewsTable(): AdminTable
+    {
+        return AdminTable::Orders;
+    }
+
     protected function getHeaderActions(): array
     {
         return [
+            ...$this->savedViewActions(),
+            // DO-01: only while «Заказ вручную» is on and the permission is held.
+            Action::make('create_order')
+                ->label(__('order_desk.manual.button'))
+                ->icon(Heroicon::OutlinedPlus)
+                ->visible(fn (): bool => Gate::allows('create', Order::class))
+                ->url(fn (): string => OrderResource::getUrl('create')),
             Action::make('export_excel')
                 ->label(__('admin_orders.actions.export'))
                 ->icon(Heroicon::OutlinedArrowDownTray)
@@ -102,8 +161,18 @@ class ListOrders extends ListRecords
             'created_from' => $period['created_from'] ?? null,
             'created_until' => $period['created_until'] ?? null,
             'delivery_method' => $this->getTableFilterState('delivery_method')['value'] ?? null,
+            // RP-23: the export holds what the list shows, so a view exports its rows.
+            'channel' => OrdersTable::channel($this->getTableFilterState('channel')['value'] ?? null),
+            'reserved_via_cart' => ($this->getTableFilterState('reserved_via_cart')['isActive'] ?? false) ? true : null,
+            'phone_verified' => $this->getTableFilterState('phone_verified')['value'] ?? null,
             'source' => $this->getTableFilterState('source')['value'] ?? null,
             'campaign' => $this->getTableFilterState('campaign')['campaign'] ?? null,
+            'payment_status' => app(OrderDeskSettings::class)->payments_enabled ? array_values((array) ($this->getTableFilterState('payment_status')['values'] ?? [])) : null,
+            'has_tracking' => app(OrderDeskSettings::class)->tracking_enabled ? ($this->getTableFilterState('has_tracking')['value'] ?? null) : null,
+            'manager_id' => app(OrderDeskSettings::class)->manager_field_enabled
+                ? OrdersTable::managerId($this->getTableFilterState('manager')['value'] ?? null)
+                : null,
+            'quick' => OrdersTable::quick($this->getTableFilterState('quick')['value'] ?? null),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));
     }

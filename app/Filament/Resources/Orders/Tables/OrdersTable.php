@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Orders\Tables;
 
 use App\Enums\OrderChannel;
+use App\Enums\OrderQuickFilter;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\User;
@@ -14,6 +16,8 @@ use App\Services\Analytics\SourceOptions;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\StaffOptions;
 use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -29,6 +33,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
 
@@ -89,6 +94,28 @@ final class OrdersTable
                     ->sortable()
                     ->alignEnd()
                     ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : Money::format(Money::fromRubles($state))),
+                // PS-06: hideable, shown by default while payment marks are on.
+                TextColumn::make('payment_status')
+                    ->label(__('payments.column'))
+                    ->badge()
+                    ->color(fn (PaymentStatus $state): string => $state->color())
+                    ->state(fn (Order $record): ?PaymentStatus => $record->type === OrderType::Inquiry ? null : $record->payment_status)
+                    ->formatStateUsing(fn (PaymentStatus $state): string => $state->label())
+                    ->placeholder('—')
+                    ->toggleable()
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->payments_enabled),
+                // TR-07: hidden by default.
+                TextColumn::make('tracking_number')
+                    ->label(__('order_desk.tracking.column'))
+                    ->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->tracking_enabled),
+                // RP-12: hidden by default, only with the responsible manager interface.
+                TextColumn::make('manager.name')
+                    ->label(__('order_desk.manager.column'))
+                    ->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->manager_field_enabled),
                 TextColumn::make('items_count')
                     ->label(__('admin_orders.table.items'))
                     ->counts('items')
@@ -104,7 +131,10 @@ final class OrdersTable
                     ->sortable()
                     ->color(fn (Order $record): ?string => self::isUrgent($record) ? 'danger' : null),
             ])
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['relatedOrder:id,number,type', 'promoLink:id,name']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
+                'relatedOrder:id,number,type', 'promoLink:id,name',
+                ...(app(OrderDeskSettings::class)->manager_field_enabled ? ['manager:id,name'] : []),
+            ]))
             ->searchUsing(fn (Builder $query, string $search) => OrderQuery::search($query, $search))
             ->filters([
                 SelectFilter::make('type')
@@ -115,6 +145,28 @@ final class OrdersTable
                     ->label(__('admin_orders.filters.status'))
                     ->options(OrderStatus::options())
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['status' => $data['value'] ?? null])),
+                SelectFilter::make('payment_status')
+                    ->label(__('payments.filter'))
+                    ->multiple()
+                    ->options(PaymentStatus::options())
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->payments_enabled)
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['payment_status' => $data['values'] ?? null])),
+                SelectFilter::make('has_tracking')
+                    ->label(__('order_desk.tracking.filter'))
+                    ->options(['yes' => __('order_desk.tracking.filter_yes'), 'no' => __('order_desk.tracking.filter_no')])
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->tracking_enabled)
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['has_tracking' => $data['value'] ?? null])),
+                SelectFilter::make('manager')
+                    ->label(__('order_desk.manager.filter'))
+                    ->options(fn (): array => [StaffOptions::MINE => __('order_desk.manager.mine')] + StaffOptions::all())
+                    ->visible(fn (): bool => app(OrderDeskSettings::class)->manager_field_enabled)
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['manager_id' => self::managerId($data['value'] ?? null)])),
+                // RP-19: the conditions of the ready-made views.
+                SelectFilter::make('quick')
+                    ->label(__('table_views.quick.label'))
+                    ->options(fn (): array => OrderQuickFilter::options(app(OrderDeskSettings::class)))
+                    ->visible(fn (): bool => OrderQuickFilter::options(app(OrderDeskSettings::class)) !== [])
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['quick' => self::quick($data['value'] ?? null)])),
                 TernaryFilter::make('phone_verified')
                     ->label(__('phone_verification.badge'))
                     ->placeholder(__('customers.filters.all'))
@@ -128,7 +180,7 @@ final class OrdersTable
                 SelectFilter::make('channel')
                     ->label(__('pwa.admin.channel'))
                     ->options(fn (): array => OrderChannel::options(app(OrderDeskSettings::class)->manual_order_enabled))
-                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => $data['value'] ?? null])),
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => self::channel($data['value'] ?? null)])),
                 SelectFilter::make('source')
                     ->label(__('analytics.source.column'))
                     ->options(fn (): array => app(SourceOptions::class)->all())
@@ -184,6 +236,18 @@ final class OrdersTable
                 BulkActionGroup::make([
                     // D-051: deletion goes through the service so active requests give their stock back.
                     DeleteBulkAction::make()
+                        // PS-05: warns when paid requests are among the selected ones.
+                        ->modalDescription(function (Collection $records): ?string {
+                            $paid = 0;
+
+                            foreach ($records as $record) {
+                                $paid += $record instanceof Order ? PaymentSummary::of($record)->paid : 0;
+                            }
+
+                            return app(OrderDeskSettings::class)->payments_enabled && $paid > 0
+                                ? __('payments.warning_bulk', ['amount' => Money::format($paid)])
+                                : null;
+                        })
                         ->using(function (DeleteBulkAction $action, iterable $records): void {
                             $actor = Auth::user();
                             $isFirst = true;
@@ -206,6 +270,39 @@ final class OrdersTable
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('orders.created_at')->orderByDesc('orders.id'))
             ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]))
             ->emptyStateHeading(__('admin_orders.table.empty_heading'));
+    }
+
+    /** «Мои» means the signed-in staff member; the export gets the id, because it may run in the queue. */
+    public static function managerId(mixed $value): ?int
+    {
+        // The filter state comes from the client: it may be anything.
+        if (! is_scalar($value)) {
+            return null;
+        }
+
+        if ($value === StaffOptions::MINE) {
+            return (int) Auth::id();
+        }
+
+        return ctype_digit((string) $value) ? (int) $value : null;
+    }
+
+    /** «Вручную» is not applied while manual orders are off (RP-20). */
+    public static function channel(mixed $value): ?string
+    {
+        $channel = is_scalar($value) ? OrderChannel::tryFrom((string) $value) : null;
+
+        return $channel === null || ($channel === OrderChannel::Manual && ! app(OrderDeskSettings::class)->manual_order_enabled)
+            ? null
+            : $channel->value;
+    }
+
+    /** A condition of a switched-off feature is not applied (RP-20). */
+    public static function quick(mixed $value): ?string
+    {
+        $filter = is_scalar($value) ? OrderQuickFilter::tryFrom((string) $value) : null;
+
+        return $filter !== null && $filter->isAvailable(app(OrderDeskSettings::class)) ? $filter->value : null;
     }
 
     public static function isUrgent(Order $order): bool

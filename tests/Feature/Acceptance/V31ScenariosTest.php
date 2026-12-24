@@ -5,20 +5,43 @@ declare(strict_types=1);
 require_once __DIR__.'/../Wishlist/Support.php';
 require_once __DIR__.'/../Stock/Support.php';
 require_once __DIR__.'/../../Support/telegram_miniapp.php';
+require_once __DIR__.'/../../Support/telegram_staff.php';
+require_once __DIR__.'/../../Support/tracking.php';
+require_once __DIR__.'/../../Support/reports.php';
+require_once __DIR__.'/../../Support/group_prices.php';
+require_once __DIR__.'/../../Support/order_edit.php';
+require_once __DIR__.'/../../Support/manual_order.php';
+require_once __DIR__.'/../../Support/roles.php';
 
+use App\Enums\AdminTable;
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
 use App\Enums\CategoryAccessMode;
+use App\Enums\ConsentSource;
+use App\Enums\ExportType;
 use App\Enums\FeedAdultMode;
 use App\Enums\FeedBuildStatus;
 use App\Enums\FeedBuildTrigger;
 use App\Enums\ImportMode;
 use App\Enums\ImportStatus;
+use App\Enums\OrderChannel;
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
 use App\Enums\ProductRelationType;
+use App\Enums\ReportDimension;
+use App\Enums\ReportSaleMode;
 use App\Enums\SalesMode;
+use App\Enums\StatusChangeSource;
+use App\Exceptions\SalesException;
+use App\Filament\Pages\SalesReports;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
+use App\Filament\Pages\Settings\ManageOrderDeskSettings;
+use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Resources\Orders\Pages\CreateOrder;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\PromoLinks\Pages\ViewPromoLink;
 use App\Filament\Resources\StockSubscriptions\Pages\ListStockSubscriptions;
 use App\Jobs\BuildYmlFeed;
@@ -29,15 +52,23 @@ use App\Livewire\Storefront\CartRelated;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Livewire\Storefront\InquiryForm;
 use App\Mail\BackInStockMail;
+use App\Mail\OrderPaymentCustomerMail;
+use App\Mail\OrderPlacedCustomerMail;
+use App\Mail\OrderStatusChangedCustomerMail;
+use App\Models\AdminTableView;
 use App\Models\Cart;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerAddress;
 use App\Models\CustomerGroup;
+use App\Models\Export;
 use App\Models\FeedBuild;
 use App\Models\Order;
+use App\Models\OrderPayment;
 use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Models\PromoCode;
+use App\Models\PromoRedemption;
 use App\Models\SearchMiss;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
@@ -45,15 +76,23 @@ use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Access\ViewerContext;
+use App\Services\Admin\TableViewService;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Analytics\TrafficSourceResolver;
 use App\Services\Catalog\ProductRelationService;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Export\ExportManager;
 use App\Services\Export\OrdersExporter;
 use App\Services\Feeds\YmlFeedBuilder;
+use App\Services\Orders\OrderService;
 use App\Services\Promo\PromoLinkStats;
+use App\Services\Reports\ReportPeriod;
+use App\Services\Reports\SalesReportQuery;
+use App\Services\Sales\CheckoutMethods;
 use App\Services\Search\SearchSynonymService;
 use App\Settings\MarketingSettings;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
 use chillerlan\QRCode\QRCode;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\Client\Request as ClientRequest;
@@ -64,6 +103,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
 use Spatie\SimpleExcel\SimpleExcelReader;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
@@ -544,4 +584,289 @@ it('34. the source of an order is visible: consent, Metrika e-commerce, traffic 
     expect([$order->utm_source, $order->promo_link_id])->toBe(['flyer', $link->id])
         ->and(app(PromoLinkStats::class)->summary($link)['clicks'])->toBe(1)
         ->and(app(PromoLinkStats::class)->summary($link)['orders'])->toBe(1);
+});
+
+it('35. a phone order from the call to the dispatch: manual order, payment, tracking, anonymisation', function (): void {
+    $this->withoutVite();
+    Mail::fake();
+    fakeTelegramApi();
+    staffBot();
+    linkedStaff(['orders.view', 'orders.payment']);
+    $admin = User::factory()->admin()->create();
+    $manager = User::factory()->manager()->create(['name' => 'Мария']);
+    $opt = CustomerGroup::query()->firstOrCreate(['code' => 'opt'], ['name' => 'Опт']);
+    $opt->forceFill(['name' => 'Опт', 'is_active' => true])->save();
+    $color = optionWith('Размер', ['M']);
+    $shirt = variantCard(['name' => 'Футболка'], $color);
+    $size = variantOf($shirt, [$color->values[0]], ['stock_qty' => 12]);
+    gpTier($size, $opt, 1, '900.00');
+    gpTier($size, $opt, 10, '800.00');
+    PromoCode::factory()->create(['code' => 'PHONE10', 'per_customer_limit' => 1, 'applies_to_discounted' => true, 'stackable_with_promotions' => true])
+        ->groups()->syncWithoutDetaching([$opt->id]);
+    $customer = Customer::factory()->inGroup($opt)->create(['name' => 'Оптовик Олег', 'phone' => '+79005550011', 'email' => 'opt@example.com', 'phone_verified_at' => null]);
+    $address = CustomerAddress::factory()->create(['customer_id' => $customer->id, 'address' => 'ул. Складская, 7']);
+
+    // --- Right after the update nothing of section 37 is visible.
+    $this->actingAs($admin);
+    Livewire::test(ListOrders::class)->assertActionHidden('create_order')
+        ->assertTableColumnHidden('payment_status')->assertTableColumnHidden('tracking_number')->assertTableColumnHidden('manager.name');
+    expect(SalesReports::canAccess())->toBeFalse();
+    $this->get(OrderResource::getUrl('create'))->assertForbidden();
+
+    Livewire::test(ManageOrderDeskSettings::class)
+        ->fillForm(['manual_order_enabled' => true, 'payments_enabled' => true, 'tracking_enabled' => true, 'manager_field_enabled' => true])
+        ->call('save')->assertHasNoFormErrors();
+
+    // --- The manager (no orders.edit_prices) takes the call.
+    $this->actingAs($manager);
+    $courier = app(CheckoutMethods::class)->allDeliveries()[1]->key;
+    $page = Livewire::test(CreateOrder::class)
+        ->set('data.customer_id', $customer->id)
+        ->assertSet('data.customer_name', 'Оптовик Олег')
+        ->call('addProduct', $shirt->id.':'.$size->id);
+    $row = array_key_first($page->get('data.items'));
+    $page->set("data.items.{$row}.qty", 10)
+        ->fillForm(['promo_code' => 'PHONE10', 'delivery_method' => $courier, 'address_id' => $address->id, 'delivery_address' => $address->address,
+            'source' => 'Телефон', 'notify' => true]);
+
+    // Without the consent box nothing is saved.
+    $page->call('openPreview')->assertHasFormErrors(['consent']);
+    expect(Order::query()->count())->toBe(0);
+
+    $page->fillForm(['consent' => true, 'consent_source' => ConsentSource::Verbal->value])->call('openPreview')->assertActionMounted('confirmSave');
+    $preview = $page->get('preview');
+    expect(json_encode($preview, JSON_UNESCAPED_UNICODE))->toContain('−10 со склада')->toContain(Money::format(80000))->toContain(Money::format(720000));
+    $form = $page->get('data');
+    $page->callMountedAction();
+
+    $order = Order::query()->sole();
+    expect($order->channel)->toBe(OrderChannel::Manual)->and($order->status)->toBe(OrderStatus::New)
+        ->and($order->manager_id)->toBe($manager->id)->and($order->created_by_user_id)->toBe($manager->id)
+        ->and($order->manual_source)->toBe('Телефон')->and($order->phone_verified)->toBeFalse()
+        ->and($order->total)->toBe('7200.00')->and($order->number)->toStartWith('Z-')
+        ->and($size->refresh()->stock_qty)->toBe(2)
+        ->and(PromoRedemption::query()->where('order_id', $order->id)->exists())->toBeTrue();
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])->assertSee('Получено устно по телефону, записал Мария');
+    Mail::assertSent(OrderPlacedCustomerMail::class, 1);
+    expect(telegramCalls()['sendMessage'] ?? [])->toBe([]);
+    signInCustomer($this, $customer);
+    $this->get(route('customer.orders.show', $order->uuid))->assertOk()->assertSee($order->number)->assertDontSee('data-order-payment', false);
+
+    // The same form sent again opens the same order.
+    $this->actingAs($manager);
+    $page->set('data', $form)->call('save')->assertRedirect(OrderResource::getUrl('view', ['record' => $order]));
+    expect(Order::query()->count())->toBe(1)->and($size->refresh()->stock_qty)->toBe(2);
+
+    // The code is used up for this buyer; five more shirts are not in stock.
+    $second = fn (array $changes) => createManual(manualData([manualItem($size, $changes['qty'] ?? 1)], [
+        'customerId' => $customer->id, 'customerPhone' => $customer->phone, ...array_diff_key($changes, ['qty' => null]),
+    ]), $manager);
+    expect(fn () => $second(['promoCode' => 'PHONE10']))->toThrow(SalesException::class)
+        ->and(fn () => $second(['qty' => 5]))->toThrow(SalesException::class)
+        ->and($size->refresh()->stock_qty)->toBe(2)->and(Order::query()->count())->toBe(1);
+
+    // --- Half of the sum: «Оплачен частично», no mail.
+    Mail::fake();
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])
+        ->callAction('add_payment', ['amount' => '3600', 'paid_at' => now()->format('Y-m-d H:i'), 'notify' => true])->assertHasNoActionErrors();
+    expect($order->refresh()->payment_status)->toBe(PaymentStatus::Partial);
+    Mail::assertNotSent(OrderPaymentCustomerMail::class);
+    Livewire::test(ListOrders::class)->assertTableColumnExists('payment_status')
+        ->filterTable('payment_status', [PaymentStatus::Partial->value])->assertCanSeeTableRecords([$order]);
+
+    desk(['payment_notify_paid' => true, 'payment_show_to_customer' => true]);
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])->callAction('mark_paid')->assertHasNoActionErrors();
+    expect($order->refresh()->payment_status)->toBe(PaymentStatus::Paid);
+    Mail::assertSent(OrderPaymentCustomerMail::class, 1);
+    Mail::assertSent(OrderPaymentCustomerMail::class, fn (OrderPaymentCustomerMail $mail): bool => str_contains($mail->render(), 'не является кассовым чеком'));
+    signInCustomer($this, $customer);
+    $this->get(route('customer.orders.show', $order->uuid))->assertSee(__('payments.paid_of', ['paid' => Money::format(720000), 'total' => Money::format(720000)]));
+
+    // --- Two shirts less: the stock comes back, the order is overpaid and the difference is refunded.
+    $this->actingAs($manager);
+    saveEdit($order, withQty($order, $size, 8), $manager);
+    expect($size->refresh()->stock_qty)->toBe(4)->and($order->refresh()->total)->toBe('5760.00')->and($order->payment_status)->toBe(PaymentStatus::Paid);
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])->assertSee(__('payments.overpaid', ['amount' => Money::format(144000)]))
+        ->callAction('refund', ['amount' => '1440', 'paid_at' => now()->format('Y-m-d H:i'), 'comment' => 'Переплата'])->assertHasNoActionErrors();
+    expect($order->refresh()->paid_amount)->toBe('5760.00');
+
+    // --- Confirmed, then shipped with CDEK: the mail, the cabinet and the link; a wrong number is refused.
+    Mail::fake();
+    $card = Livewire::test(ViewOrder::class, ['record' => $order->uuid])
+        ->callAction('change_status', ['status' => OrderStatus::Confirmed->value])->assertHasNoActionErrors();
+    $card->callAction('change_status', ['status' => OrderStatus::Shipped->value, 'tracking_carrier' => 'cdek', 'tracking_number' => '12 34"><script>'])
+        ->assertNotified(__('admin_orders.actions.status_failed'));
+    expect($order->refresh()->status)->toBe(OrderStatus::Confirmed);
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])
+        ->callAction('change_status', ['status' => OrderStatus::Shipped->value, 'tracking_carrier' => 'cdek', 'tracking_number' => '1234567890'])
+        ->assertHasNoActionErrors();
+    $url = 'https://www.cdek.ru/ru/tracking?order_id=1234567890';
+    Mail::assertSent(OrderStatusChangedCustomerMail::class, fn (OrderStatusChangedCustomerMail $mail): bool => str_contains($mail->render(), $url)
+        && str_contains($mail->render(), '1234567890') && str_contains($mail->render(), 'СДЭК'));
+    signInCustomer($this, $customer);
+    $this->get(route('customer.orders.show', $order->uuid))->assertSee('data-order-tracking', false)->assertSee($url, false);
+
+    // --- «Оплачен» in the staff chat for another order: two taps, source telegram; without orders.payment refused.
+    desk(['payment_telegram_button' => true]);
+    $other = paidOrder();
+    $tap = function (int $update, int $from = 555) use ($other) {
+        return telegramWebhook(pressStaffButton($update, 'o:pd:'.$other->id.':'.$other->refresh()->version, fromId: $from));
+    };
+    linkedStaff(['orders.view'], 777, 'Без права');
+    $tap(6001, 777)->assertOk();
+    expect(OrderPayment::query()->where('order_id', $other->id)->count())->toBe(0);
+    $tap(6002)->assertJsonPath('text', __('telegram_staff.toast.confirm_paid', ['amount' => Money::format(100000)]));
+    $tap(6003);
+    expect($other->refresh()->payment_status)->toBe(PaymentStatus::Paid)
+        ->and(OrderPayment::query()->where('order_id', $other->id)->sole()->source)->toBe(StatusChangeSource::Telegram);
+
+    // --- The buyer deletes the account: no number and no comments are left, the sums stay.
+    app(CustomerAnonymizer::class)->anonymize($customer->refresh());
+    $order->refresh();
+    expect($order->tracking_number)->toBeNull()->and($order->tracking_url)->toBeNull()
+        ->and($order->payments()->whereNotNull('comment')->count())->toBe(0)
+        ->and($order->paid_amount)->toBe('5760.00')->and($order->payment_status)->toBe(PaymentStatus::Paid);
+});
+
+/** @return array<string, list<list<mixed>>> */
+function v31Sheets(Export $export): array
+{
+    $reader = new Reader;
+    $reader->open(Storage::disk('local')->path((string) $export->file_path));
+    $sheets = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $row) {
+            $sheets[$sheet->getName()][] = $row->toArray();
+        }
+    }
+
+    $reader->close();
+
+    return $sheets;
+}
+
+it('36. how much was sold and by whom: reports, rights, excel, saved views', function (): void {
+    Storage::fake('local');
+    $this->travelTo(CarbonImmutable::parse('2026-03-15 12:00:00', config('app.timezone')));
+    $admin = User::factory()->admin()->create(['name' => 'Админ']);
+    $anna = User::factory()->admin()->create(['name' => 'Анна']);
+    $boris = User::factory()->manager()->create(['name' => 'Борис']);
+    $vera = User::factory()->manager()->create(['name' => 'Вера']);
+    $opt = CustomerGroup::query()->firstOrCreate(['code' => 'opt'], ['name' => 'Опт']);
+    $chair = sellable(['name' => 'Кресло', 'sku' => 'CH-1']);
+    $lamp = sellable(['name' => 'Лампа', 'sku' => 'LA-1']);
+    $line = fn (Product $product, string $price, int $qty, ?string $cost) => ['price' => $price, 'qty' => $qty, 'product_id' => $product->id, 'cost_price' => $cost];
+
+    // 60 days of sales in four channels, two groups, with and without a code and a manager.
+    $sales = [
+        reportSale([$line($chair, '1000.00', 3, '600.00')], ['channel' => OrderChannel::Web, 'manager_id' => $anna->id, 'utm_source' => 'yandex', 'utm_medium' => 'cpc', 'utm_campaign' => 'spring', 'customer_phone' => '+79990000001'], '2026-03-01 12:00:00'),
+        reportSale([$line($lamp, '500.00', 2, null)], ['channel' => OrderChannel::Pwa, 'manager_id' => $boris->id, 'customer_phone' => '+79990000002', 'promo_code' => 'PHONE10', 'promo_discount' => '100.00'], '2026-03-05 12:00:00'),
+        reportSale([$line($lamp, '500.00', 1, null)], ['channel' => OrderChannel::Telegram, 'customer_group_id' => $opt->id, 'customer_group_name' => 'Опт', 'customer_phone' => '+79990000001'], '2026-03-14 23:59:59'),
+        reportSale([$line($chair, '1000.00', 1, '600.00')], ['channel' => OrderChannel::Manual, 'manual_source' => 'Телефон', 'manager_id' => $vera->id, 'customer_phone' => '+79990000003'], '2026-03-15 00:00:00'),
+        reportSale([$line($chair, '1000.00', 1, '600.00')], ['type' => OrderType::Reservation, 'status' => OrderStatus::Completed, 'customer_phone' => '+79990000004'], '2026-03-02 12:00:00'),
+    ];
+    reportSale([$line($chair, '9999.00', 1, null)], ['status' => OrderStatus::Cancelled], '2026-03-03 12:00:00');
+    reportSale([$line($chair, '8888.00', 1, null)], ['type' => OrderType::Reservation, 'status' => OrderStatus::Expired], '2026-03-03 12:00:00');
+    reportSale([$line($chair, '7777.00', 1, null)], ['type' => OrderType::Inquiry, 'status' => OrderStatus::New], '2026-03-03 12:00:00');
+    $previous = reportSale([$line($chair, '2000.00', 1, null)], [], '2026-02-01 12:00:00');
+    $expected = 3000 + 900 + 500 + 1000 + 1000;
+
+    // --- Switching the reports on recalculates everything.
+    $this->actingAs($admin);
+    Livewire::test(ManageOrderDeskSettings::class)->fillForm(['reports_enabled' => true])->call('save')->assertHasNoFormErrors();
+    $page = Livewire::test(SalesReports::class)->set('period', '30d')->set('compare', true)
+        ->assertSee(Money::format($expected * 100))->assertSee(Money::format(intdiv($expected * 100, 5)))
+        ->assertSee('%');
+    expect($previous->total)->toBe('2000.00')
+        ->and(dayTotals('2026-03-14')['revenue'])->toBe(50000)
+        ->and(dayTotals('2026-03-15')['revenue'])->toBe(100000);
+
+    // Every cut adds up to the total of the overview.
+    $query = app(SalesReportQuery::class);
+    $period = ReportPeriod::make('30d');
+
+    foreach ([ReportDimension::Channel, ReportDimension::Source, ReportDimension::Group, ReportDimension::Promo, ReportDimension::Manager, ReportDimension::CustomerKind] as $dimension) {
+        expect(array_sum(array_map(fn (array $row): int => $row['metrics']['revenue'], $query->rows($dimension, $period))))->toBe($expected * 100, $dimension->value);
+    }
+
+    $labels = fn (ReportDimension $dimension): array => array_column($query->rows($dimension, $period), 'label');
+    expect($labels(ReportDimension::Channel))->toContain('Вручную')
+        ->and($labels(ReportDimension::Manager))->toContain('Анна', 'Борис', 'Вера', __('reports.labels.no_manager'))
+        ->and($labels(ReportDimension::Source))->toContain('yandex / cpc', __('reports.labels.manual_source', ['source' => 'Телефон']))
+        ->and($labels(ReportDimension::Promo))->toContain('PHONE10');
+    $page->set('tab', 'products')->assertSee(__('reports.metrics.margin'));
+    expect(array_column($query->products($period, 'revenue', false, null), 'name'))->toBe(['Кресло', 'Лампа']);
+    $page->set('tab', 'sources')->assertSee('spring');
+
+    // --- Without reports.margin there is no cost anywhere; a manager has no access at all.
+    $viewer = staffWith(['reports.view', 'reports.export']);
+    $this->actingAs($viewer);
+    $html = mb_strtolower(Livewire::test(SalesReports::class)->html());
+    $export = app(ExportManager::class)->request(ExportType::SalesReport, ['from' => '2026-02-14', 'to' => '2026-03-15'], $viewer);
+    $file = mb_strtolower((string) json_encode(v31Sheets($export), JSON_UNESCAPED_UNICODE));
+    expect($html.$file)->not->toContain('марж')->not->toContain('себестоим');
+    $this->actingAs($boris)->get(SalesReports::getUrl())->assertForbidden();
+
+    // --- The file has every sheet, the same total and no buyers.
+    desk(['payments_enabled' => true]);
+    $export = app(ExportManager::class)->request(ExportType::SalesReport, ['from' => '2026-02-14', 'to' => '2026-03-15'], $admin);
+    $sheets = v31Sheets($export);
+    expect(array_keys($sheets))->toContain('Динамика', 'Товары', 'Категории', 'Каналы', 'Источники', 'Кампании', 'Группы', 'Промокоды', 'Менеджеры', 'Покупатели', 'Оплата')
+        ->and(array_sum(array_column(array_slice($sheets['Динамика'], 1), 2)))->toEqual($expected)
+        ->and((string) json_encode($sheets, JSON_UNESCAPED_UNICODE))->not->toContain('+7999');
+
+    // --- Yesterday's order is cancelled: the day goes down, a second run changes nothing.
+    $this->actingAs($admin);
+    app(OrderService::class)->changeStatus($sales[2], OrderStatus::Cancelled, $admin);
+    $this->artisan('shop:reports')->assertSuccessful();
+    expect(dayTotals('2026-03-14')['revenue'])->toBe(0)->and(dayTotals('2026-02-14', '2026-03-15')['revenue'])->toBe(($expected - 500) * 100);
+    $this->artisan('shop:reports')->assertSuccessful();
+    expect(dayTotals('2026-02-14', '2026-03-15')['revenue'])->toBe(($expected - 500) * 100);
+
+    Livewire::test(ManageOrderDeskSettings::class)->fillForm(['report_sale_mode' => ReportSaleMode::Completed->value])->call('save');
+    expect(dayTotals('2026-02-14', '2026-03-15')['revenue'])->toBe(100000);
+
+    // --- Saved views and the responsible manager.
+    Livewire::test(ManageOrderDeskSettings::class)->fillForm(['saved_views_enabled' => true, 'manager_field_enabled' => true])->call('save')->assertHasNoFormErrors();
+    Order::query()->whereKey($sales[0]->id)->toBase()->update(['payment_status' => PaymentStatus::Partial->value]);
+    Order::query()->whereKey($sales[1]->id)->toBase()->update(['payment_status' => PaymentStatus::Paid->value]);
+    Livewire::test(ListOrders::class)->callAction('view_preset_awaiting_payment')
+        ->assertCanSeeTableRecords([$sales[0], $sales[3]])->assertCanNotSeeTableRecords([$sales[1], $sales[4]]);
+    $this->actingAs($boris);
+    Livewire::test(ListOrders::class)->callAction('view_preset_mine')->assertCanSeeTableRecords([$sales[1]])->assertCanNotSeeTableRecords([$sales[3]]);
+    $this->actingAs($vera);
+    Livewire::test(ListOrders::class)->callAction('view_preset_mine')->assertCanSeeTableRecords([$sales[3]])->assertCanNotSeeTableRecords([$sales[1]]);
+
+    $color = optionWith('Размер', ['M', 'L']);
+    $shirt = variantCard(['name' => 'Футболка'], $color);
+    variantOf($shirt, [$color->values[0]], ['stock_qty' => 2]);
+    variantOf($shirt, [$color->values[1]], ['stock_qty' => 50]);
+    $untracked = sellable(['stock_qty' => null]);
+    Livewire::test(ListProducts::class)->callAction('view_preset_low_stock')->assertCanSeeTableRecords([$shirt])->assertCanNotSeeTableRecords([$untracked]);
+
+    // A personal view with a channel and a relative period, without the search; a shared one.
+    desk(['manual_order_enabled' => true]);
+    $this->actingAs($boris);
+    Livewire::test(ListOrders::class)
+        ->filterTable('channel', OrderChannel::Manual->value)
+        ->filterTable('period', ['created_from' => '2026-03-01', 'created_until' => '2026-03-15'])
+        ->searchTable('+79990000003')
+        ->callAction('view_save', ['name' => 'Вручную за месяц', 'period' => 'month'])
+        ->assertHasNoActionErrors();
+    $own = AdminTableView::query()->sole();
+    expect($own->user_id)->toBe($boris->id)->and($own->state['filters']['period'])->toBe(['preset' => 'month'])
+        ->and($own->state['filters']['channel'])->toBe(['value' => OrderChannel::Manual->value])
+        ->and(json_encode($own->state))->not->toContain('79990000003')
+        ->and(app(TableViewService::class)->visible(AdminTable::Orders, $vera)['own'])->toHaveCount(0);
+    Livewire::test(ListOrders::class)->callAction('view_saved_'.$own->id)
+        ->assertCanSeeTableRecords([$sales[3]])->assertCanNotSeeTableRecords([$sales[0], $sales[1], $sales[2]]);
+
+    Order::query()->whereKey($sales[0]->id)->toBase()->update(['tracking_number' => 'AB123456']);
+    desk(['tracking_enabled' => true]);
+    $shared = app(TableViewService::class)->create(AdminTable::Orders, $admin, 'СДЭК без трека', ['filters' => ['has_tracking' => ['value' => 'no']]], true);
+    expect(app(TableViewService::class)->visible(AdminTable::Orders, $vera)['shared']->pluck('id')->all())->toBe([$shared->id]);
+    $this->actingAs($vera);
+    Livewire::withQueryParams(['view' => (string) $shared->id])->test(ListOrders::class)->assertSet('tableView', (string) $shared->id)
+        ->assertCanSeeTableRecords([$sales[3]])->assertCanNotSeeTableRecords([$sales[0]]);
 });

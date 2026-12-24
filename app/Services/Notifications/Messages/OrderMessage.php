@@ -49,7 +49,7 @@ abstract class OrderMessage
      * Heading, customer, items, totals and the admin link. The visible text never exceeds {@see self::VISIBLE_LIMIT}:
      * the items list is shortened ("…и ещё N поз."), the rest stays, and ready HTML is never cut.
      */
-    protected function compose(Order $order, string $titleKey, bool $withStatus = false, ?string $doneLine = null): string
+    protected function compose(Order $order, string $titleKey, bool $withStatus = false, ?string $doneLine = null, ?string $paymentLine = null): string
     {
         $order->loadMissing('items');
 
@@ -65,6 +65,10 @@ abstract class OrderMessage
         // TS-01: the current status, so a redrawn message tells what happened.
         if ($withStatus) {
             $head[] = $this->e(__('telegram_staff.status_line')).': <b>'.$this->e($order->status->label($order->type)).'</b>';
+        }
+
+        if ($paymentLine !== null) {
+            $head[] = $this->e(__('telegram_staff.payment_line')).': <b>'.$this->e($paymentLine).'</b>';
         }
 
         $tail = [];

@@ -9,26 +9,44 @@ use App\Enums\OrderType;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
+use App\Models\OrderPayment;
 use App\Models\User;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentData;
+use App\Services\Orders\PaymentLedger;
+use App\Services\Orders\PaymentNotifier;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\ShippingCarriers;
+use App\Services\Orders\StaffOptions;
 use App\Services\Orders\StatusTransitions;
+use App\Services\Orders\TrackingData;
+use App\Services\Sales\CheckoutMethods;
+use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
+use App\Support\Money;
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
 
 /**
  * @property Order $record
@@ -42,7 +60,7 @@ class ViewOrder extends ViewRecord
         /** @var Order $order */
         $order = parent::resolveRecord($key);
 
-        return $order->load(['items.product', 'statusHistory.user', 'statusHistory.order']);
+        return $order->load(['items.product', 'statusHistory.user', 'statusHistory.order', 'createdBy', 'manager', 'payments.user']);
     }
 
     public function getTitle(): string
@@ -57,7 +75,10 @@ class ViewOrder extends ViewRecord
             $this->createOrderFromInquiryAction(),
             $this->changeStatusAction(),
             $this->extendAction(),
+            $this->managerAction(),
             $this->managerCommentAction(),
+            $this->paymentActions(),
+            $this->trackingAction(),
             Action::make('print')
                 ->label(__('admin_orders.actions.print'))
                 ->icon(Heroicon::OutlinedPrinter)
@@ -73,6 +94,8 @@ class ViewOrder extends ViewRecord
                 ->openUrlInNewTab(),
             DeleteAction::make()
                 ->label(__('admin_orders.actions.delete'))
+                // PS-05: a paid request warns about the refund.
+                ->modalDescription(fn (): ?string => $this->paidWarning())
                 ->using(function (Order $record): bool {
                     app(OrderService::class)->delete($record, $this->actor());
 
@@ -117,6 +140,7 @@ class ViewOrder extends ViewRecord
             ->label(__('admin_orders.actions.change_status'))
             ->icon(Heroicon::OutlinedArrowPath)
             ->visible(fn (): bool => Gate::allows('update', $this->record) && $this->allowedStatuses() !== [])
+            ->fillForm(fn (): array => $this->trackingState())
             ->schema([
                 Select::make('status')
                     ->label(__('admin_orders.actions.status'))
@@ -134,6 +158,12 @@ class ViewOrder extends ViewRecord
                     ->visible(fn (Get $get): bool => $this->record->type === OrderType::Reservation
                         && $this->record->status === OrderStatus::New
                         && $get('status') === OrderStatus::Reserved->value),
+                // PS-05: cancelling a paid request warns about the refund; nothing is refunded by itself.
+                Text::make(fn (): string => (string) $this->paidWarning())
+                    ->color('danger')
+                    ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->paidWarning() !== null),
+                // TR-05: the service and the number at «Отправлен».
+                ...$this->trackingFields(fn (Get $get): bool => $get('status') === OrderStatus::Shipped->value, required: fn (): bool => $this->desk()->tracking_required),
                 Textarea::make('comment')
                     ->label(__('admin_orders.actions.comment'))
                     ->helperText(__('admin_orders.actions.comment_help'))
@@ -146,8 +176,10 @@ class ViewOrder extends ViewRecord
                 $to = OrderStatus::from((string) $data['status']);
                 $until = filled($data['reserved_until'] ?? null) ? Carbon::parse($data['reserved_until']) : null;
 
+                $tracking = $to === OrderStatus::Shipped && $this->tracksOrder() ? $this->trackingData($data) : null;
+
                 try {
-                    app(OrderService::class)->changeStatus($this->record, $to, $this->actor(), $data['comment'] ?? null, $until);
+                    app(OrderService::class)->changeStatus($this->record, $to, $this->actor(), $data['comment'] ?? null, $until, tracking: $tracking);
                 } catch (SalesException $e) {
                     Notification::make()->danger()->title(__('admin_orders.actions.status_failed'))->body($e->getMessage())->send();
 
@@ -199,6 +231,51 @@ class ViewOrder extends ViewRecord
             });
     }
 
+    /**
+     * RP-12: «Ответственный», only with the responsible manager interface.
+     */
+    private function managerAction(): Action
+    {
+        $visible = fn (): bool => $this->desk()->manager_field_enabled && Gate::allows('update', $this->record);
+
+        return Action::make('manager')
+            ->label(__('order_desk.manager.action'))
+            ->icon(Heroicon::OutlinedUser)
+            ->color('gray')
+            ->visible($visible)
+            ->fillForm(fn (): array => ['manager_id' => $this->record->manager_id, 'version' => $this->record->version])
+            ->schema([
+                Hidden::make('version'),
+                Select::make('manager_id')
+                    ->label(__('order_desk.manager.field'))
+                    ->options(fn (): array => StaffOptions::assignable($this->record->manager_id))
+                    ->placeholder(__('order_desk.manager.none'))
+                    ->native(false),
+            ])
+            ->action(function (array $data) use ($visible): void {
+                abort_unless($visible(), 403);
+                $actor = $this->actor();
+                abort_if($actor === null, 403);
+
+                try {
+                    app(OrderService::class)->setManager(
+                        $this->record->id,
+                        (int) $data['version'],
+                        filled($data['manager_id'] ?? null) ? (int) $data['manager_id'] : null,
+                        $actor,
+                    );
+                } catch (SalesException $e) {
+                    Notification::make()->danger()->title($e->getMessage())->send();
+
+                    return;
+                }
+
+                $this->afterChange();
+
+                Notification::make()->success()->title(__('order_desk.manager.saved'))->send();
+            });
+    }
+
     private function managerCommentAction(): Action
     {
         return Action::make('manager_comment')
@@ -237,6 +314,308 @@ class ViewOrder extends ViewRecord
     }
 
     /**
+     * PS-04: the payment actions of the card; each one checks the permission and the version on the server.
+     */
+    private function paymentActions(): ActionGroup
+    {
+        $summary = fn (): PaymentSummary => PaymentSummary::of($this->record);
+        $visible = fn (): bool => Gate::allows('managePayment', $this->record);
+
+        return ActionGroup::make([
+            Action::make('mark_paid')
+                ->label(__('payments.actions.mark_paid'))
+                ->icon(Heroicon::OutlinedCheckCircle)
+                ->visible(fn (): bool => $visible() && PaymentSummary::acceptsPayments($this->record) && $summary()->remaining() > 0)
+                ->requiresConfirmation()
+                ->modalDescription(fn (): string => __('payments.actions.mark_paid_confirm', ['amount' => Money::format($summary()->remaining())]))
+                ->fillForm(fn (): array => ['version' => $this->record->version, 'notify' => true])
+                ->schema([
+                    Hidden::make('version'),
+                    $this->notifyToggle([PaymentLedger::EVENT_PAID]),
+                ])
+                ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->markPaid(
+                    $this->record->id, (int) $data['version'], $actor, notify: (bool) ($data['notify'] ?? false),
+                ), __('payments.actions.done_payment'))),
+            Action::make('add_payment')
+                ->label(__('payments.actions.add'))
+                ->icon(Heroicon::OutlinedBanknotes)
+                ->visible(fn (): bool => $visible() && PaymentSummary::acceptsPayments($this->record))
+                ->fillForm(fn (): array => [
+                    'version' => $this->record->version,
+                    'amount' => $summary()->remaining() > 0 ? Money::toRubles($summary()->remaining()) : null,
+                    'paid_at' => now()->format('Y-m-d H:i'),
+                    'method' => array_key_exists((string) $this->record->payment_method, $this->methodOptions()) ? $this->record->payment_method : null,
+                    'notify' => true,
+                ])
+                ->schema([
+                    Hidden::make('version'),
+                    $this->amountField(),
+                    $this->paidAtField(),
+                    Select::make('method')
+                        ->label(__('payments.fields.method'))
+                        ->options(fn (): array => $this->methodOptions() + [PaymentLedger::OTHER_METHOD => __('payments.other_method')])
+                        ->live()
+                        ->native(false),
+                    TextInput::make('method_other')
+                        ->label(__('payments.fields.method_other'))
+                        ->maxLength(100)
+                        ->required()
+                        ->visible(fn (Get $get): bool => $get('method') === PaymentLedger::OTHER_METHOD),
+                    Textarea::make('comment')->label(__('payments.fields.comment'))->maxLength(255)->rows(2),
+                    Checkbox::make('allow_overpayment')->label(__('payments.fields.allow_overpayment')),
+                    $this->notifyToggle([PaymentLedger::EVENT_PAID, PaymentLedger::EVENT_PARTIAL]),
+                ])
+                ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->recordPayment(
+                    $this->record->id,
+                    (int) $data['version'],
+                    new PaymentData(
+                        amount: Money::fromRubles((string) $data['amount']),
+                        paidAt: Carbon::parse((string) $data['paid_at']),
+                        method: ($data['method'] ?? null) === PaymentLedger::OTHER_METHOD ? ($data['method_other'] ?? null) : ($data['method'] ?? null),
+                        comment: $data['comment'] ?? null,
+                        allowOverpayment: (bool) ($data['allow_overpayment'] ?? false),
+                        notify: (bool) ($data['notify'] ?? false),
+                    ),
+                    $actor,
+                ), __('payments.actions.done_payment'))),
+            Action::make('refund')
+                ->label(__('payments.actions.refund'))
+                ->icon(Heroicon::OutlinedArrowUturnLeft)
+                ->color('danger')
+                ->visible(fn (): bool => $visible() && $summary()->paid > 0)
+                ->fillForm(fn (): array => [
+                    'version' => $this->record->version,
+                    'amount' => Money::toRubles($summary()->paid),
+                    'paid_at' => now()->format('Y-m-d H:i'),
+                    'notify' => true,
+                ])
+                ->schema([
+                    Hidden::make('version'),
+                    $this->amountField(),
+                    $this->paidAtField(),
+                    Textarea::make('comment')->label(__('payments.fields.comment'))->required()->maxLength(255)->rows(2),
+                    $this->notifyToggle([PaymentLedger::EVENT_REFUND]),
+                ])
+                ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->refund(
+                    $this->record->id,
+                    (int) $data['version'],
+                    new PaymentData(
+                        amount: Money::fromRubles((string) $data['amount']),
+                        paidAt: Carbon::parse((string) $data['paid_at']),
+                        comment: $data['comment'] ?? null,
+                        notify: (bool) ($data['notify'] ?? false),
+                    ),
+                    $actor,
+                ), __('payments.actions.done_refund'))),
+            Action::make('void_payment')
+                ->label(__('payments.actions.void'))
+                ->icon(Heroicon::OutlinedXCircle)
+                ->color('gray')
+                ->visible(fn (): bool => $visible() && $this->record->payments->whereNull('voided_at')->isNotEmpty())
+                ->fillForm(fn (): array => ['version' => $this->record->version])
+                ->schema([
+                    Hidden::make('version'),
+                    Select::make('operation')
+                        ->label(__('payments.fields.operation'))
+                        ->options(fn (): array => $this->record->payments->whereNull('voided_at')->mapWithKeys(fn (OrderPayment $row): array => [
+                            $row->id => $row->paid_at->format('d.m.Y H:i').' · '.$row->kind->label().' · '.Money::format(Money::fromRubles($row->amount)),
+                        ])->all())
+                        ->required()
+                        ->native(false),
+                    Textarea::make('reason')->label(__('payments.fields.reason'))->required()->maxLength(255)->rows(2),
+                ])
+                ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->void(
+                    $this->record->id, (int) $data['version'], (int) $data['operation'], (string) $data['reason'], $actor,
+                ), __('payments.actions.done_void'))),
+        ])
+            ->label(__('payments.actions.group'))
+            ->icon(Heroicon::OutlinedBanknotes)
+            ->button()
+            ->color('gray')
+            ->visible($visible);
+    }
+
+    private function amountField(): TextInput
+    {
+        return TextInput::make('amount')
+            ->label(__('payments.fields.amount'))
+            ->numeric()
+            ->required()
+            ->minValue(0.01)
+            ->step('0.01')
+            ->suffix('₽');
+    }
+
+    private function paidAtField(): DateTimePicker
+    {
+        return DateTimePicker::make('paid_at')
+            ->label(__('payments.fields.paid_at'))
+            ->seconds(false)
+            ->required()
+            ->maxDate(now()->endOfMinute());
+    }
+
+    /**
+     * PS-07: «Уведомить покупателя», offered (and ticked) only for the events the shop reports.
+     *
+     * @param  list<string>  $events
+     */
+    private function notifyToggle(array $events): Checkbox
+    {
+        $enabled = fn (): bool => array_any($events, fn (string $event): bool => app(PaymentNotifier::class)->isEventEnabled($event));
+
+        return Checkbox::make('notify')->label(__('payments.fields.notify'))->visible($enabled);
+    }
+
+    /**
+     * @return array<string, string> the active payment methods, name => name
+     */
+    private function methodOptions(): array
+    {
+        $names = array_map(fn ($option): string => $option->name, app(CheckoutMethods::class)->allPayments());
+
+        return array_combine($names, $names);
+    }
+
+    /**
+     * @param  Closure(PaymentLedger, User): mixed  $operation
+     */
+    private function pay(Closure $operation, string $done): void
+    {
+        abort_unless(Gate::allows('managePayment', $this->record), 403);
+        $actor = $this->actor();
+        abort_if($actor === null, 403);
+
+        try {
+            $operation(app(PaymentLedger::class), $actor);
+        } catch (InvalidArgumentException) {
+            // The `numeric` rule of the field lets `1e3` through, money does not.
+            Notification::make()->danger()->title(__('payments.actions.failed'))->body(__('order_edit.errors.amount_invalid'))->send();
+
+            return;
+        } catch (SalesException $e) {
+            Notification::make()->danger()->title(__('payments.actions.failed'))->body($e->getMessage())->send();
+            $this->afterChange();
+
+            return;
+        }
+
+        $this->afterChange();
+        Notification::make()->success()->title($done)->send();
+    }
+
+    /** PS-05: «Заказ оплачен на N ₽», while payment marks are on and something is paid. */
+    private function paidWarning(): ?string
+    {
+        $paid = PaymentSummary::of($this->record)->paid;
+
+        return $this->desk()->payments_enabled && $paid > 0 ? __('payments.warning', ['amount' => Money::format($paid)]) : null;
+    }
+
+    /**
+     * TR-05: «Трек-номер» in `confirmed`, `ready` and `shipped`; read-only afterwards.
+     */
+    private function trackingAction(): Action
+    {
+        return Action::make('tracking')
+            ->label(__('order_desk.tracking.action'))
+            ->icon(Heroicon::OutlinedTruck)
+            ->color('gray')
+            ->visible(fn (): bool => $this->tracksOrder() && OrderService::allowsTracking($this->record) && Gate::allows('update', $this->record))
+            ->fillForm(fn (): array => [
+                ...$this->trackingState(),
+                'version' => $this->record->version,
+                'notify' => $this->desk()->tracking_notify_shipped,
+            ])
+            ->schema([
+                Hidden::make('version'),
+                ...$this->trackingFields(fn (): bool => true, required: fn (): bool => false),
+                Checkbox::make('notify')
+                    ->label(__('order_desk.tracking.notify'))
+                    ->visible(fn (): bool => $this->record->status === OrderStatus::Shipped),
+            ])
+            ->action(function (array $data): void {
+                abort_unless($this->tracksOrder() && Gate::allows('update', $this->record), 403);
+                $actor = $this->actor();
+                abort_if($actor === null, 403);
+
+                try {
+                    app(OrderService::class)->setTracking($this->record->id, (int) $data['version'], $this->trackingData($data), $actor, (bool) ($data['notify'] ?? false));
+                } catch (SalesException $e) {
+                    Notification::make()->danger()->title(__('order_desk.tracking.failed'))->body($e->getMessage())->send();
+                    $this->afterChange();
+
+                    return;
+                }
+
+                $this->afterChange();
+                Notification::make()->success()->title(__('order_desk.tracking.saved'))->send();
+            });
+    }
+
+    /**
+     * The service, the number and, for a service without a template, the address.
+     *
+     * @param  Closure  $visible  when the fields are shown (while the feature is on)
+     * @param  Closure(): bool  $required
+     * @return list<Field>
+     */
+    private function trackingFields(Closure $visible, Closure $required): array
+    {
+        $shown = fn (Get $get): bool => $this->tracksOrder() && (bool) app()->call($visible, ['get' => $get]);
+        $carriers = fn (): ShippingCarriers => app(ShippingCarriers::class);
+
+        return [
+            Select::make('tracking_carrier')
+                ->label(__('order_desk.tracking.carrier'))
+                ->options(fn (): array => $carriers()->options($this->record->shipping_carrier))
+                ->required($required)
+                ->live()
+                ->native(false)
+                ->visible($shown),
+            TextInput::make('tracking_number')
+                ->label(__('order_desk.tracking.number'))
+                ->required($required)
+                ->maxLength(100)
+                ->visible($shown),
+            TextInput::make('tracking_url')
+                ->label(__('order_desk.tracking.url'))
+                ->maxLength(500)
+                ->visible(fn (Get $get): bool => $shown($get) && filled($get('tracking_carrier')) && ! $carriers()->hasTemplate((string) $get('tracking_carrier'))),
+        ];
+    }
+
+    /**
+     * @return array{tracking_carrier: string|null, tracking_number: string|null, tracking_url: string|null}
+     */
+    private function trackingState(): array
+    {
+        return [
+            'tracking_carrier' => $this->record->shipping_carrier,
+            'tracking_number' => $this->record->tracking_number,
+            'tracking_url' => $this->record->tracking_url,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function trackingData(array $data): TrackingData
+    {
+        return new TrackingData($data['tracking_carrier'] ?? null, $data['tracking_number'] ?? null, $data['tracking_url'] ?? null);
+    }
+
+    private function tracksOrder(): bool
+    {
+        return $this->desk()->tracking_enabled && $this->record->type === OrderType::Order;
+    }
+
+    private function desk(): OrderDeskSettings
+    {
+        return app(OrderDeskSettings::class);
+    }
+
+    /**
      * @return list<OrderStatus>
      */
     private function allowedStatuses(): array
@@ -254,6 +633,6 @@ class ViewOrder extends ViewRecord
     private function afterChange(): void
     {
         app(NewRequestsCounter::class)->forget();
-        $this->record->refresh()->load(['items.product', 'statusHistory.user', 'statusHistory.order']);
+        $this->record->refresh()->load(['items.product', 'statusHistory.user', 'statusHistory.order', 'payments.user']);
     }
 }

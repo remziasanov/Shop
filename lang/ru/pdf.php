@@ -14,6 +14,8 @@ return [
         'type' => 'Тип',
         'status' => 'Статус',
         'total' => 'Сумма',
+        'payment' => 'Оплата',
+        'tracking_number' => 'Трек-номер',
         'period_total' => 'Итого (без отменённых и истёкших), обращений в таблице: :count',
         'types' => 'типы: :list',
         'statuses' => 'статусы: :list',

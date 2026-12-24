@@ -14,6 +14,7 @@ use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderPayment;
 use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
@@ -22,6 +23,7 @@ use App\Models\WishlistItem;
 use App\Services\Export\CustomerExportService;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Users\AuditLogger;
+use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -44,7 +46,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -82,6 +84,9 @@ final class CustomerAnonymizer
                 'customer_phone' => '',
                 'customer_email' => null,
                 'delivery_address' => null,
+                // NF-85: the number and the typed-in address lead to the parcel of this person.
+                'tracking_number' => null,
+                'tracking_url' => null,
                 'customer_comment' => null,
                 'user_agent' => null,
                 'consent_ip' => self::NO_IP,
@@ -103,6 +108,15 @@ final class CustomerAnonymizer
                     ->whereIn('field', self::JOURNAL_PERSONAL_FIELDS)
                     ->whereIn('order_id', $chunk)
                     ->update(['old_value' => null, 'new_value' => null]);
+
+                // NF-85: the comment of a payment is free text of the staff and may name the person; so is a method typed
+                // in under «Другое». Amounts and statuses stay for the accounting.
+                OrderPayment::query()->whereIn('order_id', $chunk)->whereNotNull('comment')->update(['comment' => null]);
+                OrderPayment::query()
+                    ->whereIn('order_id', $chunk)
+                    ->whereNotNull('method')
+                    ->whereNotIn('method', $this->configuredPaymentMethods())
+                    ->update(['method' => __('payments.other_method')]);
             }
 
             CustomerAddress::query()->where('customer_id', $locked->id)->delete();
@@ -146,6 +160,17 @@ final class CustomerAnonymizer
 
             return true;
         });
+    }
+
+    /**
+     * @return list<string> the names of the payment methods of the settings, switched-off ones included
+     */
+    private function configuredPaymentMethods(): array
+    {
+        return array_values(array_map(
+            fn (array $row): string => (string) ($row['name'] ?? ''),
+            app(SalesSettings::class)->payment_methods,
+        ));
     }
 
     /**

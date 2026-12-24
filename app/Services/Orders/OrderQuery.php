@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\OrderChannel;
+use App\Enums\OrderQuickFilter;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
+use App\Settings\OrderDeskSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Throwable;
@@ -18,9 +21,10 @@ use Throwable;
  *
  * Parameters (all optional): `tab` and `type` (order|reservation|inquiry, both apply), `status`,
  * `created_from` / `created_until` (Y-m-d, inclusive), `delivery_method` (snapshot name), `search`, `reserved_via_cart` (true: only reservations made from the cart, MR-12), `source` (`utm_source`) and
- * `campaign` (`utm_campaign`, exact), AN-18.
+ * `campaign` (`utm_campaign`, exact), AN-18, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
+ * (a user id; «Мои» is resolved by the caller, RP-12) `quick` ({@see OrderQuickFilter}, RP-19) and `phone_verified`.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null}
  */
 final class OrderQuery
 {
@@ -31,6 +35,9 @@ final class OrderQuery
      */
     public static function apply(Builder $query, array $params): Builder
     {
+        // Filter state comes from a client: every parameter but the list of statuses is a scalar or nothing.
+        $params = array_filter($params, fn (mixed $value, string $key): bool => $key === 'payment_status' || is_scalar($value), ARRAY_FILTER_USE_BOTH);
+
         foreach (['tab', 'type'] as $key) {
             $type = filled($params[$key] ?? null) ? OrderType::tryFrom((string) $params[$key]) : null;
 
@@ -58,6 +65,11 @@ final class OrderQuery
             $query->where('orders.reserved_via_cart', true);
         }
 
+        // PV: «Телефон подтверждён», yes or no.
+        if (in_array($params['phone_verified'] ?? null, ['0', '1', 0, 1, true, false], true)) {
+            $query->where('orders.phone_verified', (bool) (int) $params['phone_verified']);
+        }
+
         // TM-14: only a known channel filters; anything else is ignored like an empty value.
         if (filled($params['channel'] ?? null) && OrderChannel::tryFrom((string) $params['channel']) !== null) {
             $query->where('orders.channel', (string) $params['channel']);
@@ -73,6 +85,50 @@ final class OrderQuery
         if (filled($params['delivery_method'] ?? null)) {
             $query->where('orders.delivery_method', (string) $params['delivery_method']);
         }
+
+        // PS-06: several statuses; inquiries carry no mark.
+        $payments = array_values(array_filter(
+            (array) ($params['payment_status'] ?? []),
+            // The values come from the filter state of a client: anything but a known string is ignored.
+            fn (mixed $value): bool => is_string($value) && PaymentStatus::tryFrom($value) !== null,
+        ));
+
+        if ($payments !== []) {
+            $query->whereIn('orders.payment_status', $payments)->where('orders.type', '!=', OrderType::Inquiry->value);
+        }
+
+        // TR-07: «Трек-номер: есть / нет».
+        match ($params['has_tracking'] ?? null) {
+            'yes' => $query->whereNotNull('orders.tracking_number'),
+            'no' => $query->whereNull('orders.tracking_number'),
+            default => null,
+        };
+
+        // RP-12: only a real id; anything else is ignored.
+        $manager = $params['manager_id'] ?? null;
+
+        if ((is_int($manager) || is_string($manager)) && ctype_digit((string) $manager)) {
+            $query->where('orders.manager_id', (int) $manager);
+        }
+
+        $quick = $params['quick'] ?? null;
+
+        match (is_string($quick) ? OrderQuickFilter::tryFrom($quick) : null) {
+            OrderQuickFilter::ExpiringToday => $query->where('orders.type', OrderType::Reservation->value)
+                ->whereIn('orders.status', [OrderStatus::New->value, OrderStatus::Reserved->value])
+                ->whereBetween('orders.reserved_until', [now()->startOfDay(), now()->endOfDay()]),
+            OrderQuickFilter::AwaitingPayment => $query->where('orders.type', OrderType::Order->value)
+                ->whereNotIn('orders.status', [OrderStatus::Cancelled->value, OrderStatus::Completed->value])
+                ->whereIn('orders.payment_status', [PaymentStatus::Unpaid->value, PaymentStatus::Partial->value])
+                ->where('orders.total', '>', 0),
+            OrderQuickFilter::PaidNotShipped => $query->where('orders.type', OrderType::Order->value)
+                ->whereIn('orders.status', [OrderStatus::New->value, OrderStatus::Confirmed->value, OrderStatus::Ready->value])
+                ->where('orders.payment_status', PaymentStatus::Paid->value),
+            OrderQuickFilter::ShippedNoTracking => $query->where('orders.type', OrderType::Order->value)
+                ->where('orders.status', OrderStatus::Shipped->value)
+                ->whereNull('orders.tracking_number'),
+            null => null,
+        };
 
         if (filled($params['search'] ?? null)) {
             self::search($query, (string) $params['search']);
@@ -99,8 +155,17 @@ final class OrderQuery
         $like = '%'.$term.'%';
         $phone = self::phoneDigits($term);
 
-        $query->where(function (Builder $query) use ($like, $phone, $numberAndPhoneOnly): void {
+        // TR-04: an exact tracking number, while the feature is on.
+        $tracking = ShippingCarriers::normalizeNumber($term);
+        $tracking = ! $numberAndPhoneOnly && preg_match(ShippingCarriers::NUMBER_PATTERN, $tracking) === 1
+            && app(OrderDeskSettings::class)->tracking_enabled ? $tracking : null;
+
+        $query->where(function (Builder $query) use ($like, $phone, $numberAndPhoneOnly, $tracking): void {
             $query->where('orders.number', 'like', $like);
+
+            if ($tracking !== null) {
+                $query->orWhere('orders.tracking_number', $tracking);
+            }
 
             if (! $numberAndPhoneOnly) {
                 $query->orWhere('orders.customer_name', 'like', $like)

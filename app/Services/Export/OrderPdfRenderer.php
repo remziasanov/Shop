@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Services\Orders\PayerSnapshot;
 use App\Settings\GeneralSettings;
 use App\Settings\LegalSettings;
+use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use App\Support\OrderDiscountLines;
 use Barryvdh\DomPDF\PDF;
@@ -51,7 +52,11 @@ final class OrderPdfRenderer
     public function history(Customer $customer, array $period, bool $withItems, iterable $chunks, string $filters = ''): string
     {
         $money = $this->moneyFormatter();
-        $body = $withItems ? '' : view('pdf.partials.history-table-open')->render();
+        $columns = [
+            'withPayment' => CustomerOrdersExporter::showsPayment(),
+            'withTracking' => app(OrderDeskSettings::class)->tracking_enabled,
+        ];
+        $body = $withItems ? '' : view('pdf.partials.history-table-open', $columns)->render();
 
         $count = 0;
         $totalKopecks = 0;
@@ -66,7 +71,7 @@ final class OrderPdfRenderer
                 }
             }
 
-            $body .= view($withItems ? 'pdf.partials.history-blocks' : 'pdf.partials.history-rows', ['orders' => $orders, 'money' => $money])->render();
+            $body .= view($withItems ? 'pdf.partials.history-blocks' : 'pdf.partials.history-rows', ['orders' => $orders, 'money' => $money, ...$columns])->render();
         }
 
         if (! $withItems) {

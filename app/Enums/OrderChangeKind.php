@@ -17,6 +17,7 @@ enum OrderChangeKind: string
     case Delivery = 'delivery';
     case Discount = 'discount';
     case Stock = 'stock';
+    case Payment = 'payment';
 
     public function label(): string
     {

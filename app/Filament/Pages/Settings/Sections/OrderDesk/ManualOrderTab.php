@@ -17,10 +17,10 @@ use Filament\Schemas\Components\Tabs\Tab;
  */
 final class ManualOrderTab
 {
-    /** Whether the feature exists: until then the tab is hidden. Task C of stage 26 flips it. */
+    /** Whether the feature exists: until then the tab is hidden. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -50,6 +50,14 @@ final class ManualOrderTab
                     ->required(),
                 Toggle::make('manual_notify_customer')->label(__('order_desk.fields.manual_notify_customer')),
                 Toggle::make('manual_notify_shop')->label(__('order_desk.fields.manual_notify_shop')),
+                // NF-85: existing pages are never overwritten, the sentence to paste is shown here.
+                Textarea::make('policy_paragraph')
+                    ->label(__('order_desk.fields.policy_paragraph'))
+                    ->helperText(__('order_desk.hints.policy_paragraph'))
+                    ->formatStateUsing(fn (): string => __('order_desk.manual.policy_paragraph'))
+                    ->rows(4)
+                    ->readOnly()
+                    ->dehydrated(false),
             ]);
     }
 }

@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Notifications\Messages;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
+use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
+use App\Settings\OrderDeskSettings;
 
 /**
  * The work chat message about a new request (NT-02) with the channel, the current status (TS-01) and, once a staff
@@ -16,7 +19,26 @@ final class NewRequestMessage extends OrderMessage
 {
     public function render(Order $order): string
     {
-        return $this->compose($order, 'notifications.telegram.new', withStatus: true, doneLine: $this->doneLine($order));
+        return $this->compose($order, 'notifications.telegram.new', withStatus: true, doneLine: $this->doneLine($order), paymentLine: $this->paymentLine($order));
+    }
+
+    /**
+     * PS-09: «оплачен · Иванов 14:32», while the «Оплачен» button is switched on and something was marked.
+     */
+    private function paymentLine(Order $order): ?string
+    {
+        $desk = app(OrderDeskSettings::class);
+
+        if (! $desk->payments_enabled || ! $desk->payment_telegram_button || $order->payment_status === PaymentStatus::Unpaid) {
+            return null;
+        }
+
+        $last = OrderPayment::query()->where('order_id', $order->id)->whereNull('voided_at')->with('user:id,name')->orderByDesc('id')->first();
+        $status = mb_strtolower($order->payment_status->label());
+
+        return $last === null || $last->user === null
+            ? $status
+            : $status.' · '.$last->user->name.' '.$last->created_at?->format('H:i');
     }
 
     /**

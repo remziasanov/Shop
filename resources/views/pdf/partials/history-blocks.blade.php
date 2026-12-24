@@ -8,6 +8,16 @@
                 <td class="right nowrap">{{ $money($order->total) }}</td>
             </tr>
         </table>
+        @if (($withPayment && $order->type !== \App\Enums\OrderType::Inquiry) || ($withTracking && $order->tracking_number !== null))
+            <div class="muted">
+                @if ($withPayment && $order->type !== \App\Enums\OrderType::Inquiry)
+                    {{ __('pdf.history.payment') }}: {{ $order->payment_status->label() }}
+                @endif
+                @if ($withTracking && $order->tracking_number !== null)
+                    {{ __('pdf.history.tracking_number') }}: {{ $order->tracking_number }}
+                @endif
+            </div>
+        @endif
         @if ($order->items->isNotEmpty())
             <table class="grid" style="margin-top: 0;">
                 <thead>

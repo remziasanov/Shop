@@ -7,6 +7,10 @@
 **{{ __('notifications.mail.reserved_until', ['date' => $order->reserved_until->format('d.m.Y H:i')]) }}**
 
 @endif
+@if ($tracking !== null)
+@include('mail.partials.tracking', ['tracking' => $tracking])
+
+@endif
 @if ($order->items->isNotEmpty())
 @include('mail.partials.items', ['order' => $order])
 @endif

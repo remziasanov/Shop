@@ -23,6 +23,8 @@ use App\Services\Media\ImageProcessor;
 use App\Services\Pricing\PriceRuleRecalculator;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Seo\SitemapRebuild;
+use App\Settings\OrderDeskSettings;
+use App\Settings\SalesSettings;
 use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -219,15 +221,18 @@ final class ProductsTable
                 ->label(__('admin_products.filters.active')),
             SelectFilter::make('stock')
                 ->label(__('admin_products.filters.stock'))
-                ->options([
+                ->options(fn (): array => [
                     'in' => __('admin_products.filters.stock_in'),
                     'out' => __('admin_products.filters.stock_out'),
                     'untracked' => __('admin_products.filters.stock_untracked'),
+                    // RP-20: only while saved views are on.
+                    ...(app(OrderDeskSettings::class)->saved_views_enabled ? ['low' => __('admin_products.filters.stock_low')] : []),
                 ])
                 ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                     'in' => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty > 0'),
                     'out' => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty <= 0'),
                     'untracked' => $query->whereNull('stock_qty'),
+                    'low' => app(OrderDeskSettings::class)->saved_views_enabled ? self::lowStock($query) : $query,
                     default => $query,
                 }),
             // Filters on the mode set on the product itself, not on the effective (inherited) one.
@@ -287,6 +292,14 @@ final class ProductsTable
                 ->label(__('admin_products.filters.no_photos'))
                 ->toggle()
                 ->query(fn (Builder $query): Builder => $query->whereDoesntHave('images')),
+            Filter::make('no_cost')
+                ->label(__('admin_products.filters.no_cost'))
+                ->toggle()
+                ->visible(fn (): bool => app(OrderDeskSettings::class)->saved_views_enabled)
+                // RP-20: a card with variants counts when neither the card nor an active variant has the price.
+                ->query(fn (Builder $query): Builder => $query->whereNull('products.cost_price')
+                    ->where(fn (Builder $query) => $query->where('products.has_variants', false)
+                        ->orWhereHas('variants', fn (Builder $variants) => $variants->where('is_active', true)->whereNull('cost_price')))),
             Filter::make('on_sale')
                 ->label(__('admin_products.filters.on_sale'))
                 ->toggle()
@@ -332,6 +345,23 @@ final class ProductsTable
                     ->all()),
             TrashedFilter::make(),
         ];
+    }
+
+    /**
+     * RP-19: tracked stock with 1 to «Мало на складе» units available; a card with variants by its active variants.
+     *
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    private static function lowStock(Builder $query): Builder
+    {
+        $threshold = app(SalesSettings::class)->low_stock_threshold;
+        $low = fn (Builder $query) => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty between 1 and ?', [$threshold]);
+
+        return $query->where(fn (Builder $query) => $query
+            ->where(fn (Builder $query) => $low($query->where('products.has_variants', false)))
+            ->orWhere(fn (Builder $query) => $query->where('products.has_variants', true)
+                ->whereHas('variants', fn (Builder $variants) => $low($variants->where('is_active', true)))));
     }
 
     /**

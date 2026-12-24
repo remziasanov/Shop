@@ -10,7 +10,8 @@ use App\Models\User;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * The status of a request changed (`$bySystem` = made by the system, e.g. reservation expiry, and then `$user` is null). Dispatched after commit.
+ * The status of a request changed (`$bySystem` = made by the system, e.g. reservation expiry, and then `$user` is null;
+ * `$quiet` = a step of creating the order, the customer is told about the new order instead, DO-10). Dispatched after commit.
  */
 final class OrderStatusChanged
 {
@@ -22,5 +23,6 @@ final class OrderStatusChanged
         public readonly OrderStatus $to,
         public readonly ?User $user = null,
         public readonly bool $bySystem = false,
+        public readonly bool $quiet = false,
     ) {}
 }

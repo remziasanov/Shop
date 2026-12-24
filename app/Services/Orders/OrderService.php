@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\AgeRestriction;
+use App\Enums\AuditAction;
 use App\Enums\CheckoutChoice;
+use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
@@ -14,12 +16,15 @@ use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
 use App\Exceptions\CartChangedException;
+use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\InvalidOrderTransitionException;
 use App\Exceptions\SalesException;
+use App\Exceptions\TrackingRequiredException;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
+use App\Models\OrderChange;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -42,8 +47,10 @@ use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Stock\Stockable;
 use App\Services\Stock\StockService;
+use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\OrderItemSnapshot;
+use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
 use App\Support\QtyLimit;
@@ -80,6 +87,8 @@ final class OrderService
         private readonly PriceResolver $resolver,
         private readonly PromoRedemptionService $promos,
         private readonly PhoneVerificationGate $phones,
+        private readonly OrderDeskSettings $desk,
+        private readonly ShippingCarriers $carriers,
     ) {}
 
     /**
@@ -584,16 +593,191 @@ final class OrderService
 
     /**
      * Manual status change (OR-04) with the stock effects of Appendix B. For a reservation moving
-     * `new` -> `reserved` a new term can be given.
+     * `new` -> `reserved` a new term can be given. For an order moving to «Отправлен» while tracking is on the delivery
+     * service and the number can be given (TR-05); «Требовать трек-номер» refuses the move without them.
      *
      * @throws InvalidOrderTransitionException
      * @throws SalesException
      */
-    public function changeStatus(Order $order, OrderStatus $to, ?User $user = null, ?string $comment = null, ?CarbonInterface $newReservedUntil = null, ?StatusChangeSource $source = null): Order
+    public function changeStatus(Order $order, OrderStatus $to, ?User $user = null, ?string $comment = null, ?CarbonInterface $newReservedUntil = null, ?StatusChangeSource $source = null, bool $quiet = false, ?TrackingData $tracking = null): Order
     {
-        $this->transition($order, $to, $user, $comment, $newReservedUntil, bySystem: false, onlyIfOverdue: false, source: $source);
+        $this->transition($order, $to, $user, $comment, $newReservedUntil, bySystem: false, onlyIfOverdue: false, source: $source, quiet: $quiet, tracking: $tracking);
 
         return $order;
+    }
+
+    /**
+     * The «Трек-номер» action of the order card (TR-05): enter in advance, correct or erase the number of an order in
+     * `confirmed`, `ready` or `shipped`; `completed` is read-only. Lock, version check, version + 1 and a change log row
+     * per changed value. For a shipped order the customer is told after commit when `$notify` (TR-06).
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function setTracking(int $orderId, int $expectedVersion, TrackingData $data, User $actor, bool $notify = false): Order
+    {
+        if (! app(PermissionService::class)->allows($actor, 'orders.update') || ! $this->desk->tracking_enabled) {
+            throw new AuthorizationException;
+        }
+
+        return DB::transaction(function () use ($orderId, $expectedVersion, $data, $actor, $notify): Order {
+            $fresh = Order::query()->whereKey($orderId)->lockForUpdate()->first()
+                ?? throw new SalesException(__('order_edit.errors.not_found'));
+
+            if ((int) $fresh->version !== $expectedVersion) {
+                $name = $fresh->updated_by_user_id === null ? null : User::query()->whereKey($fresh->updated_by_user_id)->value('name');
+
+                throw new ConcurrentEditException($name, $fresh->updated_at);
+            }
+
+            if (! self::allowsTracking($fresh)) {
+                throw new SalesException(__('order_desk.tracking.errors.status'));
+            }
+
+            // TR-05: with «Требовать трек-номер» a shipped order keeps a number; it may still be changed.
+            if ($this->desk->tracking_required && $fresh->status === OrderStatus::Shipped && filled($fresh->tracking_number) && $data->isEmpty()) {
+                throw new SalesException(__('order_desk.tracking.errors.erase_required'));
+            }
+
+            $numberBefore = $fresh->tracking_number;
+
+            if (! $this->applyTracking($fresh, $data, $actor)) {
+                return $fresh;
+            }
+
+            $fresh->version = (int) $fresh->version + 1;
+            $fresh->updated_by_user_id = $actor->id;
+            $fresh->save();
+
+            $announce = $notify && $fresh->status === OrderStatus::Shipped
+                && $fresh->tracking_number !== null && $fresh->tracking_number !== $numberBefore;
+
+            DB::afterCommit(function () use ($fresh, $announce): void {
+                try {
+                    OrderChangedForReports::dispatch($fresh);
+
+                    if ($announce) {
+                        app(TrackingNotifier::class)->announce($fresh);
+                    }
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+
+            return $fresh;
+        });
+    }
+
+    /**
+     * RP-12: a staff member changes who is responsible; an empty value leaves the request without one (the next staff
+     * action assigns it again). The change goes to the change log and the audit journal.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function setManager(int $orderId, int $expectedVersion, ?int $managerId, User $actor): Order
+    {
+        if (! app(PermissionService::class)->allows($actor, 'orders.update')) {
+            throw new AuthorizationException;
+        }
+
+        if (! $this->desk->manager_field_enabled) {
+            throw new SalesException(__('order_desk.manager.disabled'));
+        }
+
+        return DB::transaction(function () use ($orderId, $expectedVersion, $managerId, $actor): Order {
+            $fresh = Order::query()->whereKey($orderId)->lockForUpdate()->first()
+                ?? throw new SalesException(__('order_edit.errors.not_found'));
+
+            if ((int) $fresh->version !== $expectedVersion) {
+                $name = $fresh->updated_by_user_id === null ? null : User::query()->whereKey($fresh->updated_by_user_id)->value('name');
+
+                throw new ConcurrentEditException($name, $fresh->updated_at);
+            }
+
+            $old = $fresh->manager_id === null ? null : (int) $fresh->manager_id;
+
+            if ($old === $managerId) {
+                return $fresh;
+            }
+
+            $new = $managerId === null ? null : User::query()->whereKey($managerId)->where('is_active', true)->first()
+                ?? throw new SalesException(__('order_desk.manager.unavailable'));
+
+            $fresh->manager_id = $new?->id;
+            $fresh->version = (int) $fresh->version + 1;
+            $fresh->updated_by_user_id = $actor->id;
+            $fresh->save();
+
+            OrderChange::query()->create([
+                'order_id' => $fresh->id,
+                'batch_uuid' => (string) Str::uuid(),
+                'kind' => OrderChangeKind::Field,
+                'field' => 'manager',
+                'order_item_id' => null,
+                'item_label' => null,
+                'old_value' => $old === null ? null : User::query()->whereKey($old)->value('name'),
+                'new_value' => $new?->name,
+                'user_id' => $actor->id,
+                'created_at' => now(),
+            ]);
+
+            app(AuditLogger::class)->record(AuditAction::OrderManagerChanged, $actor, $fresh, [
+                'number' => $fresh->number,
+                'manager_id' => $new?->id,
+            ]);
+
+            DB::afterCommit(fn () => OrderChangedForReports::dispatch($fresh));
+
+            return $fresh;
+        });
+    }
+
+    /** TR-05: an order whose number may still be entered or changed. */
+    public static function allowsTracking(Order $order): bool
+    {
+        return $order->type === OrderType::Order
+            && in_array($order->status, [OrderStatus::Confirmed, OrderStatus::Ready, OrderStatus::Shipped], true);
+    }
+
+    /**
+     * Writes the tracking columns to the locked model (not saved) and one change log row per changed value (OE-07).
+     *
+     * @return bool whether anything changed
+     */
+    private function applyTracking(Order $order, TrackingData $data, ?User $user): bool
+    {
+        $columns = $this->carriers->columns($data, $order);
+        $batch = (string) Str::uuid();
+        $changed = false;
+
+        foreach (['shipping_carrier_name' => 'shipping_carrier', 'tracking_number' => 'tracking_number', 'tracking_url' => 'tracking_url'] as $column => $field) {
+            $old = $order->{$column};
+            $new = $columns[$column];
+
+            if ($old === $new) {
+                continue;
+            }
+
+            $changed = true;
+            OrderChange::query()->create([
+                'order_id' => $order->id,
+                'batch_uuid' => $batch,
+                'kind' => OrderChangeKind::Delivery,
+                'field' => $field,
+                'order_item_id' => null,
+                'item_label' => null,
+                'old_value' => $old,
+                'new_value' => $new,
+                'user_id' => $user?->id,
+                'created_at' => now(),
+            ]);
+        }
+
+        $changed = $changed || $order->shipping_carrier !== $columns['shipping_carrier'];
+        $order->forceFill($columns);
+
+        return $changed;
     }
 
     /**
@@ -720,9 +904,9 @@ final class OrderService
     /**
      * @return bool whether the status was changed
      */
-    private function transition(Order $order, OrderStatus $to, ?User $user, ?string $comment, ?CarbonInterface $newReservedUntil, bool $bySystem, bool $onlyIfOverdue, ?StatusChangeSource $source = null): bool
+    private function transition(Order $order, OrderStatus $to, ?User $user, ?string $comment, ?CarbonInterface $newReservedUntil, bool $bySystem, bool $onlyIfOverdue, ?StatusChangeSource $source = null, bool $quiet = false, ?TrackingData $tracking = null): bool
     {
-        $changed = DB::transaction(function () use ($order, $to, $user, $comment, $newReservedUntil, $bySystem, $onlyIfOverdue, $source): bool {
+        $changed = DB::transaction(function () use ($order, $to, $user, $comment, $newReservedUntil, $bySystem, $onlyIfOverdue, $source, $quiet, $tracking): bool {
             /** @var Order $fresh */
             $fresh = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
             $from = $fresh->status;
@@ -752,6 +936,17 @@ final class OrderService
                 $note = $note === null ? $suffix : $note.'. '.$suffix;
             }
 
+            // TR-05: input of the status form; with the feature off it is ignored.
+            if ($to === OrderStatus::Shipped && $fresh->type === OrderType::Order && $this->desk->tracking_enabled) {
+                if ($tracking !== null) {
+                    $this->applyTracking($fresh, $tracking, $user);
+                }
+
+                if ($this->desk->tracking_required && (blank($fresh->shipping_carrier) || blank($fresh->tracking_number))) {
+                    throw new TrackingRequiredException(__('order_desk.tracking.errors.required'));
+                }
+            }
+
             match (true) {
                 $fresh->type === OrderType::Order && $to === OrderStatus::Cancelled => $this->stock->returnForOrder($fresh),
                 $fresh->type === OrderType::Reservation && $to === OrderStatus::Completed => $this->stock->completeReservation($fresh),
@@ -774,7 +969,7 @@ final class OrderService
 
             $this->history($fresh, $from, $to, $user, $note, $source);
 
-            DB::afterCommit(fn () => OrderStatusChanged::dispatch($fresh, $from, $to, $user, $bySystem));
+            DB::afterCommit(fn () => OrderStatusChanged::dispatch($fresh, $from, $to, $user, $bySystem, $quiet));
 
             return true;
         });

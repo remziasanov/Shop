@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\OrderType;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
+use App\Settings\OrderDeskSettings;
 
 /**
  * Requests (TZ 6.13, 25.4): view, change status / extend / comment (`orders.update`), export and delete (OR-07)
- * are separate permissions. Requests are created by customers, never in the admin.
+ * are separate permissions. Requests are created by customers; a staff member enters one by hand only while the feature
+ * «Заказ вручную» is on (DO-01).
  */
 class OrderPolicy
 {
@@ -36,9 +39,14 @@ class OrderPolicy
         return $order->customer_id !== null && $order->customer_id === $customer->id;
     }
 
+    /**
+     * DO-01: the switch of the settings and `orders.create` (with `orders.view` to see the result).
+     */
     public function create(User $user): bool
     {
-        return false;
+        return app(OrderDeskSettings::class)->manual_order_enabled
+            && $this->allows($user, 'orders.view')
+            && $this->allows($user, 'orders.create');
     }
 
     /**
@@ -47,6 +55,17 @@ class OrderPolicy
     public function update(User $user, Order $order): bool
     {
         return $this->allows($user, 'orders.update');
+    }
+
+    /**
+     * PS-01: payment operations: the switch, `orders.payment` with `orders.view`, never an inquiry.
+     */
+    public function managePayment(User $user, Order $order): bool
+    {
+        return app(OrderDeskSettings::class)->payments_enabled
+            && $order->type !== OrderType::Inquiry
+            && $this->allows($user, 'orders.view')
+            && $this->allows($user, 'orders.payment');
     }
 
     /**

@@ -81,7 +81,9 @@ final class SalesReportQuery
             ->groupBy('dim_hash', 'dim_key')
             ->get();
 
-        // Groups and staff are renamed and deleted: their rows take the newest name, and those gone are one row.
+        // Groups and staff are renamed and deleted: their rows take the newest name, and those gone are one row. A deleted
+        // staff member joins «not assigned»: days calculated after the deletion have no id left (orders.manager_id is
+        // nulled), so a row of their own would hold only the older days.
         $table = match ($dimension) {
             ReportDimension::Group => 'customer_groups',
             ReportDimension::Manager => 'users',
@@ -103,8 +105,11 @@ final class SalesReportQuery
             $label = $row->label === null ? null : (string) $row->label;
 
             if ($table !== null) {
-                $key = $key === '' || isset($existing[$key]) ? $key : SalesReportBuilder::DELETED;
-                $label = $key === SalesReportBuilder::DELETED ? null : ($latest[$key] ?? $label);
+                if ($key !== '' && ! isset($existing[$key])) {
+                    $key = $dimension === ReportDimension::Manager ? '' : SalesReportBuilder::DELETED;
+                }
+
+                $label = $key === '' || $key === SalesReportBuilder::DELETED ? null : ($latest[$key] ?? $label);
             }
 
             $metrics = $this->metrics($row);
@@ -240,39 +245,34 @@ final class SalesReportQuery
     }
 
     /**
-     * RP-14: every product and variant of the period in batches, so that the export never holds them all. The batches
-     * follow the key (product, variant), which lets each one continue after the last row of the one before.
+     * RP-14: every product and variant of the period in batches, so that the export never holds all their names. One
+     * grouped query, read row by row: a query per batch would scan the whole period each time. Only the raw sums of the
+     * result stay in the buffer of the driver, a few megabytes for 20 000 keys.
      *
      * @return Generator<int, list<ProductRow>>
      */
     public function productChunks(ReportPeriod $period, int $size = self::EXPORT_CHUNK): Generator
     {
-        $product = null;
-        $variant = 0;
+        // «+ 0» as in products(): a scan and a temporary table instead of a walk along a secondary index.
+        $rows = $this->productSums($period, 'product_id + 0 as product_id, variant_id + 0 as variant_id')
+            ->groupByRaw('product_id + 0, variant_id + 0')
+            ->orderByRaw('product_id + 0, variant_id + 0')
+            ->cursor();
 
-        do {
-            $query = $this->productSums($period, 'product_id, variant_id')
-                ->groupBy('product_id', 'variant_id')
-                ->orderBy('product_id')
-                ->orderBy('variant_id')
-                ->limit($size);
+        $batch = [];
 
-            if ($product !== null) {
-                $query->where('product_id', '>=', $product)
-                    ->where(fn (Builder $query) => $query->where('product_id', '>', $product)->orWhere('variant_id', '>', $variant));
+        foreach ($rows as $row) {
+            $batch[] = $row;
+
+            if (count($batch) === $size) {
+                yield $this->describeProducts(collect($batch), false);
+                $batch = [];
             }
+        }
 
-            $rows = $query->get();
-
-            if ($rows->isEmpty()) {
-                return;
-            }
-
-            $product = (int) $rows->last()->product_id;
-            $variant = (int) $rows->last()->variant_id;
-
-            yield $this->describeProducts($rows, false);
-        } while ($rows->count() === $size);
+        if ($batch !== []) {
+            yield $this->describeProducts(collect($batch), false);
+        }
     }
 
     private function productSums(ReportPeriod $period, string $select): Builder
@@ -459,11 +459,7 @@ final class SalesReportQuery
                 default => $label ?? '#'.$key,
             },
             ReportDimension::Promo => $key === '' ? __('reports.labels.no_promo') : $key,
-            ReportDimension::Manager => match ($key) {
-                '' => __('reports.labels.no_manager'),
-                SalesReportBuilder::DELETED => __('reports.labels.deleted_manager'),
-                default => $label ?? '#'.$key,
-            },
+            ReportDimension::Manager => $key === '' ? __('reports.labels.no_manager') : ($label ?? '#'.$key),
             ReportDimension::Total => __('reports.labels.total'),
         };
     }

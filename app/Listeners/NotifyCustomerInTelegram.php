@@ -33,8 +33,8 @@ final class NotifyCustomerInTelegram
 
     public function onStatusChanged(OrderStatusChanged $event): void
     {
-        // `new` is the state of a created request: the «created» message covers it.
-        if ($event->to === OrderStatus::New) {
+        // `new` is the state of a created request: the «created» message covers it (DO-10: a quiet change too).
+        if ($event->quiet || $event->to === OrderStatus::New) {
             return;
         }
 

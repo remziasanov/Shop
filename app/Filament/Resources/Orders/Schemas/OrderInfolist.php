@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Schemas;
 
+use App\Enums\ConsentSource;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentKind;
 use App\Enums\PriceSource;
 use App\Enums\TelegramMessageKind;
 use App\Filament\Resources\Orders\OrderResource;
@@ -16,8 +18,12 @@ use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\PromoLinks\PromoLinkResource;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Orders\TrackingLink;
+use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -60,6 +66,26 @@ final class OrderInfolist
                             ->badge()
                             ->color(fn (OrderChannel|string $state): string => ($state instanceof OrderChannel ? $state : OrderChannel::from($state))->color())
                             ->formatStateUsing(fn (OrderChannel|string $state): string => ($state instanceof OrderChannel ? $state : OrderChannel::from($state))->label()),
+                        // DO-12: an order entered by the shop, who entered it and where it came from.
+                        TextEntry::make('manual_order')
+                            ->hiddenLabel()
+                            ->state(fn (): string => __('order_desk.manual.view.created_manually'))
+                            ->badge()
+                            ->color('warning')
+                            ->visible(fn (Order $record): bool => $record->channel === OrderChannel::Manual),
+                        TextEntry::make('created_by_user_id')
+                            ->label(__('order_desk.manual.view.created_by'))
+                            ->state(fn (Order $record): string => $record->createdBy->name ?? '—')
+                            ->visible(fn (Order $record): bool => $record->channel === OrderChannel::Manual),
+                        TextEntry::make('manual_source')
+                            ->label(__('order_desk.manual.view.source'))
+                            ->placeholder('—')
+                            ->visible(fn (Order $record): bool => $record->channel === OrderChannel::Manual),
+                        // RP-12: only with the responsible manager interface.
+                        TextEntry::make('manager_id')
+                            ->label(__('order_desk.manager.field'))
+                            ->state(fn (Order $record): string => $record->manager->name ?? __('order_desk.manager.none'))
+                            ->visible(fn (): bool => app(OrderDeskSettings::class)->manager_field_enabled),
                         TextEntry::make('reserved_until')
                             ->label(__('admin_orders.view.reserved_until'))
                             ->dateTime('d.m.Y H:i')
@@ -120,10 +146,7 @@ final class OrderInfolist
                             ->url(fn (Order $record): ?string => $record->customer_email === null ? null : 'mailto:'.$record->customer_email),
                         TextEntry::make('consent_at')
                             ->label(__('admin_orders.view.consent'))
-                            ->state(fn (Order $record): string => __('admin_orders.view.consent_value', [
-                                'time' => $record->consent_at->format('d.m.Y H:i'),
-                                'ip' => $record->consent_ip,
-                            ])),
+                            ->state(fn (Order $record): string => self::consent($record)),
                         // AG-11: the level the customer confirmed at checkout; hidden for orders without restricted products.
                         TextEntry::make('age_confirmed_level')
                             ->hiddenLabel()
@@ -172,10 +195,26 @@ final class OrderInfolist
                         TextEntry::make('delivery_method')->label(__('admin_orders.view.delivery_method'))->placeholder('—'),
                         TextEntry::make('delivery_address')->label(__('admin_orders.view.delivery_address'))->placeholder('—'),
                         TextEntry::make('payment_method')->label(__('admin_orders.view.payment_method'))->placeholder('—'),
+                        // TR-07: the delivery service and the number, once entered and while the feature is on.
+                        TextEntry::make('shipping_carrier_name')
+                            ->label(__('order_desk.tracking.carrier'))
+                            ->placeholder('—')
+                            ->visible(fn (Order $record): bool => app(TrackingLink::class)->block($record) !== null),
+                        TextEntry::make('tracking_number')
+                            ->label(__('order_desk.tracking.number'))
+                            ->copyable()
+                            ->visible(fn (Order $record): bool => app(TrackingLink::class)->block($record) !== null),
+                        TextEntry::make('tracking_link')
+                            ->label(__('order_desk.tracking.url'))
+                            ->html()
+                            ->state(fn (Order $record): string => '<a href="'.e((string) app(TrackingLink::class)->for($record)).'" target="_blank" rel="noopener noreferrer nofollow" class="text-primary-600 underline">'.e(__('order_desk.tracking.follow')).'</a>')
+                            ->visible(fn (Order $record): bool => app(TrackingLink::class)->for($record) !== null),
                         TextEntry::make('items_total')->label(__('admin_orders.view.items_total'))->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                         TextEntry::make('delivery_price')->label(__('admin_orders.view.delivery_price'))->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                         TextEntry::make('total')->label(__('admin_orders.view.total'))->weight('bold')->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                     ]),
+
+                self::paymentSection(),
 
                 // PM-19: the promo code (snapshot), its discount, the manual discount and the promo link of the order.
                 Section::make(__('promo_admin.order.section'))
@@ -272,6 +311,57 @@ final class OrderInfolist
     }
 
     /**
+     * PS-03, PS-04: status, figures and the journal; only while payment marks are on, never for an inquiry.
+     */
+    private static function paymentSection(): Section
+    {
+        return Section::make(__('payments.title'))
+            ->columns(['default' => 1, 'md' => 3])
+            ->visible(fn (Order $record): bool => app(OrderDeskSettings::class)->payments_enabled && $record->type !== OrderType::Inquiry)
+            ->schema([
+                TextEntry::make('payment_status')
+                    ->label(__('payments.fields.status'))
+                    ->badge()
+                    ->state(fn (Order $record): string => PaymentSummary::of($record)->notRequired() ? __('payments.not_required') : $record->payment_status->label())
+                    ->color(fn (Order $record): string => $record->payment_status->color()),
+                TextEntry::make('payment_figures')
+                    ->label(__('payments.fields.paid_amount'))
+                    ->state(fn (Order $record): string => __('payments.paid_of', [
+                        'paid' => Money::format(PaymentSummary::of($record)->paid),
+                        'total' => Money::format(PaymentSummary::of($record)->total),
+                    ])),
+                TextEntry::make('payment_rest')
+                    ->hiddenLabel()
+                    ->state(fn (Order $record): string => PaymentSummary::of($record)->overpaid() > 0
+                        ? __('payments.overpaid', ['amount' => Money::format(PaymentSummary::of($record)->overpaid())])
+                        : __('payments.remaining', ['amount' => Money::format(PaymentSummary::of($record)->remaining())]))
+                    ->visible(fn (Order $record): bool => PaymentSummary::of($record)->overpaid() > 0 || PaymentSummary::of($record)->remaining() > 0),
+                RepeatableEntry::make('payments')
+                    ->hiddenLabel()
+                    ->columnSpanFull()
+                    ->visible(fn (Order $record): bool => $record->payments->isNotEmpty())
+                    ->table([
+                        TableColumn::make(__('payments.fields.paid_at')),
+                        TableColumn::make(__('payments.fields.operation')),
+                        TableColumn::make(__('payments.fields.amount'))->alignEnd(),
+                        TableColumn::make(__('payments.fields.method')),
+                        TableColumn::make(__('payments.fields.author')),
+                        TableColumn::make(__('payments.fields.comment')),
+                        TableColumn::make(__('payments.fields.state')),
+                    ])
+                    ->schema([
+                        TextEntry::make('paid_at')->dateTime('d.m.Y H:i'),
+                        TextEntry::make('kind')->formatStateUsing(fn (PaymentKind $state): string => $state->label()),
+                        TextEntry::make('amount')->formatStateUsing(fn (string $state): string => Money::format(Money::fromRubles($state))),
+                        TextEntry::make('method')->placeholder('—'),
+                        TextEntry::make('author')->state(fn (OrderPayment $record): string => ($record->user->name ?? __('admin_orders.view.actor_system')).' ('.$record->source->label().')'),
+                        TextEntry::make('comment')->placeholder('—'),
+                        TextEntry::make('voided')->state(fn (OrderPayment $record): string => $record->voided_at === null ? '—' : __('payments.voided')),
+                    ]),
+            ]);
+    }
+
+    /**
      * Whether the order carries anything for the «Промокод и ссылка» block.
      */
     private static function hasPromoData(Order $order): bool
@@ -337,5 +427,22 @@ final class OrderInfolist
         ]);
 
         return $parts === [] ? null : implode(' · ', $parts);
+    }
+
+    /**
+     * DO-07: the consent of a manual order says how it was given and who noted it; a storefront request keeps the IP.
+     */
+    private static function consent(Order $record): string
+    {
+        $time = $record->consent_at->format('d.m.Y H:i');
+
+        if ($record->consent_source === ConsentSource::Form) {
+            return __('admin_orders.view.consent_value', ['time' => $time, 'ip' => $record->consent_ip]);
+        }
+
+        return __('order_desk.manual.view.consent.'.$record->consent_source->value, [
+            'name' => $record->createdBy->name ?? __('order_desk.manual.view.staff_unknown'),
+            'time' => $time,
+        ]);
     }
 }

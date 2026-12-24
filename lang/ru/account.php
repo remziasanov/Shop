@@ -305,6 +305,8 @@ return [
 
     'notifications' => [
         'title' => 'Уведомления',
+        'created_title' => 'Заказ :number оформлен',
+        'created_body' => 'Мы оформили для вас заказ на сумму :total.',
         'empty' => 'Уведомлений пока нет.',
         'retention' => 'Уведомления хранятся :days дней.',
         'read_all' => 'Отметить все прочитанными',
@@ -313,11 +315,14 @@ return [
         'mark_read' => 'Прочитано',
         'types' => [
             'order_status' => 'Статус обращения',
+            'order_created' => 'Заказ оформлен',
             'reservation_expiring' => 'Резерв скоро истекает',
             'reservation_expired' => 'Резерв истёк',
             'wholesale_decision' => 'Решение по заявке на опт',
             'export_ready' => 'Выгрузка готова',
             'order_changed' => 'Состав заказа изменён',
+            'order_payment' => 'Оплата заказа',
+            'order_tracking' => 'Трек-номер отправления',
             'telegram_linked' => 'Telegram подключён',
             'telegram_unlinked' => 'Telegram отключён',
         ],

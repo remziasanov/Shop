@@ -39,6 +39,45 @@
             @endif
         </dl>
 
+        @if ($payment !== null)
+            {{-- PS-08: figures only; operations, authors and comments are never shown. --}}
+            <section class="mt-6 rounded-card border border-line p-4" aria-labelledby="order-payment" data-order-payment>
+                <h2 id="order-payment" class="text-lg font-semibold">{{ __('payments.title') }}</h2>
+                @if ($payment->notRequired())
+                    <p class="mt-2 text-sm">{{ __('payments.not_required') }}</p>
+                @else
+                    <p class="mt-2"><x-account.payment-badge :status="$payment->status" /></p>
+                    <p class="mt-2 text-sm">{{ __('payments.paid_of', ['paid' => \App\Support\Money::format($payment->paid), 'total' => \App\Support\Money::format($payment->total)]) }}</p>
+                    @if ($payment->remaining() > 0)
+                        <p class="text-sm text-ink-mid">{{ __('payments.remaining', ['amount' => \App\Support\Money::format($payment->remaining())]) }}</p>
+                    @endif
+                @endif
+            </section>
+        @endif
+
+        @if ($tracking !== null)
+            <section class="mt-6 rounded-card border border-line p-4" aria-labelledby="order-tracking" data-order-tracking>
+                <h2 id="order-tracking" class="text-lg font-semibold">{{ __('order_desk.tracking.block') }}</h2>
+                <dl class="mt-2 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+                    <dt class="text-muted">{{ __('order_desk.tracking.carrier') }}</dt>
+                    <dd class="font-medium">{{ $tracking['carrier'] }}</dd>
+                    <dt class="text-muted">{{ __('order_desk.tracking.number') }}</dt>
+                    <dd class="font-medium">
+                        <span class="break-all">{{ $tracking['number'] }}</span>
+                        <span x-data="{ copied: false }">
+                            <button type="button" x-cloak class="ml-2 inline-flex min-h-11 items-center rounded-btn border border-line-strong px-3 text-sm hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                                    @click="navigator.clipboard.writeText(@js($tracking['number'])).then(() => copied = true)" data-copy-tracking>
+                                <span x-text="copied ? @js(__('order_desk.tracking.copied')) : @js(__('order_desk.tracking.copy'))">{{ __('order_desk.tracking.copy') }}</span>
+                            </button>
+                        </span>
+                    </dd>
+                </dl>
+                @if ($tracking['url'] !== null)
+                    <p class="mt-2"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-tracking-link>{{ __('order_desk.tracking.follow') }}</a></p>
+                @endif
+            </section>
+        @endif
+
         <section class="mt-6" aria-labelledby="order-items">
             <h2 id="order-items" class="mb-2 text-lg font-semibold">{{ __('account.orders.items') }}</h2>
             <ul class="divide-y divide-line rounded-card border border-line">

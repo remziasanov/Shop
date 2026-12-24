@@ -26,6 +26,7 @@ require_once __DIR__.'/Support/notifications.php';
 require_once __DIR__.'/Support/pwa.php';
 require_once __DIR__.'/Support/price_calculator.php';
 require_once __DIR__.'/Support/analytics.php';
+require_once __DIR__.'/Support/manual_order.php';
 require_once __DIR__.'/Support/reports.php';
 
 // CI runs the suites without a Vite build: storefront pages must not need public/build in tests.

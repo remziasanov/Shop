@@ -20,6 +20,8 @@ return [
         'wholesale_decision' => 'Решение по заявке на опт',
         'export_ready' => 'Выгрузка готова',
         'back_in_stock' => 'Товар снова в наличии',
+        'payment_changed' => 'Оплата или возврат',
+        'tracking_updated' => 'Трек-номер отправления',
         'staff_new_order' => 'Новое обращение (сотрудникам)',
         'staff_order_action' => 'Действие сотрудника',
     ],

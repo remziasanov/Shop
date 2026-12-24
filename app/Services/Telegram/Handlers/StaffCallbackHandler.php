@@ -6,11 +6,13 @@ namespace App\Services\Telegram\Handlers;
 
 use App\Enums\OrderStatus;
 use App\Enums\StaffOrderAction;
+use App\Services\Orders\PaymentSummary;
 use App\Services\Telegram\Staff\StaffAccess;
 use App\Services\Telegram\Staff\StaffActionResult;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Telegram\Staff\StaffOrderActions;
 use App\Settings\TelegramSettings;
+use App\Support\Money;
 
 /**
  * The action buttons of the staff messages: `o:{action}:{order id}:{version}` (TS-03, TS-04). Order of the checks:
@@ -69,7 +71,7 @@ class StaffCallbackHandler
         $result = $this->actions->perform($user, (int) $m[2], $action, (int) $m[3], 'chat');
 
         if ($result->order !== null && in_array($result->outcome, [StaffActionResult::DONE, StaffActionResult::STALE, StaffActionResult::ARMED], true)) {
-            $this->sync->redrawNow($chatId, $messageId, $result->order, cancelArmed: $result->outcome === StaffActionResult::ARMED, forWorkChat: $forWorkChat);
+            $this->sync->redrawNow($chatId, $messageId, $result->order, cancelArmed: $result->outcome === StaffActionResult::ARMED && $result->action === StaffOrderAction::Cancel, forWorkChat: $forWorkChat, paidArmed: $result->outcome === StaffActionResult::ARMED && $result->action === StaffOrderAction::Paid);
 
             if ($result->isDone() || $result->outcome === StaffActionResult::STALE) {
                 $this->sync->redrawCopies($result->order, $chatId, $messageId);
@@ -99,7 +101,9 @@ class StaffCallbackHandler
     {
         return match ($result->outcome) {
             StaffActionResult::DONE => $this->doneToast($result),
-            StaffActionResult::ARMED => __('telegram_staff.toast.confirm_cancel'),
+            StaffActionResult::ARMED => $result->action === StaffOrderAction::Paid && $result->order !== null
+                ? __('telegram_staff.toast.confirm_paid', ['amount' => Money::format(PaymentSummary::of($result->order)->remaining())])
+                : __('telegram_staff.toast.confirm_cancel'),
             StaffActionResult::STALE => __('telegram_staff.toast.stale'),
             StaffActionResult::FORBIDDEN => __('telegram_staff.toast.forbidden'),
             StaffActionResult::NOT_FOUND => __('telegram_staff.toast.not_found'),
@@ -113,6 +117,10 @@ class StaffCallbackHandler
 
         if ($result->action === StaffOrderAction::Extend) {
             return __('telegram_staff.toast.done_extended', ['date' => $order?->reserved_until?->format('d.m.Y H:i') ?? '']);
+        }
+
+        if ($result->action === StaffOrderAction::Paid) {
+            return __('telegram_staff.toast.done_paid');
         }
 
         $key = match ($order?->status) {

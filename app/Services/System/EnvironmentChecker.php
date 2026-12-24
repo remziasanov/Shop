@@ -568,7 +568,8 @@ class EnvironmentChecker
     }
 
     /**
-     * NF-86: days of the sales aggregates that wait to be recalculated and the last recalculation.
+     * NF-86: days of the sales aggregates that wait to be recalculated and the last recalculation; days that failed and
+     * back off (RP-07) are a warning.
      */
     private function reportDays(): CheckResult
     {
@@ -578,10 +579,21 @@ class EnvironmentChecker
 
         $computed = ReportDay::query()->max('computed_at');
 
-        return $this->result('report_days', CheckStatus::Ok, __('system.values.report_days', [
+        $value = __('system.values.report_days', [
             'count' => ReportDay::query()->whereNotNull('dirty_at')->count(),
             'last' => $computed === null ? __('system.values.never') : Carbon::parse($computed)->format('d.m.Y H:i'),
-        ]));
+        ]);
+
+        $failing = ReportDay::query()->where('failed_attempts', '>', 0)->count();
+
+        if ($failing === 0) {
+            return $this->result('report_days', CheckStatus::Ok, $value);
+        }
+
+        return $this->result('report_days', CheckStatus::Warning, $value.'; '.__('system.values.report_days_failing', [
+            'count' => $failing,
+            'retry' => Carbon::parse(ReportDay::query()->where('failed_attempts', '>', 0)->min('retry_after'))->format('d.m.Y H:i'),
+        ]), __('system.hints.report_days_failing'));
     }
 
     /**

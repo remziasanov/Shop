@@ -4,26 +4,30 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
  */
 
 use App\Exceptions\CartChangedException;
 use App\Exceptions\ConcurrentEditException;
+use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentLedger;
 use App\Services\Stock\StockService;
 use App\Services\Variants\VariantService;
 use Illuminate\Contracts\Console\Kernel;
 
 require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
+require_once __DIR__.'/manual_order.php';
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
@@ -36,6 +40,13 @@ try {
         'deduct' => app(StockService::class)->deductForOrder(Order::query()->findOrFail((int) $id)),
         'hide' => app(VariantService::class)->update(ProductVariant::query()->findOrFail((int) $id), ['is_active' => false]),
         'checkout' => app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData()),
+        // pay <orderId> <expectedVersion> <userId>: «Отметить оплаченным» (PS-04).
+        'pay' => app(PaymentLedger::class)->markPaid((int) $id, (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
+        // manual <userId> <productId> <qty>: one manual order of that staff member (DO-09).
+        'manual' => app(OrderEditor::class)->createManual(
+            manualData([manualItem(Product::query()->findOrFail((int) $extra[0]), (int) $extra[1])]),
+            User::query()->findOrFail((int) $id),
+        ),
         // edit <orderId> <expectedVersion> <qty of the first item>: one order editor save (24.5, OE-08).
         'edit' => (function () use ($id, $extra): void {
             $order = Order::query()->with('items')->findOrFail((int) $id);
@@ -47,7 +58,7 @@ try {
     echo 'OK';
 } catch (ConcurrentEditException) {
     echo 'CONFLICT';
-} catch (InsufficientStockException) {
+} catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';

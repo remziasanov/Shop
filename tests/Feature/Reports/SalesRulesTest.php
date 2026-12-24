@@ -189,9 +189,13 @@ it('gives a renamed group and manager their newest name and merges the deleted o
     expect($groups)->toBe(['Арбуз' => 2, __('reports.labels.deleted_group') => 2])
         ->and(collect($query->rows(ReportDimension::Manager, $period))->pluck('label')->all())->toContain('Анна')->not->toContain('Яна');
 
-    $first->forceFill(['manager_id' => null])->save();
+    // The older day keeps the id, the day calculated after the deletion has none: both are one row.
     $manager->delete();
-    expect(collect($query->rows(ReportDimension::Manager, $period))->pluck('label')->all())->toContain(__('reports.labels.deleted_manager'))->not->toContain('Анна');
+    rebuildDay('2026-03-10');
+    $managers = collect($query->rows(ReportDimension::Manager, $period));
+
+    expect($managers->pluck('label')->all())->toBe([__('reports.labels.no_manager')])
+        ->and($managers[0]['metrics']['orders'])->toBe(4);
 });
 
 it('counts the margin only on positions with a purchase price (RP-05)', function (): void {

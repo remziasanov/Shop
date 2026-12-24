@@ -7,6 +7,8 @@ namespace App\Mail;
 use App\Enums\OrderStatus;
 use App\Mail\Concerns\StripsMarkdownEscapes;
 use App\Models\Order;
+use App\Services\Orders\TrackingLink;
+use App\Settings\OrderDeskSettings;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -28,6 +30,13 @@ class OrderStatusChangedCustomerMail extends Mailable
 
     public static function shouldNotify(OrderStatus $status): bool
     {
+        // TR-06: «Отправлен» is reported only while tracking is on and the shop wants to tell about shipping.
+        if ($status === OrderStatus::Shipped) {
+            $desk = app(OrderDeskSettings::class);
+
+            return $desk->tracking_enabled && $desk->tracking_notify_shipped;
+        }
+
         return in_array($status, self::NOTIFIABLE, true);
     }
 
@@ -45,6 +54,7 @@ class OrderStatusChangedCustomerMail extends Mailable
         return new Content(markdown: 'mail.order-status-changed', with: [
             'order' => $this->order->loadMissing('items'),
             'statusLabel' => $this->statusLabel(),
+            'tracking' => $this->status === OrderStatus::Shipped ? app(TrackingLink::class)->block($this->order) : null,
         ]);
     }
 

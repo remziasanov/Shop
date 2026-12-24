@@ -6,6 +6,8 @@ namespace App\Filament\Pages;
 
 use App\Enums\AuditAction;
 use App\Enums\ExportType;
+use App\Enums\OrderChannel;
+use App\Enums\PaymentStatus;
 use App\Enums\ReportDimension;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Orders\OrderResource;
@@ -160,7 +162,7 @@ class SalesReports extends Page
     public function refreshToday(): void
     {
         $done = RateLimiter::attempt('reports-refresh:'.auth()->id(), 1, function (): void {
-            app(ReportDirtyDays::class)->mark(CarbonImmutable::now()->format('Y-m-d'));
+            app(ReportDirtyDays::class)->refresh(CarbonImmutable::now()->format('Y-m-d'));
             RecalculateReportDays::dispatch();
         }, 60);
 
@@ -251,13 +253,19 @@ class SalesReports extends Page
     }
 
     /**
-     * RP-11: the request list with the same condition and period, where the list has such a filter.
+     * RP-11: the request list with the same condition and period, only when the list offers that filter right now
+     * (RP-20).
      */
     public function ordersUrl(string $tab, string $key): ?string
     {
+        $desk = app(OrderDeskSettings::class);
+        $source = $tab === 'sources' ? (SalesReportQuery::utm($key)['source'] ?? '') : '';
+
         $filters = match (true) {
-            $tab === 'channels' => ['channel' => ['value' => $key]],
-            $tab === 'sources' && (SalesReportQuery::utm($key)['source'] ?? '') !== '' => ['source' => ['value' => SalesReportQuery::utm($key)['source']]],
+            $tab === 'channels' && ($key !== OrderChannel::Manual->value || $desk->manual_order_enabled) => ['channel' => ['value' => $key]],
+            $source !== '' => ['source' => ['value' => $source]],
+            $tab === 'managers' && $desk->manager_field_enabled && ctype_digit($key) => ['manager' => ['value' => $key]],
+            $tab === 'payments' && $desk->payments_enabled && PaymentStatus::tryFrom($key) !== null => ['payment_status' => ['values' => [$key]]],
             default => null,
         };
 
@@ -267,9 +275,10 @@ class SalesReports extends Page
 
         $period = $this->reportPeriod();
 
+        // The list reads these from the query string under `tab` and `filters`.
         return OrderResource::getUrl('index', [
-            'activeTab' => 'all',
-            'tableFilters' => $filters + ['period' => ['created_from' => $period->first(), 'created_until' => $period->last()]],
+            'tab' => 'all',
+            'filters' => $filters + ['period' => ['created_from' => $period->first(), 'created_until' => $period->last()]],
         ]);
     }
 

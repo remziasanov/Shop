@@ -154,11 +154,11 @@ final class StaffOrderNotifier
      *
      * @return array{text: string, markup: array<string, mixed>}
      */
-    public function content(Order $order, bool $cancelArmed = false, bool $forWorkChat = true): array
+    public function content(Order $order, bool $cancelArmed = false, bool $forWorkChat = true, bool $paidArmed = false): array
     {
         return [
             'text' => $this->message->text($order),
-            'markup' => $this->message->markup($order, $cancelArmed, $forWorkChat) ?? ['inline_keyboard' => []],
+            'markup' => $this->message->markup($order, $cancelArmed, $forWorkChat, $paidArmed) ?? ['inline_keyboard' => []],
         ];
     }
 }

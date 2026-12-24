@@ -26,7 +26,7 @@ final class EditPreviewPresenter
      *     changed: bool
      * }
      */
-    public function present(EditPlan $plan, OrderType $type): array
+    public function present(EditPlan $plan, OrderType $type, bool $creating = false): array
     {
         $rows = [];
 
@@ -78,13 +78,21 @@ final class EditPreviewPresenter
             $totals[] = ['title' => __('order_edit.fields.promo_discount'), 'was' => Money::format($plan->oldPromoDiscount), 'will' => Money::format($plan->promoDiscount), 'bold' => false];
         }
 
+        // A new order shows every part of the total (DO-06); there is nothing «before».
+        if ($creating) {
+            foreach (['manual_discount' => $plan->manualDiscount, 'delivery_price' => $plan->deliveryPrice] as $field => $amount) {
+                $totals[] = ['title' => __('order_edit.fields.'.$field), 'was' => '—', 'will' => Money::format($amount), 'bold' => false];
+            }
+        }
+
         $totals[] = ['title' => __('order_edit.fields.total'), 'was' => Money::format($plan->oldTotal), 'will' => Money::format($plan->newTotal), 'bold' => true];
 
         $delta = $plan->totalDelta();
 
         return [
             'rows' => $rows,
-            'fields' => $fields,
+            // A new order has no previous values to compare with.
+            'fields' => $creating ? [] : $fields,
             'totals' => $totals,
             'delta' => $delta === 0 ? '0' : ($delta > 0 ? '+' : '−').Money::format(abs($delta)),
             'warnings' => $plan->warnings,

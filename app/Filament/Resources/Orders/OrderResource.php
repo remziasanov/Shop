@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders;
 
+use App\Filament\Resources\Orders\Pages\CreateOrder;
 use App\Filament\Resources\Orders\Pages\EditOrderContents;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
@@ -24,8 +25,8 @@ use Illuminate\Support\Collection;
 use UnitEnum;
 
 /**
- * Customer requests: orders, reservations and inquiries (OR-01…OR-07, AD-04). Requests are created by customers
- * on the storefront, so the admin only lists, views and processes them.
+ * Customer requests: orders, reservations and inquiries (OR-01…OR-07, AD-04). Requests are created by customers on the
+ * storefront; the admin lists, views and processes them and, while «Заказ вручную» is on, enters orders by hand (DO-01).
  */
 class OrderResource extends Resource
 {
@@ -72,11 +73,6 @@ class OrderResource extends Resource
         return __('admin_orders.navigation.badge_tooltip');
     }
 
-    public static function canCreate(): bool
-    {
-        return false;
-    }
-
     public static function canEdit(Model $record): bool
     {
         return false;
@@ -96,6 +92,7 @@ class OrderResource extends Resource
     {
         return [
             'index' => ListOrders::route('/'),
+            'create' => CreateOrder::route('/create'),
             'view' => ViewOrder::route('/{record}'),
             'edit-contents' => EditOrderContents::route('/{record}/edit-contents'),
         ];

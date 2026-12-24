@@ -7,18 +7,25 @@ namespace App\Services\Telegram\Staff;
 use App\Enums\AuditAction;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
 use App\Enums\StaffOrderAction;
 use App\Enums\StatusChangeSource;
+use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\InvalidOrderTransitionException;
 use App\Exceptions\SalesException;
+use App\Exceptions\TrackingRequiredException;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentLedger;
+use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\StatusTransitions;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
+use App\Settings\OrderDeskSettings;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +49,8 @@ final class StaffOrderActions
         private readonly StatusTransitions $transitions,
         private readonly PermissionService $permissions,
         private readonly AuditLogger $audit,
+        private readonly PaymentLedger $ledger,
+        private readonly OrderDeskSettings $desk,
     ) {}
 
     /**
@@ -57,6 +66,14 @@ final class StaffOrderActions
 
         foreach (StaffOrderAction::cases() as $action) {
             if ($action->isWorkplaceOnly() && ! $workplace) {
+                continue;
+            }
+
+            if ($action === StaffOrderAction::Paid) {
+                if ($this->offersPaid($order)) {
+                    $actions[] = $action;
+                }
+
                 continue;
             }
 
@@ -79,6 +96,27 @@ final class StaffOrderActions
     }
 
     /**
+     * PS-09: the button is offered while both switches are on, the request is unpaid or partly paid, has a sum and is
+     * neither cancelled nor expired.
+     */
+    private function offersPaid(Order $order): bool
+    {
+        return $this->desk->payments_enabled
+            && $this->desk->payment_telegram_button
+            && in_array($order->payment_status, [PaymentStatus::Unpaid, PaymentStatus::Partial], true)
+            && PaymentSummary::acceptsPayments($order)
+            && PaymentSummary::of($order)->remaining() > 0;
+    }
+
+    /** The right an action needs (PS-01: the payment mark has its own). */
+    public function mayPerform(User $staff, StaffOrderAction $action): bool
+    {
+        return $action === StaffOrderAction::Paid
+            ? $this->ledger->mayManage($staff)
+            : $this->permissions->allows($staff, 'orders.update');
+    }
+
+    /**
      * @param  string  $via  `chat` (a button) or `workplace`, written to the audit entry
      * @param  int  $hours  the extension of a reservation (1…2160, the limit of the admin form); the chat button always sends 24
      */
@@ -91,7 +129,7 @@ final class StaffOrderActions
         }
 
         // NF-54: the right is read on every call; an inactive user or a user without a role has none.
-        if (! $this->permissions->allows($staff, 'orders.update')) {
+        if (! $this->mayPerform($staff, $action)) {
             return new StaffActionResult(StaffActionResult::FORBIDDEN, $order, $action);
         }
 
@@ -111,13 +149,18 @@ final class StaffOrderActions
 
         try {
             $from = $order->status;
-            $fresh = $this->apply($staff, $order, $action, $expectedVersion, $hours);
-        } catch (StaleRequest) {
+            $fresh = $this->apply($staff, $order, $action, $expectedVersion, $hours, $via);
+        } catch (StaleRequest|ConcurrentEditException) {
             return new StaffActionResult(StaffActionResult::STALE, $order->refresh(), $action);
         } catch (InvalidOrderTransitionException) {
             return new StaffActionResult(StaffActionResult::STALE, $order->refresh(), $action);
+        } catch (TrackingRequiredException) {
+            // TR-05: the workplace cannot type a number.
+            return new StaffActionResult(StaffActionResult::FAILED, $order->refresh(), $action, __('telegram_staff.toast.tracking_required'));
         } catch (SalesException $e) {
             return new StaffActionResult(StaffActionResult::FAILED, $order->refresh(), $action, $e->getMessage());
+        } catch (AuthorizationException) {
+            return new StaffActionResult(StaffActionResult::FORBIDDEN, $order->refresh(), $action);
         }
 
         $this->record($staff, $fresh, $action, $from, $via, $hours);
@@ -182,14 +225,20 @@ final class StaffOrderActions
      * One transaction: lock the request, check the version once more under the lock (two taps at the same moment must
      * not both pass), then the same service call as the admin panel.
      */
-    private function apply(User $staff, Order $order, StaffOrderAction $action, ?int $expectedVersion, int $hours): Order
+    private function apply(User $staff, Order $order, StaffOrderAction $action, ?int $expectedVersion, int $hours, string $via): Order
     {
-        return DB::transaction(function () use ($staff, $order, $action, $expectedVersion, $hours): Order {
+        return DB::transaction(function () use ($staff, $order, $action, $expectedVersion, $hours, $via): Order {
             /** @var Order $locked */
             $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
 
             if ($expectedVersion !== null && $locked->version !== $expectedVersion) {
                 throw new StaleRequest;
+            }
+
+            if ($action === StaffOrderAction::Paid) {
+                $this->ledger->markPaid($locked->id, $locked->version, $staff, StatusChangeSource::Telegram, notify: true, auditData: ['via' => $via]);
+
+                return $locked->refresh();
             }
 
             if ($action === StaffOrderAction::Extend) {
@@ -204,6 +253,11 @@ final class StaffOrderActions
 
     private function record(User $staff, Order $order, StaffOrderAction $action, OrderStatus $from, string $via, int $hours): void
     {
+        // The ledger has written the payment to the journal.
+        if ($action === StaffOrderAction::Paid) {
+            return;
+        }
+
         if ($action === StaffOrderAction::Extend) {
             $this->audit->record(AuditAction::OrderReservationExtended, $staff, $order, [
                 'hours' => $hours,
