@@ -14,6 +14,7 @@ enum PromoLinkTargetType: string
     case Category = 'category';
     case CatalogFilter = 'catalog_filter';
     case Url = 'url';
+    case Collection = 'collection';
 
     public function label(): string
     {

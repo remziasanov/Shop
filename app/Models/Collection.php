@@ -7,7 +7,9 @@ namespace App\Models;
 use App\Enums\CatalogSort;
 use App\Enums\CollectionMode;
 use App\Models\Concerns\HasGroupVisibility;
+use App\Observers\CollectionObserver;
 use Database\Factories\CollectionFactory;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -41,6 +43,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $meta_title
  * @property string|null $meta_description
  */
+#[ObservedBy(CollectionObserver::class)]
 class Collection extends Model
 {
     /** @use HasFactory<CollectionFactory> */

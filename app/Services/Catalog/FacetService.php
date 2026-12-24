@@ -58,21 +58,21 @@ final class FacetService
      * FL-11 cache key. The normalized parameters (built-in filters and the characteristic selection, no sort, no page)
      * are hashed.
      */
-    public function cacheKey(int $categoryId, CatalogFilters $filters): string
+    public function cacheKey(int $categoryId, CatalogFilters $filters, ?ProductScope $scope = null): string
     {
         $query = $filters->restrictedTo($this->viewer->access())->toQuery(false);
 
-        return 'facets:'.$this->viewer->group()->id.':'.$categoryId.':'.sha1((string) json_encode($query)).':'.CatalogVersion::current();
+        return 'facets:'.$this->viewer->group()->id.':'.$categoryId.':'.($scope !== null ? $scope->cacheKey().':' : '').sha1((string) json_encode($query)).':'.CatalogVersion::current();
     }
 
     /**
      * Filter blocks of the category in set order; empty when the category has no set (or the migration is pending).
      *
-     * @param  list<int>  $categoryIds  the category and its descendants
+     * @param  list<int>|null  $categoryIds  the category and its descendants; null with a scope (CL-12): the whole catalog
      * @param  ResolvedFilterSet|null  $set  the storefront set of the category when the caller already has it (saves queries)
      * @return list<FacetGroup>
      */
-    public function forCategory(int $categoryId, array $categoryIds, CatalogFilters $filters, ?ResolvedFilterSet $set = null): array
+    public function forCategory(int $categoryId, ?array $categoryIds, CatalogFilters $filters, ?ResolvedFilterSet $set = null, ?ProductScope $scope = null): array
     {
         $set ??= $this->sets->for($categoryId);
 
@@ -83,24 +83,24 @@ final class FacetService
         $minutes = $this->settings->facets_cache_minutes;
 
         if ($minutes <= 0) {
-            return $this->build($set, $categoryIds, $filters);
+            return $this->build($set, $categoryIds, $filters, $scope);
         }
 
         /** @var list<array<string, mixed>> $data */
         $data = Cache::remember(
-            $this->cacheKey($categoryId, $filters),
+            $this->cacheKey($categoryId, $filters, $scope),
             now()->addMinutes($minutes),
-            fn (): array => array_map(fn (FacetGroup $group): array => $group->toArray(), $this->build($set, $categoryIds, $filters)),
+            fn (): array => array_map(fn (FacetGroup $group): array => $group->toArray(), $this->build($set, $categoryIds, $filters, $scope)),
         );
 
         return array_map(FacetGroup::fromArray(...), $data);
     }
 
     /**
-     * @param  list<int>  $categoryIds
+     * @param  list<int>|null  $categoryIds
      * @return list<FacetGroup>
      */
-    private function build(ResolvedFilterSet $set, array $categoryIds, CatalogFilters $filters): array
+    private function build(ResolvedFilterSet $set, ?array $categoryIds, CatalogFilters $filters, ?ProductScope $scope = null): array
     {
         $selection = $filters->attributes;
 
@@ -115,7 +115,7 @@ final class FacetService
         }
 
         $budget = self::MAX_QUERIES - ($numberIds !== [] ? 1 : 0);
-        $ranges = $numberIds !== [] ? $this->ranges($filters, $categoryIds, $numberIds, $numberSlugs) : [];
+        $ranges = $numberIds !== [] ? $this->ranges($filters, $categoryIds, $numberIds, $numberSlugs, $scope) : [];
 
         // Phase 1: one counting query per list filter within the budget.
         /** @var array<int, array<int, int>> $counts attribute id => value id => products */
@@ -129,10 +129,10 @@ final class FacetService
 
             if ($attribute !== null && $attribute->type === AttributeType::List && $budget > 0) {
                 $budget--;
-                $counts[$attribute->id] = $this->counts($attribute->id, $attribute->slug, $filters, $categoryIds);
+                $counts[$attribute->id] = $this->counts($attribute->id, $attribute->slug, $filters, $categoryIds, $scope);
             } elseif ($row->source === FilterSource::Option && $row->optionType !== null && $budget > 0) {
                 $budget--;
-                $optionCounts[$row->optionType->id] = $this->optionCounts($row->optionType->id, $row->optionType->slug, $filters, $categoryIds);
+                $optionCounts[$row->optionType->id] = $this->optionCounts($row->optionType->id, $row->optionType->slug, $filters, $categoryIds, $scope);
             }
         }
 
@@ -221,12 +221,12 @@ final class FacetService
      * facet(A): products per value of a list, the filter of A itself left out. No join with the dictionary: the counters
      * come straight from the covering index `pav_attribute_value_product_index`.
      *
-     * @param  list<int>  $categoryIds
+     * @param  list<int>|null  $categoryIds
      * @return array<int, int> value id => number of products
      */
-    private function counts(int $attributeId, string $slug, CatalogFilters $filters, array $categoryIds): array
+    private function counts(int $attributeId, string $slug, CatalogFilters $filters, ?array $categoryIds, ?ProductScope $scope): array
     {
-        return $this->fromSelection($filters, $categoryIds, [$slug])
+        return $this->fromSelection($filters, $categoryIds, [$slug], $scope)
             ->where('fv.attribute_id', $attributeId)
             ->groupBy('fv.attribute_value_id')
             ->get(['fv.attribute_value_id as value_id', DB::raw('count(*) as product_count')])
@@ -296,12 +296,12 @@ final class FacetService
      * facet(O): cards per value of an option, the filter of O itself left out (VR-19). Distinct cards, so a card with
      * several variants of one colour counts once.
      *
-     * @param  list<int>  $categoryIds
+     * @param  list<int>|null  $categoryIds
      * @return array<int, int> value id => number of cards
      */
-    private function optionCounts(int $typeId, string $slug, CatalogFilters $filters, array $categoryIds): array
+    private function optionCounts(int $typeId, string $slug, CatalogFilters $filters, ?array $categoryIds, ?ProductScope $scope): array
     {
-        $ids = $this->catalog->selection($filters, $categoryIds, null, [], true)
+        $ids = $this->catalog->selection($filters, $categoryIds, null, [], true, $scope)
             ->reorder()
             ->select('products.id')
             ->distinct()
@@ -381,14 +381,14 @@ final class FacetService
      * facet_numeric: minimum and maximum of every number filter in one query. The number filters themselves are left
      * out, so the hint stays the full range of the selection instead of shrinking to the chosen one.
      *
-     * @param  list<int>  $categoryIds
+     * @param  list<int>|null  $categoryIds
      * @param  list<int>  $attributeIds
      * @param  list<string>  $slugs
      * @return array<int, array{min: string, max: string}>
      */
-    private function ranges(CatalogFilters $filters, array $categoryIds, array $attributeIds, array $slugs): array
+    private function ranges(CatalogFilters $filters, ?array $categoryIds, array $attributeIds, array $slugs, ?ProductScope $scope): array
     {
-        $rows = $this->fromSelection($filters, $categoryIds, $slugs)
+        $rows = $this->fromSelection($filters, $categoryIds, $slugs, $scope)
             ->whereIn('fv.attribute_id', $attributeIds)
             ->whereNotNull('fv.value_number')
             ->groupBy('fv.attribute_id')
@@ -413,12 +413,12 @@ final class FacetService
      * value indexes of the whole characteristic (FL-12). `(product_id, attribute_id, value)` is unique, so a product
      * counts once per value.
      *
-     * @param  list<int>  $categoryIds
+     * @param  list<int>|null  $categoryIds
      * @param  list<string>  $exceptAttributes  slugs of characteristics whose filter is left out
      */
-    private function fromSelection(CatalogFilters $filters, array $categoryIds, array $exceptAttributes): QueryBuilder
+    private function fromSelection(CatalogFilters $filters, ?array $categoryIds, array $exceptAttributes, ?ProductScope $scope): QueryBuilder
     {
-        $ids = $this->catalog->selection($filters, $categoryIds, null, $exceptAttributes)
+        $ids = $this->catalog->selection($filters, $categoryIds, null, $exceptAttributes, false, $scope)
             ->reorder()
             ->select('products.id')
             ->distinct()

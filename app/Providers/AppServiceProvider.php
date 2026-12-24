@@ -20,8 +20,8 @@ use App\Models\Product;
 use App\Services\Blog\BlogPosts;
 use App\Services\Blog\Contracts\BlogPosts as BlogPostsContract;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\CollectionScope as CollectionScopeService;
 use App\Services\Collections\Contracts\CollectionScope;
-use App\Services\Collections\NullCollectionScope;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Content\MenuService;
 use App\Services\Discounts\DiscountRuleRepository;
@@ -104,7 +104,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
         // PB-03: page blocks get articles and collections through these two interfaces.
         $this->app->bind(BlogPostsContract::class, BlogPosts::class);
-        $this->app->bind(CollectionScope::class, NullCollectionScope::class);
+        $this->app->bind(CollectionScope::class, CollectionScopeService::class);
         // PV-02: the provider chosen in «Настройки → Подтверждение телефона» (tests bind a stub with app()->instance()).
         $this->app->bind(PhoneVerificationGateway::class, fn ($app): PhoneVerificationGateway => GatewayFactory::forSettings($app->make(PhoneVerificationSettings::class)));
         // CA-32: the admin sign-out must not end a customer session of the same browser.

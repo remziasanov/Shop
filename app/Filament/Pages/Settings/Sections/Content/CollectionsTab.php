@@ -10,14 +10,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Подборки» (NF-97, CL-01). Hidden until collections exist: switch {@see isLive()} on when they do.
+ * «Подборки» (NF-97, CL-01).
  */
 final class CollectionsTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

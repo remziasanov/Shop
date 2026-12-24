@@ -99,7 +99,7 @@ it('serves pages, categories, products and the home page as before stage 28 whil
 it('opens the settings page with the live tabs, saves it without touching hidden tabs and journals it (NF-97)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
     expect(ManageContentSettings::canAccess())->toBeTrue()
-        ->and([BlogTab::isLive(), CollectionsTab::isLive(), BlocksTab::isLive()])->toBe([true, false, true]);
+        ->and([BlogTab::isLive(), CollectionsTab::isLive(), BlocksTab::isLive()])->toBe([true, true, true]);
     $this->get(ManageContentSettings::getUrl())->assertOk()->assertSee('Блог и подборки');
 
     $settings = app(ContentSettings::class);

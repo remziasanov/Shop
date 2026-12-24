@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Services\Access\AccessSet;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\StorefrontFilterSets;
+use App\Services\Collections\Collections;
 use App\Settings\CatalogSettings;
 use Illuminate\Support\Facades\DB;
 use WeakMap;
@@ -35,6 +36,7 @@ final class IndexableFilterPages
         private readonly StorefrontFilterSets $sets,
         private readonly CategoryTree $tree,
         private readonly CatalogSettings $settings,
+        private readonly Collections $collections,
     ) {
         $this->stats = new WeakMap;
     }
@@ -64,6 +66,8 @@ final class IndexableFilterPages
         $categoryIds = $this->tree->descendantIds($category->id);
         $base = route('catalog.category', $category->slug, false);
         $paths = [];
+        /** @var list<array{int, int}> $pairs */
+        $pairs = [];
 
         foreach ($indexable as $attribute) {
             $stats = $this->statsFor($attribute->id, $access);
@@ -78,12 +82,14 @@ final class IndexableFilterPages
 
             foreach ($stats['values'] as $valueId => $slug) {
                 if (($totals[$valueId] ?? 0) >= $min) {
-                    $paths[] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
+                    $pairs[] = [$attribute->id, $valueId];
+                    $paths[$attribute->id.':'.$valueId] = $base.'?'.http_build_query(['a' => [$attribute->slug => [$slug]]]);
                 }
             }
         }
 
-        return $paths;
+        // CL-20 (б): a collection that replaces a filter page takes its place in the sitemap.
+        return array_values(array_diff_key($paths, $this->collections->filterPageCollections($category->id, $pairs)));
     }
 
     /**

@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Products\Tables;
 use App\Enums\AgeRestriction;
 use App\Enums\SalesMode;
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Resources\Products\Support\AddToCollectionBulkAction;
 use App\Filament\Resources\Products\Support\BulkPriceChangeAction;
 use App\Filament\Resources\Products\Support\ExportSelectedAction;
 use App\Filament\Resources\Products\Support\GroupPriceBulkAction;
@@ -370,6 +371,7 @@ final class ProductsTable
     private static function bulkActions(): array
     {
         return [
+            AddToCollectionBulkAction::make(),
             self::updateAction('activate', __('admin_products.actions.activate'), Heroicon::OutlinedEye, fn (): array => ['is_active' => true]),
             self::updateAction('deactivate', __('admin_products.actions.deactivate'), Heroicon::OutlinedEyeSlash, fn (): array => ['is_active' => false]),
             self::updateAction(
