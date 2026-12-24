@@ -21,8 +21,6 @@ beforeEach(fn () => Cache::flush());
 /** @return array<string, string> label => URL of the header */
 function headerLinks(): array
 {
-    CatalogVersion::bump();
-
     return array_column(app(MenuService::class)->all()['header'], 'url', 'label');
 }
 
@@ -79,12 +77,14 @@ it('hides a collection item while it is off, outside its period or closed to the
     expect(headerLinks())->toBe(['collection' => '/collections/leto']);
 });
 
-it('adds at most two queries for items of the new types on a cold menu (NF-100)', function (): void {
+it('adds at most two queries for items of all four new types on a cold menu and cold counts (NF-100)', function (): void {
     enableBlog();
     colEnable();
-    $rubric = BlogRubric::factory()->create();
+    sellable();
+    $rubric = BlogRubric::factory()->create(['slug' => 'sovety']);
     article(['rubric_id' => $rubric->id]);
-    $collection = colRules(['new_days' => 30]);
+    $collection = colRules(['new_days' => 30], ['slug' => 'leto']);
+    colRules(['new_days' => 30]);
 
     $count = function (): int {
         CatalogVersion::bump();
@@ -101,8 +101,39 @@ it('adds at most two queries for items of the new types on a cold menu (NF-100)'
     contentItem(MenuLinkType::Blog);
     contentItem(MenuLinkType::BlogRubric, ['blog_rubric_id' => $rubric->id]);
     contentItem(MenuLinkType::Collection, ['collection_id' => $collection->id]);
+    contentItem(MenuLinkType::Collections);
 
-    expect($count())->toBeLessThanOrEqual($plain + 2)->and(headerLinks())->toHaveCount(3);
+    // Cold menu and cold counts, then cold menu and warm counts.
+    expect($count())->toBeLessThanOrEqual($plain + 2);
+    expect(headerLinks())->toBe(['blog' => '/blog', 'blog_rubric' => '/blog/rubric/sovety', 'collection' => '/collections/leto', 'collections' => '/collections']);
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    app(MenuService::class)->flush();
+    app(MenuService::class)->all();
+    DB::disableQueryLog();
+    expect(count(DB::getQueryLog()))->toBeLessThanOrEqual($plain + 2);
+});
+
+it('rebuilds the cached menu on publication, deletion and switching a collection off and on (BL-12, CL-08)', function (): void {
+    enableBlog();
+    colEnable();
+    sellable();
+    contentItem(MenuLinkType::Blog);
+    $collection = colRules(['new_days' => 30], ['slug' => 'leto']);
+    contentItem(MenuLinkType::Collection, ['collection_id' => $collection->id]);
+    expect(headerLinks())->toBe(['collection' => '/collections/leto']);
+
+    $post = article();
+    expect(headerLinks())->toBe(['blog' => '/blog', 'collection' => '/collections/leto']);
+
+    $post->delete();
+    expect(headerLinks())->toBe(['collection' => '/collections/leto']);
+
+    $collection->update(['is_active' => false]);
+    expect(headerLinks())->toBe([]);
+
+    $collection->update(['is_active' => true]);
+    expect(headerLinks())->toBe(['collection' => '/collections/leto']);
 });
 
 it('offers the new types in the form only while their feature is on and keeps one target (BL-13, CL-23)', function (): void {

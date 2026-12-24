@@ -4,30 +4,42 @@ declare(strict_types=1);
 
 namespace App\Services\System;
 
-use App\Models\BlogPost;
-use App\Services\Collections\CollectionImages;
 use App\Services\Media\ImageProcessor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * BL-25: images under `blog/`, `collections/` and `home/` that no record and no setting refers to, older than a day (a
- * form writes its files before it saves). Every place that may hold such a path or an address of one is read first:
- * covers, block columns of all owners, texts and the settings (the home page blocks among them). If the time runs out
- * while reading, nothing is deleted.
+ * BL-25: images the shop generated under `blog/`, `collections/` and `home/` that no record and no setting refers to,
+ * older than a day (a form writes its files before it saves). Only names the shop itself writes (a random UUID, with the
+ * variant suffix of the directory) may be deleted: whatever else lies there was put by hand and stays. A file is kept
+ * while its UUID is mentioned anywhere, also percent-encoded or in another case, so one referenced variant keeps its
+ * siblings. If the time runs out while reading, nothing is deleted.
  */
 final class OrphanImages
 {
-    private const DIRECTORIES = ['blog', 'collections', 'home'];
+    private const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+    /**
+     * The names each directory is written with: banners and block images (and their copies, `-large` / `-small` or
+     * without a suffix), article covers, collection covers.
+     *
+     * @var array<string, string> directory => pattern of the file name; group 1 is the UUID
+     */
+    private const GENERATED = [
+        'home' => '/^('.self::UUID.')(?:-(?:1600|800|large|small))?\.(?:webp|jpg)$/D',
+        'blog' => '/^('.self::UUID.')-(?:1600|800|480)\.(?:webp|jpg)$/D',
+        'collections' => '/^('.self::UUID.')-(?:1600|800)\.(?:webp|jpg)$/D',
+    ];
 
     /** @var array<string, list<string>> table => columns that may mention a file */
-    private const TEXT_COLUMNS = [
+    private const REFERENCES = [
         'settings' => ['payload'],
         'pages' => ['content', 'blocks'],
         'categories' => ['description', 'blocks_top', 'blocks_bottom'],
-        'blog_posts' => ['content', 'blocks'],
+        'blog_posts' => ['cover_path', 'excerpt', 'content', 'blocks'],
         'blog_rubrics' => ['description'],
-        'collections' => ['description', 'blocks_top', 'blocks_bottom'],
+        'collections' => ['image_path', 'summary', 'description', 'blocks_top', 'blocks_bottom'],
+        'menu_items' => ['url'],
         'products' => ['description', 'short_description'],
     ];
 
@@ -35,15 +47,17 @@ final class OrphanImages
     {
         $disk = Storage::disk(ImageProcessor::DISK);
         $threshold = now()->subHours(Cleanup::TEMP_HOURS)->getTimestamp();
-        $files = [];
+        $candidates = [];
 
-        foreach (self::DIRECTORIES as $directory) {
+        foreach (self::GENERATED as $directory => $pattern) {
             foreach ($disk->files($directory) as $path) {
-                $files[] = $path;
+                if (preg_match($pattern, basename($path), $match) === 1) {
+                    $candidates[$path] = $match[1];
+                }
             }
         }
 
-        if ($files === []) {
+        if ($candidates === []) {
             return 0;
         }
 
@@ -55,12 +69,12 @@ final class OrphanImages
 
         $deleted = 0;
 
-        foreach ($files as $path) {
+        foreach ($candidates as $path => $uuid) {
             if (microtime(true) >= $deadline) {
                 break;
             }
 
-            if (! isset($used[$path]) && $disk->exists($path) && $disk->lastModified($path) < $threshold && $disk->delete($path)) {
+            if (! isset($used[$uuid]) && $disk->exists($path) && $disk->lastModified($path) < $threshold && $disk->delete($path)) {
                 $deleted++;
             }
         }
@@ -69,45 +83,30 @@ final class OrphanImages
     }
 
     /**
-     * @return array<string, true>|null null when the time ran out
+     * @return array<string, true>|null every UUID mentioned, in lower case; null when the time ran out
      */
     private function used(float $deadline): ?array
     {
         $used = [];
 
-        DB::table('blog_posts')->whereNotNull('cover_path')->select(['id', 'cover_path'])->chunkById(500, function ($rows) use (&$used): void {
-            foreach ($rows as $row) {
-                foreach (BlogPost::coverFilesOf((string) $row->cover_path) as $file) {
-                    $used[$file] = true;
-                }
+        foreach (self::REFERENCES as $table => $columns) {
+            if (microtime(true) >= $deadline) {
+                return null;
             }
-        });
 
-        DB::table('collections')->whereNotNull('image_path')->select(['id', 'image_path'])->chunkById(500, function ($rows) use (&$used): void {
-            foreach ($rows as $row) {
-                $used[(string) $row->image_path] = true;
-                $used[CollectionImages::large((string) $row->image_path)] = true;
-            }
-        });
-
-        foreach (self::TEXT_COLUMNS as $table => $columns) {
             $query = DB::table($table)->select(['id', ...$columns])->where(function ($query) use ($columns): void {
                 foreach ($columns as $column) {
-                    // The directory name is enough: JSON may store the slash as «\/».
-                    foreach (self::DIRECTORIES as $directory) {
-                        $query->orWhere($column, 'like', '%'.$directory.'%');
-                    }
+                    // Every UUID has dashes; rows without one cannot refer to a generated file.
+                    $query->orWhere($column, 'like', '%-%');
                 }
             });
 
             $finished = $query->chunkById(200, function ($rows) use ($columns, $deadline, &$used): bool {
                 foreach ($rows as $row) {
                     foreach ($columns as $column) {
-                        $text = str_replace('\\/', '/', (string) $row->{$column});
-
-                        if (preg_match_all('~(?:blog|collections|home)/[A-Za-z0-9_.-]+\.[A-Za-z0-9]+~', $text, $matches) > 0) {
-                            foreach ($matches[0] as $path) {
-                                $used[$path] = true;
+                        if (preg_match_all('/'.self::UUID.'/i', rawurldecode((string) $row->{$column}), $matches) > 0) {
+                            foreach ($matches[0] as $uuid) {
+                                $used[strtolower($uuid)] = true;
                             }
                         }
                     }

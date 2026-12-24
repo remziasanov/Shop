@@ -466,3 +466,19 @@ it('adds the demo content of stage 28 idempotently, with both switches off and n
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
     expect($count())->toBe($first);
 });
+
+it('leaves the owner\'s own demo-… records with --fresh (NF-105)', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    Page::factory()->create(['slug' => 'demo-zal']);
+    BlogRubric::factory()->create(['slug' => 'demo-moi']);
+    BlogPost::factory()->create(['slug' => 'demo-moya-statya']);
+    Collection::factory()->create(['slug' => 'demo-moya-podborka']);
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+
+    expect(Page::query()->where('slug', 'demo-zal')->exists())->toBeTrue()
+        ->and(BlogRubric::query()->where('slug', 'demo-moi')->exists())->toBeTrue()
+        ->and(BlogPost::query()->where('slug', 'demo-moya-statya')->exists())->toBeTrue()
+        ->and(Collection::query()->where('slug', 'demo-moya-podborka')->exists())->toBeTrue()
+        ->and(BlogPost::query()->count())->toBe(7);
+});

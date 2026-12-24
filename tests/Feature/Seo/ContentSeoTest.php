@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Services\Collections\CollectionSaver;
 use App\Services\Seo\SitemapGenerator;
 use App\Settings\CatalogSettings;
+use App\Settings\ContentSettings;
 use App\Settings\MarketingSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -211,4 +212,39 @@ it('adds the «Статьи» and «Подборки» sections to llms.txt and 
     enableBlog(['blog_in_llms' => false]);
     colEnable(['collections_in_llms' => false]);
     expect((string) $this->get('/llms.txt')->getContent())->toBe($before);
+});
+
+it('does not offer a new article or collection marked «Не индексировать» to IndexNow (FD-17)', function (): void {
+    seoIndexNow();
+    enableBlog();
+    colEnable();
+    $product = Product::factory()->create();
+    takeQueued();
+
+    article(['slug' => 'skrytaya', 'noindex' => true]);
+    expect(takeQueued())->toBe(['/blog']);
+
+    BlogPost::factory()->create(['slug' => 'chernovik', 'noindex' => true])
+        ->forceFill(['status' => 'published', 'published_at' => now()->subMinute()])->save();
+    expect(takeQueued())->toBe(['/blog']);
+
+    colManual([$product->id], ['slug' => 'tikho', 'noindex' => true]);
+    expect(takeQueued())->toBe([]);
+});
+
+it('asks for a sitemap on saved settings only when a switch or the list page changed (BL-18, CL-21)', function (): void {
+    Queue::fake();
+    enableBlog(['blog_enabled' => false, 'blog_title' => 'Журнал']);
+    colEnable(['collections_enabled' => false, 'collections_title' => 'Наборы']);
+    Queue::assertNotPushed(GenerateSitemap::class);
+
+    foreach ([['blog_enabled' => true], ['collections_enabled' => true], ['collections_index_enabled' => false]] as $values) {
+        Queue::fake();
+        setSettings(ContentSettings::class, $values);
+        Queue::assertPushed(GenerateSitemap::class);
+    }
+
+    Queue::fake();
+    setSettings(ContentSettings::class, ['blog_title' => 'Новости']);
+    Queue::assertNotPushed(GenerateSitemap::class);
 });

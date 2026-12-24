@@ -35,6 +35,8 @@ final class DemoContentSeeder
 
     public const BLOCK_CATEGORY = 'demo-posuda';
 
+    private const COLLECTIONS = ['podarki-do-3000', 'novinki-mesyaca', 'rasprodazha', 'vybor-redakcii'];
+
     /** @var array<string, string> slug suffix => name */
     private const RUBRICS = ['sovety' => 'Советы', 'obzory' => 'Обзоры', 'novosti' => 'Новости магазина'];
 
@@ -107,8 +109,16 @@ final class DemoContentSeeder
 
     public function fresh(): void
     {
-        foreach ([BlogPost::class, BlogRubric::class, Collection::class, Page::class] as $model) {
-            foreach ($model::query()->where('slug', 'like', self::SLUG_PREFIX.'%')->get() as $record) {
+        // Exactly the addresses the seeder creates: the owner's own records may start with «demo-» too.
+        $slugs = fn (array $keys): array => array_map(fn (string $key): string => self::SLUG_PREFIX.$key, $keys);
+
+        foreach ([
+            BlogPost::class => $slugs(array_keys(self::ARTICLES)),
+            BlogRubric::class => $slugs(array_keys(self::RUBRICS)),
+            Collection::class => $slugs(self::COLLECTIONS),
+            Page::class => [self::PAGE_SLUG],
+        ] as $model => $own) {
+            foreach ($model::query()->whereIn('slug', $own)->get() as $record) {
                 $record->delete();
             }
         }
@@ -178,11 +188,12 @@ final class DemoContentSeeder
         $categoryIds = Category::query()->whereIn('slug', [DemoCatalogSeeder::SLUG_PREFIX.'dom-i-sad', DemoCatalogSeeder::SLUG_PREFIX.'chehly'])
             ->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
 
+        [$gifts, $new, $sale, $editors] = self::COLLECTIONS;
         $list = [
-            'podarki-do-3000' => ['Подарки до 3 000 ₽', new CollectionRules(categories: $categoryIds === [] ? null : $categoryIds, priceTo: 300000)],
-            'novinki-mesyaca' => ['Новинки месяца', new CollectionRules(newDays: 30)],
-            'rasprodazha' => ['Распродажа', new CollectionRules(discounted: true, inStock: true)],
-            'vybor-redakcii' => ['Выбор редакции', null],
+            $gifts => ['Подарки до 3 000 ₽', new CollectionRules(categories: $categoryIds === [] ? null : $categoryIds, priceTo: 300000)],
+            $new => ['Новинки месяца', new CollectionRules(newDays: 30)],
+            $sale => ['Распродажа', new CollectionRules(discounted: true, inStock: true)],
+            $editors => ['Выбор редакции', null],
         ];
 
         $created = 0;

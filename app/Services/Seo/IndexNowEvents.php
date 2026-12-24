@@ -194,7 +194,8 @@ final class IndexNowEvents
 
         // The list and the rubric change when the article appears or leaves (BL-19).
         if ($before !== $after) {
-            $this->queue->add([...$paths, ...$this->blogListPaths($post->rubric_id)]);
+            // A new article marked «Не индексировать» is not offered to search engines; its lists still change.
+            $this->queue->add([...($after && $post->noindex ? [] : $paths), ...$this->blogListPaths($post->rubric_id)]);
         } elseif ($post->wasChanged(self::POST_FIELDS) || $this->blocksChanged($post, ['blocks'])) {
             $this->queue->add($paths);
         }
@@ -207,11 +208,14 @@ final class IndexNowEvents
         }
     }
 
-    /** The article became visible: its page, the list and the rubric. Also used by `shop:content`. */
+    /**
+     * The article became visible: its page (unless «Не индексировать»), the list and the rubric. Also used by
+     * `shop:content`.
+     */
     public function blogPostPublished(BlogPost $post): void
     {
         if ($this->blogReady()) {
-            $this->queue->add([$this->postPath($post->slug), ...$this->blogListPaths($post->rubric_id)]);
+            $this->queue->add([...($post->noindex ? [] : [$this->postPath($post->slug)]), ...$this->blogListPaths($post->rubric_id)]);
         }
     }
 
@@ -242,7 +246,7 @@ final class IndexNowEvents
 
     public function collectionCreated(Collection $collection): void
     {
-        if ($this->collectionsReady() && $this->guestSeesCollection($collection)) {
+        if (! $collection->noindex && $this->collectionsReady() && $this->guestSeesCollection($collection)) {
             $this->queue->add([$this->collectionPath($collection->slug)]);
         }
     }

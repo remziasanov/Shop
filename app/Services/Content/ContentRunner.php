@@ -32,6 +32,9 @@ final class ContentRunner
     /** At most this many articles and collections are announced per run. */
     public const BATCH = 200;
 
+    /** Collections counted per query while warming: the deadline is checked between these chunks. */
+    public const WARM_CHUNK = 25;
+
     /** Time budget of a run in seconds; the warm-up stops at it. */
     public const BUDGET_SECONDS = 20;
 
@@ -60,8 +63,10 @@ final class ContentRunner
         $deadline = microtime(true) + self::BUDGET_SECONDS;
         $summary['enabled'] = true;
 
+        $listedToGuests = 0;
+
         // One transaction, one version bump after it (BL-12).
-        $this->cache->batch(function () use (&$summary): void {
+        $this->cache->batch(function () use (&$summary, &$listedToGuests): void {
             if ($this->settings->blog_enabled) {
                 foreach ($this->publisher->announceDue(self::BATCH) as $post) {
                     $this->indexNow->blogPostPublished($post);
@@ -70,11 +75,12 @@ final class ContentRunner
             }
 
             if ($this->settings->collections_enabled) {
-                $summary['collections'] = $this->announcePeriods();
+                [$summary['collections'], $listedToGuests] = $this->announcePeriods();
             }
         });
 
-        if ($summary['articles'] + $summary['collections'] > 0) {
+        // The sitemap is what guests see: a boundary of a collection hidden from them changes nothing in it.
+        if ($summary['articles'] + $listedToGuests > 0) {
             SitemapRebuild::request();
         }
 
@@ -116,7 +122,7 @@ final class ContentRunner
 
     /**
      * Numbers of the collections each group can open, computed ahead of the visitors (D-272): the guest first. Only the
-     * missing numbers cost a query, one per {@see CollectionCounts::CHUNK} collections.
+     * missing numbers cost a query, one per {@see WARM_CHUNK} collections.
      *
      * @return int collections covered for the guest
      */
@@ -138,10 +144,10 @@ final class ContentRunner
             $access = $this->catalog->for($group);
             $now = now();
 
-            Collection::query()->where('is_active', true)
+            Collection::query()->select(Collections::COLUMNS)->where('is_active', true)
                 ->where(fn (Builder $query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
                 ->where(fn (Builder $query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now))
-                ->chunkById(CollectionCounts::CHUNK, function ($chunk) use ($access, $group, $guest, $deadline, &$covered): bool {
+                ->chunkById(self::WARM_CHUNK, function ($chunk) use ($access, $group, $guest, $deadline, &$covered): bool {
                     $visible = $chunk->filter(fn (Collection $collection): bool => $this->collections->isAvailable($collection, $access));
                     $this->counts->for($visible, $access);
 
@@ -156,8 +162,12 @@ final class ContentRunner
         return $covered;
     }
 
-    /** CL-09: collections whose state differs from the announced one. */
-    private function announcePeriods(): int
+    /**
+     * CL-09: collections whose state differs from the announced one.
+     *
+     * @return array{int, int} active collections announced, and those of them guests may see inside their period
+     */
+    private function announcePeriods(): array
     {
         $changed = [];
 
@@ -173,7 +183,8 @@ final class ContentRunner
                 return count($changed) < self::BATCH;
             });
 
-        $visible = 0;
+        $announced = 0;
+        $listedToGuests = 0;
 
         foreach ($changed as $collection) {
             // Only the mark: `updated_at` (the sitemap lastmod) stays and no model event fires.
@@ -181,14 +192,16 @@ final class ContentRunner
 
             if ($collection->is_active) {
                 $this->indexNow->collectionPeriodCrossed($collection);
-                $visible++;
+                $announced++;
+                $inPeriod = $collection->replicate()->forceFill(['starts_at' => null, 'ends_at' => null]);
+                $listedToGuests += $this->collections->isAvailable($inPeriod, $this->catalog->guest()) ? 1 : 0;
             }
         }
 
-        if ($visible > 0) {
+        if ($announced > 0) {
             $this->cache->changed();
         }
 
-        return $visible;
+        return [$announced, $listedToGuests];
     }
 }

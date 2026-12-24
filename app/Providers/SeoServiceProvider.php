@@ -20,6 +20,7 @@ use Closure;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Spatie\LaravelSettings\Events\SavingSettings;
 use Spatie\LaravelSettings\Events\SettingsSaved;
 
 /**
@@ -90,9 +91,23 @@ class SeoServiceProvider extends ServiceProvider
             }
         });
 
-        // Switching a section on or off adds or removes all of its addresses.
-        Event::listen(SettingsSaved::class, static function (SettingsSaved $event): void {
-            if ($event->settings instanceof ContentSettings) {
+        // Switching a section or the list page on or off adds or removes addresses; other fields do not.
+        $switched = false;
+
+        Event::listen(SavingSettings::class, static function (SavingSettings $event) use (&$switched): void {
+            if (! $event->settings instanceof ContentSettings) {
+                return;
+            }
+
+            foreach (['blog_enabled', 'collections_enabled', 'collections_index_enabled'] as $name) {
+                if ($event->properties->has($name) && $event->properties->get($name) !== $event->originalValues?->get($name)) {
+                    $switched = true;
+                }
+            }
+        });
+        Event::listen(SettingsSaved::class, static function (SettingsSaved $event) use (&$switched): void {
+            if ($switched && $event->settings instanceof ContentSettings) {
+                $switched = false;
                 SitemapRebuild::request();
             }
         });

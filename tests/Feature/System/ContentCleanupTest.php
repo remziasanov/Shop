@@ -11,8 +11,12 @@ use App\Models\Category;
 use App\Models\Collection;
 use App\Models\Page;
 use App\Models\Product;
+use App\Services\Collections\CollectionImages;
 use App\Services\Content\ContentRunner;
+use App\Services\Media\ImageProcessor;
 use App\Services\System\EnvironmentChecker;
+use App\Services\System\OrphanImages;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
@@ -34,25 +38,40 @@ function oldFile(string $path, string $disk = 'public', int $hours = 30): string
     return $path;
 }
 
-it('deletes only images that nothing refers to and that are older than a day (BL-25)', function (): void {
-    $image = fn (string $name): array => ['large' => oldFile("home/{$name}-1600.webp"), 'small' => oldFile("home/{$name}-800.webp"), 'width' => 1600, 'height' => 600];
-    $banner = fn (string $name): array => [homeBlock('banner', ['image' => $image($name)])];
+/** A name the shop writes: a fixed UUID made of one letter. */
+function uid(string $letter): string
+{
+    return str_repeat($letter, 8).'-'.str_repeat($letter, 4).'-4'.str_repeat($letter, 3).'-a'.str_repeat($letter, 3).'-'.str_repeat($letter, 12);
+}
 
-    storeHomeBlocks($banner('glavnaya'));
-    Page::factory()->create(['blocks' => $banner('stranica'), 'content' => '<p><img src="/storage/'.oldFile('home/v-tekste.webp').'"></p>']);
-    Category::factory()->create(['blocks_top' => $banner('kategoriya-verh'), 'blocks_bottom' => [homeBlock('html', ['html' => '<img src="https://shop.test/storage/'.oldFile('home/v-html.webp').'">'])]]);
-    Product::factory()->create(['description' => '<img src="/storage/'.oldFile('home/v-tovare.webp').'">']);
-    BlogPost::factory()->create(['blocks' => $banner('statya'), 'cover_path' => 'blog/c.webp']);
-    Collection::factory()->create(['blocks_top' => $banner('podborka'), 'image_path' => oldFile('collections/k-800.webp')]);
-    oldFile('collections/k-1600.webp');
+it('deletes only the shop\'s own images that nothing refers to and that are older than a day (BL-25)', function (): void {
+    $image = fn (string $id): array => ['large' => oldFile("home/{$id}-1600.webp"), 'small' => oldFile("home/{$id}-800.webp"), 'width' => 1600, 'height' => 600];
+    $banner = fn (string $id): array => [homeBlock('banner', ['image' => $image($id)])];
+
+    storeHomeBlocks($banner(uid('1')));
+    Page::factory()->create(['blocks' => $banner(uid('2')), 'content' => '<p><img src="/storage/'.oldFile('home/'.uid('3').'.webp').'"></p>']);
+    Category::factory()->create(['blocks_top' => $banner(uid('4')), 'blocks_bottom' => [homeBlock('html', ['html' => '<img src="https://shop.test/storage/'.oldFile('home/'.uid('5').'-large.webp').'">'])]]);
+    // Percent-encoded and upper-case mentions count as well.
+    Product::factory()->create(['description' => '<img src="/storage/home%2F'.strtoupper(uid('6')).'%2Ejpg">']);
+    oldFile('home/'.uid('6').'.jpg');
+    BlogPost::factory()->create(['status' => 'draft', 'blocks' => $banner(uid('7')), 'cover_path' => 'blog/'.uid('8').'.webp']);
+    Collection::factory()->create(['is_active' => false, 'blocks_top' => $banner(uid('9')), 'image_path' => oldFile('collections/'.uid('a').'-800.webp')]);
+    oldFile('collections/'.uid('a').'-1600.webp');
 
     foreach ([1600, 800, 480] as $width) {
-        oldFile("blog/c-{$width}.webp");
+        oldFile('blog/'.uid('8')."-{$width}.webp");
     }
 
+    // Files put by hand are never touched, referenced or not.
+    foreach (['home/баннер.jpg', 'home/promo banner.jpg', 'home/logo(1).png', 'home/My Photo.JPG', 'home/noext', 'home/.gitignore', 'home/foreign.webp', 'blog/foto.jpg', 'collections/'.uid('b').'.webp'] as $foreign) {
+        oldFile($foreign);
+    }
+
+    Page::factory()->create(['content' => '<img src="/storage/home/баннер.jpg">']);
+
     $kept = Storage::disk('public')->allFiles();
-    $orphans = [oldFile('home/lishniy.webp'), oldFile('blog/lishniy-800.webp'), oldFile('collections/lishniy-800.webp')];
-    $young = oldFile('home/noviy.webp', hours: 1);
+    $orphans = [oldFile('home/'.uid('c').'-800.webp'), oldFile('blog/'.uid('c').'-480.webp'), oldFile('collections/'.uid('c').'-1600.jpg')];
+    $young = oldFile('home/'.uid('d').'-800.webp', hours: 23);
 
     $this->artisan('shop:cleanup')->expectsOutputToContain('Удалено неиспользуемых изображений блога, подборок и блоков: 3')->assertSuccessful();
 
@@ -61,6 +80,31 @@ it('deletes only images that nothing refers to and that are older than a day (BL
     foreach ($orphans as $path) {
         Storage::disk('public')->assertMissing($path);
     }
+});
+
+it('deletes the orphans of every writer of the shop (BL-25)', function (): void {
+    $upload = UploadedFile::fake()->image('a.jpg', 1800, 900); // removed with the object
+    Storage::disk('local')->put('tmp/home-images/a.jpg', (string) file_get_contents($upload->getPathname()));
+    $source = Storage::disk('local')->path('tmp/home-images/a.jpg');
+    $processor = app(ImageProcessor::class);
+    $banner = $processor->processBannerImage($source);
+    $cover = $processor->processBlogImage($source);
+    $written = [];
+    $copy = app(CollectionImages::class)->copyBlocks([['image' => $banner]], $written);
+    $files = Storage::disk('public')->allFiles();
+
+    $this->travel(2)->days();
+
+    expect(app(OrphanImages::class)->purge(microtime(true) + 30))->toBe(count($files))
+        ->and(count($files))->toBe(2 + 3 + 2)
+        ->and(Storage::disk('public')->allFiles())->toBe([]);
+});
+
+it('deletes nothing when the time has run out (BL-25)', function (): void {
+    oldFile('home/'.uid('1').'-800.webp');
+
+    expect(app(OrphanImages::class)->purge(microtime(true) - 1))->toBe(0);
+    Storage::disk('public')->assertExists('home/'.uid('1').'-800.webp');
 });
 
 it('removes abandoned block uploads after a day (BL-25)', function (): void {

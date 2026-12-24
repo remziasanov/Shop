@@ -156,3 +156,14 @@ it('leaves the tables of a switched-off feature alone (NF-99)', function (): voi
 
     expect(Collection::query()->value('period_announced'))->toBeNull();
 });
+
+it('asks for no sitemap when only a collection hidden from guests crosses a boundary', function (): void {
+    colEnable();
+    colRules(['new_days' => 30], ['visible_group_ids' => [CustomerGroup::retail()->id], 'starts_at' => now()->addHour()]);
+    Carbon::setTestNow(now()->addHours(2));
+    Queue::fake();
+
+    // The version still moves: the group of the collection sees a change.
+    expect(contentRun())->toBe(1);
+    Queue::assertNotPushed(GenerateSitemap::class);
+});
