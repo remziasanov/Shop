@@ -63,4 +63,29 @@ final class Breadcrumbs
             ['name' => $title, 'url' => null],
         ];
     }
+
+    /**
+     * Home > the blog (BL-10); with $rubric or $title the section becomes a link.
+     *
+     * @param  array{name: string, url: string}|null  $rubric  the rubric of an article
+     * @param  string|null  $title  the current page below the section (a rubric or an article)
+     * @return list<array{name: string, url: string|null}>
+     */
+    public function forBlog(string $section, ?string $title = null, ?array $rubric = null): array
+    {
+        $items = [
+            ['name' => __('storefront.breadcrumbs.home'), 'url' => route('home')],
+            ['name' => $section, 'url' => $title === null ? null : route('blog.index')],
+        ];
+
+        if ($rubric !== null) {
+            $items[] = $rubric;
+        }
+
+        if ($title !== null) {
+            $items[] = ['name' => $title, 'url' => null];
+        }
+
+        return $items;
+    }
 }

@@ -58,16 +58,17 @@ final class BlockRenderer
      *
      * @param  array<int|string, mixed>|null  $blocks
      * @param  bool  $first  the blocks open the page: the first image is eager and preloaded
+     * @param  bool  $fresh  render without the cache (the staff preview of a draft, BL-12)
      * @return array{html: string, preload: list<array{href: string, srcset: string, sizes: string, media: string|null}>, faq: list<array{question: string, answer: string}>}
      */
-    public function place(BlockPlace $place, int $ownerId, ?array $blocks, bool $first = false): array
+    public function place(BlockPlace $place, int $ownerId, ?array $blocks, bool $first = false, bool $fresh = false): array
     {
         if ($blocks === null || $blocks === []) {
             return ['html' => '', 'preload' => [], 'faq' => []];
         }
 
         // TH-30: a staff theme preview is rendered fresh and never stored.
-        if (app(ActiveTheme::class)->isPreview()) {
+        if ($fresh || app(ActiveTheme::class)->isPreview()) {
             $cached = $this->build($place, $blocks, $first);
         } else {
             $key = implode(':', ['blocks', $place->value, $ownerId, $this->viewer->access()->cacheKey(), CatalogVersion::current(), app(ActiveTheme::class)->cacheKey()]);

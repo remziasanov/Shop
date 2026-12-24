@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Media;
 
 use App\Exceptions\ImageProcessingException;
+use App\Models\BlogPost;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
@@ -263,6 +264,61 @@ final class ImageProcessor
                 $result[$key] = $path;
 
                 if ($key === 'large') {
+                    $result['width'] = $variant->width();
+                    $result['height'] = $variant->height();
+                }
+            }
+
+            return $result;
+        } catch (ImageProcessingException $e) {
+            $disk->delete($written);
+
+            throw $e;
+        } catch (Throwable $e) {
+            $disk->delete($written);
+
+            throw ImageProcessingException::corrupt($e);
+        }
+    }
+
+    /**
+     * BL-04: the cover of an article — JPEG, PNG or WebP, written as 1600 / 800 / 480 px wide variants
+     * `blog/{uuid}-{size}` on the "public" disk, never upscaled, without metadata. The source is not stored.
+     *
+     * @return array{path: string, width: int, height: int} `path` is `blog/{uuid}.{ext}`, the common prefix of the
+     *                                                      variants; width / height are those of the large one
+     *
+     * @throws ImageProcessingException
+     */
+    public function processBlogImage(string $sourceAbsolutePath): array
+    {
+        $this->assertReadable($sourceAbsolutePath);
+
+        $info = @getimagesize($sourceAbsolutePath);
+
+        if ($info !== false && $info[2] === IMAGETYPE_GIF) {
+            throw ImageProcessingException::unsupportedType();
+        }
+
+        $extension = $this->outputExtension();
+        $path = 'blog/'.Str::uuid()->toString().'.'.$extension;
+        $disk = $this->disk();
+        $written = [];
+
+        try {
+            $image = $this->manager()->read($sourceAbsolutePath);
+            $result = ['path' => $path, 'width' => 0, 'height' => 0];
+
+            foreach (BlogPost::coverFilesOf($path) as $index => $file) {
+                $variant = $image->scaleDown(width: [BlogPost::COVER_LARGE, BlogPost::COVER_MEDIUM, BlogPost::COVER_SMALL][$index]);
+
+                if (! $disk->put($file, $this->encode($variant, $extension))) {
+                    throw ImageProcessingException::storageFailed();
+                }
+
+                $written[] = $file;
+
+                if ($index === 0) {
                     $result['width'] = $variant->width();
                     $result['height'] = $variant->height();
                 }

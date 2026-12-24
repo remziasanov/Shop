@@ -30,6 +30,8 @@ use App\Http\Controllers\Storefront\Account\SecurityController;
 use App\Http\Controllers\Storefront\Account\TelegramLinkController;
 use App\Http\Controllers\Storefront\Account\WholesaleApplicationController;
 use App\Http\Controllers\Storefront\AgeGateController;
+use App\Http\Controllers\Storefront\BlogController;
+use App\Http\Controllers\Storefront\BlogFeedController;
 use App\Http\Controllers\Storefront\CartController;
 use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
@@ -56,6 +58,7 @@ use App\Http\Controllers\Storefront\ThemePreviewController;
 use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
+use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Http\Middleware\StorefrontOpen;
@@ -123,6 +126,15 @@ Route::middleware(EnsureReviewsEnabled::class)->group(function (): void {
     Route::post('/reviews/order/{uuid}', [ReviewController::class, 'orderStore'])->name('reviews.order.store');
 });
 Route::get('/page/{slug}', [PageController::class, 'show'])->name('page.show');
+
+// Blog (stage 28, TZ section 39): 404 while it is off (BL-01). The fixed addresses come before `/blog/{slug}`.
+Route::middleware(EnsureBlogEnabled::class)->prefix('blog')->group(function () use ($statelessMiddleware): void {
+    // BL-20: a public file without a session or cookies.
+    Route::get('/rss.xml', BlogFeedController::class)->middleware('throttle:60,1,blog-rss')->name('blog.rss')->withoutMiddleware($statelessMiddleware);
+    Route::get('/', [BlogController::class, 'index'])->name('blog.index');
+    Route::get('/rubric/{slug}', [BlogController::class, 'rubric'])->name('blog.rubric');
+    Route::get('/{slug}', [BlogController::class, 'show'])->name('blog.show');
+});
 Route::get('/search', SearchController::class)->name('search');
 Route::get('/search/suggest', SearchSuggestController::class)->middleware('throttle:60,1')->name('search.suggest');
 

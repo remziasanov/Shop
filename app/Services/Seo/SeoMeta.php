@@ -11,6 +11,8 @@ final readonly class SeoMeta
 {
     /**
      * @param  list<array<string, mixed>>  $jsonLd  schema.org objects, each rendered as its own ld+json script
+     * @param  array<string, string>  $properties  further `<meta property>` tags, e.g. `article:published_time`
+     * @param  array{title: string, url: string}|null  $rss  `<link rel="alternate">` of an RSS feed
      */
     public function __construct(
         public string $title,
@@ -23,20 +25,34 @@ final readonly class SeoMeta
         public ?string $ogImage = null,
         public ?string $ogUrl = null,
         public array $jsonLd = [],
+        public array $properties = [],
+        public ?array $rss = null,
     ) {}
 
     public function withoutCanonical(): self
     {
-        return new self($this->title, $this->description, null, $this->robots, $this->ogType, $this->ogTitle, $this->ogDescription, $this->ogImage, $this->ogUrl, $this->jsonLd);
+        return $this->with(['canonical' => null]);
     }
 
     public function withRobots(string $robots): self
     {
-        return new self($this->title, $this->description, $this->canonical, $robots, $this->ogType, $this->ogTitle, $this->ogDescription, $this->ogImage, $this->ogUrl, $this->jsonLd);
+        return $this->with(['robots' => $robots]);
     }
 
     public function withoutRobots(): self
     {
-        return new self($this->title, $this->description, $this->canonical, null, $this->ogType, $this->ogTitle, $this->ogDescription, $this->ogImage, $this->ogUrl, $this->jsonLd);
+        return $this->with(['robots' => null]);
+    }
+
+    /** @param  list<array<string, mixed>>  $jsonLd */
+    public function withJsonLd(array $jsonLd): self
+    {
+        return $this->with(['jsonLd' => $jsonLd]);
+    }
+
+    /** @param  array<string, mixed>  $changes */
+    private function with(array $changes): self
+    {
+        return new self(...array_replace(get_object_vars($this), $changes));
     }
 }

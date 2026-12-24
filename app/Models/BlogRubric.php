@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Observers\BlogRubricObserver;
 use Database\Factories\BlogRubricFactory;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $meta_title
  * @property string|null $meta_description
  */
+#[ObservedBy(BlogRubricObserver::class)]
 class BlogRubric extends Model
 {
     /** @use HasFactory<BlogRubricFactory> */

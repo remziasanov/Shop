@@ -24,6 +24,12 @@
     @if ($ogImage)
         <meta property="og:image" content="{{ $ogImage }}">
     @endif
+@foreach ($seo->properties as $property => $value)
+    <meta property="{{ $property }}" content="{{ $value }}">
+@endforeach
+@if ($seo->rss)
+    <link rel="alternate" type="application/rss+xml" title="{{ $seo->rss['title'] }}" href="{{ $seo->rss['url'] }}">
+@endif
     <meta name="twitter:card" content="{{ $ogImage ? 'summary_large_image' : 'summary' }}">
     <meta name="twitter:title" content="{{ $seo->ogTitle ?? $seo->title }}">
     @foreach ($counters->verificationTags() as $tag)

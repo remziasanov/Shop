@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Seo;
 
+use App\Models\BlogPost;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
@@ -464,10 +465,95 @@ final class SeoBuilder
             'acceptedAnswer' => ['@type' => 'Answer', 'text' => $item['answer']],
         ], $items);
 
-        return new SeoMeta($meta->title, $meta->description, $meta->canonical, $meta->robots, $meta->ogType, $meta->ogTitle, $meta->ogDescription, $meta->ogImage, $meta->ogUrl, [
+        return $meta->withJsonLd([
             ...$meta->jsonLd,
             ['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => $questions],
         ]);
+    }
+
+    /**
+     * BL-16, BL-17: an article. A draft preview and an article marked «Не индексировать» get no markup.
+     *
+     * @param  string|null  $rubric  name of the active rubric
+     * @param  string|null  $author  name shown on the page; null = the shop is the author
+     * @param  list<array{name: string, url: string|null}>  $breadcrumbs
+     * @param  array{title: string, url: string}|null  $rss
+     */
+    public function blogPost(BlogPost $post, ?string $rubric, ?string $author, array $breadcrumbs, bool $indexable, ?array $rss): SeoMeta
+    {
+        $url = route('blog.show', $post->slug);
+        $title = $this->text($post->meta_title) ?: $post->title.' — '.$this->shop();
+        $description = $this->text($post->meta_description)
+            ?: $this->text($post->excerpt)
+            ?: Str::limit($this->excerpt($post->content), 160);
+        $cover = $post->coverUrl(BlogPost::COVER_LARGE);
+        $image = $cover !== null ? $this->absolute($cover) : null;
+
+        $published = $post->published_at;
+        $modified = $published !== null && $post->updated_at !== null && $post->updated_at->lessThan($published) ? $published : $post->updated_at;
+
+        $properties = array_filter([
+            'article:published_time' => $published?->toIso8601String(),
+            'article:modified_time' => $modified?->toIso8601String(),
+            'article:section' => $rubric,
+        ]);
+
+        $publisher = array_filter([
+            '@type' => 'Organization',
+            'name' => $this->shop(),
+            'logo' => $this->general->logo ? $this->absolute(Storage::disk('public')->url($this->general->logo)) : null,
+        ]);
+
+        $jsonLd = ! $indexable ? [] : [
+            array_filter([
+                '@context' => 'https://schema.org',
+                '@type' => 'BlogPosting',
+                'headline' => mb_substr($post->title, 0, 110),
+                'description' => $description !== '' ? $description : null,
+                'image' => $image !== null ? [$image] : null,
+                'datePublished' => $published?->toIso8601String(),
+                'dateModified' => $modified?->toIso8601String(),
+                'author' => $author !== null ? ['@type' => 'Person', 'name' => $author] : ['@type' => 'Organization', 'name' => $this->shop()],
+                'publisher' => $publisher,
+                'mainEntityOfPage' => $url,
+                'articleSection' => $rubric,
+            ], fn ($value) => $value !== null),
+            ...$this->breadcrumbList($breadcrumbs, $url),
+        ];
+
+        return new SeoMeta(
+            title: $title,
+            description: Str::limit($description, self::DESCRIPTION_LIMIT, '…'),
+            canonical: $url,
+            ogType: 'article',
+            ogImage: $image ?? $this->defaultImage(),
+            ogUrl: $url,
+            jsonLd: $jsonLd,
+            properties: $properties,
+            rss: $rss,
+        );
+    }
+
+    /**
+     * BL-16: the list of the blog or of a rubric. The canonical address keeps `?page` from the second page on.
+     *
+     * @param  string  $url  address of the first page
+     * @param  list<array{name: string, url: string|null}>  $breadcrumbs
+     * @param  array{title: string, url: string}|null  $rss
+     */
+    public function blogList(string $title, ?string $description, int $page, string $url, array $breadcrumbs, ?array $rss): SeoMeta
+    {
+        $canonical = $page > 1 ? $url.'?page='.$page : $url;
+
+        return new SeoMeta(
+            title: $page > 1 ? $title.__('blog.storefront.page_suffix', ['page' => $page]) : $title,
+            description: Str::limit($this->text($description), self::DESCRIPTION_LIMIT, '…'),
+            canonical: $canonical,
+            ogImage: $this->defaultImage(),
+            ogUrl: $canonical,
+            jsonLd: $this->breadcrumbList($breadcrumbs, $canonical),
+            rss: $rss,
+        );
     }
 
     /**
