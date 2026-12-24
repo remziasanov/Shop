@@ -59,6 +59,8 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property bool $has_variants the card works with variants (VR-02); toggled by VariantService only
  * @property string|null $display_old_price
  * @property CarbonInterface|null $price_calculated_at
+ * @property int $reviews_count RV-15: published reviews (written by ReviewRatings only)
+ * @property int $rating_sum RV-15: sum of their ratings
  * @property int|null $stock_qty with variants: an aggregate over the active variants (VR-06)
  * @property int $reserved_qty with variants: an aggregate over the active variants (VR-06)
  * @property string $unit
@@ -76,6 +78,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property-read ProductImage|null $mainImage
  * @property-read Collection<int, ProductAttributeValue> $attributeValues
  * @property-read Collection<int, ProductVariant> $variants
+ * @property-read Collection<int, Review> $reviews
  * @property-read Collection<int, OptionType> $options axes of the card in order
  */
 #[ObservedBy(ProductObserver::class)]
@@ -85,7 +88,7 @@ class Product extends Model implements Priceable, Stockable
     use HasFactory, SoftDeletes;
 
     /** New products work without variants (VR-02); written through VariantService. */
-    protected $attributes = ['has_variants' => false];
+    protected $attributes = ['has_variants' => false, 'reviews_count' => 0, 'rating_sum' => 0];
 
     protected $fillable = [
         'category_id',
@@ -132,6 +135,8 @@ class Product extends Model implements Priceable, Stockable
             'price_calculated_at' => 'datetime',
             'stock_qty' => 'integer',
             'reserved_qty' => 'integer',
+            'reviews_count' => 'integer',
+            'rating_sum' => 'integer',
             'sales_mode' => SalesMode::class,
             'age_restriction' => AgeRestriction::class,
             'is_active' => 'boolean',
@@ -167,6 +172,16 @@ class Product extends Model implements Priceable, Stockable
     public function mainImage(): HasOne
     {
         return $this->hasOne(ProductImage::class)->ofMany(['sort_order' => 'min', 'id' => 'min']);
+    }
+
+    /**
+     * RV-31: every review of the card, whatever its status.
+     *
+     * @return HasMany<Review, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
     }
 
     /**

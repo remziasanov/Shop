@@ -7,8 +7,12 @@ namespace App\Services\System;
 use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
+use App\Enums\ReviewStatus;
+use App\Models\DiscountRule;
 use App\Models\FeedBuild;
+use App\Models\Order;
 use App\Models\ReportDay;
+use App\Models\Review;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\LegalPageStatus;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
@@ -17,8 +21,10 @@ use App\Services\Seo\IndexNowQueue;
 use App\Services\Telegram\TelegramDoctor;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
@@ -36,6 +42,11 @@ use Throwable;
 class EnvironmentChecker
 {
     private const MIN_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+    /** RV-07. */
+    private const MIN_REVIEW_POST_BYTES = 16 * 1024 * 1024;
+
+    private const MIN_REVIEW_FILE_BYTES = 5 * 1024 * 1024;
 
     private const MIN_MEMORY_BYTES = 128 * 1024 * 1024;
 
@@ -89,6 +100,10 @@ class EnvironmentChecker
             'order_desk' => fn () => $this->orderDesk(),
             'report_days' => fn () => $this->reportDays(),
             'report_timezone' => fn () => $this->reportTimezone(),
+            'reviews' => fn () => $this->reviews(),
+            'review_requests' => fn () => $this->reviewRequests(),
+            'review_uploads' => fn () => $this->reviewUploads(),
+            'discounts' => fn () => $this->discounts(),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -612,6 +627,70 @@ class EnvironmentChecker
 
         return $this->result('report_timezone', $stored === $current ? CheckStatus::Ok : CheckStatus::Warning, $stored,
             $stored === $current ? null : __('system.hints.report_timezone', ['timezone' => $current]));
+    }
+
+    /**
+     * NF-94: reviews and, while on, how many wait for moderation.
+     */
+    private function reviews(): CheckResult
+    {
+        if (! app(ReviewSettings::class)->enabled) {
+            return $this->result('reviews', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        return $this->result('reviews', CheckStatus::Ok, __('system.values.reviews_pending', [
+            'count' => Review::query()->where('status', ReviewStatus::Pending->value)->count(),
+        ]));
+    }
+
+    /**
+     * NF-94, RV-28: the last review reminder.
+     */
+    private function reviewRequests(): CheckResult
+    {
+        $settings = app(ReviewSettings::class);
+
+        if (! $settings->enabled || ! $settings->requests_enabled) {
+            return $this->result('review_requests', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $last = Order::query()->max('review_request_sent_at');
+
+        return $this->result('review_requests', CheckStatus::Ok,
+            $last === null ? __('system.values.never') : Carbon::parse($last)->format('d.m.Y H:i'));
+    }
+
+    /**
+     * RV-07: three photos of 5 MB each have to fit into one request.
+     */
+    private function reviewUploads(): CheckResult
+    {
+        $settings = app(ReviewSettings::class);
+
+        if (! $settings->enabled || ! $settings->photos_enabled) {
+            return $this->result('review_uploads', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $post = $this->iniValue('post_max_size');
+        $file = $this->iniValue('upload_max_filesize');
+        $postBytes = $this->toBytes($post);
+        $fileBytes = $this->toBytes($file);
+        // -1 and 0 mean unlimited.
+        $low = ($postBytes > 0 && $postBytes < self::MIN_REVIEW_POST_BYTES) || ($fileBytes > 0 && $fileBytes < self::MIN_REVIEW_FILE_BYTES);
+
+        return $this->result('review_uploads', $low ? CheckStatus::Warning : CheckStatus::Ok,
+            'post_max_size='.$post.', upload_max_filesize='.$file, $low ? __('system.hints.review_uploads') : null);
+    }
+
+    /**
+     * NF-94: the switch of the automatic discounts and the rules in force now.
+     */
+    private function discounts(): CheckResult
+    {
+        $value = __('system.values.discount_rules', ['count' => DiscountRule::query()->effective()->count()]);
+
+        return $this->result('discounts', CheckStatus::Ok,
+            app(DiscountSettings::class)->enabled ? $value : __('system.values.off').'; '.$value);
     }
 
     private function scheduler(): CheckResult

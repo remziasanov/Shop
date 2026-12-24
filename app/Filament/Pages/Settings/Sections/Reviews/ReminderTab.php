@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Pages\Settings\Sections\Reviews;
+
+use App\Enums\ReviewRequestConsent;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Tabs\Tab;
+
+/**
+ * «Напоминание» (RV-26, RV-27). Hidden until the feature exists: the owning task switches `isLive()` on.
+ */
+final class ReminderTab
+{
+    /** Whether the feature exists. */
+    public static function isLive(): bool
+    {
+        return false;
+    }
+
+    public static function make(): Tab
+    {
+        return Tab::make('reminder')
+            ->label(__('reviews.settings.tabs.reminder'))
+            ->hidden(! self::isLive())
+            ->schema([
+                Toggle::make('requests_enabled')
+                    ->label(__('reviews.settings.fields.requests_enabled')),
+                TextInput::make('request_days')
+                    ->label(__('reviews.settings.fields.request_days'))
+                    ->numeric()->integer()->minValue(1)->maxValue(60)->required(),
+                Toggle::make('request_mail')
+                    ->label(__('reviews.settings.fields.request_mail')),
+                Toggle::make('request_telegram')
+                    ->label(__('reviews.settings.fields.request_telegram')),
+                Select::make('request_consent')
+                    ->label(__('reviews.settings.fields.request_consent'))
+                    ->options(ReviewRequestConsent::options())
+                    ->required()
+                    ->native(false),
+            ]);
+    }
+}

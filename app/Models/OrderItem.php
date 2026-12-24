@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $tier_min_qty GP-12: the tier the price comes from
  * @property string|null $retail_price GP-12: the retail price at the time of the order (decimal string)
  * @property string $promo_discount PM-18: this line's share of the promo discount (decimal string)
+ * @property string $auto_discount DS-18: this line's share of the automatic discounts (decimal string)
  * @property string|null $cost_price RP-05: purchase price of a unit when the position was added (null for older rows)
  * @property int $stock_applied_qty
  * @property-read Order $order
@@ -39,6 +40,9 @@ class OrderItem extends Model
 {
     /** @use HasFactory<OrderItemFactory> */
     use HasFactory;
+
+    /** Column default, so a new model reads it before it is reloaded. */
+    protected $attributes = ['auto_discount' => '0.00'];
 
     protected $fillable = ['order_id', 'product_id', 'variant_id', 'sku', 'variant_label', 'barcode', 'name', 'unit', 'price', 'qty', 'total',
         'price_source', 'tier_min_qty', 'retail_price', 'promo_discount', 'cost_price',
@@ -56,6 +60,7 @@ class OrderItem extends Model
             'price' => 'decimal:2',
             'total' => 'decimal:2',
             'qty' => 'integer',
+            'auto_discount' => 'decimal:2',
             'price_source' => PriceSource::class,
             'tier_min_qty' => 'integer',
             'retail_price' => 'decimal:2',

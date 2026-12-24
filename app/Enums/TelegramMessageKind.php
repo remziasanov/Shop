@@ -19,6 +19,9 @@ enum TelegramMessageKind: string
     case BackInStock = 'back_in_stock';
     case PaymentChanged = 'payment_changed';
     case TrackingUpdated = 'tracking_updated';
+    case ReviewStatus = 'review_status';
+    case ReviewReply = 'review_reply';
+    case ReviewRequest = 'review_request';
     case StaffNewOrder = 'staff_new_order';
     case StaffOrderAction = 'staff_order_action';
 

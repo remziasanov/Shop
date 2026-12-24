@@ -14,6 +14,8 @@ enum VerificationPurpose: string
     case PasswordReset = 'password_reset';
     case ChangeEmail = 'change_email';
     case DeleteAccount = 'delete_account';
+    /** RV-05: a guest confirms the e-mail before leaving a review. */
+    case Review = 'review';
 
     public function label(): string
     {

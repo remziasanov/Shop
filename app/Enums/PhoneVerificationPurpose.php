@@ -15,6 +15,8 @@ enum PhoneVerificationPurpose: string
     case Wholesale = 'wholesale';
     case GuestCheckout = 'guest_checkout';
     case Test = 'test';
+    /** RV-05: a guest confirms the phone before leaving a review. */
+    case Review = 'review';
 
     public function label(): string
     {

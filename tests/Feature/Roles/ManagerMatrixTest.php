@@ -72,7 +72,12 @@ describe('manager keeps the v1.0 matrix', function (): void {
             expect($permissions->allows($this->manager, $permission))->toBeFalse($permission);
         }
 
-        foreach (['dashboard.view', 'home.update', 'price_history.view', 'orders.export', 'imports.run'] as $permission) {
+        // NF-90: reviews and automatic discounts of stage 27.
+        foreach (['reviews.delete', 'reviews.export', 'discount_rules.create', 'discount_rules.update', 'discount_rules.delete', 'settings.reviews.view', 'settings.discounts.view'] as $permission) {
+            expect($permissions->allows($this->manager, $permission))->toBeFalse($permission);
+        }
+
+        foreach (['dashboard.view', 'home.update', 'price_history.view', 'orders.export', 'imports.run', 'reviews.view', 'reviews.moderate', 'reviews.reply', 'discount_rules.view'] as $permission) {
             expect($permissions->allows($this->manager, $permission))->toBeTrue($permission);
         }
     });

@@ -13,6 +13,8 @@ enum ExportType: string
     case CustomerOrdersPdf = 'customer_orders_pdf';
     case PriceList = 'price_list';
     case SalesReport = 'sales_report';
+    /** RV-30. */
+    case Reviews = 'reviews';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).

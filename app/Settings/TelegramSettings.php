@@ -51,6 +51,13 @@ class TelegramSettings extends Settings
     /** Status messages to customers in Telegram (TN). */
     public bool $customer_notifications_enabled;
 
+    /** RV-25, RV-26 (act only while reviews are enabled). */
+    public bool $notify_review_status;
+
+    public bool $notify_review_reply;
+
+    public bool $notify_review_request;
+
     /** TN-02: which events are reported to customers (each switch is `CustomerTelegramEvent::settingName()`). */
     public bool $notify_order_created;
 

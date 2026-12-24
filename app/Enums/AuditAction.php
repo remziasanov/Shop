@@ -60,6 +60,19 @@ enum AuditAction: string
     case ReportsRebuildRequested = 'order_desk.reports_rebuild';
     case OrderCostsBackfillRequested = 'order_desk.costs_backfill';
     case OrderManagersAssignRequested = 'order_desk.managers_assign';
+    case ReviewSettingsChanged = 'reviews.settings_changed';
+    case ReviewPublished = 'review.published';
+    case ReviewRejected = 'review.rejected';
+    case ReviewHidden = 'review.hidden';
+    case ReviewRestored = 'review.restored';
+    case ReviewDeleted = 'review.deleted';
+    case ReviewReplied = 'review.replied';
+    case ReviewReplyRemoved = 'review.reply_removed';
+    case ReviewPhotoRemoved = 'review.photo_removed';
+    case DiscountSettingsChanged = 'discounts.settings_changed';
+    case DiscountRuleCreated = 'discount_rule.created';
+    case DiscountRuleUpdated = 'discount_rule.updated';
+    case DiscountRuleDeleted = 'discount_rule.deleted';
 
     public function label(): string
     {

@@ -5,6 +5,7 @@ use App\Settings\AgeGateSettings;
 use App\Settings\AppearanceSettings;
 use App\Settings\CatalogSettings;
 use App\Settings\CustomerSettings;
+use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
@@ -14,6 +15,7 @@ use App\Settings\OrderDeskSettings;
 use App\Settings\PhoneVerificationSettings;
 use App\Settings\PricingSettings;
 use App\Settings\PromoSettings;
+use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use App\Settings\SeoSettings;
 use App\Settings\TelegramSettings;
@@ -45,6 +47,8 @@ return [
         PhoneVerificationSettings::class,
         MarketingSettings::class,
         OrderDeskSettings::class,
+        ReviewSettings::class,
+        DiscountSettings::class,
     ],
 
     /*
