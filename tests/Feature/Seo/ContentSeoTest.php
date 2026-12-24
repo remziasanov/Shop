@@ -232,6 +232,20 @@ it('does not offer a new article or collection marked «Не индексиро�
     expect(takeQueued())->toBe([]);
 });
 
+it('still announces the deletion of a visible collection marked «Не индексировать» (CL-21)', function (): void {
+    seoIndexNow();
+    colEnable();
+    $product = Product::factory()->create();
+    $collection = colManual([$product->id], ['slug' => 'bylo']);
+    takeQueued();
+
+    $collection->update(['noindex' => true]);
+    takeQueued();
+
+    $collection->delete();
+    expect(takeQueued())->toBe(['/collections/bylo']);
+});
+
 it('asks for a sitemap on saved settings only when a switch or the list page changed (BL-18, CL-21)', function (): void {
     Queue::fake();
     enableBlog(['blog_enabled' => false, 'blog_title' => 'Журнал']);

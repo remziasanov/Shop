@@ -246,8 +246,9 @@ final class IndexNowEvents
 
     public function collectionCreated(Collection $collection): void
     {
-        if (! $collection->noindex && $this->collectionsReady() && $this->guestSeesCollection($collection)) {
-            $this->queue->add([$this->collectionPath($collection->slug)]);
+        // A new «Не индексировать» collection is not announced (CL-21).
+        if (! $collection->noindex) {
+            $this->queueVisibleCollection($collection);
         }
     }
 
@@ -271,12 +272,19 @@ final class IndexNowEvents
     /** The list of a manual collection changed without a change of its row. */
     public function collectionProductsChanged(Collection $collection): void
     {
-        $this->collectionCreated($collection);
+        $this->queueVisibleCollection($collection);
     }
 
     public function collectionDeleted(Collection $collection): void
     {
-        $this->collectionCreated($collection);
+        $this->queueVisibleCollection($collection);
+    }
+
+    private function queueVisibleCollection(Collection $collection): void
+    {
+        if ($this->collectionsReady() && $this->guestSeesCollection($collection)) {
+            $this->queue->add([$this->collectionPath($collection->slug)]);
+        }
     }
 
     /** CL-09: a boundary of the period passed; the address is queued if the guest may see the collection in its period. */
