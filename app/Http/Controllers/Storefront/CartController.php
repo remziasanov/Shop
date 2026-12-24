@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Exceptions\SalesException;
 use App\Http\Controllers\Controller;
-use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
@@ -47,13 +46,7 @@ class CartController extends Controller
             $viewer->assertNotPreview();
             $product = Product::query()->storefront()->find((int) $data['product_id'])
                 ?? throw new SalesException(__('storefront_sales.add.not_found'));
-            $cart = $carts->getOrCreate($request);
-            $variantId = isset($data['variant_id']) ? (int) $data['variant_id'] : null;
-            // AN-06: the quantity of the row before the add, only while Metrika e-commerce is on.
-            $before = $metrika->tracksEcommerce()
-                ? (int) CartItem::query()->where('cart_id', $cart->id)->where('product_id', $product->id)->where('variant_key', $variantId ?? 0)->value('qty')
-                : null;
-            $item = $carts->add($cart, $product, (int) ($data['qty'] ?? 1), $variantId);
+            $item = $carts->add($carts->getOrCreate($request), $product, (int) ($data['qty'] ?? 1), isset($data['variant_id']) ? (int) $data['variant_id'] : null);
         } catch (SalesException $e) {
             return $request->expectsJson()
                 ? response()->json(['message' => $e->getMessage()], 422)
@@ -61,9 +54,8 @@ class CartController extends Controller
         }
 
         // AN-06: what really got into the cart.
-        $added = $before === null ? 0 : $item->qty - $before;
-        $unit = $added > 0
-            ? $events->cartUnit($product, $item->variant_id === null ? null : ProductVariant::query()->find($item->variant_id), $item->qty, $added)
+        $unit = $item->addedQty > 0 && $metrika->tracksEcommerce()
+            ? $events->cartUnit($product, $item->variant_id === null ? null : ProductVariant::query()->find($item->variant_id), $item->qty, $item->addedQty)
             : null;
 
         if ($request->expectsJson()) {

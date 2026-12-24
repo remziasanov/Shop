@@ -39,28 +39,41 @@ abstract class TestCase extends BaseTestCase
     private function isolateFiles(): void
     {
         static $token = null;
+        static $cleanup = false;
 
-        if ($token === null) {
-            $token = ($_SERVER['TEST_TOKEN'] ?? '0').'_'.getmypid();
-            $patterns = [storage_path('framework/testing/disks').'/*_test_'.$token, storage_path('framework/testing').'/*_'.$token.'*'];
-
-            register_shutdown_function(static function () use ($patterns): void {
-                $files = new Filesystem;
-
-                foreach ($patterns as $pattern) {
-                    foreach (glob($pattern) ?: [] as $path) {
-                        is_dir($path) ? $files->deleteDirectory($path) : $files->delete($path);
-                    }
-                }
-            });
-        }
+        $token ??= ($_SERVER['TEST_TOKEN'] ?? '0').'_'.getmypid();
 
         ParallelTesting::resolveTokenUsing(static fn (): string => $token);
 
+        $paths = [];
+
         foreach (['shop.heartbeat_path', 'shop.pricing_boundaries_path', 'shop.sitemap_dir'] as $key) {
             if (is_string($path = config($key))) {
-                config([$key => $path.'_'.$token]);
+                config([$key => $paths[] = $path.'_'.$token]);
             }
         }
+
+        if ($cleanup) {
+            return;
+        }
+
+        $cleanup = true;
+        $patterns = [storage_path('framework/testing/disks').'/*_test_'.$token];
+
+        // The suffixed paths themselves and the files named after them (`heartbeat_<token>.cli.json`). Nothing may follow
+        // the PID but a dot: `*_<token>*` would also match a live process whose PID starts with the same digits.
+        foreach ($paths as $path) {
+            array_push($patterns, $path, $path.'.*');
+        }
+
+        register_shutdown_function(static function () use ($patterns): void {
+            $files = new Filesystem;
+
+            foreach ($patterns as $pattern) {
+                foreach (glob($pattern) ?: [] as $path) {
+                    is_dir($path) ? $files->deleteDirectory($path) : $files->delete($path);
+                }
+            }
+        });
     }
 }

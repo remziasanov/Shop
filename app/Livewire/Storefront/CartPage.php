@@ -8,7 +8,6 @@ use App\Exceptions\SalesException;
 use App\Livewire\Storefront\Concerns\HandlesPromoCode;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Models\Cart;
-use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
@@ -84,7 +83,7 @@ class CartPage extends Component
             return null;
         }
 
-        return (int) CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->where('variant_key', $variantKey)->value('qty');
+        return app(CartService::class)->quantityOf($cart, $productId, $variantKey);
     }
 
     /**

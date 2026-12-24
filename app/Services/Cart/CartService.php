@@ -164,7 +164,8 @@ final class CartService
             }
 
             $item = $this->itemOf($cart, $locked->id, $unit->stockVariantId());
-            $total = min($qty + ($item->qty ?? 0), QtyLimit::MAX);
+            $before = $item->qty ?? 0;
+            $total = min($qty + $before, QtyLimit::MAX);
             $limit = $actions->cartMaxQty($kind);
 
             if ($limit !== null) {
@@ -188,9 +189,18 @@ final class CartService
             }
 
             $cart->touch();
+            $item->addedQty = $total - $before;
 
             return $item;
         });
+    }
+
+    /**
+     * The quantity of a row, 0 when the cart has none.
+     */
+    public function quantityOf(Cart $cart, int $productId, int $variantKey = 0): int
+    {
+        return (int) ($this->itemOf($cart, $productId, $variantKey)->qty ?? 0);
     }
 
     /**
