@@ -9,6 +9,7 @@ use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Pages\Settings\Sections\Content\BlocksTab;
 use App\Filament\Pages\Settings\Sections\Content\BlogTab;
 use App\Filament\Pages\Settings\Sections\Content\CollectionsTab;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Users\AuditLogger;
 use App\Settings\ContentSettings;
 use BackedEnum;
@@ -102,10 +103,12 @@ class ManageContentSettings extends SettingsPage
     }
 
     /**
-     * RB-12: a change of this page goes to the journal, without the values.
+     * RB-12: a change of this page goes to the journal, without the values. BL-12: the blog settings are part of the
+     * cached fragments.
      */
     protected function afterSave(): void
     {
+        CatalogVersion::bump();
         app(AuditLogger::class)->record(AuditAction::ContentSettingsChanged);
     }
 }

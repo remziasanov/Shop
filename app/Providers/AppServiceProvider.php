@@ -17,8 +17,8 @@ use App\Models\Category;
 use App\Models\DiscountRule;
 use App\Models\DiscountRuleTarget;
 use App\Models\Product;
-use App\Services\Blog\Contracts\BlogPosts;
-use App\Services\Blog\NullBlogPosts;
+use App\Services\Blog\BlogPosts;
+use App\Services\Blog\Contracts\BlogPosts as BlogPostsContract;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Collections\Contracts\CollectionScope;
 use App\Services\Collections\NullCollectionScope;
@@ -103,7 +103,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(ThemeComposer::class);
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
         // PB-03: page blocks get articles and collections through these two interfaces.
-        $this->app->bind(BlogPosts::class, NullBlogPosts::class);
+        $this->app->bind(BlogPostsContract::class, BlogPosts::class);
         $this->app->bind(CollectionScope::class, NullCollectionScope::class);
         // PV-02: the provider chosen in «Настройки → Подтверждение телефона» (tests bind a stub with app()->instance()).
         $this->app->bind(PhoneVerificationGateway::class, fn ($app): PhoneVerificationGateway => GatewayFactory::forSettings($app->make(PhoneVerificationSettings::class)));

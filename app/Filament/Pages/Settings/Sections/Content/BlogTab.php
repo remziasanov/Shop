@@ -10,14 +10,14 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Блог» (NF-97, BL-01). Hidden until the blog exists: switch {@see isLive()} on when it does.
+ * «Блог» (NF-97, BL-01). The blog exists, so the tab is shown.
  */
 final class BlogTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

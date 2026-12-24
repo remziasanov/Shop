@@ -1,4 +1,5 @@
-{{-- Article card (BL-08): the list of the blog and the «Статьи» block. $card is an App\Services\Blog\BlogPostCard. --}}
+{{-- Article card (BL-08): the list of the blog and the «Статьи» block. $card is an App\Services\Blog\BlogPostCard; $heading the tag of the title, $eager the first cards of a list. --}}
+@php($tag = $heading ?? 'h3')
 <article class="flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface">
     @if ($card->image)
         <img src="{{ $card->image }}" alt="{{ $card->imageAlt }}" width="{{ $card->imageWidth }}" height="{{ $card->imageHeight }}" class="h-auto w-full" @unless ($eager ?? false) loading="lazy" decoding="async" @endunless>
@@ -9,9 +10,9 @@
         @if ($card->rubric)
             <p class="text-sm text-muted">{{ $card->rubric }}</p>
         @endif
-        <h3 class="font-semibold leading-snug">
+        <{{ $tag }} class="font-semibold leading-snug">
             <a href="{{ $card->url }}" class="inline-block min-h-11 break-words hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $card->title }}</a>
-        </h3>
+        </{{ $tag }}>
         @if ($card->excerpt !== '')
             <p class="text-sm text-ink-soft">{{ $card->excerpt }}</p>
         @endif
