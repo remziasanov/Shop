@@ -13,6 +13,7 @@ use App\Models\Customer;
 use App\Models\Review;
 use App\Models\ReviewEvent;
 use App\Models\User;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Reviews\ReviewAuthor;
 use App\Services\Reviews\ReviewData;
 use App\Services\Reviews\ReviewModeration;
@@ -20,8 +21,10 @@ use App\Services\Reviews\ReviewRatings;
 use App\Services\Reviews\ReviewScreening;
 use App\Services\Reviews\ReviewService;
 use App\Services\Reviews\ReviewText;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -286,7 +289,8 @@ it('leaves nothing behind when saving fails half way (RV-07, RV-09)', function (
 
     expect($create)->toThrow(RuntimeException::class)
         ->and(Review::query()->count())->toBe(0)
-        ->and(Storage::disk('public')->allFiles('reviews'))->toBe([]);
+        ->and(Storage::disk('public')->allFiles('reviews'))->toBe([])
+        ->and(Storage::disk('public')->directories('reviews'))->toBe([]);
     Queue::assertNothingPushed();
 });
 
@@ -303,4 +307,58 @@ it('limits the edits of the cabinet like the new reviews (RV-08)', function (): 
     }
 
     $edit()->assertStatus(429);
+});
+
+it('lets an author write again after deleting an approved resubmission (RV-09)', function (string $path): void {
+    reviewsOn();
+    buyer($this);
+    $admin = User::factory()->admin()->create();
+    $moderation = app(ReviewModeration::class);
+    send($this);
+    $review = Review::query()->sole();
+    $moderation->reject($review, $admin, 'Повтор');
+
+    if ($path === 'edit') {
+        $this->post(route('customer.reviews.update', $review->id), ['rating' => 4, 'body' => 'Исправил'])->assertSessionHasNoErrors();
+    } else {
+        $this->post(route('customer.reviews.destroy', $review->id));
+        $this->travel(2)->minutes();
+        send($this);
+    }
+
+    $moderation->publish(Review::query()->sole(), $admin);
+    $this->post(route('customer.reviews.destroy', Review::query()->sole()->id));
+    $this->travel(2)->hours();
+
+    expect(DB::table('review_marks')->count())->toBe(0);
+    send($this)->assertSessionHasNoErrors();
+    expect(Review::query()->sole()->resubmitted)->toBeFalse();
+})->with(['edit', 'delete and write again']);
+
+it('keeps the photos of a saved review when something fails after the commit (RV-07)', function (): void {
+    reviewsOn(['photos_enabled' => true, 'publish_mode' => ReviewPublishMode::Instant, 'photos_need_moderation' => false]);
+    Storage::fake('public');
+    $customer = buyer($this);
+    CatalogVersion::current();
+    Event::listen(KeyWritten::class, function (KeyWritten $event): void {
+        if ($event->key === CatalogVersion::KEY) {
+            throw new RuntimeException('cache down');
+        }
+    });
+
+    $create = fn () => app(ReviewService::class)->create($this->product, ReviewAuthor::customer($customer), new ReviewData(5, 'Текст', [UploadedFile::fake()->image('a.jpg', 50, 50)]), '127.0.0.1');
+
+    expect($create)->toThrow(RuntimeException::class, 'cache down');
+    Storage::disk('public')->assertExists(Review::query()->sole()->photos()->sole()->path);
+});
+
+it('leaves no folder behind for a refused file (RV-07)', function (): void {
+    reviewsOn(['photos_enabled' => true]);
+    Storage::fake('public');
+    $customer = buyer($this);
+    $files = [UploadedFile::fake()->image('a.jpg', 50, 50), UploadedFile::fake()->createWithContent('b.jpg', 'not an image')];
+
+    expect(fn () => app(ReviewService::class)->create($this->product, ReviewAuthor::customer($customer), new ReviewData(5, 'Текст', $files), '127.0.0.1'))
+        ->toThrow(ReviewException::class)
+        ->and(Storage::disk('public')->directories('reviews'))->toBe([]);
 });

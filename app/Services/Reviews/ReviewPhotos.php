@@ -52,7 +52,27 @@ final class ReviewPhotos
      */
     public function stage(array $files): array
     {
-        return $this->write(self::ROOT.'/new-'.bin2hex(random_bytes(16)), $files);
+        $directory = self::ROOT.'/new-'.bin2hex(random_bytes(16));
+
+        try {
+            return $this->write($directory, $files);
+        } catch (ReviewException $e) {
+            $this->disk()->deleteDirectory($directory);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Staged files that will not be kept, with their folder.
+     *
+     * @param  list<array{path: string, thumb_path: string, width: int, height: int}>  $staged
+     */
+    public function discard(array $staged): void
+    {
+        if ($staged !== []) {
+            $this->disk()->deleteDirectory(dirname($staged[0]['path']));
+        }
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Models\Review;
 use App\Models\ReviewEvent;
 use App\Models\ReviewPhoto;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Customers\EmailNormalizer;
 use App\Settings\ReviewSettings;
 use App\Support\AtomicRateLimiter;
 use App\Support\ClientIpKey;
@@ -65,9 +66,14 @@ final class ReviewService
         // The slow work first, into a folder of its own: the review, its photos and its event are then written at once.
         $staged = $this->photos->stage($files);
         $reviewId = null;
+        $committed = false;
 
         try {
-            return DB::transaction(function () use ($product, $author, $data, $body, $purchase, $name, $flags, $keys, $staged, &$reviewId): Review {
+            return DB::transaction(function () use ($product, $author, $data, $body, $purchase, $name, $flags, $keys, $staged, &$reviewId, &$committed): Review {
+                // Registered first: whatever runs after the commit and fails must not take the files of a saved review.
+                DB::afterCommit(function () use (&$committed): void {
+                    $committed = true;
+                });
                 $this->ratings->lock($product->id);
                 $used = $this->marks->used($product->id, $keys);
                 $this->assertResubmittable($used);
@@ -113,10 +119,12 @@ final class ReviewService
                 return $review;
             });
         } catch (Throwable $e) {
-            $this->photos->deletePaths($staged);
+            if (! $committed) {
+                $this->photos->discard($staged);
 
-            if ($reviewId !== null) {
-                $this->photos->deleteDirectory($reviewId);
+                if ($reviewId !== null) {
+                    $this->photos->deleteDirectory($reviewId);
+                }
             }
 
             // RV-09: a parallel submit of the same author won.
@@ -290,7 +298,7 @@ final class ReviewService
 
         // A guest who confirmed the address of an account that already reviewed the product is the same person.
         if ($author->customer === null && $author->email !== null) {
-            $owner = Customer::query()->where('email', $author->email)->value('id');
+            $owner = Customer::query()->where('email', EmailNormalizer::normalize($author->email) ?? $author->email)->value('id');
 
             if ($owner !== null) {
                 $keys[] = ReviewKeys::customer((int) $owner);

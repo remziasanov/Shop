@@ -10,22 +10,33 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * RV-09: a moderation decision outlives the author's delete. A review that was rejected, hidden or already sent again
- * leaves a mark (`review_marks`): the next review of that author for the product waits for moderation in every mode
+ * RV-09: a moderation decision outlives the author's delete. A review that was rejected, hidden or sent again and not
+ * published leaves a mark (`review_marks`): the next review of that author for the product waits for moderation in every mode
  * and is the single resubmission; once that is used no further one is taken. Callers hold the product lock.
  */
 final class ReviewMarks
 {
     private const TABLE = 'review_marks';
 
-    /** Before the author's delete. */
+    /**
+     * Before the author's delete. A published review carries a positive decision: it leaves no mark, and one consumed on
+     * the way to it goes, so an honest author may write again.
+     */
     public function keep(Review $review): void
     {
+        $account = $review->customer_id === null ? null : ReviewKeys::customer($review->customer_id);
+        $key = ['product_id' => $review->product_id, 'author_key' => $account ?? $review->author_key];
+
+        if ($review->status === ReviewStatus::Published) {
+            $this->of($review->product_id, array_values(array_unique([$key['author_key'], $review->author_key])))->delete();
+
+            return;
+        }
+
         if (! $review->resubmitted && ! in_array($review->status, [ReviewStatus::Rejected, ReviewStatus::Hidden], true)) {
             return;
         }
 
-        $key = ['product_id' => $review->product_id, 'author_key' => $review->author_key];
         DB::table(self::TABLE)->insertOrIgnore($key + ['resubmission_used' => $review->resubmitted, 'created_at' => now()]);
 
         if ($review->resubmitted) {
