@@ -138,6 +138,8 @@
                 <p class="text-sm text-muted">{{ __('storefront.product.per_unit', ['unit' => $product->unit]) }}</p>
             @endunless
 
+            @include('storefront.product.discount-hint')
+
             @unless ($view->priceOnRequest)
                 @include('storefront.product.tier-table', ['view' => $view, 'picker' => $picker, 'unit' => $product->unit])
             @endunless

@@ -7,6 +7,7 @@ namespace App\Services\Export;
 use App\Enums\OrderType;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\OrderQuery;
 use App\Settings\OrderDeskSettings;
 use Illuminate\Database\Eloquent\Builder;
@@ -64,28 +65,31 @@ final class OrdersExporter
             $tracking = $desk->tracking_enabled;
             // RP-12: «Менеджер» only with the responsible manager interface.
             $managers = $desk->manager_field_enabled;
+            // DS-22: the automatic discount columns while the feature is on, or when the export holds such an order.
+            $discounts = app(AutoDiscounts::class)->enabled() || $this->query($params)->where('orders.auto_discount', '>', 0)->exists();
             $book->header(array_map(
                 fn (string $key): string => __('admin_orders.export.columns.'.$key),
                 ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
                     ...($manual ? ['created_by', 'manual_source'] : []),
                     ...($payments ? ['payment_status', 'paid_amount', 'paid_at'] : []),
                     ...($tracking ? ['shipping_carrier', 'tracking_number'] : []),
-                    ...($managers ? ['manager'] : [])],
+                    ...($managers ? ['manager'] : []),
+                    ...($discounts ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : [])],
             ));
 
             $this->query($params)
-                ->with(['items', ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers): void {
+                ->with(['items', ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : [])])
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts): void {
                     foreach ($orders as $order) {
                         if ($order->items->isEmpty()) {
-                            $book->row($this->row($order, null, $manual, $payments, $tracking, $managers));
+                            $book->row($this->row($order, null, $manual, $payments, $tracking, $managers, $discounts));
                             $rows++;
 
                             continue;
                         }
 
                         foreach ($order->items as $item) {
-                            $book->row($this->row($order, $item, $manual, $payments, $tracking, $managers));
+                            $book->row($this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts));
                             $rows++;
                         }
                     }
@@ -100,7 +104,7 @@ final class OrdersExporter
     /**
      * @return list<string|int|float|bool|null>
      */
-    private function row(Order $order, ?OrderItem $item, bool $manual, bool $payments, bool $tracking, bool $managers): array
+    private function row(Order $order, ?OrderItem $item, bool $manual, bool $payments, bool $tracking, bool $managers, bool $discounts): array
     {
         $marked = $order->type !== OrderType::Inquiry;
 
@@ -135,6 +139,11 @@ final class OrdersExporter
             ...($payments ? ($marked ? [$order->payment_status->label(), self::number($order->paid_amount), $order->paid_at?->format('d.m.Y H:i')] : [null, null, null]) : []),
             ...($tracking ? [$order->shipping_carrier_name, $order->tracking_number] : []),
             ...($managers ? [$order->manager?->name] : []),
+            ...($discounts ? [
+                self::number($order->auto_discount),
+                self::number($item?->auto_discount),
+                $order->discounts->where('amount', '>', 0)->pluck('name')->implode(', '),
+            ] : []),
         ];
     }
 

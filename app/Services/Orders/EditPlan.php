@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Models\OrderItem;
+use App\Services\Discounts\DiscountResult;
+use App\Services\Discounts\DiscountRuleData;
 use App\Services\Promo\PromoResult;
 use App\Services\Stock\StockChange;
 use App\Services\Stock\StockEffect;
@@ -45,6 +47,25 @@ final class EditPlan
 
     public int $newTotal = 0;
 
+    public int $oldAutoDiscount = 0;
+
+    public int $autoDiscount = 0;
+
+    /** DS-19: the «Автоматические скидки» checkbox was changed. */
+    public bool $autoToggled = false;
+
+    /** The rules of a new (manual) order, to be written as its snapshot. */
+    public ?DiscountResult $discounts = null;
+
+    /**
+     * @var array<int, array{amount: int, rule: DiscountRuleData|null}> existing `order_discounts` row id => amount after
+     *                                                                  the edit; `rule` when the snapshot is refreshed
+     */
+    public array $discountRows = [];
+
+    /** DS-12: the typed code of a manual order lost to the automatic discounts and is not counted. */
+    public bool $promoLost = false;
+
     public int $oldPromoDiscount = 0;
 
     public int $promoDiscount = 0;
@@ -64,8 +85,12 @@ final class EditPlan
      */
     public function hasChanges(): bool
     {
+        if ($this->autoToggled) {
+            return true;
+        }
+
         foreach ($this->changes as $change) {
-            if (! in_array($change->field, ['items_total', 'total', 'promo_discount'], true)) {
+            if (! in_array($change->field, ['items_total', 'total', 'promo_discount', 'auto_discount'], true)) {
                 return true;
             }
         }

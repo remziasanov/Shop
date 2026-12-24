@@ -35,6 +35,7 @@ return [
         'delivery_address' => 'Адрес',
         'delivery_price' => 'Стоимость доставки',
         'manual_discount' => 'Скидка менеджера',
+        'auto_discount' => 'Автоматические скидки',
         'promo_discount' => 'Скидка по промокоду',
         'items_total' => 'Сумма товаров',
         'total' => 'Итого',
@@ -87,6 +88,8 @@ return [
     ],
 
     'page' => [
+        'auto_discounts' => 'Автоматические скидки',
+        'auto_discounts_help' => 'Снимите, чтобы обнулить автоскидки этого заказа; установите — пересчитать правила заказа.',
         'title' => 'Состав :number',
         'inquiry_title' => 'Создать заказ из заявки :number',
         'breadcrumb' => 'Редактировать состав',

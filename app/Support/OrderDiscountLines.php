@@ -7,7 +7,8 @@ namespace App\Support;
 use App\Models\Order;
 
 /**
- * The discount lines of an order's totals (PM-13, PM-18): «Промокод CODE: −X ₽» and the manager's «Скидка». One place for
+ * The discount lines of an order's totals (PM-13, PM-18, DS-18): the automatic discounts, «Промокод CODE: −X ₽» and the
+ * manager's «Скидка». One place for
  * the order page, the cabinet, the e-mails, the print view and the Telegram message, so they cannot drift apart.
  */
 final class OrderDiscountLines
@@ -18,6 +19,20 @@ final class OrderDiscountLines
     public static function for(Order $order): array
     {
         $lines = [];
+
+        // DS-18: one line per automatic discount rule, from the snapshot of the order.
+        if (Money::fromRubles((string) $order->auto_discount) > 0) {
+            $rules = $order->relationLoaded('discounts') ? $order->discounts : $order->discounts()->get();
+
+            foreach ($rules as $rule) {
+                $amount = Money::fromRubles($rule->amount);
+
+                if ($amount > 0) {
+                    $lines[] = ['label' => __('discounts.cart.rule', ['name' => $rule->name]), 'value' => self::minus($amount)];
+                }
+            }
+        }
+
         $promo = Money::fromRubles((string) $order->promo_discount);
 
         if ($order->promo_code !== null && $order->promo_code !== '') {

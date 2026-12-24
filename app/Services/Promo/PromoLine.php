@@ -25,6 +25,8 @@ final readonly class PromoLine
         public int $qty,
         public int $unitPrice,
         public ?int $promoOldPrice = null,
+        /** DS-12: the automatic discounts of the row (kopecks); the code works on the remainder. */
+        public int $autoDiscount = 0,
     ) {}
 
     /**
@@ -57,5 +59,15 @@ final readonly class PromoLine
     public function regularTotal(): int
     {
         return $this->unitPrice * $this->qty;
+    }
+
+    public function remainder(): int
+    {
+        return max(0, $this->regularTotal() - $this->autoDiscount);
+    }
+
+    public function withAutoDiscount(int $kopecks): self
+    {
+        return new self($this->key, $this->productId, $this->variantId, $this->categoryId, $this->brand, $this->qty, $this->unitPrice, $this->promoOldPrice, $kopecks);
     }
 }

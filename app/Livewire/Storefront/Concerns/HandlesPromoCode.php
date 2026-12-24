@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Livewire\Storefront\Concerns;
 
 use App\Enums\CheckoutChoice;
+use App\Enums\OrderChannel;
 use App\Models\Cart;
+use App\Services\Cart\CartPricing;
+use App\Services\Cart\CartPricingResult;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
+use App\Services\Orders\OrderChannelResolver;
 use App\Services\Promo\PromoAttemptGuard;
 use App\Services\Promo\PromoCartService;
 use App\Services\Promo\PromoCodeNormalizer;
@@ -88,6 +92,18 @@ trait HandlesPromoCode
         return CheckoutChoice::Order;
     }
 
+    /** DS-06: the channel the discounts are calculated for (the pages override it). */
+    protected function pricingChannel(): OrderChannel
+    {
+        return app(OrderChannelResolver::class)->resolve(null);
+    }
+
+    /** DS-14: the hint to the next step is shown on the cart page only. */
+    protected function showsDiscountHint(): bool
+    {
+        return true;
+    }
+
     public function removePromo(): void
     {
         $this->promoError = null;
@@ -102,14 +118,14 @@ trait HandlesPromoCode
     }
 
     /**
-     * What the cart page and the checkout show about the code: the stored code evaluated against the current lines
-     * (after trying the cookie code, PM-23).
+     * What the cart page and the checkout show about the discounts: the automatic discounts and the stored code
+     * evaluated against the current lines (after trying the cookie code, PM-23).
      *
-     * @return array{code: string|null, result: PromoResult|null, applied: bool, discount: int, freeDelivery: bool, failure: string|null, hint: string|null}
+     * @return array{code: string|null, result: PromoResult|null, applied: bool, discount: int, freeDelivery: bool, failure: string|null, hint: string|null, pricing: CartPricingResult|null}
      */
     protected function promoState(?Cart $cart, ?CartSummary $summary): array
     {
-        $state = ['code' => null, 'result' => null, 'applied' => false, 'discount' => 0, 'freeDelivery' => false, 'failure' => null, 'hint' => null];
+        $state = ['code' => null, 'result' => null, 'applied' => false, 'discount' => 0, 'freeDelivery' => false, 'failure' => null, 'hint' => null, 'pricing' => null];
 
         if ($cart === null || $summary === null || $summary->isEmpty()) {
             return $state;
@@ -124,7 +140,9 @@ trait HandlesPromoCode
             $state['hint'] = __('promo.box.saved', ['code' => $auto->code->code, 'reason' => $auto->message]);
         }
 
-        $result = $promos->evaluate($cart, $summary);
+        $pricing = app(CartPricing::class)->for($cart, $summary, $this->pricingChannel(), withHint: $this->showsDiscountHint());
+        $state['pricing'] = $pricing;
+        $result = $pricing->promo;
 
         if ($result === null) {
             return $state;

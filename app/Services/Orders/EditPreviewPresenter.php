@@ -59,7 +59,7 @@ final class EditPreviewPresenter
                 continue;
             }
 
-            if (in_array($change->field, ['items_total', 'total', 'promo_discount'], true)) {
+            if (in_array($change->field, ['items_total', 'total', 'promo_discount', 'auto_discount'], true)) {
                 continue;
             }
 
@@ -73,6 +73,10 @@ final class EditPreviewPresenter
         $totals = [
             ['title' => __('order_edit.fields.items_total'), 'was' => Money::format($plan->oldItemsTotal), 'will' => Money::format($plan->newItemsTotal), 'bold' => false],
         ];
+
+        if ($plan->oldAutoDiscount > 0 || $plan->autoDiscount > 0) {
+            $totals[] = ['title' => __('order_edit.fields.auto_discount'), 'was' => Money::format($plan->oldAutoDiscount), 'will' => Money::format($plan->autoDiscount), 'bold' => false];
+        }
 
         if ($plan->oldPromoDiscount > 0 || $plan->promoDiscount > 0) {
             $totals[] = ['title' => __('order_edit.fields.promo_discount'), 'was' => Money::format($plan->oldPromoDiscount), 'will' => Money::format($plan->promoDiscount), 'bold' => false];

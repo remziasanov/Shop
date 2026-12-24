@@ -18,6 +18,9 @@ final class PlannedLine
     /** Filled by the editor once the stock plan is known. */
     public ?StockEffect $effect = null;
 
+    /** This line's share of the automatic discounts (kopecks). */
+    public int $autoDiscount = 0;
+
     /** This line's share of the promo discount (kopecks). */
     public int $promoDiscount = 0;
 

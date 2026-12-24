@@ -18,7 +18,7 @@ use Carbon\CarbonInterface;
  */
 final class OrderTimeline
 {
-    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'items_total', 'total', 'price', 'payment', 'refund', 'payment_void'];
+    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'auto_discount', 'items_total', 'total', 'price', 'payment', 'refund', 'payment_void'];
 
     /**
      * @return list<array{type: 'status'|'batch', at: CarbonInterface, user: string, text: string, comment: string|null, rows: list<array{title: string, old: string|null, new: string|null}>}>

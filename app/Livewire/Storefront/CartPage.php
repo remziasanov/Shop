@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Storefront;
 
+use App\Enums\OrderChannel;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\Concerns\HandlesPromoCode;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
@@ -15,6 +16,7 @@ use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
+use App\Services\Orders\OrderChannelResolver;
 use App\Settings\CatalogSettings;
 use App\Support\QtyLimit;
 use Illuminate\Contracts\View\View;
@@ -32,6 +34,14 @@ class CartPage extends Component
 
     /** @var array<int|string, int|string> «product id_variant key» => quantity typed by the visitor (VR-12: a variant is a row of its own) */
     public array $qtys = [];
+
+    /** MB-23, DS-17: `pwa` in the installed app; set by the page only when a rule is limited to that channel. */
+    public string $channel = 'web';
+
+    protected function pricingChannel(): OrderChannel
+    {
+        return app(OrderChannelResolver::class)->resolve($this->channel);
+    }
 
     public function updatedQtys(mixed $value, string $key): void
     {

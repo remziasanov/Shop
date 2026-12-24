@@ -1,4 +1,8 @@
 <form wire:submit="submit" class="ym-hide-content ym-disable-keys relative grid gap-6 lg:grid-cols-[1fr_22rem]" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif aria-label="{{ __('storefront_sales.checkout.title') }}">
+    @if ($promo['pricing']?->needsChannel)
+        {{-- DS-17: a rule treats the site and the installed app differently. --}}
+        <span hidden x-data x-init="if (window.shopPwa && window.shopPwa.standalone()) { $wire.set('channel', 'pwa') }"></span>
+    @endif
     <div class="space-y-6">
         <x-storefront.form-error />
 
@@ -148,12 +152,15 @@
                         @endif
                         <ul class="space-y-1 text-sm">
                             @foreach ($blockLines as $line)
-                                @php($lineDiscount = $promo['applied'] ? $promo['result']->discountFor($line->item->id) : 0)
+                                @php($lineDiscount = $promo['pricing']?->lineDiscount($line->item->id) ?? 0)
                                 <li class="flex justify-between gap-3"><span>{{ $line->product?->name }} × {{ $line->qty }}</span>
                                     <span class="flex-none text-right">
                                         @if ($lineDiscount > 0)
                                             <s class="block text-muted" data-line-old>{{ \App\Support\Money::format($line->lineTotal) }}</s>
                                             <span data-line-new>{{ \App\Support\Money::format($line->lineTotal - $lineDiscount) }}</span>
+                                            @foreach ($promo['pricing']->lineNotes($line->item->id) as $note)
+                                                <span class="block text-xs text-success-ink" data-line-rule>{{ $note }}</span>
+                                            @endforeach
                                         @else
                                             {{ \App\Support\Money::format($line->lineTotal) }}
                                         @endif
@@ -170,6 +177,9 @@
         <dl class="space-y-1 border-t border-line pt-3 text-sm" aria-live="polite">
             @if ($hasOrder || ! $hasReservation)
                 <div class="flex justify-between"><dt>{{ __($hasReservation ? 'storefront_sales.checkout.order_total' : 'storefront_sales.cart.items_total') }}</dt><dd>{{ \App\Support\Money::format($summary !== null ? $summary->itemsTotal : 0) }}</dd></div>
+                @foreach ($promo['pricing']?->rows() ?? [] as $row)
+                    <div class="flex justify-between gap-3 text-success-ink" data-auto-discount><dt>{{ $row['label'] }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</dd></div>
+                @endforeach
                 @if ($promo['applied'] && $promo['discount'] > 0)
                     <div class="flex justify-between text-success-ink" data-promo-discount><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
                 @endif
@@ -180,6 +190,10 @@
             @endif
             <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>{{ __('storefront_sales.checkout.total') }}</dt><dd data-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0)) }}</dd></div>
         </dl>
+
+        @if ($promo['pricing']?->partial)
+            <p class="text-sm text-ink-soft" role="status" data-discount-partial>{{ __('discounts.cart.partial') }}</p>
+        @endif
 
         @if ($hasOrder && $summary !== null && $summary->minOrderMissing > 0)
             <p class="rounded-btn border border-warn-line bg-warn-wash p-2 text-sm text-warn-ink" data-min-order>
@@ -194,6 +208,13 @@
 
         @if ($ageLevel)
             <x-storefront.age-confirm prefix="co" :level="$ageLevel" />
+        @endif
+        @if ($askReviewRequest)
+            {{-- RV-27: unchecked by default. --}}
+            <label class="flex cursor-pointer items-start gap-3 text-sm" data-review-request>
+                <input type="checkbox" wire:model="reviewRequest" class="mt-0.5 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                <span>{{ __('storefront_sales.checkout.review_request') }}</span>
+            </label>
         @endif
         <x-storefront.consent prefix="co" :link="$consentLink" />
         <x-storefront.guard />

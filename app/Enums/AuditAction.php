@@ -72,6 +72,9 @@ enum AuditAction: string
     case DiscountSettingsChanged = 'discounts.settings_changed';
     case DiscountRuleCreated = 'discount_rule.created';
     case DiscountRuleUpdated = 'discount_rule.updated';
+    case DiscountRuleEnabled = 'discount_rule.enabled';
+    case DiscountRuleDisabled = 'discount_rule.disabled';
+    case DiscountRuleArchived = 'discount_rule.archived';
     case DiscountRuleDeleted = 'discount_rule.deleted';
 
     public function label(): string

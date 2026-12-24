@@ -83,6 +83,7 @@ use Illuminate\Support\Str;
  * @property string|null $tracking_number TR-04
  * @property string|null $tracking_url address typed in for a service without a template
  * @property string $auto_discount DS-18: sum of the automatic discounts (decimal string)
+ * @property bool $auto_discount_disabled DS-19: switched off in the editor
  * @property CarbonInterface|null $completed_at RV-26: when the order was completed / the reservation bought
  * @property bool $review_request_allowed RV-27: the buyer ticked «Напомнить оценить покупку»
  * @property CarbonInterface|null $review_request_sent_at RV-28
@@ -117,6 +118,7 @@ class Order extends Model
         'payment_status' => 'unpaid',
         'paid_amount' => '0.00',
         'auto_discount' => '0.00',
+        'auto_discount_disabled' => false,
         'review_request_allowed' => false,
     ];
 
@@ -205,6 +207,7 @@ class Order extends Model
             'paid_amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'auto_discount' => 'decimal:2',
+            'auto_discount_disabled' => 'boolean',
             'completed_at' => 'datetime',
             'review_request_allowed' => 'boolean',
             'review_request_sent_at' => 'datetime',

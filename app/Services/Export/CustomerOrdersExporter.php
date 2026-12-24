@@ -216,7 +216,7 @@ final class CustomerOrdersExporter
      */
     private function orderRow(Order $order, bool $payments, bool $tracking): array
     {
-        $discount = Money::fromRubles((string) $order->promo_discount) + Money::fromRubles((string) $order->manual_discount);
+        $discount = Money::fromRubles((string) $order->auto_discount) + Money::fromRubles((string) $order->promo_discount) + Money::fromRubles((string) $order->manual_discount);
 
         return [
             self::safeText($order->number),
