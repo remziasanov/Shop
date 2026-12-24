@@ -110,14 +110,15 @@ final class BlogPublisher
 
     /**
      * Scheduled articles whose time has come: each is marked once (`announced_at`), the catalog version moves once.
-     * `shop:content` calls this and announces the returned articles to IndexNow and the sitemap.
+     * `shop:content` calls this and announces the returned articles to IndexNow and the sitemap; the rest of a long
+     * backlog waits for the next run.
      *
      * @return list<BlogPost>
      */
-    public function announceDue(): array
+    public function announceDue(int $limit = 200): array
     {
-        return $this->cache->batch(function (): array {
-            $posts = BlogPost::query()->visible()->whereNull('announced_at')->orderBy('id')->lockForUpdate()->get();
+        return $this->cache->batch(function () use ($limit): array {
+            $posts = BlogPost::query()->visible()->whereNull('announced_at')->orderBy('id')->limit($limit)->lockForUpdate()->get();
 
             foreach ($posts as $post) {
                 // Not an edit of the text: `updated_at` (sitemap lastmod, dateModified) stays.

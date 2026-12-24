@@ -25,11 +25,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $category_id
  * @property int|null $page_id
  * @property string|null $url
+ * @property int|null $blog_rubric_id
+ * @property int|null $collection_id
  * @property int $sort_order
  * @property bool $is_active
  * @property list<int>|null $visible_group_ids groups the item is shown to (CG-10), null = all
  * @property-read Category|null $category
  * @property-read Page|null $page
+ * @property-read BlogRubric|null $blogRubric
+ * @property-read Collection|null $collection
  */
 #[ObservedBy(MenuItemObserver::class)]
 class MenuItem extends Model
@@ -45,6 +49,8 @@ class MenuItem extends Model
         'link_type',
         'category_id',
         'page_id',
+        'blog_rubric_id',
+        'collection_id',
         'url',
         'sort_order',
         'is_active',
@@ -82,6 +88,22 @@ class MenuItem extends Model
     }
 
     /**
+     * @return BelongsTo<BlogRubric, $this>
+     */
+    public function blogRubric(): BelongsTo
+    {
+        return $this->belongsTo(BlogRubric::class);
+    }
+
+    /**
+     * @return BelongsTo<Collection, $this>
+     */
+    public function collection(): BelongsTo
+    {
+        return $this->belongsTo(Collection::class);
+    }
+
+    /**
      * @param  Builder<MenuItem>  $query
      */
     public function scopeActive(Builder $query): void
@@ -90,7 +112,8 @@ class MenuItem extends Model
     }
 
     /**
-     * Link target, or null when it cannot be resolved (deleted or inactive target, unsafe URL).
+     * Link target, or null when it cannot be resolved (deleted or inactive target, unsafe URL). Whether the blog or a
+     * collection is visible to a visitor is decided by the menu service.
      */
     public function url(): ?string
     {
@@ -102,6 +125,14 @@ class MenuItem extends Model
                 ? route('page.show', $this->page->slug)
                 : null,
             MenuLinkType::Url => $this->url !== null && self::isSafeUrl($this->url) ? $this->url : null,
+            MenuLinkType::Blog => route('blog.index'),
+            MenuLinkType::BlogRubric => $this->blogRubric !== null && $this->blogRubric->is_active
+                ? route('blog.rubric', $this->blogRubric->slug)
+                : null,
+            MenuLinkType::Collection => $this->collection !== null && $this->collection->is_active
+                ? route('collections.show', $this->collection->slug)
+                : null,
+            MenuLinkType::Collections => route('collections.index'),
         };
     }
 

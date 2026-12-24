@@ -15,4 +15,4 @@
 
 - [sitemap.xml](https://example.ru/sitemap.xml)
 
-queries: 5
+queries: 6

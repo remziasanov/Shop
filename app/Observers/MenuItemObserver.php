@@ -23,6 +23,14 @@ final class MenuItemObserver
             $item->page_id = null;
         }
 
+        if ($item->link_type !== MenuLinkType::BlogRubric) {
+            $item->blog_rubric_id = null;
+        }
+
+        if ($item->link_type !== MenuLinkType::Collection) {
+            $item->collection_id = null;
+        }
+
         if ($item->link_type !== MenuLinkType::Url) {
             $item->url = null;
         }

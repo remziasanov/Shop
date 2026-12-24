@@ -9,6 +9,8 @@ use App\Enums\MenuLocation;
 use App\Filament\Resources\MenuItems\Pages\CreateMenuItem;
 use App\Filament\Resources\MenuItems\Pages\EditMenuItem;
 use App\Filament\Resources\MenuItems\Pages\ListMenuItems;
+use App\Models\BlogRubric;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\MenuItem;
 use App\Models\Page;
@@ -76,7 +78,7 @@ class MenuItemResource extends Resource
                 ->maxLength(255),
             Select::make('link_type')
                 ->label(__('admin_content.menu.fields.link_type'))
-                ->options(MenuLinkType::options())
+                ->options(fn (?MenuItem $record): array => MenuLinkType::options($record?->link_type))
                 ->default(MenuLinkType::Category->value)
                 ->required()
                 ->live()
@@ -95,6 +97,20 @@ class MenuItemResource extends Resource
                 ->native(false)
                 ->required(fn (Get $get): bool => self::type($get) === MenuLinkType::Page)
                 ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Page),
+            Select::make('blog_rubric_id')
+                ->label(__('admin_content.menu.fields.blog_rubric'))
+                ->options(fn (): array => BlogRubric::query()->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all())
+                ->searchable()
+                ->native(false)
+                ->required(fn (Get $get): bool => self::type($get) === MenuLinkType::BlogRubric)
+                ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::BlogRubric),
+            Select::make('collection_id')
+                ->label(__('admin_content.menu.fields.collection'))
+                ->options(fn (): array => Collection::query()->orderBy('name')->pluck('name', 'id')->all())
+                ->searchable()
+                ->native(false)
+                ->required(fn (Get $get): bool => self::type($get) === MenuLinkType::Collection)
+                ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Collection),
             TextInput::make('url')
                 ->label(__('admin_content.menu.fields.url'))
                 ->helperText(__('admin_content.menu.fields.url_hint'))
@@ -131,7 +147,7 @@ class MenuItemResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['category', 'page']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['category', 'page', 'blogRubric', 'collection']))
             ->defaultSort('sort_order')
             ->reorderable('sort_order')
             ->columns([
@@ -148,6 +164,9 @@ class MenuItemResource extends Resource
                         MenuLinkType::Category => $record->category?->name,
                         MenuLinkType::Page => $record->page?->title,
                         MenuLinkType::Url => $record->url,
+                        MenuLinkType::BlogRubric => $record->blogRubric?->name,
+                        MenuLinkType::Collection => $record->collection?->name,
+                        MenuLinkType::Blog, MenuLinkType::Collections => null,
                     }),
                 ToggleColumn::make('is_active')
                     ->label(__('admin_content.menu.table.is_active'))

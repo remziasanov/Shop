@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Storefront\Telegram;
 
 use App\Http\Controllers\Controller;
 use App\Models\TelegramAccount;
+use App\Services\Blog\BlogPosts;
 use App\Services\Seo\SeoMeta;
+use App\Settings\ContentSettings;
 use App\Settings\CustomerSettings;
 use App\Support\TelegramMode;
 use Illuminate\Contracts\View\View;
@@ -41,13 +43,17 @@ class TelegramCabinetController extends Controller
     /**
      * TM-06: legal pages, contacts and the seller's details (SF-72) of the site footer.
      */
-    public function about(): View|RedirectResponse
+    public function about(ContentSettings $content, BlogPosts $posts): View|RedirectResponse
     {
         if (! TelegramMode::active()) {
             return redirect()->route('home');
         }
 
         return view('storefront.telegram.about', [
+            // BL-15: the blog link while it is on and has something to read.
+            'blogLink' => $content->blog_enabled && $posts->hasVisible()
+                ? ['label' => $content->blog_title, 'url' => route('blog.index')]
+                : null,
             'seo' => new SeoMeta(title: __('telegram_miniapp.about.title'), robots: 'noindex,nofollow'),
         ]);
     }

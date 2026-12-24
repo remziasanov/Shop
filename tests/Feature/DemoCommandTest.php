@@ -14,8 +14,11 @@ use App\Jobs\SendReviewNotification;
 use App\Jobs\SendReviewRequest;
 use App\Jobs\SendTelegramMessage;
 use App\Models\Attribute;
+use App\Models\BlogPost;
+use App\Models\BlogRubric;
 use App\Models\Category;
 use App\Models\CategoryFilter;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
 use App\Models\FeedBuild;
@@ -27,6 +30,7 @@ use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
+use App\Models\Page;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\ProductAttributeValue;
@@ -51,6 +55,7 @@ use App\Services\Demo\DemoReviewSeeder;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
 use App\Services\Promo\PromoLinkQr;
+use App\Settings\ContentSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
@@ -433,4 +438,31 @@ it('archives a demo rule that is in an order on --fresh and creates a new switch
             ->and(DiscountRule::query()->count())->toBe(5)
             ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0);
     }
+});
+
+it('adds the demo content of stage 28 idempotently, with both switches off and nothing queued (NF-105)', function (): void {
+    Queue::fake();
+    Mail::fake();
+    setSettings(MarketingSettings::class, ['indexnow_enabled' => true, 'indexnow_key' => '0123456789abcdef0123456789abcdef']);
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    IndexNowUrl::query()->delete();
+    $count = fn (): array => [BlogRubric::query()->count(), BlogPost::query()->count(), Collection::query()->count(), Page::query()->where('slug', 'like', 'demo-%')->count()];
+    $first = $count();
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    expect($first)->toBe([3, 6, 4, 1])
+        ->and($count())->toBe($first)
+        ->and(BlogPost::query()->visible()->count())->toBe(4)
+        ->and(BlogPost::query()->where('status', 'draft')->count())->toBe(1)
+        ->and(BlogPost::query()->where('published_at', '>', now())->count())->toBe(1)
+        ->and(BlogPost::query()->visible()->whereNotNull('blocks')->count())->toBe(2)
+        ->and(Collection::query()->where('is_active', true)->count())->toBe(0)
+        ->and(Category::query()->where('slug', 'demo-posuda')->value('blocks_bottom'))->not->toBeNull()
+        ->and(app(ContentSettings::class)->blog_enabled)->toBeFalse()
+        ->and(app(ContentSettings::class)->collections_enabled)->toBeFalse()
+        ->and(IndexNowUrl::query()->count())->toBe(0);
+    Mail::assertNothingSent();
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+    expect($count())->toBe($first);
 });

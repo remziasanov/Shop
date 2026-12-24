@@ -16,6 +16,7 @@ return [
     ],
 
     'item_unavailable' => 'Товар недоступен',
+    'page_unavailable' => 'Страница недоступна',
     'promo_unavailable' => 'Промокод недоступен',
     'promo_saved' => 'Промокод :code сохранён и применится в корзине.',
     'check_ok' => 'Ссылки Telegram работают.',

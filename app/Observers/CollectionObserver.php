@@ -37,6 +37,11 @@ final class CollectionObserver
             $collection->slug = $this->slugs->resolve('collections', $collection->slug, (string) $collection->name, $collection->id);
         }
 
+        // CL-09: the change of a period is announced by the save itself; `shop:content` reports later boundaries only.
+        if (! $collection->exists || $collection->isDirty(['starts_at', 'ends_at'])) {
+            $collection->period_announced = $collection->periodState();
+        }
+
         if (! $collection->exists || $collection->isDirty('description')) {
             $html = $this->sanitizer->sanitize($collection->description);
             $collection->description = $html === '' ? null : $html;

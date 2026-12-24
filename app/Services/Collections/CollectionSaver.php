@@ -14,6 +14,7 @@ use App\Models\AttributeValue;
 use App\Models\Category;
 use App\Models\Collection;
 use App\Models\Product;
+use App\Services\Seo\IndexNowEvents;
 use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -133,6 +134,11 @@ final class CollectionSaver
                 }
 
                 $this->journal($collection, $new ? null : $before);
+
+                // A manual list is part of the page but not of the row (CL-21).
+                if ($before !== null && $before[2] !== $this->storedIds($collection)) {
+                    app(IndexNowEvents::class)->collectionProductsChanged($collection);
+                }
             });
         } catch (Throwable $e) {
             $this->images->delete($written);
@@ -213,6 +219,7 @@ final class CollectionSaver
 
             if ($insert !== []) {
                 $locked->touch();
+                app(IndexNowEvents::class)->collectionProductsChanged($locked);
                 $this->audit->record(AuditAction::CollectionUpdated, subject: $locked, data: ['added' => count($insert)]);
             }
 
