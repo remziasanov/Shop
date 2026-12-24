@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Enums\BlockPlace;
 use App\Exceptions\ImageProcessingException;
 use App\Filament\Support\HomeBlocksSchema;
 use App\Models\User;
+use App\Services\Blocks\BlockSchema;
 use App\Services\Home\HomeHtmlBlocks;
 use App\Services\Home\HomeImages;
 use App\Services\Users\PermissionService;
@@ -115,7 +117,8 @@ class ManageHomePage extends SettingsPage
             throw ValidationException::withMessages(['data.blocks' => $e->getMessage()]);
         }
 
-        $data['blocks'] = $this->savedBlocks = app(HomeHtmlBlocks::class)->prepareForSave($this->user() ?? abort(403), $blocks, $this->storedBlocks);
+        $blocks = app(HomeHtmlBlocks::class)->prepareForSave($this->user() ?? abort(403), $blocks, $this->storedBlocks);
+        $data['blocks'] = $this->savedBlocks = app(BlockSchema::class)->clean(BlockPlace::Home, $blocks);
 
         return $data;
     }

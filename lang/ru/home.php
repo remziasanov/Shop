@@ -25,6 +25,10 @@ return [
         'products' => 'Товары',
         'text' => 'Текст',
         'advantages' => 'Преимущества',
+        'image' => 'Изображение',
+        'posts' => 'Статьи',
+        'collections' => 'Подборки',
+        'faq' => 'Вопросы и ответы',
         'html' => 'HTML',
     ],
 
@@ -68,6 +72,7 @@ return [
         'discounted' => 'Со скидкой',
         'category' => 'Из категории',
         'manual' => 'Выбрать вручную',
+        'collection' => 'Подборка',
     ],
 
     'sorts' => [

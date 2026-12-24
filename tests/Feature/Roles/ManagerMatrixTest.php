@@ -12,6 +12,7 @@ use App\Models\PriceHistory;
 use App\Models\PriceRule;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Users\PermissionRegistry;
 use App\Services\Users\PermissionService;
 
 /**
@@ -76,6 +77,17 @@ describe('manager keeps the v1.0 matrix', function (): void {
         foreach (['reviews.delete', 'reviews.export', 'discount_rules.create', 'discount_rules.update', 'discount_rules.delete', 'settings.reviews.view', 'settings.discounts.view'] as $permission) {
             expect($permissions->allows($this->manager, $permission))->toBeFalse($permission);
         }
+
+        // NF-98: everything of the blog and collections, not their settings.
+        foreach (['settings.content.view', 'settings.content.update'] as $permission) {
+            expect($permissions->allows($this->manager, $permission))->toBeFalse($permission);
+        }
+
+        foreach ([...PermissionRegistry::forSection('blog'), ...PermissionRegistry::forSection('collections')] as $permission) {
+            expect($permissions->allows($this->manager, $permission))->toBeTrue($permission);
+        }
+
+        expect(PermissionRegistry::forSection('blog'))->toContain('blog.publish');
 
         foreach (['dashboard.view', 'home.update', 'price_history.view', 'orders.export', 'imports.run', 'reviews.view', 'reviews.moderate', 'reviews.reply', 'discount_rules.view'] as $permission) {
             expect($permissions->allows($this->manager, $permission))->toBeTrue($permission);

@@ -39,6 +39,8 @@ use Illuminate\Support\Facades\DB;
  * @property string $path
  * @property string|null $meta_title
  * @property string|null $meta_description
+ * @property list<array<string, mixed>>|null $blocks_top page blocks above the products (PB-02), null = none
+ * @property list<array<string, mixed>>|null $blocks_bottom page blocks below the products, null = none
  * @property-read Category|null $parent
  * @property-read Collection<int, Category> $children
  * @property-read Collection<int, Product> $products
@@ -81,6 +83,8 @@ class Category extends Model
         'sort_order',
         'meta_title',
         'meta_description',
+        'blocks_top',
+        'blocks_bottom',
     ];
 
     /**
@@ -94,6 +98,8 @@ class Category extends Model
             'age_restriction' => AgeRestriction::class,
             'sort_order' => 'integer',
             'depth' => 'integer',
+            'blocks_top' => 'array',
+            'blocks_bottom' => 'array',
         ];
     }
 

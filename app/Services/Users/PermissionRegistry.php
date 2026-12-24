@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -51,6 +51,8 @@ final class PermissionRegistry
         'search_misses.view', 'search_misses.delete',
         'reviews.view', 'reviews.moderate', 'reviews.reply',
         'discount_rules.view',
+        'blog.view', 'blog.create', 'blog.update', 'blog.delete', 'blog.publish',
+        'collections.view', 'collections.create', 'collections.update', 'collections.delete',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -95,6 +97,8 @@ final class PermissionRegistry
             'html_block' => ['edit'],
             'pages' => self::CRUD,
             'menu' => self::CRUD,
+            'blog' => [...self::CRUD, 'publish'],
+            'collections' => self::CRUD,
         ];
 
         foreach (self::SETTINGS_PAGES as $page) {

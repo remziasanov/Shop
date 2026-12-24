@@ -12,10 +12,12 @@ use App\Services\Feeds\Gtin;
 use App\Services\Reviews\ReviewListing;
 use App\Services\Reviews\ReviewRating;
 use App\Services\Variants\VariantPickerData;
+use App\Settings\ContentSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SeoSettings;
 use App\Support\Money;
+use App\Support\TelegramMode;
 use Closure;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -442,6 +444,30 @@ final class SeoBuilder
         }
 
         return $offers;
+    }
+
+    /**
+     * PB-14: one FAQPage object of the questions shown on the page. Nothing is added when there are none, the
+     * markup is switched off, the page is not indexed or it is shown inside Telegram.
+     *
+     * @param  list<array{question: string, answer: string}>  $items  plain text
+     */
+    public function withFaq(SeoMeta $meta, array $items): SeoMeta
+    {
+        if ($items === [] || str_contains((string) $meta->robots, 'noindex') || TelegramMode::active() || ! app(ContentSettings::class)->faq_json_ld) {
+            return $meta;
+        }
+
+        $questions = array_map(fn (array $item): array => [
+            '@type' => 'Question',
+            'name' => $item['question'],
+            'acceptedAnswer' => ['@type' => 'Answer', 'text' => $item['answer']],
+        ], $items);
+
+        return new SeoMeta($meta->title, $meta->description, $meta->canonical, $meta->robots, $meta->ogType, $meta->ogTitle, $meta->ogDescription, $meta->ogImage, $meta->ogUrl, [
+            ...$meta->jsonLd,
+            ['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => $questions],
+        ]);
     }
 
     /**

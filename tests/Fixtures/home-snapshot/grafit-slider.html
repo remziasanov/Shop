@@ -1,0 +1,854 @@
+<link rel="preload" as="image" href="https://example.ru/storage/home/m-1600.webp" imagesrcset="https://example.ru/storage/home/m-1600.webp 800w" imagesizes="100vw" media="(max-width: 767px)">
+<link rel="preload" as="image" href="https://example.ru/storage/home/a-1600.webp" imagesrcset="https://example.ru/storage/home/a-800.webp 800w, https://example.ru/storage/home/a-1600.webp 1600w" imagesizes="(min-width: 1280px) 1216px, 100vw" media="(min-width: 768px)">
+<main>
+        
+                    <h1 class="sr-only">Магазин</h1>
+    
+    <section class="mb-8 hero-band hero-band-first" aria-roledescription="carousel" aria-label="Слайдер"
+         data-hero="G2"                       x-data="homeSlider({ autoplay: true, interval: 4000 })"
+             @mouseenter="hover = true" @mouseleave="hover = false" @focusin="focus = true" @focusout="focus = false"
+             @keydown.arrow-left="prev()" @keydown.arrow-right="next()"
+         >
+    <div class="hero-band-inner">    <div class="relative ">
+        <div  x-ref="track" @scroll.passive="onScroll()" :aria-live="playing ? 'off' : 'polite'"              class="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ">
+                            <div class="w-full flex-none snap-center " role="group" aria-roledescription="slide" aria-label="Слайд 1 из 2">
+                    <div class="grid items-center gap-6 md:grid-cols-2 md:gap-10" data-hero-slide>
+    <div class="min-w-0">
+                    <h2 class="hero-title-md font-bold">
+                                    Распродажа
+                            </h2>
+                            <p class="mt-3 max-w-xl text-base opacity-80 md:mt-4 md:text-lg">До конца недели</p>
+                            <a href="/catalog" class="hero-btn mt-5 inline-flex min-h-11 items-center rounded-btn bg-primary px-6 py-3 text-sm font-semibold text-on-primary hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none md:mt-7">Смотреть</a>
+            </div>
+    <div class="overflow-hidden rounded-card bg-surface-3">
+        <picture>
+            <source media="(max-width: 767px)" srcset="https://example.ru/storage/home/m-1600.webp 800w" sizes="100vw">
+        <img src="https://example.ru/storage/home/a-1600.webp" srcset="https://example.ru/storage/home/a-800.webp 800w, https://example.ru/storage/home/a-1600.webp 1600w" sizes="(min-width: 1280px) 600px, (min-width: 768px) 50vw, 100vw"
+         width="1600" height="600" alt="Витрина"
+          fetchpriority="high"  decoding="async"
+         class="block aspect-[4/3] h-full w-full object-cover">
+</picture>
+    </div>
+</div>
+                </div>
+                            <div class="w-full flex-none snap-center " role="group" aria-roledescription="slide" aria-label="Слайд 2 из 2">
+                    <div class="grid items-center gap-6 md:grid-cols-2 md:gap-10" data-hero-slide>
+    <div class="min-w-0">
+                    <h2 class="hero-title-md font-bold">
+                                    Второй
+                            </h2>
+                            </div>
+    <div class="overflow-hidden rounded-card bg-surface-3">
+        <picture>
+        <img src="https://example.ru/storage/home/b-1600.webp" srcset="https://example.ru/storage/home/b-800.webp 800w, https://example.ru/storage/home/b-1600.webp 1600w" sizes="(min-width: 1280px) 600px, (min-width: 768px) 50vw, 100vw"
+         width="1600" height="600" alt="Второй"
+          loading="lazy"  decoding="async"
+         class="block aspect-[4/3] h-full w-full object-cover">
+</picture>
+    </div>
+</div>
+                </div>
+                    </div>
+
+            </div>
+
+            <div class="mt-3 flex items-center justify-center gap-3" x-cloak>
+                            <button type="button" @click="toggle()" class="flex h-11 w-11 items-center justify-center rounded-full border border-line-strong text-ink-soft hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                        :aria-label="playing ? 'Остановить автопрокрутку' : 'Запустить автопрокрутку'">
+                    <svg x-show="playing" class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+                    <svg x-show="! playing" class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+                </button>
+                        <div class="flex">
+                                    <button type="button" @click="go(0)" :aria-current="index === 0 ? 'true' : null"
+                            class="group flex h-11 w-7 items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            aria-label="Перейти к слайду 1">
+                        <span class="h-2.5 w-2.5 rounded-full bg-line-strong" :class="index === 0 ? '!bg-primary' : ''"></span>
+                    </button>
+                                    <button type="button" @click="go(1)" :aria-current="index === 1 ? 'true' : null"
+                            class="group flex h-11 w-7 items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            aria-label="Перейти к слайду 2">
+                        <span class="h-2.5 w-2.5 rounded-full bg-line-strong" :class="index === 1 ? '!bg-primary' : ''"></span>
+                    </button>
+                            </div>
+        </div>
+        </div></section>
+
+<section aria-labelledby="home-cat-ID" class="mb-8">
+        <h2 id="home-cat-ID" class="mb-3 text-xl font-bold md:text-2xl">Разделы</h2>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+                            <li>
+                    <a href="/catalog/obuv" class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+                                                            <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  aria-hidden="true" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                                                    </span>
+                        <span class="min-w-0 max-w-full break-words">
+                            <span class="block font-medium leading-snug">Обувь</span>
+                            <span class="block text-xs text-muted">4 товара</span>
+                        </span>
+                    </a>
+                </li>
+                            <li>
+                    <a href="/catalog/aksessuary" class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+                                                            <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  aria-hidden="true" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                                                    </span>
+                        <span class="min-w-0 max-w-full break-words">
+                            <span class="block font-medium leading-snug">Аксессуары</span>
+                            <span class="block text-xs text-muted">2 товара</span>
+                        </span>
+                    </a>
+                </li>
+                    </ul>
+    </section>
+
+<section aria-labelledby="home-cat-ID" class="mb-8">
+        <h2 id="home-cat-ID" class="sr-only">Категории</h2>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+                            <li>
+                    <a href="/catalog/aksessuary" class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+                                                            <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  aria-hidden="true" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                                                    </span>
+                        <span class="min-w-0 max-w-full break-words">
+                            <span class="block font-medium leading-snug">Аксессуары</span>
+                            <span class="block text-xs text-muted">2 товара</span>
+                        </span>
+                    </a>
+                </li>
+                    </ul>
+    </section>
+
+<section class="mb-8"  aria-label="Хиты" >
+            <div class="mb-3 flex items-baseline justify-between gap-4">
+                            <h2 class="text-xl font-bold md:text-2xl">Хиты</h2>
+                                        <a href="/catalog?flags%5B0%5D=hit" class="ml-auto inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Смотреть все<span class="sr-only">: Хиты</span></a>
+                    </div>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4" data-card-grid="C4"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-3" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 3" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9003" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 3"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-3" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 3</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">300 ₽</span>
+                                </p>
+    </div>
+                    </div>
+            </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-muted">
+        <span class="h-2 w-2 rounded-full bg-faint" aria-hidden="true"></span>
+        Нет в наличии
+    </p>
+</div>
+
+            <div class="mt-3 flex flex-col gap-2">
+            <a href="/product/tovar-3?notify=1" data-action="notify" class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary bg-primary text-on-primary hover:opacity-90 active:opacity-80">Сообщить о поступлении<span class="sr-only">: Товар 3</span></a>
+                <a href="/product/tovar-3?inquiry=1" data-action="inquiry" class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-primary text-primary hover:bg-surface-2 active:bg-surface-3">Оставить заявку<span class="sr-only">: Товар 3</span></a>
+            </div>
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-2" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="1">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 2" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9002" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 2"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-danger-solid text-on-solid">Скидка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-2" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 2</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">200 ₽</span>
+                            <s class="text-sm text-muted"><span class="sr-only">Скидка:</span> 900 ₽</s>
+                <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger">−78%</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9002">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 2</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-1" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="2">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 1" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9001" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 1"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-1" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 1</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">100 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9001">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 1</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li></ul>
+</section>
+
+<section class="mb-8"  aria-label="Новинки" >
+            <div class="mb-3 flex items-baseline justify-between gap-4">
+                            <h2 class="text-xl font-bold md:text-2xl">Новинки</h2>
+                                        <a href="/catalog?flags%5B0%5D=new" class="ml-auto inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Смотреть все<span class="sr-only">: Новинки</span></a>
+                    </div>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4" data-card-grid="C4"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-4" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 4" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9004" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 4"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-success text-on-solid">Новинка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-4" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 4</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">400 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9004">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 4</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-5" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="1">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 5" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9005" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 5"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-success text-on-solid">Новинка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-5" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 5</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">500 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9005">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 5</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-6" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="2">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 6" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9006" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 6"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-success text-on-solid">Новинка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-6" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 6</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">600 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9006">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 6</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li></ul>
+</section>
+
+<section class="mb-8"  aria-label="Скидки" >
+            <div class="mb-3 flex items-baseline justify-between gap-4">
+                            <h2 class="text-xl font-bold md:text-2xl">Скидки</h2>
+                                        <a href="/catalog?flags%5B0%5D=sale" class="ml-auto inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Смотреть все<span class="sr-only">: Скидки</span></a>
+                    </div>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4" data-card-grid="C4"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-2" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 2" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9002" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 2"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-danger-solid text-on-solid">Скидка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-2" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 2</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">200 ₽</span>
+                            <s class="text-sm text-muted"><span class="sr-only">Скидка:</span> 900 ₽</s>
+                <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger">−78%</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9002">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 2</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li></ul>
+</section>
+
+<section class="mb-8" >
+            <div class="mb-3 flex items-baseline justify-between gap-4">
+                                        <a href="/catalog/obuv" class="ml-auto inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Смотреть все<span class="sr-only"></span></a>
+                    </div>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4" data-card-grid="C4"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-4" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 4" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9004" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 4"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-success text-on-solid">Новинка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-4" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 4</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">400 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9004">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 4</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-3" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="1">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 3" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9003" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 3"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-3" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 3</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">300 ₽</span>
+                                </p>
+    </div>
+                    </div>
+            </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-muted">
+        <span class="h-2 w-2 rounded-full bg-faint" aria-hidden="true"></span>
+        Нет в наличии
+    </p>
+</div>
+
+            <div class="mt-3 flex flex-col gap-2">
+            <a href="/product/tovar-3?notify=1" data-action="notify" class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary bg-primary text-on-primary hover:opacity-90 active:opacity-80">Сообщить о поступлении<span class="sr-only">: Товар 3</span></a>
+                <a href="/product/tovar-3?inquiry=1" data-action="inquiry" class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-primary text-primary hover:bg-surface-2 active:bg-surface-3">Оставить заявку<span class="sr-only">: Товар 3</span></a>
+            </div>
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-2" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="2">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 2" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9002" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 2"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-danger-solid text-on-solid">Скидка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-2" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 2</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">200 ₽</span>
+                            <s class="text-sm text-muted"><span class="sr-only">Скидка:</span> 900 ₽</s>
+                <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger">−78%</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9002">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 2</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-1" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="3">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 1" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9001" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 1"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-1" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 1</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">100 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9001">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 1</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li></ul>
+</section>
+
+<section class="mb-8"  aria-label="Выбор" >
+            <div class="mb-3 flex items-baseline justify-between gap-4">
+                            <h2 class="text-xl font-bold md:text-2xl">Выбор</h2>
+                                </div>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4" data-card-grid="C4"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-5" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 5" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9005" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 5"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-success text-on-solid">Новинка</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-5" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 5</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">500 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9005">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 5</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li>
+                    <li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C4" >
+    <div class="relative">
+    <a href="/product/tovar-1" class="age-media relative block overflow-hidden aspect-[4/3] rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="1">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар 1" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9001" aria-pressed="false" hidden
+        aria-label="В избранное: Товар 1"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    <ul class="flex flex-wrap gap-1 mt-2">
+                    <li class="rounded-btn px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent">Хит</li>
+            </ul>
+
+    <h3 class="mt-2 font-body text-sm font-medium leading-snug">
+        <a href="/product/tovar-1" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар 1</a>
+    </h3>
+    
+    <ul class="mb-2 mt-1 min-h-9 flex-1 text-xs leading-snug text-ink-mid font-mono" data-card-specs>
+            </ul>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+            <div class="">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">100 ₽</span>
+                                </p>
+    </div>
+                    </div>
+                    <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="CSRF" autocomplete="off">            <input type="hidden" name="product_id" value="9001">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="min-h-11 rounded-btn bg-primary px-4 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар 1</span>
+                            </button>
+        </form>
+                </div>
+    <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+    </article>
+</li></ul>
+</section>
+
+<section class="mb-8">
+            <h2 class="mb-3 text-xl font-bold md:text-2xl">О нас</h2>
+        <div class="max-w-3xl leading-relaxed [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-line-strong [&_blockquote]:pl-4 [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-lg [&_h3]:font-semibold [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-3 [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-6"><p>Мы <strong>работаем</strong></p></div>
+</section>
+
+<section class="mb-8" aria-label="Наши преимущества">
+    <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <li class="flex items-start gap-3 rounded-card border border-line p-4">
+                <span class="flex-none text-primary"><svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span>
+                <span class="min-w-0">
+                    <span class="block font-semibold leading-snug">Качество</span>
+                                            <span class="mt-1 block text-sm text-ink-mid">Проверено</span>
+                                    </span>
+            </li>
+            </ul>
+</section>
+
+<section class="mb-8"><div class="raw">raw</div></section>
+
+    </main>
+queries: 23

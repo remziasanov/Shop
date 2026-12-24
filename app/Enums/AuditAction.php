@@ -76,6 +76,16 @@ enum AuditAction: string
     case DiscountRuleDisabled = 'discount_rule.disabled';
     case DiscountRuleArchived = 'discount_rule.archived';
     case DiscountRuleDeleted = 'discount_rule.deleted';
+    case ContentSettingsChanged = 'content.settings_changed';
+    case BlogPostPublished = 'blog_post.published';
+    case BlogPostUnpublished = 'blog_post.unpublished';
+    case BlogPostDeleted = 'blog_post.deleted';
+    case BlogRubricDeleted = 'blog_rubric.deleted';
+    case CollectionCreated = 'collection.created';
+    case CollectionUpdated = 'collection.updated';
+    case CollectionEnabled = 'collection.enabled';
+    case CollectionDisabled = 'collection.disabled';
+    case CollectionDeleted = 'collection.deleted';
 
     public function label(): string
     {

@@ -11,7 +11,7 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Throwable;
 
 /**
- * Banner images of the home page builder (5.2, NF-03, TZ section 2).
+ * Images of the block builder (5.2, NF-03, PB-06, TZ section 2): banners, slides and the «Изображение» block of every place.
  *
  * The admin form uploads a file into a private temporary directory; on save {@see apply()} turns it
  * into the public 1600 / 800 px variants and stores the result in the block data as
@@ -61,6 +61,8 @@ final class HomeImages
 
                 if ($type === 'banner') {
                     $data = $this->resolve($data, $known, $created, $temporary);
+                } elseif ($type === 'image') {
+                    $data = $this->resolve($data, $known, $created, $temporary, ['image']);
                 } elseif ($type === 'slider') {
                     $slides = [];
                     foreach (is_array($data['slides'] ?? null) ? $data['slides'] : [] as $slide) {
@@ -127,7 +129,7 @@ final class HomeImages
                 continue;
             }
 
-            if (($block['type'] ?? null) === 'banner') {
+            if (in_array($block['type'] ?? null, ['banner', 'image'], true)) {
                 $collect($block['data']);
             } elseif (($block['type'] ?? null) === 'slider') {
                 foreach (is_array($block['data']['slides'] ?? null) ? $block['data']['slides'] : [] as $slide) {
@@ -180,11 +182,12 @@ final class HomeImages
      * @param  array<string, array{large: string, small: string, width: int, height: int}>  $known
      * @param  list<string>  $created
      * @param  list<string>  $temporary
+     * @param  list<string>  $fields
      * @return array<string, mixed>
      */
-    private function resolve(array $data, array $known, array &$created, array &$temporary): array
+    private function resolve(array $data, array $known, array &$created, array &$temporary, array $fields = self::FIELDS): array
     {
-        foreach (self::FIELDS as $field) {
+        foreach ($fields as $field) {
             $upload = $data[$field.'_upload'] ?? null;
             $remove = (bool) ($data[$field.'_remove'] ?? false);
             unset($data[$field.'_upload'], $data[$field.'_remove']);

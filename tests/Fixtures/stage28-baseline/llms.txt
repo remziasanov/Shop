@@ -1,0 +1,18 @@
+# Магазин
+
+## Каталог
+
+- [Каталог](https://example.ru/catalog)
+- [Обувь](https://example.ru/catalog/obuv)
+
+## Покупателю
+
+- [Политика обработки персональных данных](https://example.ru/page/politika-obrabotki-personalnyh-dannyh)
+- [Согласие на обработку персональных данных](https://example.ru/page/soglasie-na-obrabotku-personalnyh-dannyh)
+- [О компании](https://example.ru/page/snimok-stranicy)
+
+## Данные
+
+- [sitemap.xml](https://example.ru/sitemap.xml)
+
+queries: 5

@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $meta_title
  * @property string|null $meta_description
  * @property list<int>|null $visible_group_ids groups the page is shown to (CG-10), null = all
+ * @property list<array<string, mixed>>|null $blocks page blocks after the text (PB-02), null = none
  */
 #[ObservedBy(PageObserver::class)]
 class Page extends Model
@@ -40,6 +41,7 @@ class Page extends Model
         'meta_title',
         'meta_description',
         'visible_group_ids',
+        'blocks',
     ];
 
     /**
@@ -47,7 +49,7 @@ class Page extends Model
      */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'visible_group_ids' => 'array'];
+        return ['is_active' => 'boolean', 'visible_group_ids' => 'array', 'blocks' => 'array'];
     }
 
     /**

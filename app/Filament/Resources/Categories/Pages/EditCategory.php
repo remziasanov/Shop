@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Categories\Pages;
 
+use App\Enums\BlockPlace;
 use App\Exceptions\AttributeException;
 use App\Exceptions\OptionException;
+use App\Filament\Concerns\EditsBlocks;
 use App\Filament\Resources\Categories\CategoryResource;
 use App\Filament\Resources\Categories\Pages\Concerns\MapsTreeErrors;
 use App\Filament\Resources\Categories\Pages\Concerns\SavesCategoryImage;
@@ -18,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class EditCategory extends EditRecord
 {
+    use EditsBlocks;
     use MapsTreeErrors;
     use SavesCategoryImage;
 
@@ -29,6 +32,34 @@ class EditCategory extends EditRecord
             CategoryResource::openOnSiteAction(),
             CategoryResource::deleteAction(),
         ];
+    }
+
+    /**
+     * @return array<string, BlockPlace>
+     */
+    protected function blockFields(): array
+    {
+        return ['blocks_top' => BlockPlace::CategoryTop, 'blocks_bottom' => BlockPlace::CategoryBottom];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return $this->saveBlocks($data, $this->getRecord());
+    }
+
+    protected function afterSave(): void
+    {
+        $record = $this->getRecord();
+        $this->cleanBlocks($record);
+
+        // Processed images instead of the consumed uploads, so a second save is consistent.
+        if ($record->getAttribute('blocks_top') !== null || $record->getAttribute('blocks_bottom') !== null) {
+            $this->fillForm();
+        }
     }
 
     /**
@@ -72,6 +103,6 @@ class EditCategory extends EditRecord
             $data['filters'] = $state['rows'];
         }
 
-        return $data;
+        return $this->fillBlocks($data);
     }
 }

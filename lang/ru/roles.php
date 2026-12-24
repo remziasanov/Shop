@@ -105,6 +105,8 @@ return [
         'html_block' => 'Блок HTML главной',
         'pages' => 'Страницы',
         'menu' => 'Меню',
+        'blog' => 'Блог',
+        'collections' => 'Подборки',
         'settings__general' => 'Настройки: магазин',
         'settings__appearance' => 'Настройки: оформление',
         'settings__sales' => 'Настройки: продажи',
@@ -121,6 +123,7 @@ return [
         'settings__order_desk' => 'Настройки: заказы и отчёты',
         'settings__reviews' => 'Настройки: отзывы',
         'settings__discounts' => 'Настройки: автоскидки',
+        'settings__content' => 'Настройки: блог и подборки',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -161,6 +164,9 @@ return [
         'home' => [
             'update' => 'Редактирование главной',
         ],
+        'blog' => [
+            'publish' => 'Публикация статей',
+        ],
         'html_block' => [
             'edit' => 'Редактирование блока HTML',
         ],
@@ -182,6 +188,16 @@ return [
             'ip' => 'IP',
         ],
         'actions' => [
+            'content.settings_changed' => 'Настройки «Блог и подборки» изменены',
+            'blog_post.published' => 'Статья опубликована',
+            'blog_post.unpublished' => 'Статья снята с публикации',
+            'blog_post.deleted' => 'Статья удалена',
+            'blog_rubric.deleted' => 'Рубрика блога удалена',
+            'collection.created' => 'Подборка создана',
+            'collection.updated' => 'Подборка изменена',
+            'collection.enabled' => 'Подборка включена',
+            'collection.disabled' => 'Подборка выключена',
+            'collection.deleted' => 'Подборка удалена',
             'discount_rule.created' => 'Правило автоскидки создано',
             'discount_rule.updated' => 'Правило автоскидки изменено',
             'discount_rule.enabled' => 'Правило автоскидки включено',
