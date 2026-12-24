@@ -62,7 +62,7 @@ it('opens the settings page with the tabs of the built parts and journals a save
     $this->actingAs(User::factory()->admin()->create());
 
     expect(ManageWarehouseSettings::canAccess())->toBeTrue()
-        ->and(array_map(fn (string $tab): bool => $tab::isLive(), ManageWarehouseSettings::TABS))->toBe([true, true, false, true, false]);
+        ->and(array_map(fn (string $tab): bool => $tab::isLive(), ManageWarehouseSettings::TABS))->toBe([true, true, true, true, false]);
     $this->get(ManageWarehouseSettings::getUrl())->assertOk()->assertSee('Склад и возвраты');
 
     Livewire::test(ManageWarehouseSettings::class)

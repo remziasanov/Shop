@@ -6,9 +6,11 @@ namespace App\Policies;
 
 use App\Enums\ExportType;
 use App\Models\Export;
+use App\Models\Stocktake;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
 use App\Services\Users\PermissionService;
+use App\Services\Warehouse\StocktakeService;
 use App\Settings\WarehouseSettings;
 
 /**
@@ -44,6 +46,16 @@ class ExportPolicy
             return false;
         }
 
+        // IV-06, IV-08: a discrepancy report needs `stocktakes.view`, and while a blind stocktake is open also the right to post.
+        if ($export->type === ExportType::Stocktake) {
+            $stocktake = Stocktake::query()->find((int) ($export->params['stocktake_id'] ?? 0));
+
+            if (! $this->allows($user, 'stocktakes.view')
+                || ($stocktake !== null && ! app(StocktakeService::class)->mayReadBook($user, $stocktake))) {
+                return false;
+            }
+        }
+
         if (app(PermissionService::class)->isAdministrator($user)) {
             return $this->allows($user, 'exports.view');
         }
@@ -57,7 +69,9 @@ class ExportPolicy
             || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'))
             || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
-            || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'));
+            || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'))
+            // The view right is checked above.
+            || $export->type === ExportType::Stocktake;
     }
 
     public function download(User $user, Export $export): bool

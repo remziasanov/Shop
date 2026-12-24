@@ -8,6 +8,7 @@ use App\Enums\ImportStatus;
 use App\Models\Import;
 use App\Models\IndexNowUrl;
 use App\Models\Review;
+use App\Models\Stocktake;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Export\CustomerExportService;
@@ -20,6 +21,7 @@ use App\Services\Search\SearchMissRecorder;
 use App\Services\Stock\BackInStockService;
 use App\Services\Stock\StockJournalPruner;
 use App\Services\Users\AuditLogger;
+use App\Services\Warehouse\StocktakeFileReader;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -109,11 +111,45 @@ final class Cleanup
     }
 
     /**
-     * IV-07: hook for part 3 of stage 29, which uploads the files. Returns the number of files removed.
+     * IV-07: files of counted quantities are kept 30 days, as import files; folders of deleted stocktakes go after a
+     * day. Returns the number of files removed.
      */
     private function purgeStocktakeFiles(float $deadline): int
     {
-        return 0;
+        $disk = Storage::disk(StocktakeFileReader::DISK);
+        $expired = now()->subDays((int) config('shop.import_retention_days', 30))->getTimestamp();
+        $orphaned = now()->subDay()->getTimestamp();
+        $purged = 0;
+
+        foreach (array_chunk($disk->directories(StocktakeFileReader::DIRECTORY), 500) as $chunk) {
+            $ids = array_map(fn (string $path): int => (int) basename($path), $chunk);
+            $existing = array_flip(Stocktake::query()->whereKey($ids)->pluck('id')->all());
+
+            foreach ($chunk as $directory) {
+                if (microtime(true) >= $deadline) {
+                    return $purged;
+                }
+
+                $id = (int) basename($directory);
+                $threshold = isset($existing[$id]) ? $expired : $orphaned;
+
+                foreach ($disk->files($directory) as $file) {
+                    if ($disk->lastModified($file) > $threshold) {
+                        continue;
+                    }
+
+                    $disk->delete($file);
+                    Stocktake::query()->whereKey($id)->where('file_path', $file)->toBase()->update(['file_path' => null]);
+                    $purged++;
+                }
+
+                if ($disk->files($directory) === []) {
+                    $disk->deleteDirectory($directory);
+                }
+            }
+        }
+
+        return $purged;
     }
 
     /**

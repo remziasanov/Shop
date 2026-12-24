@@ -17,6 +17,7 @@ use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Stocktake;
 use App\Models\User;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
@@ -27,6 +28,8 @@ use App\Services\Stock\StockService;
 use App\Services\Variants\VariantService;
 use App\Services\Warehouse\DocumentNumberGenerator;
 use App\Services\Warehouse\ReceivingService;
+use App\Services\Warehouse\StocktakeException;
+use App\Services\Warehouse\StocktakeService;
 use Illuminate\Contracts\Console\Kernel;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -61,6 +64,8 @@ try {
             $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), (int) $extra[1])]]);
             app(OrderEditor::class)->apply($order->id, (int) $extra[0], $data, User::query()->where('name', 'Редактор')->firstOrFail());
         })(),
+        // stocktake-post <stocktakeId> <userId>: posting while another process changes the same stock (IV-09).
+        'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
     };
 
     echo 'OK';
@@ -68,6 +73,8 @@ try {
     echo 'CONFLICT';
 } catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';
+} catch (StocktakeException) {
+    echo 'REFUSED';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';
 }
