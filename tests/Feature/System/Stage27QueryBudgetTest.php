@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/../../Support/reviews.php';
 require_once __DIR__.'/../../Support/discounts.php';
+require_once __DIR__.'/../Wishlist/Support.php';
 
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Discounts\DiscountRuleRepository;
@@ -53,7 +54,13 @@ it('adds no query to the listings for the ratings and the discounts (RV-19, DS-1
         'catalog' => route('catalog.category', $product->category->slug),
         'search' => route('search', ['q' => 'Термос']),
         'home' => route('home'),
+        'favorites' => route('favorites'),
     };
+
+    if ($page === 'favorites') {
+        wlWithCookie($this, [$product->id]);
+    }
+
     $product->forceFill(['is_featured' => true, 'is_new' => true])->save();
     $this->get($url)->assertOk();
     budgetQueries($this, $url);
@@ -62,8 +69,9 @@ it('adds no query to the listings for the ratings and the discounts (RV-19, DS-1
     reviewsOn();
     scenario38();
     CatalogVersion::bump();
-    $this->get($url)->assertOk();
+    // The measured page shows the rating, so the comparison is not about a card without it.
+    $this->get($url)->assertOk()->assertSee('data-card-rating', false);
     $off2 = budgetQueries($this, $url);
 
     expect($off2)->toBeLessThanOrEqual($off);
-})->with(['catalog', 'search', 'home']);
+})->with(['catalog', 'search', 'home', 'favorites']);

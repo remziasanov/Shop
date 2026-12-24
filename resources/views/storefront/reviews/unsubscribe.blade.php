@@ -1,4 +1,4 @@
-{{-- RV-27: the refusal of reminders. $state: ask (the button), off (refused, with a way back), on (turned back on). --}}
+{{-- RV-27: the refusal of reminders. $state: ask (the button), off (refused, with a way back), on (turned back on), none (nothing to store the refusal by). --}}
 @extends('storefront.layouts.app')
 
 @section('content')

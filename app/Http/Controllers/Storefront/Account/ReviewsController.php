@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Storefront\Account;
 
+use App\Enums\ReviewRequestConsent;
 use App\Exceptions\ReviewException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
@@ -13,6 +14,7 @@ use App\Models\Review;
 use App\Services\Reviews\ReviewCabinet;
 use App\Services\Reviews\ReviewRequests;
 use App\Services\Reviews\ReviewService;
+use App\Services\Reviews\ReviewSubmitLimit;
 use App\Settings\ReviewSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -36,7 +38,8 @@ class ReviewsController extends Controller
             'editable' => $reviews->filter(fn (Review $review): bool => $service->canEdit($review))->pluck('id')->all(),
             'waiting' => $cabinet->waiting($customer),
             'reminders' => $settings->requests_enabled,
-            'remind' => $customer->review_requests,
+            // RV-27: without a choice of their own the switch shows what the mode of the shop does.
+            'remind' => $customer->review_requests ?? $this->reminderDefault($settings),
         ]);
     }
 
@@ -46,9 +49,11 @@ class ReviewsController extends Controller
         $model = $this->own($customer, $review);
 
         try {
+            ReviewSubmitLimit::hit($request->ip());
             $service->update($model, $customer, $request->reviewData());
         } catch (ReviewException $e) {
             abort_if($e->status === 404, 404);
+            abort_if($e->status === 429, 429, $e->getMessage());
 
             return back()->withErrors(['review' => $e->getMessage()]);
         }
@@ -67,9 +72,20 @@ class ReviewsController extends Controller
     public function reminders(Request $request, ReviewRequests $requests, ReviewSettings $settings): RedirectResponse
     {
         abort_unless($settings->requests_enabled, 404);
-        $requests->setCustomerChoice($this->currentCustomer($request), $request->boolean('remind'));
+        $customer = $this->currentCustomer($request);
+        $on = $request->boolean('remind');
+
+        // Saving the default untouched is not a choice: no consent and no refusal is stored.
+        if ($customer->review_requests !== null || $on !== $this->reminderDefault($settings)) {
+            $requests->setCustomerChoice($customer, $on);
+        }
 
         return back()->with('review_status', __('reviews.cabinet.saved'));
+    }
+
+    private function reminderDefault(ReviewSettings $settings): bool
+    {
+        return $settings->request_consent === ReviewRequestConsent::OptOut;
     }
 
     private function own(Customer $customer, int $id): Review

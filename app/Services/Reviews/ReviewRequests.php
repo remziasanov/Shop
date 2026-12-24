@@ -14,6 +14,8 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ReviewRequestOptout;
+use App\Models\TelegramAccount;
+use App\Services\Customers\EmailNormalizer;
 use App\Services\Telegram\CustomerTelegramNotifier;
 use App\Settings\ReviewSettings;
 use Carbon\CarbonImmutable;
@@ -141,6 +143,15 @@ final class ReviewRequests
      */
     public function allowed(Order $order, ?Customer $customer): bool
     {
+        // An order placed without signing in still belongs to the account of its address for a refusal and a block.
+        if ($customer === null && $order->customer_id === null) {
+            $owner = $this->accountOfEmail($order->customer_email);
+
+            if ($owner !== null && ($owner->review_requests === false || $owner->is_blocked || $owner->anonymized_at !== null)) {
+                return false;
+            }
+        }
+
         if ($customer?->review_requests === false) {
             return false;
         }
@@ -149,9 +160,9 @@ final class ReviewRequests
             return true;
         }
 
-        $key = ReviewKeys::email($order->customer_email);
+        $keys = $this->refusalKeys($order);
 
-        if ($key !== null && ReviewRequestOptout::query()->where('email_key', $key)->exists()) {
+        if ($keys !== [] && ReviewRequestOptout::query()->whereIn('email_key', $keys)->exists()) {
             return false;
         }
 
@@ -162,28 +173,27 @@ final class ReviewRequests
         return $this->settings->request_consent === ReviewRequestConsent::OptOut && $order->created_by_user_id === null;
     }
 
-    /** RV-27: the one-click refusal of the link. */
-    public function refuse(Order $order): void
+    /**
+     * RV-27: the refusal of the link. A guest is remembered by the e-mail; without one by the Telegram account the
+     * reminder went to and by the phone.
+     *
+     * @return bool false when there was nothing to remember the refusal by
+     */
+    public function refuse(Order $order): bool
     {
         $customer = $this->customerOf($order);
 
         if ($customer !== null) {
             $customer->forceFill(['review_requests' => false])->save();
+            $this->remember([ReviewKeys::email($customer->email), ReviewKeys::email($order->customer_email)]);
 
-            return;
+            return true;
         }
 
-        $key = ReviewKeys::email($order->customer_email);
+        $email = ReviewKeys::email($order->customer_email);
+        $keys = $email !== null ? [$email] : [$this->telegramKey($order), ReviewKeys::phone($order->customer_phone)];
 
-        if ($key === null) {
-            return;
-        }
-
-        try {
-            ReviewRequestOptout::query()->firstOrCreate(['email_key' => $key]);
-        } catch (UniqueConstraintViolationException) {
-            // Refused already.
-        }
+        return $this->remember($keys);
     }
 
     public function accept(Order $order): void
@@ -194,26 +204,67 @@ final class ReviewRequests
             $customer->forceFill(['review_requests' => true])->save();
         }
 
-        $this->forgetRefusal($customer !== null ? $customer->email : $order->customer_email);
+        $this->forget([...$this->refusalKeys($order), ReviewKeys::email($customer?->email)]);
     }
 
-    /** The cabinet switch (RV-22). */
+    /** The cabinet switch (RV-22); a refusal also covers later orders placed without signing in. */
     public function setCustomerChoice(Customer $customer, bool $on): void
     {
         $customer->forceFill(['review_requests' => $on])->save();
-
-        if ($on) {
-            $this->forgetRefusal($customer->email);
-        }
+        $key = ReviewKeys::email($customer->email);
+        $on ? $this->forget([$key]) : $this->remember([$key]);
     }
 
-    private function forgetRefusal(?string $email): void
+    /**
+     * @return list<string> every key a refusal of this order's buyer may be stored under
+     */
+    private function refusalKeys(Order $order): array
     {
-        $key = ReviewKeys::email($email);
+        return array_values(array_filter([
+            ReviewKeys::email($order->customer_email),
+            $this->telegramKey($order),
+            ReviewKeys::phone($order->customer_phone),
+        ]));
+    }
 
-        if ($key !== null) {
-            ReviewRequestOptout::query()->where('email_key', $key)->delete();
+    private function telegramKey(Order $order): ?string
+    {
+        $account = $order->telegram_account_id === null ? null : TelegramAccount::query()->find($order->telegram_account_id);
+
+        return $account === null ? null : ReviewKeys::telegram($account->telegram_user_id);
+    }
+
+    /**
+     * @param  list<string|null>  $keys
+     */
+    private function remember(array $keys): bool
+    {
+        $keys = array_unique(array_filter($keys));
+
+        foreach ($keys as $key) {
+            try {
+                ReviewRequestOptout::query()->firstOrCreate(['email_key' => $key]);
+            } catch (UniqueConstraintViolationException) {
+                // Refused already.
+            }
         }
+
+        return $keys !== [];
+    }
+
+    /**
+     * @param  list<string|null>  $keys
+     */
+    private function forget(array $keys): void
+    {
+        ReviewRequestOptout::query()->whereIn('email_key', array_values(array_filter($keys)))->delete();
+    }
+
+    private function accountOfEmail(?string $email): ?Customer
+    {
+        $email = EmailNormalizer::normalize($email);
+
+        return $email === null ? null : Customer::query()->where('email', $email)->first();
     }
 
     private function customerOf(Order $order): ?Customer

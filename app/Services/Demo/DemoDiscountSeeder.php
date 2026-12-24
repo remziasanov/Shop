@@ -15,12 +15,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Demo automatic discounts of version 3.2 (NF-96): four rules of different types, priorities and stacking flags, all
- * switched off; the general switch is not touched either. Idempotent by the internal name; a rule the owner has renamed
- * or changed is left alone. `shop:demo --fresh` removes the rules (a rule that is in orders is archived, DS-18).
+ * switched off; the general switch is not touched either. Idempotent by the internal name; a rule the owner has changed or
+ * archived is left alone. `shop:demo --fresh` removes the rules; a rule that is in orders cannot be deleted (DS-18): it
+ * is archived and marked in its internal name, so that the same run creates a new switched-off rule in its place.
  */
 final class DemoDiscountSeeder
 {
     public const NAME_PREFIX = 'Демо: ';
+
+    public const ARCHIVED_SUFFIX = ' (архив)';
 
     public function __construct(private readonly DiscountRuleRepository $repository) {}
 
@@ -69,7 +72,11 @@ final class DemoDiscountSeeder
 
         foreach ($rules as $rule) {
             if ($rule->orderDiscounts()->exists()) {
-                $rule->forceFill(['is_active' => false, 'archived_at' => $rule->archived_at ?? now()])->save();
+                $rule->forceFill([
+                    'name' => str_ends_with($rule->name, self::ARCHIVED_SUFFIX) ? $rule->name : $rule->name.self::ARCHIVED_SUFFIX,
+                    'is_active' => false,
+                    'archived_at' => $rule->archived_at ?? now(),
+                ])->save();
 
                 continue;
             }

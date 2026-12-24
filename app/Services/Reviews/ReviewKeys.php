@@ -33,6 +33,12 @@ final class ReviewKeys
         return $normalized === null ? null : 'p:'.self::hash($normalized);
     }
 
+    /** RV-27: the refusal of a guest who is reached in Telegram only. */
+    public static function telegram(int $telegramUserId): string
+    {
+        return 't:'.self::hash((string) $telegramUserId);
+    }
+
     private static function hash(string $value): string
     {
         return hash_hmac('sha256', $value, (string) config('app.key'));

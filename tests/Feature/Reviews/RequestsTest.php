@@ -5,20 +5,28 @@ declare(strict_types=1);
 require_once __DIR__.'/../../Support/reviews.php';
 require_once __DIR__.'/../../Support/telegram.php';
 
+use App\Enums\CustomerTelegramEvent;
 use App\Enums\ReviewRequestConsent;
+use App\Enums\TelegramMessageKind;
+use App\Enums\TelegramMessageStatus;
 use App\Jobs\SendReviewRequest;
 use App\Mail\ReviewRequestMail;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Review;
 use App\Models\ReviewRequestOptout;
+use App\Models\TelegramAccount;
+use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Services\Reviews\ReviewKeys;
 use App\Services\Reviews\ReviewLinks;
+use App\Services\Reviews\ReviewModeration;
 use App\Services\Reviews\ReviewRequests;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 
@@ -195,7 +203,8 @@ it('sets the choice of the account on the refusal (RV-27)', function (): void {
     $order = boughtOrder($this->product, $customer);
     $this->post(ReviewLinks::unsubscribe($order))->assertOk();
 
-    expect($customer->refresh()->review_requests)->toBeFalse()->and(ReviewRequestOptout::query()->count())->toBe(0);
+    expect($customer->refresh()->review_requests)->toBeFalse()
+        ->and(ReviewRequestOptout::query()->sole()->email_key)->toBe(ReviewKeys::email($customer->email));
 });
 
 it('puts the RFC 8058 headers into the reminder (RV-27)', function (): void {
@@ -243,3 +252,97 @@ it('uses the channels that are switched on (RV-26)', function (): void {
 
     Mail::assertNothingSent();
 });
+
+it('honours a refusal made on the account for later orders placed without signing in (RV-27)', function (string $how): void {
+    reviewsOn(['request_consent' => ReviewRequestConsent::OptOut]);
+    $customer = makeCustomer(['email' => 'anna@example.com']);
+    $account = boughtOrder($this->product, $customer, ['completed_at' => now()->subDays(8)]);
+
+    $how === 'link'
+        ? $this->post(ReviewLinks::unsubscribe($account))->assertOk()
+        : app(ReviewRequests::class)->setCustomerChoice($customer, false);
+
+    expect(ReviewRequestOptout::query()->sole()->email_key)->toBe(ReviewKeys::email('anna@example.com'));
+    // Even without the stored row the account of the address answers.
+    $guest = dueOrder($this, 8, ['customer_email' => 'Anna@Example.com', 'review_request_allowed' => true]);
+    ReviewRequestOptout::query()->delete();
+    app(ReviewRequests::class)->send($guest->id);
+    Mail::assertNothingSent();
+
+    app(ReviewRequests::class)->setCustomerChoice($customer, true);
+    app(ReviewRequests::class)->send($guest->id);
+    Mail::assertSent(ReviewRequestMail::class, 1);
+})->with(['link', 'cabinet']);
+
+it('does not remind the address of a blocked account (RV-27)', function (): void {
+    makeCustomer(['email' => 'guest@example.com', 'is_blocked' => true]);
+    app(ReviewRequests::class)->send(dueOrder($this)->id);
+
+    Mail::assertNothingSent();
+});
+
+it('remembers the refusal of a guest without an e-mail by the Telegram chat and the phone (RV-27)', function (): void {
+    reviewsOn(['request_consent' => ReviewRequestConsent::OptOut]);
+    $telegram = TelegramAccount::factory()->chatStarted()->create();
+    $guest = fn (): Order => dueOrder($this, 8, ['customer_email' => null, 'telegram_account_id' => $telegram->id, 'customer_phone' => '+79001234567']);
+    $first = $guest();
+
+    $this->post(ReviewLinks::unsubscribe($first))->assertOk()->assertSee(__('reviews.unsubscribe.off'));
+    expect(ReviewRequestOptout::query()->pluck('email_key')->all())->toEqualCanonicalizing([
+        ReviewKeys::telegram($telegram->telegram_user_id), ReviewKeys::phone('+79001234567'),
+    ])->and(app(ReviewRequests::class)->allowed($guest(), null))->toBeFalse();
+});
+
+it('says so when there is nothing to remember the refusal by (RV-27)', function (): void {
+    $order = dueOrder($this, 8, ['customer_email' => null, 'customer_phone' => '']);
+
+    $this->post(ReviewLinks::unsubscribe($order))->assertOk()
+        ->assertSee('Не удалось сохранить отказ')->assertDontSee(__('reviews.unsubscribe.off'));
+    expect(ReviewRequestOptout::query()->count())->toBe(0);
+});
+
+/** A customer whose Telegram may be written to. */
+function telegramBuyer(): Customer
+{
+    config(['app.url' => 'https://shop.example.com']);
+    connectTelegramBot(['customer_notifications_enabled' => true]);
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 7]])]);
+    $customer = makeCustomer();
+    TelegramAccount::factory()->chatStarted()->create()->forceFill(['customer_id' => $customer->id])->save();
+
+    return $customer;
+}
+
+it('sends the review messages of the customer in Telegram once each, escaped (RV-25, RV-26, TN-05)', function (): void {
+    $customer = telegramBuyer();
+    $admin = User::factory()->admin()->create();
+    $review = Review::factory()->create(['product_id' => $this->product->id, 'customer_id' => $customer->id]);
+    $moderation = app(ReviewModeration::class);
+
+    $moderation->publish($review, $admin);
+    $moderation->reply($review, $admin, 'Спасибо <b>вам</b>');
+    boughtOrder(sellable(), $customer, ['completed_at' => now()->subDays(8), 'review_request_allowed' => true]);
+    sweep();
+    app(ReviewRequests::class)->send(Order::query()->latest('id')->firstOrFail()->id);
+
+    expect(TelegramMessage::query()->orderBy('id')->pluck('kind')->map(fn (TelegramMessageKind $kind): string => $kind->value)->all())
+        ->toBe(['review_status', 'review_reply', 'review_request'])
+        ->and(TelegramMessage::query()->where('status', TelegramMessageStatus::Sent->value)->count())->toBe(3);
+    $texts = implode(' ', Http::recorded()->map(fn (array $pair): string => (string) ($pair[0]->data()['text'] ?? ''))->all());
+    expect($texts)->toContain('Спасибо &lt;b&gt;вам&lt;/b&gt;', 'reviews/unsubscribe/');
+});
+
+it('sends no reminder in Telegram when its channel or the switch of the customer is off (RV-26, TN-05)', function (string $case): void {
+    $customer = telegramBuyer();
+
+    match ($case) {
+        'channel' => reviewsOn(['request_telegram' => false]),
+        'customer' => $customer->forceFill(['telegram_notify_events' => [CustomerTelegramEvent::ReviewRequest->value]])->save(),
+    };
+
+    boughtOrder($this->product, $customer, ['completed_at' => now()->subDays(8), 'review_request_allowed' => true]);
+    sweep();
+
+    expect(TelegramMessage::query()->where('status', TelegramMessageStatus::Sent->value)->count())->toBe(0);
+    Mail::assertSent(ReviewRequestMail::class, 1);
+})->with(['channel', 'customer']);

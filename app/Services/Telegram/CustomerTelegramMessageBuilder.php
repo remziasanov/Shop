@@ -282,7 +282,7 @@ class CustomerTelegramMessageBuilder
     }
 
     /**
-     * The inline keyboard: «Открыть заказ" (and «Позвонить в магазин» for an expiring reservation), then «Не присылать
+     * The inline keyboard: «Открыть заказ» (and «Позвонить в магазин» for an expiring reservation), then «Не присылать
      * уведомления». Without an order the first button opens the shop.
      *
      * @return array<string, mixed>

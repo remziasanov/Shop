@@ -23,12 +23,10 @@ use App\Services\Reviews\ReviewListing;
 use App\Services\Reviews\ReviewOrderPage;
 use App\Services\Reviews\ReviewRequests;
 use App\Services\Reviews\ReviewService;
+use App\Services\Reviews\ReviewSubmitLimit;
 use App\Services\Reviews\ReviewViewerState;
 use App\Services\Sales\FormGuard;
 use App\Services\Seo\SeoMeta;
-use App\Support\AtomicRateLimiter;
-use App\Support\ClientIpKey;
-use App\Support\TelegramMode;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,8 +39,6 @@ use Illuminate\Support\Facades\URL;
  */
 class ReviewController extends Controller
 {
-    public const PER_MINUTE = 5;
-
     public function __construct(
         private readonly ViewerContext $viewer,
         private readonly ReviewService $reviews,
@@ -77,7 +73,7 @@ class ReviewController extends Controller
 
         try {
             // Every submit counts, also a refused one.
-            $this->assertRate($request);
+            ReviewSubmitLimit::hit($request->ip());
         } catch (ReviewException $e) {
             return $this->tooMany($e->getMessage());
         }
@@ -137,7 +133,7 @@ class ReviewController extends Controller
         abort_unless($this->eligibility->state($product, $request)->kind === ReviewViewerState::GUEST_FORM, 403);
 
         try {
-            $this->assertRate($request);
+            ReviewSubmitLimit::hit($request->ip());
             $draft = $this->confirmation->verify($request->session(), $draft, (string) $request->input('code'), (string) $request->ip());
             $author = ReviewAuthor::guest(
                 $draft['name'],
@@ -219,7 +215,7 @@ class ReviewController extends Controller
 
         try {
             app(FormGuard::class)->checkSpam($request->input('website'), $request->input('form_token'));
-            $this->assertRate($request);
+            ReviewSubmitLimit::hit($request->ip());
             $review = $this->reviews->create($product, $author, $request->reviewData(), (string) $request->ip());
         } catch (FormGuardException|ReviewException $e) {
             if ($e instanceof ReviewException && $e->status === 429) {
@@ -244,7 +240,9 @@ class ReviewController extends Controller
     public function unsubscribe(Request $request, string $uuid, ReviewRequests $requests): Response
     {
         $order = $this->reminderOrder($request, $uuid);
-        $requests->refuse($order);
+        if (! $requests->refuse($order)) {
+            return $this->reminderPage('none', null);
+        }
 
         return $this->reminderPage('off', URL::signedRoute('reviews.resubscribe', ['uuid' => $order->uuid]));
     }
@@ -258,7 +256,7 @@ class ReviewController extends Controller
     }
 
     /**
-     * @param  'ask'|'off'|'on'  $state
+     * @param  'ask'|'off'|'on'|'none'  $state
      */
     private function reminderPage(string $state, ?string $action): Response
     {
@@ -303,26 +301,6 @@ class ReviewController extends Controller
         $this->viewer->requireSection(StorefrontSection::Catalog);
 
         return Product::query()->storefront()->where('slug', $slug)->firstOrFail();
-    }
-
-    /** RV-08: five submits a minute from an address and, in the Mini App, from a Telegram account. */
-    private function assertRate(Request $request): void
-    {
-        $keys = ['review-submit:'.ClientIpKey::of($request->ip())];
-
-        if (($telegram = TelegramMode::telegramUserId()) !== null) {
-            $keys[] = 'review-submit:tg:'.$telegram;
-        }
-
-        $refused = false;
-
-        foreach ($keys as $key) {
-            $refused = AtomicRateLimiter::hit($key, 60) > self::PER_MINUTE || $refused;
-        }
-
-        if ($refused) {
-            throw new ReviewException(__('reviews.errors.throttled'), 429);
-        }
     }
 
     private function tooMany(string $message): Response

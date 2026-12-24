@@ -8,8 +8,10 @@ use App\Models\Review;
 use App\Models\ReviewPhoto;
 use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Reviews\ReviewListing;
 use App\Services\Reviews\ReviewModeration;
 use App\Services\Reviews\ReviewRatings;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
@@ -131,4 +133,19 @@ it('drops the cached block when a review is published or hidden (RV-21)', functi
     app(ReviewModeration::class)->hide($review, $admin, 'Повтор');
     $this->get($url)->assertDontSee('НОВЫЙОТЗЫВ');
     expect(app(ReviewRatings::class))->not->toBeNull();
+});
+
+it('caches no page past the end and no key for unknown values (RV-18, RV-21)', function (): void {
+    publishedReview($this->product);
+    CatalogVersion::bump();
+    $listing = app(ReviewListing::class);
+    $key = fn (string $sort, int $rating, int $page): string => 'reviews:'.$this->product->id.':'.$sort.':'.$rating.':0:'.$page.':'.CatalogVersion::current();
+
+    expect($listing->page($this->product, 'new', null, false, 2))->toBe(['items' => [], 'more' => false])
+        ->and(Cache::has($key('new', 0, 2)))->toBeFalse();
+    $listing->page($this->product, 'evil', 99, false, 1);
+    expect(Cache::has($key('evil', 99, 1)))->toBeFalse()->and(Cache::has($key('new', 0, 1)))->toBeTrue();
+    // Nothing matches the filter: nothing is stored.
+    $listing->page($this->product, 'new', 1, false, 1);
+    expect(Cache::has($key('new', 1, 1)))->toBeFalse();
 });

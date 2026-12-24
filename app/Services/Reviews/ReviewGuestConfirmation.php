@@ -10,7 +10,6 @@ use App\Exceptions\CustomerAuthException;
 use App\Exceptions\CustomerThrottledException;
 use App\Exceptions\PhoneVerificationException;
 use App\Exceptions\ReviewException;
-use App\Models\Customer;
 use App\Models\Product;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Customers\VerificationCodeService;
@@ -185,10 +184,7 @@ final class ReviewGuestConfirmation
     /** RV-02: a blocked or anonymized account does not write as a guest either. */
     private function assertNotBarred(string $channel, string $contact): void
     {
-        $barred = $channel === 'email' && Customer::query()->where('email', $contact)
-            ->where(fn ($query) => $query->where('is_blocked', true)->orWhereNotNull('anonymized_at'))->exists();
-
-        if ($barred) {
+        if ($channel === 'email' && ReviewAuthor::barredEmail($contact)) {
             throw new ReviewException(__('reviews.errors.not_allowed'), 403);
         }
     }

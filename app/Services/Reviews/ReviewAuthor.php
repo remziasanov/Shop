@@ -6,6 +6,7 @@ namespace App\Services\Reviews;
 
 use App\Models\Customer;
 use App\Models\Order;
+use App\Services\Customers\EmailNormalizer;
 
 /**
  * The author of a new review: a signed-in customer, or a guest proven by a signed order link or a confirmed contact.
@@ -35,9 +36,23 @@ final readonly class ReviewAuthor
             return $customer->is_blocked || $customer->anonymized_at !== null ? null : self::customer($customer, $order);
         }
 
+        // RV-02: the guest order of a blocked or deleted account's address gives no right either.
+        if (self::barredEmail($order->customer_email)) {
+            return null;
+        }
+
         $key = ReviewKeys::email($order->customer_email) ?? ReviewKeys::phone($order->customer_phone);
 
         return $key === null ? null : new self(null, $order, $key, $order->customer_name, $order->customer_email, true);
+    }
+
+    /** Whether the address belongs to a blocked or anonymized account. */
+    public static function barredEmail(?string $email): bool
+    {
+        $email = EmailNormalizer::normalize($email);
+
+        return $email !== null && Customer::query()->where('email', $email)
+            ->where(fn ($query) => $query->where('is_blocked', true)->orWhereNotNull('anonymized_at'))->exists();
     }
 
     /** RV-05: a confirmed e-mail or phone. */

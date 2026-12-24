@@ -70,27 +70,38 @@ final class ReviewListing
     }
 
     /**
-     * A page of the fragment (RV-18); a page past the end is empty.
+     * A page of the fragment (RV-18); a page past the end is empty. Nothing empty is cached and unknown values count as
+     * the defaults, so the addresses of a visitor cannot fill the file cache.
      *
      * @return array{items: list<Item>, more: bool}
      */
     public function page(Product $product, string $sort, ?int $rating, bool $photosOnly, int $page): array
     {
-        if ((int) $product->reviews_count < 1) {
+        $sort = in_array($sort, self::SORTS, true) ? $sort : 'new';
+        $rating = $rating !== null && $rating >= 1 && $rating <= 5 ? $rating : null;
+
+        if ($page < 1 || ($page - 1) * self::PER_PAGE >= (int) $product->reviews_count) {
             return ['items' => [], 'more' => false];
         }
 
         $key = 'reviews:'.$product->id.':'.$sort.':'.($rating ?? 0).':'.(int) $photosOnly.':'.$page.':'.CatalogVersion::current();
 
-        /** @var array{items: list<Item>, more: bool} $cached */
-        $cached = Cache::remember($key, self::CACHE_TTL, function () use ($product, $sort, $rating, $photosOnly, $page): array {
-            // One row more than a page tells whether there is a next one.
-            $reviews = $this->ordered($product->id, $sort, $page, self::PER_PAGE + 1, $rating, $photosOnly);
+        /** @var array{items: list<Item>, more: bool}|null $cached */
+        $cached = Cache::get($key);
 
-            return ['items' => $this->items($reviews->take(self::PER_PAGE)), 'more' => $reviews->count() > self::PER_PAGE];
-        });
+        if ($cached !== null) {
+            return $cached;
+        }
 
-        return $cached;
+        // One row more than a page tells whether there is a next one.
+        $reviews = $this->ordered($product->id, $sort, $page, self::PER_PAGE + 1, $rating, $photosOnly);
+        $result = ['items' => $this->items($reviews->take(self::PER_PAGE)), 'more' => $reviews->count() > self::PER_PAGE];
+
+        if ($result['items'] !== []) {
+            Cache::put($key, $result, self::CACHE_TTL);
+        }
+
+        return $result;
     }
 
     /**

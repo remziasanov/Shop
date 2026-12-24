@@ -23,6 +23,7 @@ use App\Models\IndexNowUrl;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Order;
+use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
@@ -43,6 +44,7 @@ use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
 use App\Models\User;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Demo\DemoDiscountSeeder;
 use App\Services\Demo\DemoFeatureSeeder;
 use App\Services\Demo\DemoOrderSeeder;
 use App\Services\Demo\DemoReviewSeeder;
@@ -396,6 +398,11 @@ it('adds demo reviews and switched-off discount rules of version 3.2, idempotent
         ->and(app(ReviewSettings::class)->requests_enabled)->toBeFalse()
         ->and(app(DiscountSettings::class)->enabled)->toBeFalse();
 
+    // The made-up buyers of the completed demo requests are never reminded (RV-28).
+    $completed = Order::query()->where('customer_email', 'like', 'demo-order-%@example.com')->where('status', OrderStatus::Completed->value);
+    expect((clone $completed)->count())->toBeGreaterThan(0)
+        ->and((clone $completed)->whereNull('review_request_sent_at')->count())->toBe(0);
+
     Mail::assertNothingOutgoing();
     Queue::assertNotPushed(SendReviewNotification::class);
     Queue::assertNotPushed(SendReviewRequest::class);
@@ -405,4 +412,25 @@ it('adds demo reviews and switched-off discount rules of version 3.2, idempotent
 
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
     expect($snapshot())->toBe($first);
+});
+
+it('archives a demo rule that is in an order on --fresh and creates a new switched-off one in its place (NF-96, DS-18)', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $used = DiscountRule::query()->where('name', 'like', DemoDiscountSeeder::NAME_PREFIX.'%')->orderBy('id')->firstOrFail();
+    $name = $used->name;
+    OrderDiscount::factory()->create(['discount_rule_id' => $used->id]);
+
+    $usable = fn () => DiscountRule::query()->whereNull('archived_at');
+
+    foreach (range(1, 2) as $run) {
+        $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+
+        expect($used->refresh()->archived_at)->not->toBeNull()
+            ->and($used->name)->toBe($name.DemoDiscountSeeder::ARCHIVED_SUFFIX)
+            ->and($usable()->count())->toBe(4)
+            ->and($usable()->where('name', $name)->count())->toBe(1)
+            ->and(DiscountRule::query()->count())->toBe(5)
+            ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0);
+    }
 });

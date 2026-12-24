@@ -26,17 +26,27 @@ final class ReviewAccountErasure
         private readonly ReviewSettings $settings,
         private readonly ReviewRatings $ratings,
         private readonly ReviewPhotos $photos,
+        private readonly ReviewMarks $marks,
     ) {}
 
     public function erase(Customer $customer, string $email, ?string $phone): void
     {
-        $emailKey = ReviewKeys::email($email);
+        // Only a contact the account proved is its own: anyone can type another person's number or address.
+        $emailKey = $customer->hasVerifiedEmail() ? ReviewKeys::email($email) : null;
+        $phoneKey = $customer->phone_verified_at !== null ? ReviewKeys::phone($phone) : null;
+        $telegram = $customer->telegramAccount;
+        $refusals = array_values(array_filter([
+            $emailKey,
+            $phoneKey,
+            $telegram === null ? null : ReviewKeys::telegram($telegram->telegram_user_id),
+        ]));
 
-        if ($emailKey !== null) {
-            ReviewRequestOptout::query()->where('email_key', $emailKey)->delete();
+        if ($refusals !== []) {
+            ReviewRequestOptout::query()->whereIn('email_key', $refusals)->delete();
         }
 
-        $keys = array_values(array_filter([ReviewKeys::customer($customer), $emailKey, ReviewKeys::phone($phone)]));
+        $keys = array_values(array_filter([ReviewKeys::customer($customer), $emailKey, $phoneKey]));
+        $this->marks->forget($keys);
         $reviews = Review::query()
             ->where(fn ($query) => $query->where('customer_id', $customer->id)->orWhereIn('author_key', $keys))
             ->get();

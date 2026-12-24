@@ -447,9 +447,10 @@ it('runs scenario 38: a discount without a code — from the cart to the report,
     $before = promoCheckout($plain, email: 'before@example.com');
     expect($before->auto_discount)->toBe('0.00')->and($before->total)->toBe('4730.00');
 
-    // Step 2: three rules, tried on a sample cart before the switch.
+    // Step 2: three rules, tried on a sample cart while «Автоматические скидки» is still off (the preview takes the
+    // active rules and the unsaved one of the form, DS-24).
     $saver = app(DiscountRuleSaver::class);
-    $base = ['is_active' => false, 'scope' => 'all', 'group_ids' => [CustomerGroup::guest()->id, CustomerGroup::retail()->id]];
+    $base = ['is_active' => true, 'scope' => 'all', 'group_ids' => [CustomerGroup::guest()->id, CustomerGroup::retail()->id]];
     $nth = $saver->save(null, $base + ['name' => '2+1 на носки', 'public_name' => '2+1 на носки', 'type' => DiscountRuleType::NthItem->value, 'nth_percent' => 100, 'buy_qty' => 2, 'priority' => 10] + [], $admin);
     $nth = $saver->save($nth, array_merge($saver->formState($nth), ['scope' => PromoScope::Categories->value, 'category_ids' => [$socks->category_id]]), $admin);
     $percent = $saver->save(null, $base + ['name' => '−10 % от 5 000 ₽', 'public_name' => '−10 % от 5 000 ₽', 'type' => 'percent', 'value' => '10', 'min_subtotal' => '5000', 'priority' => 20], $admin);
@@ -457,18 +458,14 @@ it('runs scenario 38: a discount without a code — from the cart to the report,
 
     $items = [['unit' => $socks->id.':0', 'qty' => 3], ['unit' => $shirt->id.':0', 'qty' => 2]];
     $sample = fn () => app(DiscountRulePreview::class)->run($items, CustomerGroup::guest()->id, OrderChannel::Web, now(), null, null, true);
-    expect($sample()['rules'])->toBe([]);
-
-    foreach ([$nth, $percent, $fixed] as $rule) {
-        $saver->setActive($rule, true, $admin);
-    }
-
-    discountsOn();
     $preview = $sample();
     expect(array_column($preview['rules'], 'name'))->toBe(['2+1 на носки', '−300 ₽ от 3 000 ₽'])
         ->and(array_column($preview['rows'], 'rest'))->toBe([Money::format(50000), Money::format(368000)])
         ->and(collect($preview['skipped'])->pluck('reason')->implode(' '))->toContain('не набрана сумма')
         ->and($preview['total'])->toBe(Money::format(418000));
+    // Nothing is applied in the shop until the general switch is on.
+    expect(v32Pricing(v32Cart([[$socks, 3], [$shirt, 2]]))->discount())->toBe(0);
+    discountsOn();
 
     // Step 3: 3 socks and 2 shirts.
     $pricing = v32Pricing(v32Cart([[$socks, 3], [$shirt, 2]]));

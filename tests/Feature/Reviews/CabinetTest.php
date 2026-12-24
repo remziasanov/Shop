@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__.'/../../Support/reviews.php';
 
+use App\Enums\ReviewRequestConsent;
 use App\Models\Review;
+use App\Models\ReviewRequestOptout;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
@@ -54,3 +56,16 @@ it('saves the reminder switch (RV-27)', function (): void {
     $this->post(route('customer.reviews.reminders'), [])->assertRedirect();
     expect($this->customer->refresh()->review_requests)->toBeFalse();
 });
+
+it('shows the default of the shop without a choice and stores none until it is changed (RV-22, RV-27)', function (ReviewRequestConsent $mode, bool $default): void {
+    reviewsOn(['requests_enabled' => true, 'request_consent' => $mode]);
+    $html = $this->get(route('customer.reviews'))->getContent();
+    expect(preg_match('~name="remind" value="1"\s+checked~', $html))->toBe((int) $default);
+
+    $this->post(route('customer.reviews.reminders'), $default ? ['remind' => '1'] : [])->assertRedirect();
+    expect($this->customer->refresh()->review_requests)->toBeNull()->and(ReviewRequestOptout::query()->count())->toBe(0);
+
+    $this->post(route('customer.reviews.reminders'), $default ? [] : ['remind' => '1'])->assertRedirect();
+    expect($this->customer->refresh()->review_requests)->toBe(! $default)
+        ->and(ReviewRequestOptout::query()->count())->toBe($default ? 1 : 0);
+})->with([[ReviewRequestConsent::OptIn, false], [ReviewRequestConsent::OptOut, true]]);

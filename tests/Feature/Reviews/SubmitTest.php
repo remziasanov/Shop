@@ -11,13 +11,20 @@ use App\Enums\ReviewStatus;
 use App\Exceptions\ReviewException;
 use App\Models\Customer;
 use App\Models\Review;
+use App\Models\ReviewEvent;
+use App\Models\User;
 use App\Services\Reviews\ReviewAuthor;
 use App\Services\Reviews\ReviewData;
+use App\Services\Reviews\ReviewModeration;
 use App\Services\Reviews\ReviewRatings;
 use App\Services\Reviews\ReviewScreening;
 use App\Services\Reviews\ReviewService;
 use App\Services\Reviews\ReviewText;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 
 beforeEach(function (): void {
@@ -212,4 +219,88 @@ it('answers 404 for a review of someone else (RV-22, NF-93)', function (): void 
     $this->post(route('customer.reviews.update', $other->id), ['rating' => 1])->assertNotFound();
     $this->post(route('customer.reviews.destroy', $other->id))->assertNotFound();
     expect($other->refresh()->rating)->toBe($other->rating);
+});
+
+it('keeps a moderation decision when the author deletes and writes again, in every mode (RV-09)', function (ReviewPublishMode $mode, string $decision): void {
+    reviewsOn(['publish_mode' => $mode]);
+    buyer($this);
+    $admin = User::factory()->admin()->create();
+    send($this);
+    $review = Review::query()->sole();
+    $moderation = app(ReviewModeration::class);
+
+    if ($decision === 'hidden') {
+        $review->status === ReviewStatus::Published ?: $moderation->publish($review, $admin);
+        $moderation->hide($review, $admin, 'Повтор');
+    } else {
+        $review->forceFill(['status' => ReviewStatus::Rejected])->save();
+        app(ReviewRatings::class)->refresh($this->product->id);
+    }
+
+    $delete = fn () => $this->post(route('customer.reviews.destroy', Review::query()->sole()->id))->assertRedirect();
+    $delete();
+    $this->travel(2)->minutes();
+
+    // The one resubmission: to the queue, and no edit after another rejection.
+    send($this)->assertSessionHas('review_status', __('reviews.thanks.pending'));
+    $again = Review::query()->sole();
+    expect($again->status)->toBe(ReviewStatus::Pending)->and($again->resubmitted)->toBeTrue()
+        ->and($this->product->refresh()->reviews_count)->toBe(0);
+
+    $delete();
+    $this->travel(2)->minutes();
+    send($this)->assertSessionHasErrors(['review' => __('reviews.errors.no_resubmission')]);
+    expect(Review::query()->count())->toBe(0);
+})->with([ReviewPublishMode::Instant, ReviewPublishMode::Moderated])->with(['hidden', 'rejected']);
+
+it('keeps no mark when the author deletes an untouched review (RV-09)', function (): void {
+    reviewsOn(['publish_mode' => ReviewPublishMode::Instant]);
+    buyer($this);
+    send($this);
+    $this->post(route('customer.reviews.destroy', Review::query()->sole()->id));
+    send($this)->assertSessionHas('review_status', __('reviews.thanks.published'));
+
+    expect(DB::table('review_marks')->count())->toBe(0);
+});
+
+it('checks the shown name of an account like the text (RV-11)', function (): void {
+    reviewsOn(['publish_mode' => ReviewPublishMode::Instant]);
+    $customer = signInCustomer($this, makeCustomer(['name' => 'kazino-site.ru Заходи']));
+    boughtOrder($this->product, $customer);
+    send($this);
+
+    $review = Review::query()->sole();
+    expect($review->status)->toBe(ReviewStatus::Pending)->and($review->flags)->toContain('link');
+});
+
+it('leaves nothing behind when saving fails half way (RV-07, RV-09)', function (): void {
+    reviewsOn(['photos_enabled' => true]);
+    Storage::fake('public');
+    Queue::fake();
+    $customer = buyer($this);
+    ReviewEvent::creating(function (): void {
+        throw new RuntimeException('boom');
+    });
+
+    $create = fn () => app(ReviewService::class)->create($this->product, ReviewAuthor::customer($customer), new ReviewData(5, 'Текст', [UploadedFile::fake()->image('a.jpg', 50, 50)]), '127.0.0.1');
+
+    expect($create)->toThrow(RuntimeException::class)
+        ->and(Review::query()->count())->toBe(0)
+        ->and(Storage::disk('public')->allFiles('reviews'))->toBe([]);
+    Queue::assertNothingPushed();
+});
+
+it('limits the edits of the cabinet like the new reviews (RV-08)', function (): void {
+    reviewsOn();
+    buyer($this);
+    send($this);
+    $id = Review::query()->sole()->id;
+    $edit = fn () => $this->post(route('customer.reviews.update', $id), ['rating' => 4, 'body' => 'Ещё раз']);
+    $this->travel(2)->minutes();
+
+    foreach (range(1, 5) as $i) {
+        $edit()->assertRedirect();
+    }
+
+    $edit()->assertStatus(429);
 });

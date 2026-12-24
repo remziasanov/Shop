@@ -95,3 +95,24 @@ it('writes the reviews paragraph into the privacy template and shows it on the s
     Livewire::test(ManageReviewSettings::class)->assertFormSet(['policy_paragraph' => __('reviews.privacy.policy_paragraph')])
         ->call('save')->assertHasNoFormErrors();
 });
+
+it('leaves the guest reviews of an unproved phone or e-mail alone (RV-29)', function (): void {
+    $customer = makeCustomer(['email' => 'typed@example.com', 'email_verified_at' => null, 'phone' => '+79001234567', 'phone_verified_at' => null]);
+    $byPhone = Review::factory()->create(['author_key' => ReviewKeys::phone('+79001234567')]);
+    $byEmail = Review::factory()->create(['author_key' => ReviewKeys::email('typed@example.com')]);
+    ReviewRequestOptout::factory()->create(['email_key' => ReviewKeys::email('typed@example.com')]);
+
+    app(CustomerAnonymizer::class)->anonymize($customer);
+
+    expect(Review::query()->pluck('id')->all())->toEqualCanonicalizing([$byPhone->id, $byEmail->id])
+        ->and(ReviewRequestOptout::query()->count())->toBe(1);
+});
+
+it('takes the guest reviews of a confirmed phone with the account (RV-29)', function (): void {
+    $customer = makeCustomer(['phone' => '+79001234567', 'phone_verified_at' => now()]);
+    Review::factory()->create(['author_key' => ReviewKeys::phone('+79001234567')]);
+
+    app(CustomerAnonymizer::class)->anonymize($customer);
+
+    expect(Review::query()->count())->toBe(0);
+});

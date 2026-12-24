@@ -281,7 +281,7 @@ final class ImageProcessor
     }
 
     /**
-     * RV-07: a review photo — JPEG, PNG or WebP (decided by the content) of at most 5 MB and 12 million pixels, turned
+     * RV-07: a review photo — JPEG, PNG or WebP (decided by the content) of at most 5 MB and 13 million pixels, turned
      * by its EXIF orientation and written again without any metadata: the long side at most 1200 px and a 240 px
      * thumbnail, both under random names in `$directory` of the "public" disk. The source is not stored.
      *

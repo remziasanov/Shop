@@ -66,7 +66,7 @@ it('sends a review with photos to the queue in the instant mode unless switched 
     expect(Review::query()->sole()->status)->toBe($status);
 })->with([[true, ReviewStatus::Pending], [false, ReviewStatus::Published]]);
 
-it('rejects a photo over 12 megapixels by its header, before decoding it (RV-07)', function (): void {
+it('rejects a photo over 13 megapixels by its header, before decoding it (RV-07)', function (): void {
     reviewsOn(['photos_enabled' => true]);
     // A PNG header only: 5000 × 4000 declared, nothing to decode.
     $header = "\x89PNG\r\n\x1a\n".pack('N', 13).'IHDR'.pack('NN', 5000, 4000)."\x08\x02\x00\x00\x00".pack('N', 0);

@@ -42,6 +42,7 @@ final class ReviewService
         private readonly ReviewPhotos $photos,
         private readonly ReviewRatings $ratings,
         private readonly ReviewNotifications $notifications,
+        private readonly ReviewMarks $marks,
     ) {}
 
     /**
@@ -50,46 +51,55 @@ final class ReviewService
     public function create(Product $product, ReviewAuthor $author, ReviewData $data, string $ip): Review
     {
         $this->assertContent($data);
-        $this->assertNotReviewed($product, $author);
+        $keys = $this->assertNotReviewed($product, $author);
+        $this->assertResubmittable($this->marks->used($product->id, $keys));
         $this->assertLimits($author->key, $ip);
 
         $body = ReviewText::clean($data->body);
         $files = $this->settings->photos_enabled ? $data->photos : [];
         $purchase = $this->purchase($product, $author);
-        $flags = ReviewScreening::flags($body, $author->guest ? $author->name : null, $this->settings->stop_words);
+        $name = ReviewAuthorName::display($author->name, $this->settings->author_name_format);
+        // RV-11: the name is as public as the text, so the shown name of an account is checked as well.
+        $flags = ReviewScreening::flags($body, $author->guest ? $author->name : $name, $this->settings->stop_words);
+
+        // The slow work first, into a folder of its own: the review, its photos and its event are then written at once.
+        $staged = $this->photos->stage($files);
+        $reviewId = null;
 
         try {
-            $review = new Review(['rating' => $data->rating, 'body' => $body]);
-            $review->forceFill([
-                'product_id' => $product->id,
-                'customer_id' => $author->customer?->id,
-                'order_id' => $purchase?->order_id,
-                'variant_id' => $purchase?->variant_id,
-                'variant_label' => $purchase?->variant_label,
-                'author_key' => $author->key,
-                'author_name' => ReviewAuthorName::display($author->name, $this->settings->author_name_format),
-                'notify_email' => $author->customer === null ? $author->email : null,
-                'verified_purchase' => $purchase !== null,
-                'flags' => $flags === [] ? null : $flags,
-                'consent_at' => now(),
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            // RV-09: a parallel submit of the same author won.
-            throw new ReviewException(__('reviews.errors.already'), 409);
-        }
+            return DB::transaction(function () use ($product, $author, $data, $body, $purchase, $name, $flags, $keys, $staged, &$reviewId): Review {
+                $this->ratings->lock($product->id);
+                $used = $this->marks->used($product->id, $keys);
+                $this->assertResubmittable($used);
 
-        try {
-            $photos = $this->photos->process($review->id, $files);
+                $review = new Review(['rating' => $data->rating, 'body' => $body]);
+                $review->forceFill([
+                    'product_id' => $product->id,
+                    'customer_id' => $author->customer?->id,
+                    'order_id' => $purchase?->order_id,
+                    'variant_id' => $purchase?->variant_id,
+                    'variant_label' => $purchase?->variant_label,
+                    'author_key' => $author->key,
+                    'author_name' => $name,
+                    'notify_email' => $author->customer === null ? $author->email : null,
+                    'verified_purchase' => $purchase !== null,
+                    'flags' => $flags === [] ? null : $flags,
+                    // RV-09: after a removed decision this is the one resubmission.
+                    'resubmitted' => $used !== null,
+                    'consent_at' => now(),
+                ])->save();
+                $reviewId = $review->id;
 
-            DB::transaction(function () use ($review, $photos, $flags): void {
-                $this->ratings->lock($review->product_id);
-
-                foreach ($photos as $sort => $photo) {
+                foreach ($this->photos->keep($staged, $review->id) as $sort => $photo) {
                     ReviewPhoto::query()->create($photo + ['review_id' => $review->id, 'sort' => $sort]);
                 }
 
-                $publish = $this->settings->publish_mode === ReviewPublishMode::Instant && $flags === []
-                    && ! ($photos !== [] && $this->settings->photos_need_moderation);
+                if ($used !== null) {
+                    $this->marks->consume($product->id, $keys);
+                }
+
+                $publish = $used === null && $this->settings->publish_mode === ReviewPublishMode::Instant && $flags === []
+                    && ! ($staged !== [] && $this->settings->photos_need_moderation);
 
                 if ($publish) {
                     $review->forceFill(['status' => ReviewStatus::Published, 'published_at' => now()])->save();
@@ -99,15 +109,23 @@ final class ReviewService
 
                 $this->log($review, ReviewAction::Created);
                 $this->notifications->staff($review);
+
+                return $review;
             });
         } catch (Throwable $e) {
-            $review->delete();
-            $this->photos->deleteDirectory($review->id);
+            $this->photos->deletePaths($staged);
+
+            if ($reviewId !== null) {
+                $this->photos->deleteDirectory($reviewId);
+            }
+
+            // RV-09: a parallel submit of the same author won.
+            if ($e instanceof UniqueConstraintViolationException) {
+                throw new ReviewException(__('reviews.errors.already'), 409);
+            }
 
             throw $e;
         }
-
-        return $review;
     }
 
     /** RV-09: whether this author may edit this review now. */
@@ -177,7 +195,7 @@ final class ReviewService
                 }
 
                 $previous = $locked->status;
-                $flags = ReviewScreening::flags($body, null, $this->settings->stop_words);
+                $flags = ReviewScreening::flags($body, $locked->author_name, $this->settings->stop_words);
                 $status = match (true) {
                     $previous !== ReviewStatus::Published => ReviewStatus::Pending,
                     $this->settings->publish_mode === ReviewPublishMode::Moderated, $flags !== [],
@@ -231,6 +249,7 @@ final class ReviewService
             }
 
             $published = $locked->status === ReviewStatus::Published;
+            $this->marks->keep($locked);
             $locked->delete();
 
             if ($published) {
@@ -262,7 +281,10 @@ final class ReviewService
         }
     }
 
-    private function assertNotReviewed(Product $product, ReviewAuthor $author): void
+    /**
+     * @return list<string> every key of the person
+     */
+    private function assertNotReviewed(Product $product, ReviewAuthor $author): array
     {
         $keys = [$author->key];
 
@@ -281,6 +303,16 @@ final class ReviewService
 
         if (Review::query()->where('product_id', $product->id)->whereIn('author_key', $keys)->exists()) {
             throw new ReviewException(__('reviews.errors.already'), 409);
+        }
+
+        return $keys;
+    }
+
+    /** RV-09: the one resubmission after a removed decision is used. */
+    private function assertResubmittable(?bool $used): void
+    {
+        if ($used === true) {
+            throw new ReviewException(__('reviews.errors.no_resubmission'), 403);
         }
     }
 

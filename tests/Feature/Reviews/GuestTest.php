@@ -144,3 +144,12 @@ it('keeps robots away from the signed pages (RV-04)', function (): void {
     reviewsOn();
     expect($this->get('/robots.txt')->getContent())->toContain('Disallow: /reviews/');
 });
+
+it('takes no review by the order link for the address of a blocked account (RV-02, RV-04)', function (): void {
+    reviewsOn();
+    makeCustomer(['email' => 'guest@example.com', 'is_blocked' => true]);
+    $order = guestOrder($this);
+
+    $this->post(ReviewLinks::order($order), reviewBody(['product_id' => $this->product->id]))->assertNotFound();
+    expect(Review::query()->count())->toBe(0);
+});
