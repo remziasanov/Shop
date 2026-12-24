@@ -330,6 +330,7 @@ return [
             'review_rejected' => 'Отзыв отклонён',
             'review_reply' => 'Ответ на отзыв',
             'telegram_linked' => 'Telegram подключён',
+            'order_return' => 'Возврат по заказу',
             'telegram_unlinked' => 'Telegram отключён',
         ],
         'status_title' => ':type :number: статус изменён',

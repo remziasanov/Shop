@@ -63,6 +63,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property int $rating_sum RV-15: sum of their ratings
  * @property int|null $stock_qty with variants: an aggregate over the active variants (VR-06)
  * @property int $reserved_qty with variants: an aggregate over the active variants (VR-06)
+ * @property int|null $low_stock_threshold LS-02: own «low stock» threshold; null = the shop-wide one, 0 = do not watch
  * @property string $unit
  * @property SalesMode|null $sales_mode
  * @property AgeRestriction|null $age_restriction own level only; the effective one comes from AgeRestrictionResolver
@@ -105,6 +106,7 @@ class Product extends Model implements Priceable, Stockable
         'fixed_price',
         'price_on_request',
         'stock_qty',
+        'low_stock_threshold',
         'unit',
         'sales_mode',
         'age_restriction',
@@ -134,6 +136,7 @@ class Product extends Model implements Priceable, Stockable
             'price_on_request' => 'boolean',
             'price_calculated_at' => 'datetime',
             'stock_qty' => 'integer',
+            'low_stock_threshold' => 'integer',
             'reserved_qty' => 'integer',
             'reviews_count' => 'integer',
             'rating_sum' => 'integer',

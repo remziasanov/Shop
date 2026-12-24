@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $auto_discount DS-18: this line's share of the automatic discounts (decimal string)
  * @property string|null $cost_price RP-05: purchase price of a unit when the position was added (null for older rows)
  * @property int $stock_applied_qty
+ * @property int $returned_qty RT-05: units of this position in posted returns (written by the return service)
  * @property-read Order $order
  * @property-read Product|null $product
  * @property-read ProductVariant|null $variant
@@ -42,7 +43,7 @@ class OrderItem extends Model
     use HasFactory;
 
     /** Column default, so a new model reads it before it is reloaded. */
-    protected $attributes = ['auto_discount' => '0.00'];
+    protected $attributes = ['auto_discount' => '0.00', 'returned_qty' => 0];
 
     protected $fillable = ['order_id', 'product_id', 'variant_id', 'sku', 'variant_label', 'barcode', 'name', 'unit', 'price', 'qty', 'total',
         'price_source', 'tier_min_qty', 'retail_price', 'promo_discount', 'cost_price',
@@ -67,6 +68,7 @@ class OrderItem extends Model
             'promo_discount' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'stock_applied_qty' => 'integer',
+            'returned_qty' => 'integer',
         ];
     }
 

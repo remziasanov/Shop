@@ -26,6 +26,8 @@ enum CustomerNotificationType: string
     case ReviewPublished = 'review_published';
     case ReviewRejected = 'review_rejected';
     case ReviewReply = 'review_reply';
+    /** RT-19: a return was posted. */
+    case OrderReturn = 'order_return';
     case TelegramLinked = 'telegram_linked';
     /** TM-04: the Telegram of the customer was linked to another account or disconnected. */
     case TelegramUnlinked = 'telegram_unlinked';

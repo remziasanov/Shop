@@ -35,6 +35,7 @@ return [
         'manual' => 'Вручную',
         'import' => 'Импорт',
         'bulk' => 'Массовое действие',
+        'receiving' => 'Приёмка',
     ],
 
     'rounding_directions' => [

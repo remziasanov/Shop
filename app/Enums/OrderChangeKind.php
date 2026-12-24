@@ -18,6 +18,8 @@ enum OrderChangeKind: string
     case Discount = 'discount';
     case Stock = 'stock';
     case Payment = 'payment';
+    /** RT-06. */
+    case Return = 'return';
 
     public function label(): string
     {

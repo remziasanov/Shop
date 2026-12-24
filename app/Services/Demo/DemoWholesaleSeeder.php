@@ -26,6 +26,7 @@ use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryFilterService;
 use App\Services\Catalog\JsonAttributeMigrator;
 use App\Services\Pricing\PriceTierService;
+use App\Services\Stock\StockService;
 use App\Services\Variants\OptionService;
 use App\Services\Variants\VariantService;
 use Throwable;
@@ -103,7 +104,8 @@ final class DemoWholesaleSeeder
                 'short_description' => $name.': только для оптовых покупателей.',
                 'description' => '<p>Демонстрационный товар для оптовых покупателей.</p>',
                 'base_price' => $price.'.00',
-                'stock_qty' => 500,
+                // Stock of an existing product is only changed by StockService (SJ-08): the start figure only.
+                ...($kit->exists ? [] : ['stock_qty' => 500]),
                 'unit' => 'шт',
                 'is_active' => true,
                 'sort_order' => 200 + $index,
@@ -115,6 +117,10 @@ final class DemoWholesaleSeeder
 
             $isNew = ! $kit->exists;
             $kit->save();
+
+            if (! $isNew && ! $kit->has_variants) {
+                app(StockService::class)->setStock($kit, 500);
+            }
             $report[$isNew ? 'products_created' : 'products_updated']++;
             $products[] = $kit;
         }

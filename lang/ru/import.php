@@ -52,6 +52,9 @@ return [
         'price_list' => 'Прайс-лист группы',
         'sales_report' => 'Отчёт продаж',
         'reviews' => 'Отзывы',
+        'stock_movements' => 'Движение остатков',
+        'stocktake' => 'Инвентаризация',
+        'returns' => 'Возвраты',
     ],
 
     'export_statuses' => [

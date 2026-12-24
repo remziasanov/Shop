@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Catalog;
 
+use App\Enums\StockMovementReason;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Services\Media\ImageProcessor;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
@@ -116,7 +118,7 @@ final class ProductDuplicator
 
                 if ($variant->stock_qty !== null) {
                     // Zeroed through StockService; the card aggregate is rolled up there and when the batch ends.
-                    $this->stock->setStock($new, 0);
+                    $this->stock->setStock($new, 0, StockContext::because(StockMovementReason::Initial));
                 }
             }
         });

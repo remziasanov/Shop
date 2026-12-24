@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Products\Support;
 
 use App\Enums\ProductRelationType;
+use App\Enums\StockMovementReason;
 use App\Exceptions\AttributeException;
 use App\Exceptions\ProductRelationException;
 use App\Models\Product;
@@ -12,6 +13,7 @@ use App\Services\Catalog\ProductAttributeEditor;
 use App\Services\Catalog\ProductRelationService;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Pricing\GroupPriceEditor;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Services\Variants\SkuGuard;
 use Closure;
@@ -186,7 +188,9 @@ trait MapsProductFormData
         $submitted = $raw === null || $raw === '' ? null : (int) $raw;
 
         if ($submitted !== $this->loadedStockQty) {
-            app(StockService::class)->setStock($product, $submitted);
+            app(StockService::class)->setStock($product, $submitted, StockContext::because(
+                $product->wasRecentlyCreated ? StockMovementReason::Initial : StockMovementReason::Manual,
+            ));
         } else {
             $product->refresh();
             $submitted = $product->stock_qty;

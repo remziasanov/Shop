@@ -6,6 +6,7 @@ namespace App\Services\Variants;
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\StockMovementReason;
 use App\Exceptions\VariantException;
 use App\Models\CartItem;
 use App\Models\OptionType;
@@ -13,6 +14,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductVariantValue;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Settings\CatalogSettings;
 use App\Support\Money;
@@ -143,9 +145,15 @@ final class VariantService
         return DB::transaction(function () use ($product, $axisOptionTypeIds, $currentDataValueIds): ?ProductVariant {
             $locked = $this->lockCard($product);
 
-            if (! $locked->has_variants) {
+            $switching = ! $locked->has_variants;
+
+            if ($switching) {
                 $this->assertNoUnfinishedRequests($locked);
             }
+
+            // SJ-06: the card's own figures before they become the aggregate of the variants.
+            $ownStock = $locked->stock_qty;
+            $ownReserved = (int) $locked->reserved_qty;
 
             $this->setAxes($locked, $axisOptionTypeIds);
 
@@ -158,7 +166,13 @@ final class VariantService
             }
 
             if ($currentDataValueIds !== null) {
-                return $this->createFromCurrentData($locked, $currentDataValueIds);
+                $first = $this->createFromCurrentData($locked, $currentDataValueIds);
+
+                if ($switching) {
+                    $this->stock->recordVariantsEnabled($locked, $ownStock, $ownReserved);
+                }
+
+                return $first;
             }
 
             // No variant yet: the card is sold out (stock 0) until variants exist, not "not tracked" (VR-08, D-114).
@@ -166,6 +180,10 @@ final class VariantService
             $product->stock_qty = 0;
             $product->reserved_qty = 0;
             $product->syncOriginalAttributes(['stock_qty', 'reserved_qty']);
+
+            if ($switching) {
+                $this->stock->recordVariantsEnabled($locked, $ownStock, $ownReserved);
+            }
 
             return null;
         });
@@ -213,6 +231,9 @@ final class VariantService
 
             $this->assertNoUnfinishedRequests($locked);
 
+            // SJ-06: before the variants go, so that the rows of the card are told apart from theirs.
+            $this->stock->clearReservedOfCard($locked);
+
             $ids = ProductVariant::withTrashed()->where('product_id', $locked->id)->pluck('id')->all();
 
             foreach (array_chunk($ids, self::CHUNK_SIZE) as $chunk) {
@@ -222,8 +243,6 @@ final class VariantService
             }
 
             DB::table('product_options')->where('product_id', $locked->id)->delete();
-
-            $this->stock->clearReservedOfCard($locked);
 
             // The observer prices the card from its own fields again (has_variants is dirty).
             $locked->has_variants = false;
@@ -330,7 +349,7 @@ final class VariantService
             $this->writeValues($variant, $valueIds);
 
             if (array_key_exists('stock_qty', $data)) {
-                $this->stock->setStock($variant, $this->normalizedStock($data['stock_qty']));
+                $this->stock->setStock($variant, $this->normalizedStock($data['stock_qty']), StockContext::because(StockMovementReason::Initial));
             }
 
             return $variant->unsetRelation('product');
@@ -382,7 +401,7 @@ final class VariantService
             $locked->save();
 
             if (array_key_exists('stock_qty', $data)) {
-                $this->stock->setStock($locked, $this->normalizedStock($data['stock_qty']));
+                $this->stock->setStock($locked, $this->normalizedStock($data['stock_qty']), StockContext::because(StockMovementReason::Manual));
             }
 
             $variant->setRawAttributes(ProductVariant::withTrashed()->whereKey($locked->id)->firstOrFail()->getAttributes(), true);
@@ -441,7 +460,7 @@ final class VariantService
         $qty = $this->normalizedStock($qty);
 
         return $this->bulk($variantIds, function (ProductVariant $variant) use ($qty): void {
-            $this->stock->setStock($variant, $qty);
+            $this->stock->setStock($variant, $qty, StockContext::because(StockMovementReason::Bulk));
         });
     }
 

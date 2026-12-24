@@ -14,6 +14,9 @@ use App\Enums\OptionDisplayType;
 use App\Enums\PhotoMode;
 use App\Enums\PriceChangeSource;
 use App\Enums\SalesMode;
+use App\Enums\StatusChangeSource;
+use App\Enums\StockDocumentType;
+use App\Enums\StockMovementReason;
 use App\Exceptions\AttributeException;
 use App\Exceptions\CategoryTreeException;
 use App\Exceptions\ImportRowException;
@@ -33,6 +36,8 @@ use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Pricing\PriceChangeContext;
+use App\Services\Stock\StockContext;
+use App\Services\Stock\StockJournal;
 use App\Services\Stock\StockService;
 use App\Services\Variants\OptionService;
 use App\Services\Variants\SkuGuard;
@@ -114,6 +119,7 @@ final class RowImporter
         private readonly HtmlSanitizer $sanitizer,
         private readonly CategoryTree $tree,
         private readonly StockService $stock,
+        private readonly StockJournal $journal,
     ) {}
 
     /**
@@ -136,10 +142,20 @@ final class RowImporter
         DB::beginTransaction();
 
         try {
+            // SJ-04, SJ-05: every stock change of the chunk is an «import» row with this import and its starter.
+            $journal = new StockContext(
+                reason: StockMovementReason::Import,
+                userId: $import->user_id,
+                actor: $import->user_id === null ? StatusChangeSource::System : StatusChangeSource::Admin,
+                documentType: StockDocumentType::Import,
+                documentId: $import->id,
+                documentNumber: (string) $import->id,
+            );
+
             $result = $this->context->run(
                 PriceChangeSource::Import,
                 $import->id,
-                fn (): ChunkResult => app(VariantAggregator::class)->batch(fn (): ChunkResult => $this->apply($import, $options, $chunkIndex, $lines, $resolver, $issues)),
+                fn (): ChunkResult => $this->journal->during($journal, fn (): ChunkResult => app(VariantAggregator::class)->batch(fn (): ChunkResult => $this->apply($import, $options, $chunkIndex, $lines, $resolver, $issues))),
                 $import->user_id,
             );
 

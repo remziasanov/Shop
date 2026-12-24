@@ -18,6 +18,7 @@ use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Reviews\ReviewPhotos;
 use App\Services\Search\SearchMissRecorder;
 use App\Services\Stock\BackInStockService;
+use App\Services\Stock\StockJournalPruner;
 use App\Services\Users\AuditLogger;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
@@ -48,11 +49,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, file_cache: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'file_cache' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -82,6 +83,10 @@ final class Cleanup
                 + $this->purgeFeedTemporary($deadline),
             // FD-21: addresses sent or queued more than 7 days ago and unchanged since.
             'indexnow' => fn (): int => $this->purgeIndexNow(),
+            // SJ-16: journal rows older than the retention term.
+            'stock_movements' => fn (): int => app(StockJournalPruner::class)->prune($deadline),
+            // IV-07: files of stocktakes older than 30 days.
+            'stocktake_files' => fn (): int => $this->purgeStocktakeFiles($deadline),
             // Expired files of the file cache are never read again, so Laravel never removes them itself.
             'file_cache' => fn (): int => $this->fileCache->purge($deadline),
         ];
@@ -101,6 +106,14 @@ final class Cleanup
         }
 
         return $summary;
+    }
+
+    /**
+     * IV-07: hook for part 3 of stage 29, which uploads the files. Returns the number of files removed.
+     */
+    private function purgeStocktakeFiles(float $deadline): int
+    {
+        return 0;
     }
 
     /**

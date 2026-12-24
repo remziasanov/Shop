@@ -15,6 +15,12 @@ enum ExportType: string
     case SalesReport = 'sales_report';
     /** RV-30. */
     case Reviews = 'reviews';
+    /** SJ-15. */
+    case StockMovements = 'stock_movements';
+    /** IV-08. */
+    case Stocktake = 'stocktake';
+    /** RT-23. */
+    case Returns = 'returns';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).

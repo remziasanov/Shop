@@ -5,18 +5,23 @@ declare(strict_types=1);
 namespace App\Services\Stock;
 
 use App\Enums\OrderType;
+use App\Enums\StockDocumentType;
+use App\Enums\StockMovementReason;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\StockOperationException;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\StockMovement;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\SalesSettings;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use LogicException;
 
 /**
@@ -36,12 +41,17 @@ use LogicException;
  * settled correctly after tracking is switched off.
  *
  * Quantities never go below zero. Callers must not write the two columns directly.
+ *
+ * Every change of the two columns of a unit is recorded by {@see StockJournal} in the same transaction, in one INSERT
+ * per operation (SJ-01, SJ-03), whatever the switches say. Each writing method takes an optional {@see StockContext}
+ * with what only the caller knows (SJ-05).
  */
 final class StockService
 {
     public function __construct(
         private readonly SalesSettings $settings,
         private readonly VariantAggregator $aggregator,
+        private readonly StockJournal $journal,
     ) {}
 
     public function trackingEnabled(): bool
@@ -71,7 +81,7 @@ final class StockService
      *
      * @throws LogicException for a card with variants
      */
-    public function setStock(Stockable $stockable, ?int $qty): void
+    public function setStock(Stockable $stockable, ?int $qty, ?StockContext $context = null): void
     {
         if ($qty !== null) {
             $qty = max($qty, 0);
@@ -80,7 +90,7 @@ final class StockService
         $model = $this->model($stockable);
         $productId = $stockable->stockProductId();
 
-        DB::transaction(function () use ($model, $stockable, $productId, $qty): void {
+        DB::transaction(function () use ($model, $stockable, $productId, $qty, $context): void {
             $products = $this->lockProducts([$productId]);
             $variants = $stockable->stockVariantId() === null ? new Collection : $this->lockVariants([(int) $stockable->stockVariantId()]);
 
@@ -91,8 +101,10 @@ final class StockService
             }
 
             if ($locked !== null && $locked->stock_qty !== $qty) {
+                $watch = $this->journal->watch([$locked]);
                 $locked->stock_qty = $qty;
                 $locked->saveQuietly();
+                $this->journal->record($watch, ($context ?? new StockContext)->withDefaults(StockMovementReason::Manual));
             }
 
             if ($stockable->stockVariantId() !== null) {
@@ -107,17 +119,33 @@ final class StockService
     }
 
     /**
-     * A card whose variants were switched off starts over as an ordinary product: nothing is held any more (VR-25 has
-     * checked that no unfinished request holds its stock), the aggregate stock stays as the product's own.
+     * A card whose variants are being switched off starts over as an ordinary product: nothing is held any more (VR-25
+     * has checked that no unfinished request holds its stock), the aggregate stock stays as the product's own. The
+     * journal row (SJ-06) goes from the last figure recorded for the card to the aggregate, so its chain holds; call
+     * this before the variants are deleted.
      */
-    public function clearReservedOfCard(Product $product): void
+    public function clearReservedOfCard(Product $product, ?StockContext $context = null): void
     {
-        DB::transaction(function () use ($product): void {
+        DB::transaction(function () use ($product, $context): void {
             $locked = $this->lockProducts([$product->id])->get($product->id);
 
-            if ($locked !== null && $locked->reserved_qty !== 0) {
-                $locked->reserved_qty = 0;
-                $locked->saveQuietly();
+            if ($locked !== null) {
+                // Rows of force-deleted variants lose their id: the article tells the card apart.
+                $last = StockMovement::query()
+                    ->where('product_id', $locked->id)->whereNull('variant_id')->where('sku', $locked->sku)
+                    ->orderByDesc('id')->first();
+                $watch = new StockWatch([[
+                    'unit' => $locked,
+                    'stock' => $last !== null ? $last->stock_after : $locked->stock_qty,
+                    'reserved' => $last !== null ? $last->reserved_after : (int) $locked->reserved_qty,
+                ]]);
+
+                if ($locked->reserved_qty !== 0) {
+                    $locked->reserved_qty = 0;
+                    $locked->saveQuietly();
+                }
+
+                $this->journal->record($watch, ($context ?? new StockContext)->withDefaults(StockMovementReason::VariantsChanged));
             }
 
             $product->reserved_qty = 0;
@@ -128,18 +156,36 @@ final class StockService
     }
 
     /**
+     * Variants were just switched on (VR-25, SJ-06): the card's own figures became the aggregate. `$stockBefore` and
+     * `$reservedBefore` are the card's figures read under its lock before the switch.
+     */
+    public function recordVariantsEnabled(Product $product, ?int $stockBefore, int $reservedBefore, ?StockContext $context = null): void
+    {
+        DB::transaction(function () use ($product, $stockBefore, $reservedBefore, $context): void {
+            $locked = $this->lockProducts([$product->id])->get($product->id);
+
+            if ($locked !== null) {
+                $this->journal->record(
+                    new StockWatch([['unit' => $locked, 'stock' => $stockBefore, 'reserved' => $reservedBefore]]),
+                    ($context ?? new StockContext)->withDefaults(StockMovementReason::VariantsChanged),
+                );
+            }
+        });
+    }
+
+    /**
      * Order created: stock_qty -= qty. Without «под заказ» a shortage throws; with it only the available part is
      * deducted (the rest is back-ordered).
      *
      * @throws InsufficientStockException
      */
-    public function deductForOrder(Order $order): void
+    public function deductForOrder(Order $order, ?StockContext $context = null): void
     {
         if (! $this->settings->stock_tracking) {
             return;
         }
 
-        $this->run($order, false, function (Order $fresh, Collection $items, Closure $unit): void {
+        $this->run($order, false, StockMovementReason::OrderCreated, $context, function (Order $fresh, Collection $items, Closure $unit): void {
             foreach ($items as $item) {
                 $stockable = $unit($item);
 
@@ -167,9 +213,9 @@ final class StockService
     /**
      * Order cancelled: stock_qty += exactly what was deducted.
      */
-    public function returnForOrder(Order $order): void
+    public function returnForOrder(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, function (Order $fresh, Collection $items, Closure $unit): void {
+        $this->run($order, true, StockMovementReason::OrderCancelled, $context, function (Order $fresh, Collection $items, Closure $unit): void {
             foreach ($items as $item) {
                 $stockable = $unit($item);
 
@@ -190,13 +236,13 @@ final class StockService
      *
      * @throws InsufficientStockException
      */
-    public function holdForReservation(Order $order): void
+    public function holdForReservation(Order $order, ?StockContext $context = null): void
     {
         if (! $this->settings->stock_tracking) {
             return;
         }
 
-        $this->run($order, false, function (Order $fresh, Collection $items, Closure $unit): void {
+        $this->run($order, false, StockMovementReason::ReservationHeld, $context, function (Order $fresh, Collection $items, Closure $unit): void {
             foreach ($items as $item) {
                 $stockable = $unit($item);
 
@@ -220,11 +266,12 @@ final class StockService
     }
 
     /**
-     * Reservation cancelled or expired: reserved_qty -= held quantity.
+     * Reservation cancelled or expired: reserved_qty -= held quantity. The method cannot tell the two apart: the
+     * caller names `reservation_expired` in the context.
      */
-    public function releaseReservation(Order $order): void
+    public function releaseReservation(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, function (Order $fresh, Collection $items, Closure $unit): void {
+        $this->run($order, true, StockMovementReason::ReservationReleased, $context, function (Order $fresh, Collection $items, Closure $unit): void {
             foreach ($items as $item) {
                 $stockable = $unit($item);
 
@@ -243,9 +290,9 @@ final class StockService
     /**
      * Reservation picked up: reserved_qty -= held, stock_qty -= held.
      */
-    public function completeReservation(Order $order): void
+    public function completeReservation(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, function (Order $fresh, Collection $items, Closure $unit): void {
+        $this->run($order, true, StockMovementReason::ReservationCompleted, $context, function (Order $fresh, Collection $items, Closure $unit): void {
             foreach ($items as $item) {
                 $stockable = $unit($item);
 
@@ -271,9 +318,11 @@ final class StockService
      * reservation / order never keeps `reserved_qty` / `stock_qty` occupied. A request in a final status already
      * settled its stock (a completed order keeps its deduction). Idempotent.
      */
-    public function settleForDeletion(Order $order): void
+    public function settleForDeletion(Order $order, ?StockContext $context = null): void
     {
-        DB::transaction(function () use ($order): void {
+        $context = ($context ?? new StockContext)->withReason(StockMovementReason::OrderDeleted);
+
+        DB::transaction(function () use ($order, $context): void {
             /** @var Order|null $fresh */
             $fresh = Order::withTrashed()->whereKey($order->getKey())->lockForUpdate()->first();
 
@@ -282,8 +331,8 @@ final class StockService
             }
 
             match ($fresh->type) {
-                OrderType::Reservation => $this->releaseReservation($fresh),
-                OrderType::Order => $this->returnForOrder($fresh),
+                OrderType::Reservation => $this->releaseReservation($fresh, $context),
+                OrderType::Order => $this->returnForOrder($fresh, $context),
                 default => null,
             };
 
@@ -300,9 +349,9 @@ final class StockService
      * @param  bool  $requiresApplied  true: only act on an order whose stock was applied; false: only on one whose was not
      * @param  callable(Order, Collection<int, OrderItem>, Closure(OrderItem): (Product|ProductVariant|null)): void  $work
      */
-    private function run(Order $order, bool $requiresApplied, callable $work): void
+    private function run(Order $order, bool $requiresApplied, StockMovementReason $reason, ?StockContext $context, callable $work): void
     {
-        DB::transaction(function () use ($order, $requiresApplied, $work): void {
+        DB::transaction(function () use ($order, $requiresApplied, $reason, $context, $work): void {
             /** @var Order|null $fresh */
             $fresh = Order::withTrashed()->whereKey($order->getKey())->lockForUpdate()->first();
 
@@ -345,7 +394,13 @@ final class StockService
                 return $product !== null && ! $product->has_variants ? $product : null;
             };
 
+            $watch = $this->journal->watch([...$products->values()->all(), ...$variants->values()->all()]);
+
             $work($fresh, $items, $unit);
+
+            $this->journal->record($watch, ($context ?? new StockContext)
+                ->withDefaults($reason, StockDocumentType::Order, $fresh->id, $fresh->number)
+                ->withVariantLabels($items->whereNotNull('variant_id')->whereNotNull('variant_label')->pluck('variant_label', 'variant_id')->all()));
 
             foreach ($lines->filter(fn (StockLine $line): bool => $line->variantId !== null)->pluck('productId')->unique() as $productId) {
                 $this->aggregator->rollupStock((int) $productId);
@@ -382,19 +437,24 @@ final class StockService
      * Returns one effect per change, in the order of `$changes`; the caller stores `appliedQty` on the lines.
      *
      * @param  list<StockChange>  $changes
+     * @param  StockContext|null  $context  a new order passes `order_created` here (the default is `order_edited`)
+     * @param  (Closure(list<StockEffect>): void)|null  $beforeJournal  runs after the stock is saved and before the
+     *                                                                  journal row is written (a new order takes its
+     *                                                                  number here, after the products are locked)
      * @return list<StockEffect>
      *
      * @throws EditStockShortageException
      */
-    public function applyItemChanges(Order $order, array $changes): array
+    public function applyItemChanges(Order $order, array $changes, ?StockContext $context = null, ?Closure $beforeJournal = null): array
     {
-        return DB::transaction(function () use ($order, $changes): array {
+        return DB::transaction(function () use ($order, $changes, $context, $beforeJournal): array {
             /** @var Order $fresh */
             $fresh = Order::withTrashed()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
 
             // 19.5: products first (also the cards of variants), then variants, each ascending by id.
             $products = $this->lockProducts(array_map(fn (StockChange $change): int => $change->productId, $changes));
             $variants = $this->lockVariants(array_values(array_filter(array_map(fn (StockChange $change): ?int => $change->variantId, $changes))));
+            $watch = $this->journal->watch([...$products->values()->all(), ...$variants->values()->all()]);
             $effects = $this->planItemChanges($fresh, $changes, $products, $variants);
 
             $shortages = [];
@@ -419,10 +479,262 @@ final class StockService
                 $this->aggregator->rollupStock((int) $productId);
             }
 
+            if ($beforeJournal !== null) {
+                $beforeJournal($effects);
+            }
+
+            $this->journal->record($watch, ($context ?? new StockContext)
+                ->withDefaults(StockMovementReason::OrderEdited, StockDocumentType::Order, $fresh->id, $order->number ?? $fresh->number));
+
             $this->forgetHomePage();
 
             return $effects;
         });
+    }
+
+    /**
+     * SJ-11: a manual correction of one unit, `adjustment`. `$relative`: `$value` is added to the stock read under lock
+     * (not to the figure the staff member saw); otherwise `$value` is the new stock. Returns the new stock.
+     *
+     * @throws StockOperationException the unit is not tracked, the result would be negative, or it is a card with variants
+     */
+    public function adjust(Stockable $stockable, int $value, bool $relative = true, ?StockContext $context = null): int
+    {
+        $model = $this->model($stockable);
+        $productId = $stockable->stockProductId();
+        $variantId = $stockable->stockVariantId();
+
+        return DB::transaction(function () use ($model, $productId, $variantId, $value, $relative, $context): int {
+            $products = $this->lockProducts([$productId]);
+            $variants = $variantId === null ? new Collection : $this->lockVariants([(int) $variantId]);
+            $locked = $variantId === null ? $products->get($productId) : $variants->get((int) $variantId);
+
+            if ($variantId === null && $locked instanceof Product && $locked->has_variants) {
+                throw StockOperationException::card();
+            }
+
+            if ($locked === null || $locked->stock_qty === null) {
+                throw StockOperationException::untracked($model->stockName());
+            }
+
+            $new = $relative ? $locked->stock_qty + $value : $value;
+
+            if ($new < 0) {
+                throw StockOperationException::negative($model->stockName(), $locked->stock_qty);
+            }
+
+            $watch = $this->journal->watch([$locked]);
+            $locked->stock_qty = $new;
+
+            if ($locked->isDirty()) {
+                $locked->saveQuietly();
+            }
+
+            if ($variantId !== null) {
+                $this->aggregator->rollupStock($productId);
+            }
+
+            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults(StockMovementReason::Adjustment));
+            $this->forgetHomePage();
+
+            $model->stock_qty = $new;
+            $model->syncOriginalAttribute('stock_qty');
+
+            return $new;
+        });
+    }
+
+    /**
+     * Goods arrive (RC-06, RT-08): stock_qty += qty, `receiving` unless the context says otherwise. A unit without
+     * stock tracking is left alone, unless `$startTracking` (its tracking starts with the received quantity). A deleted
+     * unit, a card with variants and a missing unit get nothing. One result per line, in order.
+     *
+     * @param  list<StockQuantity>  $lines
+     * @return list<StockApplied>
+     */
+    public function receive(array $lines, ?StockContext $context = null, bool $startTracking = false): array
+    {
+        $this->assertNotNegative($lines);
+
+        return $this->document($lines, StockMovementReason::Receiving, $context, function (array $units) use ($lines, $startTracking): array {
+            $results = [];
+
+            foreach ($lines as $index => $line) {
+                $unit = $units[$index];
+                $before = $unit?->stock_qty;
+                $applied = 0;
+
+                if ($unit !== null && ! $this->isDeleted($unit) && ($before !== null || $startTracking) && $line->qty > 0) {
+                    $unit->stock_qty = (int) $before + $line->qty;
+                    $applied = $line->qty;
+                }
+
+                $results[] = new StockApplied($line->productId, $line->variantId, $applied, $before, $unit?->stock_qty, (int) $unit?->reserved_qty);
+            }
+
+            return $results;
+        });
+    }
+
+    /**
+     * A receipt or a return is cancelled (RC-08, RT-09): stock_qty -= qty, `receiving_cancelled` unless the context
+     * says otherwise. All or nothing: a unit whose available stock is smaller than the quantity refuses the whole
+     * operation. A unit without stock tracking and a unit that is gone are skipped.
+     *
+     * @param  list<StockQuantity>  $lines
+     * @return list<StockApplied>
+     *
+     * @throws StockOperationException with the names and the available quantities of the short units
+     */
+    public function withdraw(array $lines, ?StockContext $context = null): array
+    {
+        $this->assertNotNegative($lines);
+
+        return $this->document($lines, StockMovementReason::ReceivingCancelled, $context, function (array $units) use ($lines): array {
+            $wanted = [];
+
+            foreach ($lines as $index => $line) {
+                if ($units[$index] !== null) {
+                    $key = $line->productId.':'.($line->variantId ?? 0);
+                    $wanted[$key] = [$units[$index], ($wanted[$key][1] ?? 0) + $line->qty];
+                }
+            }
+
+            $shortages = [];
+
+            foreach ($wanted as [$unit, $qty]) {
+                if ($unit->stock_qty !== null && $unit->stock_qty - $unit->reserved_qty < $qty) {
+                    $shortages[$unit->stockName()] = max($unit->stock_qty - $unit->reserved_qty, 0);
+                }
+            }
+
+            if ($shortages !== []) {
+                throw StockOperationException::shortage($shortages);
+            }
+
+            $results = [];
+
+            foreach ($lines as $index => $line) {
+                $unit = $units[$index];
+                $before = $unit?->stock_qty;
+                $applied = 0;
+
+                if ($unit !== null && $before !== null) {
+                    $unit->stock_qty = $before - $line->qty;
+                    $applied = $line->qty;
+                }
+
+                $results[] = new StockApplied($line->productId, $line->variantId, $applied, $before, $unit?->stock_qty, (int) $unit?->reserved_qty);
+            }
+
+            return $results;
+        });
+    }
+
+    /**
+     * A stocktake is posted (IV-09): stock_qty = max(stock_qty + delta, 0), `stocktaking`. Reservations are not
+     * touched. `applied` of a result is the difference really applied; an untracked or missing unit gets 0.
+     *
+     * @param  list<StockDelta>  $lines
+     * @return list<StockApplied>
+     */
+    public function applyDeltas(array $lines, ?StockContext $context = null): array
+    {
+        return $this->document($lines, StockMovementReason::Stocktaking, $context, function (array $units) use ($lines): array {
+            $results = [];
+
+            foreach ($lines as $index => $line) {
+                $unit = $units[$index];
+                $before = $unit?->stock_qty;
+                $applied = 0;
+
+                if ($unit !== null && $before !== null) {
+                    $unit->stock_qty = max($before + $line->delta, 0);
+                    $applied = $unit->stock_qty - $before;
+                }
+
+                $results[] = new StockApplied($line->productId, $line->variantId, $applied, $before, $unit?->stock_qty, (int) $unit?->reserved_qty);
+            }
+
+            return $results;
+        });
+    }
+
+    /**
+     * Frame of the document operations: transaction, products then variants locked in id order (19.5; the document row,
+     * if any, was locked by the caller first), the work on the locked units, one save per changed unit, the card
+     * aggregates and one journal INSERT.
+     *
+     * @param  list<StockQuantity|StockDelta>  $lines
+     * @param  Closure(list<Product|ProductVariant|null>): list<StockApplied>  $work  gets the unit of every line
+     * @return list<StockApplied>
+     */
+    private function document(array $lines, StockMovementReason $reason, ?StockContext $context, Closure $work): array
+    {
+        return DB::transaction(function () use ($lines, $reason, $context, $work): array {
+            $products = $this->lockProducts(array_map(fn (StockQuantity|StockDelta $line): int => $line->productId, $lines));
+            $variants = $this->lockVariants(array_values(array_filter(array_map(fn (StockQuantity|StockDelta $line): ?int => $line->variantId, $lines))));
+
+            foreach ($variants as $variant) {
+                $card = $products->get($variant->product_id);
+
+                if ($card !== null) {
+                    $variant->setRelation('product', $card);
+                }
+            }
+
+            $units = array_map(function (StockQuantity|StockDelta $line) use ($products, $variants): Product|ProductVariant|null {
+                if ($line->variantId !== null) {
+                    $variant = $variants->get($line->variantId);
+
+                    return $variant !== null && $variant->product_id === $line->productId ? $variant : null;
+                }
+
+                $product = $products->get($line->productId);
+
+                return $product !== null && ! $product->has_variants ? $product : null;
+            }, $lines);
+
+            $watch = $this->journal->watch([...$products->values()->all(), ...$variants->values()->all()]);
+            $results = $work($units);
+            $cards = [];
+
+            foreach ([...$products->values()->all(), ...$variants->values()->all()] as $model) {
+                if ($model->isDirty()) {
+                    $model->saveQuietly();
+
+                    if ($model instanceof ProductVariant) {
+                        $cards[$model->product_id] = true;
+                    }
+                }
+            }
+
+            foreach (array_keys($cards) as $productId) {
+                $this->aggregator->rollupStock($productId);
+            }
+
+            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason));
+            $this->forgetHomePage();
+
+            return $results;
+        });
+    }
+
+    private function isDeleted(Product|ProductVariant $unit): bool
+    {
+        return $unit->trashed() || ($unit instanceof ProductVariant && $unit->stockProduct()->trashed());
+    }
+
+    /**
+     * @param  list<StockQuantity>  $lines
+     */
+    private function assertNotNegative(array $lines): void
+    {
+        foreach ($lines as $line) {
+            if ($line->qty < 0) {
+                throw new InvalidArgumentException('A quantity cannot be negative.');
+            }
+        }
     }
 
     /**

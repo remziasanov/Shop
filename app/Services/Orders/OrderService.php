@@ -13,6 +13,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PromoFailure;
 use App\Enums\StatusChangeSource;
+use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
@@ -51,6 +52,7 @@ use App\Services\Promo\PromoViewer;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Stock\Stockable;
+use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -482,7 +484,7 @@ final class OrderService
             $this->promos->record($order, $promo, $promoViewer);
         }
 
-        $this->stock->deductForOrder($order);
+        $this->stock->deductForOrder($order, StockContext::customer());
 
         return $this->finishCreate($order);
     }
@@ -531,7 +533,7 @@ final class OrderService
             'review_request_allowed' => $reviewRequest,
         ], source: $source);
 
-        $this->stock->holdForReservation($order);
+        $this->stock->holdForReservation($order, StockContext::customer());
 
         return $this->finishCreate($order);
     }
@@ -904,7 +906,7 @@ final class OrderService
                 return;
             }
 
-            $this->stock->settleForDeletion($fresh);
+            $this->stock->settleForDeletion($fresh, StockContext::by($user, $source));
 
             // A deleted active request gives its promo code back, like its stock (PM-12).
             if (! $fresh->status->isFinal()) {
@@ -1001,10 +1003,14 @@ final class OrderService
                 }
             }
 
+            // SJ-05: the method that releases a reservation cannot tell «cancelled» from «expired».
+            $by = StockContext::by($user, $source);
+            $released = $to === OrderStatus::Expired ? $by->withReason(StockMovementReason::ReservationExpired) : $by;
+
             match (true) {
-                $fresh->type === OrderType::Order && $to === OrderStatus::Cancelled => $this->stock->returnForOrder($fresh),
-                $fresh->type === OrderType::Reservation && $to === OrderStatus::Completed => $this->stock->completeReservation($fresh),
-                $fresh->type === OrderType::Reservation && in_array($to, [OrderStatus::Cancelled, OrderStatus::Expired], true) => $this->stock->releaseReservation($fresh),
+                $fresh->type === OrderType::Order && $to === OrderStatus::Cancelled => $this->stock->returnForOrder($fresh, $by),
+                $fresh->type === OrderType::Reservation && $to === OrderStatus::Completed => $this->stock->completeReservation($fresh, $by),
+                $fresh->type === OrderType::Reservation && in_array($to, [OrderStatus::Cancelled, OrderStatus::Expired], true) => $this->stock->releaseReservation($fresh, $released),
                 default => null,
             };
 

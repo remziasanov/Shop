@@ -10,6 +10,7 @@ use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
+use App\Enums\ReturnState;
 use App\Events\OrderChangedForReports;
 use App\Services\Stock\StockService;
 use App\Support\Money;
@@ -82,6 +83,8 @@ use Illuminate\Support\Str;
  * @property string|null $shipping_carrier_name snapshot of its name
  * @property string|null $tracking_number TR-04
  * @property string|null $tracking_url address typed in for a service without a template
+ * @property ReturnState $return_state RT-07: none, partial or full (written by the return service)
+ * @property string $returned_amount RT-07: sum of the posted returns (decimal string)
  * @property string $auto_discount DS-18: sum of the automatic discounts (decimal string)
  * @property bool $auto_discount_disabled DS-19: switched off in the editor
  * @property CarbonInterface|null $completed_at RV-26: when the order was completed / the reservation bought
@@ -120,6 +123,8 @@ class Order extends Model
         'auto_discount' => '0.00',
         'auto_discount_disabled' => false,
         'review_request_allowed' => false,
+        'return_state' => 'none',
+        'returned_amount' => '0.00',
     ];
 
     protected $fillable = [
@@ -204,6 +209,8 @@ class Order extends Model
             'created_by_user_id' => 'integer',
             'consent_source' => ConsentSource::class,
             'payment_status' => PaymentStatus::class,
+            'return_state' => ReturnState::class,
+            'returned_amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'auto_discount' => 'decimal:2',

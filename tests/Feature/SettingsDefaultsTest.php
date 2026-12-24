@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\FeedAdultMode;
 use App\Enums\FeedCategoryMode;
+use App\Enums\ReceivingCostMode;
 use App\Enums\RoundingDirection;
 use App\Enums\RoundingScope;
 use App\Enums\RoundingStep;
@@ -22,6 +23,7 @@ use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use App\Settings\SeoSettings;
 use App\Settings\TelegramSettings;
+use App\Settings\WarehouseSettings;
 
 it('loads defaults of every settings group after migrations', function () {
     $general = app(GeneralSettings::class);
@@ -82,6 +84,14 @@ it('loads defaults of every settings group after migrations', function () {
     // NF-89: after an update reviews and automatic discounts are off.
     expect([app(ReviewSettings::class)->enabled, app(ReviewSettings::class)->requests_enabled, app(DiscountSettings::class)->enabled])->each->toBeFalse()
         ->and([$telegram->notify_review_status, $telegram->notify_review_reply, $telegram->notify_review_request])->each->toBeTrue();
+
+    // NF-106: after an update all five features of stage 29 are off.
+    $warehouse = app(WarehouseSettings::class);
+    expect([$warehouse->journal_enabled, $warehouse->receiving_enabled, $warehouse->stocktaking_enabled, $warehouse->low_stock_enabled, $warehouse->returns_enabled])->each->toBeFalse()
+        ->and([$warehouse->journal_retention_months, $warehouse->low_stock_hour, $warehouse->returns_warn_days])->toBe([24, 9, 0])
+        ->and($warehouse->receiving_cost_mode)->toBe(ReceivingCostMode::Last)
+        ->and($warehouse->adjustment_reasons)->toHaveCount(5)
+        ->and($warehouse->returns_used_at)->toBeNull();
 
     // NF-97: after an update the blog and collections are off; the other values are those of section 39.
     $content = app(ContentSettings::class);

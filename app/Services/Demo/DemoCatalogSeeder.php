@@ -15,6 +15,7 @@ use App\Models\PromoLink;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Catalog\AttributeService;
 use App\Services\Media\ImageProcessor;
+use App\Services\Stock\StockService;
 use Throwable;
 
 /**
@@ -322,7 +323,8 @@ final class DemoCatalogSeeder
             'base_price' => number_format((float) $price, 2, '.', ''),
             'compare_at_price' => $onSale ? bcmul(number_format((float) $price, 2, '.', ''), '1.20', 2) : null,
             'price_on_request' => in_array($index, self::PRICE_ON_REQUEST, true),
-            'stock_qty' => $stock,
+            // A new product only: the stock of an existing one is changed by StockService below (SJ-08).
+            ...($isNew ? ['stock_qty' => $stock] : []),
             'unit' => 'шт',
             'is_active' => true,
             'is_featured' => $index % 7 === 0,
@@ -350,6 +352,10 @@ final class DemoCatalogSeeder
         }
 
         $product->save();
+
+        if (! $isNew && ! $product->has_variants) {
+            app(StockService::class)->setStock($product, $stock);
+        }
 
         if ($migrated) {
             $this->writeCharacteristics($product, $characteristics);
