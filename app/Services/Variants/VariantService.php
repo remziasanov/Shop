@@ -35,7 +35,7 @@ use InvalidArgumentException;
  *
  * Variant data (`create()` / `update()`): `values` (list of option value ids, one per axis), `sku`, `barcode`,
  * `base_price`, `cost_price`, `compare_at_price`, `fixed_price` (rubles string or null = inherit the card),
- * `stock_qty` (int, null = not tracked), `is_active`, `sort_order`. Absent keys are left as they are on update.
+ * `stock_qty` (int, null = not tracked), `low_stock_threshold` (int, null = inherit), `is_active`, `sort_order`. Absent keys are left as they are on update.
  */
 final class VariantService
 {
@@ -450,6 +450,7 @@ final class VariantService
                 'compare_at_price' => $source->compare_at_price,
                 'fixed_price' => $source->fixed_price,
                 'stock_qty' => $source->stock_qty === null ? null : 0,
+                'low_stock_threshold' => $source->low_stock_threshold,
                 'is_active' => $source->is_active,
                 'sort_order' => $source->sort_order,
             ]);
@@ -497,6 +498,22 @@ final class VariantService
 
         return $this->bulk($variantIds, function (ProductVariant $variant) use ($field, $price): void {
             $variant->{$field} = $price;
+            $variant->save();
+        });
+    }
+
+    /**
+     * Bulk «Задать порог «мало»» (LS-02): null = the card's or the shop-wide one, 0 = do not watch.
+     *
+     * @param  list<int>  $variantIds
+     * @return int number of variants updated
+     */
+    public function bulkSetThreshold(array $variantIds, ?int $threshold): int
+    {
+        $threshold = $threshold === null ? null : max($threshold, 0);
+
+        return $this->bulk($variantIds, function (ProductVariant $variant) use ($threshold): void {
+            $variant->low_stock_threshold = $threshold;
             $variant->save();
         });
     }
@@ -655,7 +672,13 @@ final class VariantService
      */
     private function scalarFields(array $data): array
     {
-        $fields = Arr::only($data, ['barcode', 'is_active', 'sort_order', ...self::PRICE_FIELDS]);
+        $fields = Arr::only($data, ['barcode', 'is_active', 'sort_order', 'low_stock_threshold', ...self::PRICE_FIELDS]);
+
+        if (array_key_exists('low_stock_threshold', $fields)) {
+            $fields['low_stock_threshold'] = $fields['low_stock_threshold'] === null || $fields['low_stock_threshold'] === ''
+                ? null
+                : max((int) $fields['low_stock_threshold'], 0);
+        }
 
         if (array_key_exists('barcode', $fields)) {
             $barcode = trim((string) $fields['barcode']);

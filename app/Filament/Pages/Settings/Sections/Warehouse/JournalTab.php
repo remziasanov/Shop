@@ -27,7 +27,7 @@ final class JournalTab
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab

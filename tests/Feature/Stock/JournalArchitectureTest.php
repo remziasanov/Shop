@@ -28,6 +28,9 @@ const STOCK_ALLOWED = [
         '\'stock_qty\' => \'integer\',' => 'cast',
         '\'reserved_qty\' => \'integer\',' => 'cast',
     ],
+    'Filament/Resources/Products/Pages/EditProduct.php' => [
+        '$this->data[\'stock_qty\'] = $product->stock_qty;' => 'refreshes the form field after a stock adjustment; the model is not written',
+    ],
     'Services/Variants/VariantService.php' => [
         '$product->stock_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',
         '$product->reserved_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',

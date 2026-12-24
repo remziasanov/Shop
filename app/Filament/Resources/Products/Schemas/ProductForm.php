@@ -25,6 +25,8 @@ use App\Services\Pricing\PriceResult;
 use App\Services\Pricing\ProductPriceUpdater;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Users\PermissionService;
+use App\Services\Warehouse\LowStockThreshold;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
@@ -225,6 +227,15 @@ final class ProductForm
                         ->default('шт')
                         ->required()
                         ->maxLength(20),
+                    // LS-02: hidden while the thresholds are off, so a saved value is kept.
+                    TextInput::make('low_stock_threshold')
+                        ->label(__('admin_products.fields.low_stock_threshold'))
+                        ->helperText(fn (?Model $record): string => self::thresholdHint($record))
+                        ->numeric()
+                        ->integer()
+                        ->minValue(0)
+                        ->maxValue(1_000_000)
+                        ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled),
                     TextInput::make('reserved_qty')
                         ->label(__('admin_products.fields.reserved_qty'))
                         ->default(0)
@@ -262,6 +273,14 @@ final class ProductForm
                     ->dehydrated(false),
                 Text::make(fn (?Model $record): string => self::variantsSummary($record)),
             ]);
+    }
+
+    /** LS-02: the threshold that acts now and where it comes from. */
+    private static function thresholdHint(?Model $record): string
+    {
+        [$value, $source] = app(LowStockThreshold::class)->resolve($record instanceof Product ? $record : new Product);
+
+        return __('admin_products.fields.low_stock_threshold_hint', ['value' => $value, 'source' => __('admin_products.fields.low_stock_source.'.$source)]);
     }
 
     private static function hasVariants(?Model $record): bool

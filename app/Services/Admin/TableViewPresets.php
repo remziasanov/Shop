@@ -10,6 +10,7 @@ use App\Enums\OrderQuickFilter;
 use App\Enums\OrderStatus;
 use App\Services\Orders\StaffOptions;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 
 /**
  * RP-19: the ready-made views, defined in code. Each one is an ordinary view state (ordinary filters of the table), it
@@ -19,7 +20,10 @@ use App\Settings\OrderDeskSettings;
  */
 final class TableViewPresets
 {
-    public function __construct(private readonly OrderDeskSettings $desk) {}
+    public function __construct(
+        private readonly OrderDeskSettings $desk,
+        private readonly WarehouseSettings $warehouse,
+    ) {}
 
     /**
      * @return array<string, Preset> every preset by its code
@@ -33,7 +37,7 @@ final class TableViewPresets
             'available' => $available,
         ];
         $quick = fn (OrderQuickFilter $filter): array => $orders('quick', $filter->value, $filter->isAvailable($desk));
-        $products = fn (array $filters): array => ['table' => AdminTable::Products, 'state' => ['filters' => $filters], 'available' => true];
+        $products = fn (array $filters, bool $available = true): array => ['table' => AdminTable::Products, 'state' => ['filters' => $filters], 'available' => $available];
 
         return [
             'new' => $orders('status', OrderStatus::New->value),
@@ -45,6 +49,8 @@ final class TableViewPresets
             'manual' => $orders('channel', OrderChannel::Manual->value, $desk->manual_order_enabled),
             'low_stock' => $products(['stock' => ['value' => 'low']]),
             'out_of_stock' => $products(['stock' => ['value' => 'out']]),
+            // LS-05: what is low or out, by the thresholds of the units.
+            'reorder' => $products(['stock' => ['value' => 'reorder']], $this->warehouse->low_stock_enabled),
             'no_photo' => $products(['no_photos' => ['isActive' => true]]),
             'no_cost' => $products(['no_cost' => ['isActive' => true]]),
             'disabled' => $products(['is_active' => ['value' => '0']]),

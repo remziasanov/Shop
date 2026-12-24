@@ -21,6 +21,7 @@ use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\ProductActions;
 use App\Services\Stock\BackInStockEligibility;
 use App\Services\Stock\Stockable;
+use App\Services\Warehouse\LowStockThreshold;
 use App\Settings\AppearanceSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -327,7 +328,8 @@ final class ProductPresenter
             return ['text' => __('storefront.availability.exact', ['qty' => $available, 'unit' => $unit->stockProduct()->unit]), 'state' => 'in'];
         }
 
-        if ($display === StockDisplay::Low && $available <= $this->sales->low_stock_threshold) {
+        // LS-04: the shop-wide threshold, the unit's own one only with the separate switch.
+        if ($display === StockDisplay::Low && $available <= app(LowStockThreshold::class)->storefront($unit)) {
             return ['text' => __('storefront.availability.low'), 'state' => 'low'];
         }
 

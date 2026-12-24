@@ -9,6 +9,7 @@ use App\Filament\Widgets\CronWarningWidget;
 use App\Filament\Widgets\FeedWarningWidget;
 use App\Filament\Widgets\LastImportWidget;
 use App\Filament\Widgets\LegalTemplatesWidget;
+use App\Filament\Widgets\LowStockWidget;
 use App\Filament\Widgets\NewCustomersWidget;
 use App\Filament\Widgets\ProductsStatsWidget;
 use App\Filament\Widgets\PromoTopWidget;
@@ -80,6 +81,7 @@ class Dashboard extends BaseDashboard
             WholesaleApplicationsWidget::class,
             ReviewsPendingWidget::class,
             ProductsStatsWidget::class,
+            LowStockWidget::class,
             RequestsChartWidget::class,
             LastImportWidget::class,
             PromoTopWidget::class,

@@ -111,7 +111,9 @@ return [
             'reserved' => 'Резерв',
             'active' => 'Активна',
             'sort' => 'Порядок',
+            'low_stock_threshold' => 'Порог «мало»',
         ],
+        'threshold_hint' => 'Пусто — :value (порог карточки или общий), 0 — не следить.',
         'add' => 'Добавить модификацию',
         'prices' => 'Цены',
         'prices_heading' => 'Цены модификации :sku',
@@ -138,6 +140,7 @@ return [
     ],
 
     'bulk' => [
+        'set_threshold' => 'Задать порог «мало»',
         'set_stock' => 'Задать остаток',
         'set_price' => 'Задать цену',
         'price_field' => 'Какая цена',

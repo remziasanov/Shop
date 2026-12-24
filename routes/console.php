@@ -68,6 +68,10 @@ Schedule::command('shop:review-requests')->hourlyAt(35)->between('10:00', '20:00
 // NF-99: scheduled articles and collection periods, warm collection numbers. Does nothing while both are off.
 Schedule::command('shop:content')->cron('7-59/10 * * * *')->withoutOverlapping(10);
 
+// LS-06, NF-108: the daily «low stock» digest, sent by the first run not earlier than the chosen hour. Does nothing while
+// the thresholds or both channels are off.
+Schedule::command('shop:low-stock')->cron('12 * * * *')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

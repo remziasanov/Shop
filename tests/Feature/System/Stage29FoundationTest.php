@@ -58,22 +58,11 @@ function warehouseSettings(array $values): WarehouseSettings
 
 // ------------------------------------------------------------------ settings (NF-106)
 
-// Part 2 of stage 29 makes the journal tab live; until then there is no page to open (R11).
-$noJournalTab = fn (): bool => ! JournalTab::isLive();
-
-it('has no settings page while no tab is live', function (): void {
+it('opens the settings page with the tabs of the built parts and journals a save (NF-106)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
 
-    expect(ManageWarehouseSettings::hasLiveTab())->toBeFalse()
-        ->and(ManageWarehouseSettings::canAccess())->toBeFalse()
-        ->and(ManageWarehouseSettings::shouldRegisterNavigation())->toBeFalse();
-    $this->get(ManageWarehouseSettings::getUrl())->assertForbidden();
-})->skip(fn (): bool => ManageWarehouseSettings::hasLiveTab(), 'a tab is live');
-
-it('opens the settings page with the journal tab and journals a save (NF-106)', function (): void {
-    $this->actingAs(User::factory()->admin()->create());
-
-    expect(ManageWarehouseSettings::canAccess())->toBeTrue();
+    expect(ManageWarehouseSettings::canAccess())->toBeTrue()
+        ->and(array_map(fn (string $tab): bool => $tab::isLive(), ManageWarehouseSettings::TABS))->toBe([true, true, false, true, false]);
     $this->get(ManageWarehouseSettings::getUrl())->assertOk()->assertSee('Склад и возвраты');
 
     Livewire::test(ManageWarehouseSettings::class)
@@ -85,7 +74,7 @@ it('opens the settings page with the journal tab and journals a save (NF-106)', 
     expect([$settings->journal_enabled, $settings->journal_retention_months, $settings->adjustment_reasons])->toBe([true, 36, ['Брак']])
         ->and($settings->receiving_enabled)->toBeFalse()
         ->and(AdminAuditEntry::query()->latest('id')->value('action'))->toBe(AuditAction::WarehouseSettingsChanged->value);
-})->skip($noJournalTab, 'part 2 adds the journal screens');
+});
 
 it('refuses a term below three months and asks to confirm a shorter one (SJ-16)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
@@ -100,7 +89,7 @@ it('refuses a term below three months and asks to confirm a shorter one (SJ-16)'
     Livewire::test(ManageWarehouseSettings::class)->fillForm(['journal_retention_months' => 6, 'journal_retention_confirm' => true])
         ->call('save')->assertHasNoFormErrors();
     expect(JournalTab::MIN_RETENTION_MONTHS)->toBe(3);
-})->skip($noJournalTab, 'part 2 adds the journal screens');
+});
 
 it('opens the settings page only with its rights (NF-107)', function (): void {
     $this->actingAs(staffWith(['dashboard.view', 'settings.marketing.update']));
@@ -109,7 +98,7 @@ it('opens the settings page only with its rights (NF-107)', function (): void {
     $this->actingAs(staffWith(['dashboard.view', 'settings.warehouse.view']));
     expect(ManageWarehouseSettings::canAccess())->toBeTrue()
         ->and(Livewire::test(ManageWarehouseSettings::class)->instance()->canEdit())->toBeFalse();
-})->skip($noJournalTab, 'part 2 adds the journal screens');
+});
 
 // ------------------------------------------------------------------ rights (NF-107)
 

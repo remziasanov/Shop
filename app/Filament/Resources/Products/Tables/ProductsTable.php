@@ -24,8 +24,10 @@ use App\Services\Media\ImageProcessor;
 use App\Services\Pricing\PriceRuleRecalculator;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Seo\SitemapRebuild;
+use App\Services\Warehouse\LowStockThreshold;
 use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -186,6 +188,13 @@ final class ProductsTable
                 ->sortable()
                 ->headerTooltip(__('wishlist.admin.column_hint'))
                 ->toggleable(isToggledHiddenByDefault: true),
+            // LS-05: the effective threshold of the card (LS-02).
+            TextColumn::make('low_stock_threshold')
+                ->label(__('admin_products.table.low_stock_threshold'))
+                ->state(fn (Product $record): int => app(LowStockThreshold::class)->of($record))
+                ->alignEnd()
+                ->toggleable(isToggledHiddenByDefault: true)
+                ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled),
             // BS-10: waiting «back in stock» requests.
             TextColumn::make('stock_subscriptions_count')
                 ->label(__('back_in_stock.admin.column'))
@@ -227,13 +236,16 @@ final class ProductsTable
                     'out' => __('admin_products.filters.stock_out'),
                     'untracked' => __('admin_products.filters.stock_untracked'),
                     // RP-20: only while saved views are on.
-                    ...(app(OrderDeskSettings::class)->saved_views_enabled ? ['low' => __('admin_products.filters.stock_low')] : []),
+                    ...(self::lowShown() ? ['low' => __('admin_products.filters.stock_low')] : []),
+                    // LS-05: «Мало и закончились», with the thresholds on.
+                    ...(app(WarehouseSettings::class)->low_stock_enabled ? ['reorder' => __('admin_products.filters.stock_reorder')] : []),
                 ])
                 ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                     'in' => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty > 0'),
                     'out' => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty <= 0'),
                     'untracked' => $query->whereNull('stock_qty'),
-                    'low' => app(OrderDeskSettings::class)->saved_views_enabled ? self::lowStock($query) : $query,
+                    'low' => self::lowShown() ? self::lowStock($query) : $query,
+                    'reorder' => app(WarehouseSettings::class)->low_stock_enabled ? self::lowStock($query, andOut: true) : $query,
                     default => $query,
                 }),
             // Filters on the mode set on the product itself, not on the effective (inherited) one.
@@ -354,15 +366,33 @@ final class ProductsTable
      * @param  Builder<Product>  $query
      * @return Builder<Product>
      */
-    private static function lowStock(Builder $query): Builder
+    private static function lowStock(Builder $query, bool $andOut = false): Builder
     {
-        $threshold = app(SalesSettings::class)->low_stock_threshold;
-        $low = fn (Builder $query) => $query->whereNotNull('stock_qty')->whereRaw('stock_qty - reserved_qty between 1 and ?', [$threshold]);
+        $threshold = (int) app(SalesSettings::class)->low_stock_threshold;
+        $own = app(WarehouseSettings::class)->low_stock_enabled;
+
+        // LS-03: with the thresholds on, the unit's own one, for a variant then the card's, then the shop-wide one.
+        $condition = function (Builder $query, string $table, string $bound) use ($andOut, $threshold): Builder {
+            $available = $table.'.stock_qty - '.$table.'.reserved_qty';
+            $query->whereNotNull($table.'.stock_qty');
+
+            return $andOut
+                ? $query->whereRaw($available.' <= '.$bound.' and '.$bound.' > 0', [$threshold, $threshold])
+                : $query->whereRaw($available.' between 1 and '.$bound, [$threshold]);
+        };
+        $productBound = $own ? 'coalesce(products.low_stock_threshold, ?)' : '?';
+        $variantBound = $own ? 'coalesce(product_variants.low_stock_threshold, products.low_stock_threshold, ?)' : '?';
 
         return $query->where(fn (Builder $query) => $query
-            ->where(fn (Builder $query) => $low($query->where('products.has_variants', false)))
+            ->where(fn (Builder $query) => $condition($query->where('products.has_variants', false), 'products', $productBound))
             ->orWhere(fn (Builder $query) => $query->where('products.has_variants', true)
-                ->whereHas('variants', fn (Builder $variants) => $low($variants->where('is_active', true)))));
+                ->whereHas('variants', fn (Builder $variants) => $condition($variants->where('product_variants.is_active', true), 'product_variants', $variantBound))));
+    }
+
+    /** The «Мало» choice: for saved views (RP-19) or with the thresholds on (LS-05). */
+    private static function lowShown(): bool
+    {
+        return app(OrderDeskSettings::class)->saved_views_enabled || app(WarehouseSettings::class)->low_stock_enabled;
     }
 
     /**

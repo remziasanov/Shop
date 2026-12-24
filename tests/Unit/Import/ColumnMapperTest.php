@@ -36,6 +36,7 @@ function appendixSynonyms(): array
         'age' => ['Возраст', 'возрастное ограничение', 'age'],
         'parent_sku' => ['Артикул карточки', 'родительский артикул', 'parent sku', 'карточка'],
         'barcode' => ['Штрихкод', 'barcode', 'ean', 'gtin'],
+        'low_stock' => ['Порог остатка', 'порог', 'мало на складе', 'low stock', 'reorder point'],
     ];
 }
 

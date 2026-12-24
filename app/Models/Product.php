@@ -249,6 +249,16 @@ class Product extends Model implements Priceable, Stockable
     }
 
     /**
+     * SJ-12: the stock journal of the card and of its variants.
+     *
+     * @return HasMany<StockMovement, $this>
+     */
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    /**
      * Products visible on the storefront: the product is active and so is its category together with
      * all ancestors (SF-16). Uses the cached category tree, no extra query.
      *

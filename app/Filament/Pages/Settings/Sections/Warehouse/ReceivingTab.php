@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
+use App\Enums\ReceivingCostMode;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Приёмка» (RC-01). Part 2 of stage 29 adds the fields and makes the tab live.
+ * «Приёмка» (RC-01, RC-07).
  */
 final class ReceivingTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -22,6 +25,19 @@ final class ReceivingTab
         return Tab::make('receiving')
             ->label(__('warehouse.settings.tabs.receiving'))
             ->hidden(! self::isLive())
-            ->schema([]);
+            ->schema([
+                Toggle::make('receiving_enabled')
+                    ->label(__('warehouse.settings.fields.receiving_enabled'))
+                    ->helperText(__('warehouse.settings.hints.receiving_enabled')),
+                Toggle::make('receiving_update_costs')
+                    ->label(__('warehouse.settings.fields.receiving_update_costs'))
+                    ->helperText(__('warehouse.settings.hints.receiving_update_costs')),
+                Select::make('receiving_cost_mode')
+                    ->label(__('warehouse.settings.fields.receiving_cost_mode'))
+                    ->options(ReceivingCostMode::options())
+                    ->native(false)
+                    ->selectablePlaceholder(false)
+                    ->required(),
+            ]);
     }
 }
