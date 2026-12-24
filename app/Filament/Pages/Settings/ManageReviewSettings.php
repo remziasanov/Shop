@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\AuditAction;
 use App\Enums\ReviewAuthorMode;
 use App\Enums\ReviewNameFormat;
 use App\Enums\ReviewOnAccountDeletion;
@@ -16,6 +17,7 @@ use App\Filament\Pages\Settings\Sections\Reviews\NotificationsTab;
 use App\Filament\Pages\Settings\Sections\Reviews\PhotosTab;
 use App\Filament\Pages\Settings\Sections\Reviews\PublishingTab;
 use App\Filament\Pages\Settings\Sections\Reviews\ReminderTab;
+use App\Services\Users\AuditLogger;
 use App\Settings\ReviewSettings;
 use BackedEnum;
 use Filament\Pages\SettingsPage;
@@ -144,12 +146,32 @@ class ManageReviewSettings extends SettingsPage
             throw ValidationException::withMessages(['data.reject_reasons' => __('reviews.settings.errors.reject_reasons_required')]);
         }
 
-        // RV-26: only requests completed after the reminders were switched on are reminded about.
-        if (($data['requests_enabled'] ?? false) && ! app(ReviewSettings::class)->requests_enabled) {
+        // RV-13: a reason is stored in `reviews.reject_reason`.
+        foreach ($data['reject_reasons'] ?? [] as $reason) {
+            if (mb_strlen($reason) > 190) {
+                throw ValidationException::withMessages(['data.reject_reasons' => __('reviews.settings.errors.reject_reason_long')]);
+            }
+        }
+
+        // RV-26: only requests completed since the reminders began to act are reminded about, so switching reviews or
+        // reminders on again moves the moment.
+        $settings = app(ReviewSettings::class);
+        $acted = $settings->enabled && $settings->requests_enabled;
+        $acts = ($data['enabled'] ?? $settings->enabled) && ($data['requests_enabled'] ?? $settings->requests_enabled);
+
+        if ($acts && ! $acted) {
             $data['requests_since'] = now()->toIso8601String();
         }
 
         return $data;
+    }
+
+    /**
+     * RB-12: a change of this page goes to the journal, without the values.
+     */
+    protected function afterSave(): void
+    {
+        app(AuditLogger::class)->record(AuditAction::ReviewSettingsChanged);
     }
 
     /**

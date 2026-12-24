@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/../../Support/order_edit.php';
 
+use App\Enums\AuditAction;
 use App\Enums\CustomerTelegramEvent;
 use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
@@ -18,6 +19,7 @@ use App\Enums\ReviewStatus;
 use App\Enums\VerificationPurpose;
 use App\Filament\Pages\Settings\ManageDiscountSettings;
 use App\Filament\Pages\Settings\ManageReviewSettings;
+use App\Models\AdminAuditEntry;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
@@ -161,6 +163,7 @@ it('converts the form values to the types of the settings and remembers when rem
         'edit_window_minutes' => '30',
         'stop_words' => " Спам \n\nСпам\r\nмусор",
         'reject_reasons' => "Повтор\n",
+        'enabled' => true,
         'requests_enabled' => true,
     ]);
 
@@ -171,10 +174,42 @@ it('converts the form values to the types of the settings and remembers when rem
         ->and($data['reject_reasons'])->toBe(['Повтор'])
         ->and($data['requests_since'])->not->toBeNull();
 
-    reviewSettings(['requests_enabled' => true]);
+    reviewSettings(['enabled' => true, 'requests_enabled' => true]);
     expect($mutate(['requests_enabled' => true]))->not->toHaveKey('requests_since')
+        ->and($mutate(['enabled' => true]))->not->toHaveKey('requests_since')
+        ->and(fn () => $mutate(['reject_reasons' => str_repeat('я', 191)]))->toThrow(ValidationException::class)
+        ->and($mutate(['reject_reasons' => str_repeat('я', 190)])['reject_reasons'])->toHaveCount(1)
         ->and(fn () => $mutate(['reject_reasons' => ' ']))->toThrow(ValidationException::class)
         ->and(fn () => $mutate(['stop_words' => implode("\n", range(1, 201))]))->toThrow(ValidationException::class);
+});
+
+it('moves the start of the reminders when reviews as a whole are switched on again (RV-26)', function (): void {
+    $mutate = fn (array $data): array => Closure::bind(fn (): array => $this->mutateFormDataBeforeSave($data), new ManageReviewSettings, ManageReviewSettings::class)();
+
+    reviewSettings(['enabled' => false, 'requests_enabled' => true, 'requests_since' => '2026-01-01T00:00:00+00:00']);
+    $this->freezeSecond();
+
+    expect($mutate(['enabled' => true])['requests_since'])->toBe(now()->toIso8601String())
+        // Reminders still off: nothing acts, nothing moves.
+        ->and($mutate(['enabled' => true, 'requests_enabled' => false]))->not->toHaveKey('requests_since');
+});
+
+it('journals a save of a settings page without the values (RB-12)', function (string $page, AuditAction $action): void {
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test($page)->call('save')->assertHasNoFormErrors();
+
+    expect(AdminAuditEntry::query()->where('action', $action->value)->firstOrFail()->data)->toBeNull()
+        ->and($action->label())->not->toBe($action->value);
+})->with([
+    [LiveReviewSettings::class, AuditAction::ReviewSettingsChanged],
+    [LiveDiscountSettings::class, AuditAction::DiscountSettingsChanged],
+]);
+
+it('labels every journal action of stage 27 (RB-12)', function (): void {
+    foreach (AuditAction::cases() as $action) {
+        expect($action->label())->not->toBe($action->value);
+    }
 });
 
 it('offers the review Telegram events only while their features are on (NF-89, RV-25, RV-26)', function (): void {
@@ -410,16 +445,31 @@ it('shows nothing new on the product page, cart and checkout and reads none of t
     Review::factory()->published()->create(['product_id' => $product->id, 'body' => 'ОТЗЫВМАРКЕР']);
     DiscountRule::factory()->active()->create(['public_name' => 'СКИДКАМАРКЕР']);
 
-    foreach ([route('product.show', $product->slug), route('cart'), route('checkout')] as $url) {
+    // The counts of the pages before the stage, on warm caches.
+    foreach ([[route('product.show', $product->slug), 8], [route('cart'), 10], [route('checkout'), 16]] as [$url, $count]) {
+        $this->withCookie('cart', $cart->token)->get($url)->assertOk();
         DB::flushQueryLog();
         DB::enableQueryLog();
         $html = $this->withCookie('cart', $cart->token)->get($url)->assertOk()->getContent();
         $queries = array_column(DB::getQueryLog(), 'query');
         DB::disableQueryLog();
 
-        expect(preg_grep('/["`](reviews|review_photos|review_events|review_request_optouts|discount_rules|discount_rule_targets|discount_rule_group|order_discounts)["`]/', $queries))->toBe([], $url)
+        expect($queries)->toHaveCount($count, $url)
+            ->and(preg_grep('/["`](reviews|review_photos|review_events|review_request_optouts|discount_rules|discount_rule_targets|discount_rule_group|order_discounts)["`]/', $queries))->toBe([], $url)
             ->and($html)->not->toContain('ОТЗЫВМАРКЕР', 'СКИДКАМАРКЕР', 'aggregateRating', 'id="reviews"', 'Отзывы', 'Напомнить оценить покупку');
     }
+});
+
+it('creates an order without discounts while the switches are off (NF-89)', function (): void {
+    $product = sellable();
+    DiscountRule::factory()->active()->create();
+
+    $order = app(OrderService::class)->createFromCart(cartWith($product), checkoutData())->refresh();
+
+    expect($order->auto_discount)->toBe('0.00')
+        ->and($order->total)->toBe($order->items_total)
+        ->and($order->items->first()->auto_discount)->toBe('0.00')
+        ->and($order->discounts)->toHaveCount(0);
 });
 
 // ------------------------------------------------------------------ shop:doctor (NF-94)

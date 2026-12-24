@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\AuditAction;
 use App\Enums\DiscountFloor;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Pages\Settings\Sections\Discounts\GeneralTab;
+use App\Services\Users\AuditLogger;
 use App\Settings\DiscountSettings;
 use BackedEnum;
 use Filament\Pages\SettingsPage;
@@ -84,5 +86,13 @@ class ManageDiscountSettings extends SettingsPage
         }
 
         return $data;
+    }
+
+    /**
+     * RB-12: a change of this page goes to the journal, without the values.
+     */
+    protected function afterSave(): void
+    {
+        app(AuditLogger::class)->record(AuditAction::DiscountSettingsChanged);
     }
 }

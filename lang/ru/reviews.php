@@ -110,6 +110,7 @@ return [
         'errors' => [
             'stop_words_limit' => 'Не больше 200 стоп-слов.',
             'reject_reasons_required' => 'Нужна хотя бы одна причина.',
+            'reject_reason_long' => 'Причина отклонения — не длиннее 190 знаков.',
         ],
     ],
 ];
