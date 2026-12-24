@@ -197,6 +197,7 @@ final class DemoCatalogSeeder
                 // After the requests: the «bought» mark of a review comes from a completed one.
                 app(DemoReviewSeeder::class)->run();
                 app(DemoDiscountSeeder::class)->run();
+                app(DemoContentSeeder::class)->run($withImages);
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.2: '.$e->getMessage();
             }
@@ -219,6 +220,7 @@ final class DemoCatalogSeeder
         app(DemoOrderSeeder::class)->fresh();
         // The rules point at demo categories; the demo reviews go with the demo products (cascade).
         app(DemoDiscountSeeder::class)->fresh();
+        app(DemoContentSeeder::class)->fresh();
 
         Product::withTrashed()->where('sku', 'like', self::SKU_PREFIX.'%')->each(function (Product $product) use (&$products): void {
             $product->forceDelete();

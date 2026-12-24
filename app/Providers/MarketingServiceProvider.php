@@ -8,7 +8,10 @@ use App\Enums\FeedBuildTrigger;
 use App\Enums\ImportStatus;
 use App\Events\ImportFinished;
 use App\Jobs\QueueIndexNowAfterImport;
+use App\Models\BlogPost;
+use App\Models\BlogRubric;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\Page;
 use App\Models\Product;
@@ -88,6 +91,9 @@ class MarketingServiceProvider extends ServiceProvider
             Product::class => ['created' => 'productCreated', 'updated' => 'productUpdated', 'deleted' => 'productDeleted', 'restored' => 'productRestored'],
             Category::class => ['updating' => 'categoryUpdating', 'updated' => 'categoryUpdated', 'deleting' => 'categoryDeleting', 'deleted' => 'categoryDeleted'],
             Page::class => ['updated' => 'pageUpdated', 'deleted' => 'pageDeleted'],
+            BlogPost::class => ['created' => 'blogPostCreated', 'updated' => 'blogPostUpdated', 'deleted' => 'blogPostDeleted'],
+            BlogRubric::class => ['updated' => 'blogRubricUpdated', 'deleting' => 'blogRubricDeleting', 'deleted' => 'blogRubricDeleted'],
+            Collection::class => ['created' => 'collectionCreated', 'updated' => 'collectionUpdated', 'deleted' => 'collectionDeleted'],
         ];
 
         foreach ($listeners as $model => $events) {

@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Seo;
 
 use App\Enums\StorefrontSection;
+use App\Models\Collection;
 use App\Models\Page;
 use App\Services\Access\CatalogAccess;
+use App\Services\Blog\BlogPosts;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Collections;
 use App\Services\Feeds\YmlFeedBuilder;
+use App\Settings\ContentSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\SeoSettings;
 use App\Support\ShopName;
@@ -26,10 +30,16 @@ final class LlmsTxtBuilder
 
     public const MAX_CATEGORIES = 50;
 
+    public const MAX_POSTS = 20;
+
+    public const MAX_COLLECTIONS = 30;
+
     public function __construct(
         private readonly CatalogAccess $access,
         private readonly CategoryTree $tree,
         private readonly YmlFeedBuilder $feed,
+        private readonly BlogPosts $posts,
+        private readonly Collections $collections,
     ) {}
 
     public function build(): string
@@ -70,6 +80,12 @@ final class LlmsTxtBuilder
             $blocks[] = '## '.__('indexnow.llms.catalog')."\n\n".implode("\n", $lines);
         }
 
+        foreach (['blog' => $this->blog($base), 'collections' => $this->collectionLines($base)] as $section => $lines) {
+            if ($lines !== []) {
+                $blocks[] = '## '.__('indexnow.llms.'.$section)."\n\n".implode("\n", $lines);
+            }
+        }
+
         $pages = $this->pages($base);
 
         if ($pages !== []) {
@@ -85,6 +101,49 @@ final class LlmsTxtBuilder
         $blocks[] = '## '.__('indexnow.llms.data')."\n\n".implode("\n", $data);
 
         return implode("\n\n", $blocks)."\n";
+    }
+
+    /**
+     * BL-21: the list and the newest visible articles search engines may list. A saved setting moves the catalog
+     * version, so the switches need no place in the cache key.
+     *
+     * @return list<string>
+     */
+    private function blog(string $base): array
+    {
+        $content = app(ContentSettings::class);
+
+        if (! $content->blog_enabled || ! $content->blog_in_llms || ! $this->posts->hasVisible()) {
+            return [];
+        }
+
+        $lines = [$this->link($content->blog_title, $base.route('blog.index', [], false))];
+        $posts = $this->posts->newestFirst($this->posts->visibleQuery()->where('blog_posts.noindex', false))->limit(self::MAX_POSTS)->get();
+
+        foreach ($posts as $post) {
+            $lines[] = $this->link($post->title, $base.route('blog.show', $post->slug, false));
+        }
+
+        return $lines;
+    }
+
+    /**
+     * CL-22.
+     *
+     * @return list<string>
+     */
+    private function collectionLines(string $base): array
+    {
+        $content = app(ContentSettings::class);
+
+        if (! $content->collections_enabled || ! $content->collections_in_llms) {
+            return [];
+        }
+
+        return array_map(
+            fn (Collection $collection): string => $this->link($collection->name, $base.route('collections.show', $collection->slug, false)),
+            array_slice($this->collections->indexable(), 0, self::MAX_COLLECTIONS),
+        );
     }
 
     /**

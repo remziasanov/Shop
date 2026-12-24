@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 namespace App\Services\System;
 
+use App\Enums\BlogPostStatus;
 use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
+use App\Models\BlogPost;
+use App\Models\Collection;
 use App\Models\DiscountRule;
 use App\Models\FeedBuild;
 use App\Models\Order;
 use App\Models\ReportDay;
 use App\Models\Review;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Seo\IndexNowClient;
@@ -21,6 +25,7 @@ use App\Services\Seo\IndexNowQueue;
 use App\Services\Telegram\TelegramDoctor;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\ContentSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
@@ -104,6 +109,9 @@ class EnvironmentChecker
             'review_requests' => fn () => $this->reviewRequests(),
             'review_uploads' => fn () => $this->reviewUploads(),
             'discounts' => fn () => $this->discounts(),
+            'blog' => fn () => $this->blog(),
+            'collections' => fn () => $this->collectionsState(),
+            'content_run' => fn () => $this->contentRun(),
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
@@ -691,6 +699,57 @@ class EnvironmentChecker
 
         return $this->result('discounts', CheckStatus::Ok,
             app(DiscountSettings::class)->enabled ? $value : __('system.values.off').'; '.$value);
+    }
+
+    /** NF-103: the switch of the blog, the published and the scheduled articles. */
+    private function blog(): CheckResult
+    {
+        if (! app(ContentSettings::class)->blog_enabled) {
+            return $this->result('blog', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        return $this->result('blog', CheckStatus::Ok, __('system.values.blog_posts', [
+            'visible' => BlogPost::query()->visible()->count(),
+            'scheduled' => BlogPost::query()->where('status', BlogPostStatus::Published->value)->where('published_at', '>', now())->count(),
+        ]));
+    }
+
+    /** NF-103: the switch of the collections and how many are visible now. */
+    private function collectionsState(): CheckResult
+    {
+        if (! app(ContentSettings::class)->collections_enabled) {
+            return $this->result('collections', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $now = now();
+
+        return $this->result('collections', CheckStatus::Ok, __('system.values.collections_active', [
+            'count' => Collection::query()->where('is_active', true)
+                ->where(fn ($query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
+                ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now))
+                ->count(),
+        ]));
+    }
+
+    /** NF-99: the last `shop:content` run; it runs every 10 minutes while a feature is on. */
+    private function contentRun(): CheckResult
+    {
+        $content = app(ContentSettings::class);
+
+        if (! $content->blog_enabled && ! $content->collections_enabled) {
+            return $this->result('content_run', CheckStatus::Ok, __('system.values.off'));
+        }
+
+        $last = app(ContentRunner::class)->lastRun();
+
+        if ($last === null) {
+            return $this->result('content_run', CheckStatus::Warning, __('system.values.never'), __('system.hints.cron'));
+        }
+
+        $stale = $last->lt(now()->subMinutes(30));
+
+        return $this->result('content_run', $stale ? CheckStatus::Warning : CheckStatus::Ok,
+            $last->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'), $stale ? __('system.hints.cron') : null);
     }
 
     private function scheduler(): CheckResult

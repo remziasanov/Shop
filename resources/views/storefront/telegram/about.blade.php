@@ -14,6 +14,10 @@
             @endif
         </section>
 
+        @if ($blogLink)
+            <p class="mt-4"><a href="{{ $blogLink['url'] }}" class="inline-flex min-h-11 items-center text-primary hover:underline" data-tg-blog>{{ $blogLink['label'] }}</a></p>
+        @endif
+
         @if ($footerMenu !== [])
             <nav class="mt-6" aria-labelledby="about-menu">
                 <h2 id="about-menu" class="font-semibold text-ink">{{ __('storefront.footer.menu') }}</h2>

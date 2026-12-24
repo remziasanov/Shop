@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Seo;
 
+use App\Enums\BlogPostStatus;
 use App\Enums\StorefrontSection;
+use App\Models\BlogPost;
+use App\Models\BlogRubric;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\Import;
 use App\Models\Page;
@@ -13,6 +17,8 @@ use App\Models\Product;
 use App\Services\Access\CatalogAccess;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Collections;
+use App\Settings\ContentSettings;
 use Illuminate\Support\Facades\DB;
 use WeakMap;
 
@@ -29,15 +35,26 @@ final class IndexNowEvents
 
     private const PAGE_FIELDS = ['title', 'slug', 'content', 'is_active', 'visible_group_ids'];
 
+    private const POST_FIELDS = ['title', 'slug', 'excerpt', 'content', 'cover_path', 'meta_title', 'meta_description', 'rubric_id', 'noindex', 'published_at'];
+
+    private const RUBRIC_FIELDS = ['name', 'slug', 'description', 'is_active'];
+
+    private const COLLECTION_FIELDS = ['name', 'slug', 'summary', 'description', 'mode', 'rules', 'is_active', 'starts_at', 'ends_at', 'visible_group_ids', 'noindex'];
+
     /** @var WeakMap<Category, bool> whether the guest saw the category before the change in progress */
     private WeakMap $categoryBefore;
+
+    /** @var WeakMap<BlogRubric, bool> rubrics that had a public page before they were deleted */
+    private WeakMap $rubricBefore;
 
     public function __construct(
         private readonly IndexNowQueue $queue,
         private readonly CatalogAccess $access,
         private readonly CategoryTree $tree,
+        private readonly Collections $collections,
     ) {
         $this->categoryBefore = new WeakMap;
+        $this->rubricBefore = new WeakMap;
     }
 
     public function productCreated(Product $product): void
@@ -152,13 +169,188 @@ final class IndexNowEvents
         }
     }
 
+    public function blogPostCreated(BlogPost $post): void
+    {
+        if ($post->isVisible()) {
+            $this->blogPostPublished($post);
+        }
+    }
+
+    public function blogPostUpdated(BlogPost $post): void
+    {
+        if (! $this->blogReady()) {
+            return;
+        }
+
+        $publishedAt = $post->getOriginal('published_at');
+        $before = $post->getOriginal('status') === BlogPostStatus::Published && $publishedAt !== null && ! $publishedAt->isFuture();
+        $after = $post->isVisible();
+
+        if (! $before && ! $after) {
+            return;
+        }
+
+        $paths = [$this->postPath((string) $post->getOriginal('slug')), $this->postPath($post->slug)];
+
+        // The list and the rubric change when the article appears or leaves (BL-19).
+        if ($before !== $after) {
+            // A new article marked «Не индексировать» is not offered to search engines; its lists still change.
+            $this->queue->add([...($after && $post->noindex ? [] : $paths), ...$this->blogListPaths($post->rubric_id)]);
+        } elseif ($post->wasChanged(self::POST_FIELDS) || $this->blocksChanged($post, ['blocks'])) {
+            $this->queue->add($paths);
+        }
+    }
+
+    public function blogPostDeleted(BlogPost $post): void
+    {
+        if ($post->isVisible() && $this->blogReady()) {
+            $this->queue->add([$this->postPath($post->slug), ...$this->blogListPaths($post->rubric_id)]);
+        }
+    }
+
+    /**
+     * The article became visible: its page (unless «Не индексировать»), the list and the rubric. Also used by
+     * `shop:content`.
+     */
+    public function blogPostPublished(BlogPost $post): void
+    {
+        if ($this->blogReady()) {
+            $this->queue->add([...($post->noindex ? [] : [$this->postPath($post->slug)]), ...$this->blogListPaths($post->rubric_id)]);
+        }
+    }
+
+    public function blogRubricUpdated(BlogRubric $rubric): void
+    {
+        if (! $rubric->wasChanged(self::RUBRIC_FIELDS) || ! $this->blogReady()
+            || ! ($rubric->is_active || (bool) $rubric->getOriginal('is_active')) || ! $rubric->posts()->visible()->exists()) {
+            return;
+        }
+
+        $this->queue->add([$this->rubricPath((string) $rubric->getOriginal('slug')), $this->rubricPath($rubric->slug)]);
+    }
+
+    public function blogRubricDeleting(BlogRubric $rubric): void
+    {
+        if ($this->blogReady() && $rubric->is_active && $rubric->posts()->visible()->exists()) {
+            $this->rubricBefore[$rubric] = true;
+        }
+    }
+
+    public function blogRubricDeleted(BlogRubric $rubric): void
+    {
+        if (isset($this->rubricBefore[$rubric])) {
+            unset($this->rubricBefore[$rubric]);
+            $this->queue->add([$this->rubricPath($rubric->slug)]);
+        }
+    }
+
+    public function collectionCreated(Collection $collection): void
+    {
+        // A new «Не индексировать» collection is not announced (CL-21).
+        if (! $collection->noindex) {
+            $this->queueVisibleCollection($collection);
+        }
+    }
+
+    public function collectionUpdated(Collection $collection): void
+    {
+        if (! ($collection->wasChanged(self::COLLECTION_FIELDS) || $this->blocksChanged($collection, ['blocks_top', 'blocks_bottom'])) || ! $this->collectionsReady()) {
+            return;
+        }
+
+        $original = [];
+
+        foreach (['mode', 'rules', 'is_active', 'starts_at', 'ends_at', 'visible_group_ids'] as $field) {
+            $original[$field] = $collection->getOriginal($field);
+        }
+
+        if ($this->guestSeesCollection((new Collection)->forceFill($original)) || $this->guestSeesCollection($collection)) {
+            $this->queue->add([$this->collectionPath((string) $collection->getOriginal('slug')), $this->collectionPath($collection->slug)]);
+        }
+    }
+
+    /** The list of a manual collection changed without a change of its row. */
+    public function collectionProductsChanged(Collection $collection): void
+    {
+        $this->queueVisibleCollection($collection);
+    }
+
+    public function collectionDeleted(Collection $collection): void
+    {
+        $this->queueVisibleCollection($collection);
+    }
+
+    private function queueVisibleCollection(Collection $collection): void
+    {
+        if ($this->collectionsReady() && $this->guestSeesCollection($collection)) {
+            $this->queue->add([$this->collectionPath($collection->slug)]);
+        }
+    }
+
+    /** CL-09: a boundary of the period passed; the address is queued if the guest may see the collection in its period. */
+    public function collectionPeriodCrossed(Collection $collection): void
+    {
+        if (! $this->collectionsReady()) {
+            return;
+        }
+
+        $inPeriod = $collection->replicate()->forceFill(['starts_at' => null, 'ends_at' => null]);
+
+        if ($this->guestSeesCollection($inPeriod)) {
+            $this->queue->add([$this->collectionPath($collection->slug)]);
+        }
+    }
+
+    private function blogReady(): bool
+    {
+        return $this->ready() && app(ContentSettings::class)->blog_enabled;
+    }
+
+    private function collectionsReady(): bool
+    {
+        return $this->ready() && $this->collections->enabled();
+    }
+
+    private function guestSeesCollection(Collection $collection): bool
+    {
+        return $this->collections->isAvailable($collection, $this->access->guest());
+    }
+
+    /** @return list<string> */
+    private function blogListPaths(?int $rubricId): array
+    {
+        $paths = [route('blog.index', [], false)];
+        $slug = $rubricId === null ? null : BlogRubric::query()->whereKey($rubricId)->where('is_active', true)->value('slug');
+
+        if (is_string($slug)) {
+            $paths[] = $this->rubricPath($slug);
+        }
+
+        return $paths;
+    }
+
+    private function postPath(string $slug): string
+    {
+        return route('blog.show', $slug, false);
+    }
+
+    private function rubricPath(string $slug): string
+    {
+        return route('blog.rubric', $slug, false);
+    }
+
+    private function collectionPath(string $slug): string
+    {
+        return route('collections.show', $slug, false);
+    }
+
     /**
      * Page blocks are visible content of the owner's page. Loose comparison on purpose: MySQL reorders the keys of a
      * stored JSON object, which is not a change.
      *
      * @param  list<string>  $fields
      */
-    private function blocksChanged(Category|Page $owner, array $fields): bool
+    private function blocksChanged(Category|Page|BlogPost|Collection $owner, array $fields): bool
     {
         foreach ($fields as $field) {
             if ($owner->getAttribute($field) != $owner->getOriginal($field)) {

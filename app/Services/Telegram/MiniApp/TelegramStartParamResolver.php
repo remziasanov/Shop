@@ -5,15 +5,20 @@ declare(strict_types=1);
 namespace App\Services\Telegram\MiniApp;
 
 use App\Http\Controllers\Storefront\PromoLinkController;
+use App\Models\BlogPost;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Services\Access\ViewerContext;
+use App\Services\Blog\BlogPosts;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Collections;
 use App\Services\Promo\PromoCodeNormalizer;
 use App\Services\Telegram\TelegramBotSetup;
+use App\Settings\ContentSettings;
 use App\Support\StorefrontCookie;
 use App\Support\TelegramMode;
 use Illuminate\Http\RedirectResponse;
@@ -28,7 +33,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * `staff*`, which only the signed parameter may carry (they prove the Main Mini App setup / the staff role).
  *
  * Grammar: `p_{id}`, `p_{id}_{variant}`, `c_{id}`, `cart`, `orders`, `o_{uuid}`, `promo_{code}`, `go_{slug}`, `check`, `staff`,
- * `staff_o_{id}`. Numeric ids, not slugs: short and stable under renaming. An unknown, inactive or hidden object leads
+ * `staff_o_{id}`, `blog`, `b_{id}` (article), `k_{id}` (collection). Numeric ids, not slugs: short and stable under renaming. An unknown, inactive or hidden object leads
  * to the home page with «Товар недоступен».
  */
 final class TelegramStartParamResolver
@@ -38,6 +43,9 @@ final class TelegramStartParamResolver
     public function __construct(
         private readonly ViewerContext $viewer,
         private readonly CategoryTree $tree,
+        private readonly ContentSettings $content,
+        private readonly BlogPosts $posts,
+        private readonly Collections $collections,
     ) {}
 
     /**
@@ -61,6 +69,9 @@ final class TelegramStartParamResolver
             $param === 'staff' || str_starts_with($param, 'staff_o_') => $signed ? $this->staff() : redirect()->route('home'),
             preg_match('/^p_([1-9][0-9]{0,17})(?:_([1-9][0-9]{0,17}))?$/', $param, $m) === 1 => $this->product((int) $m[1], isset($m[2]) ? (int) $m[2] : null),
             preg_match('/^c_([1-9][0-9]{0,17})$/', $param, $m) === 1 => $this->category((int) $m[1]),
+            $param === 'blog' => $this->blog(),
+            preg_match('/^b_([1-9][0-9]{0,17})$/', $param, $m) === 1 => $this->article((int) $m[1]),
+            preg_match('/^k_([1-9][0-9]{0,17})$/', $param, $m) === 1 => $this->collection((int) $m[1]),
             preg_match('/^o_([0-9a-fA-F-]{36})$/', $param, $m) === 1 => $this->order(strtolower($m[1])),
             str_starts_with($param, 'promo_') => $this->promo(substr($param, 6), $request),
             str_starts_with($param, 'go_') => $this->promoLink(substr($param, 3), $request),
@@ -85,6 +96,30 @@ final class TelegramStartParamResolver
         }
 
         return redirect()->route('catalog.category', $category->slug);
+    }
+
+    /** BL-15: the blog, an article and (CL-16) a collection; unknown, hidden or switched off ones lead home. */
+    private function blog(): RedirectResponse
+    {
+        return $this->content->blog_enabled && $this->posts->hasVisible()
+            ? redirect()->route('blog.index')
+            : $this->unavailable(__('telegram_miniapp.page_unavailable'));
+    }
+
+    private function article(int $id): RedirectResponse
+    {
+        $post = $this->content->blog_enabled ? BlogPost::query()->visible()->whereKey($id)->first() : null;
+
+        return $post === null ? $this->unavailable(__('telegram_miniapp.page_unavailable')) : redirect()->route('blog.show', $post->slug);
+    }
+
+    private function collection(int $id): RedirectResponse
+    {
+        $collection = $this->collections->enabled() ? Collection::query()->find($id) : null;
+
+        return $collection === null || ! $this->collections->isAvailable($collection, $this->viewer->access())
+            ? $this->unavailable(__('telegram_miniapp.page_unavailable'))
+            : redirect()->route('collections.show', $collection->slug);
     }
 
     /**

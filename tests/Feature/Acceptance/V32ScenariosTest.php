@@ -13,7 +13,12 @@ require_once __DIR__.'/../../Support/notifications.php';
 require_once __DIR__.'/../../Support/storefront_sales.php';
 require_once __DIR__.'/../../Support/telegram_miniapp.php';
 require_once __DIR__.'/../../Support/group_prices.php';
+require_once __DIR__.'/../../Support/blog.php';
+require_once __DIR__.'/../../Support/home.php';
 
+use App\Enums\AuditAction;
+use App\Enums\BlogPostStatus;
+use App\Enums\CategoryAccessMode;
 use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\ExportType;
@@ -22,15 +27,26 @@ use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PromoFailure;
+use App\Enums\PromoLinkTargetType;
 use App\Enums\PromoScope;
 use App\Enums\ReportDimension;
 use App\Enums\ReviewStatus;
+use App\Enums\StorefrontSection;
 use App\Filament\Pages\Settings\ManageReviewSettings;
+use App\Filament\Resources\Blog\BlogPosts\BlogPostResource;
+use App\Filament\Resources\Blog\BlogPosts\Pages\CreateBlogPost;
+use App\Filament\Resources\Blog\BlogPosts\Pages\EditBlogPost;
+use App\Filament\Resources\Blog\BlogRubrics\Pages\CreateBlogRubric;
+use App\Filament\Resources\Categories\Pages\EditCategory;
+use App\Filament\Resources\Collections\Pages\CreateCollection;
 use App\Filament\Resources\DiscountRules\Pages\ViewDiscountRule;
+use App\Filament\Resources\MenuItems\Pages\CreateMenuItem;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\PromoLinks\Pages\CreatePromoLink;
 use App\Filament\Resources\Reviews\Pages\ListReviews;
 use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Jobs\GenerateSitemap;
 use App\Livewire\Storefront\CartPage;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Mail\NewReviewShopMail;
@@ -38,14 +54,20 @@ use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\ReviewRequestMail;
+use App\Models\AdminAuditEntry;
+use App\Models\BlogPost;
+use App\Models\BlogRubric;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\CustomerNotification;
 use App\Models\DiscountRule;
+use App\Models\IndexNowUrl;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\Page;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\ReportDailyProduct;
@@ -54,9 +76,14 @@ use App\Models\Review;
 use App\Models\ReviewRequestOptout;
 use App\Models\TelegramAccount;
 use App\Models\User;
+use App\Services\Access\CatalogAccess;
 use App\Services\Cart\CartPricing;
 use App\Services\Cart\CartPricingResult;
 use App\Services\Cart\CartService;
+use App\Services\Catalog\CatalogVersion;
+use App\Services\Collections\CollectionRules;
+use App\Services\Collections\Collections;
+use App\Services\Content\ContentRunner;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\OrderLinker;
 use App\Services\Discounts\DiscountRulePreview;
@@ -66,24 +93,34 @@ use App\Services\Export\ExportManager;
 use App\Services\Import\ImportReader;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Pricing\GroupPriceRecalculator;
 use App\Services\Reviews\ReviewLinks;
 use App\Services\Reviews\ReviewModeration;
 use App\Services\Sales\CheckoutMethods;
+use App\Services\Seo\SitemapGenerator;
+use App\Services\Telegram\MiniApp\TelegramStartParamResolver;
+use App\Settings\CatalogSettings;
+use App\Settings\MarketingSettings;
 use App\Support\Money;
 use App\Support\OrderDiscountLines;
 use App\Support\TelegramMode;
+use Filament\Forms\Components\Builder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use OpenSpout\Reader\XLSX\Reader;
 
 /**
- * Acceptance scenarios 37 and 38 of TZ section 14 (version 3.2), step by step. Mini App, themes and phones are also
+ * Acceptance scenarios 37…40 of TZ section 14 (version 3.2), step by step. Mini App, themes and phones are also
  * checked by hand (docs/PROGRESS.md).
  */
 beforeEach(function (): void {
@@ -630,4 +667,354 @@ it('runs scenario 38: a discount without a code — from the cart to the report,
         ->and(OrderDiscountLines::for($order->refresh()))->not->toBe([]);
     $saver->archive($nth, $admin);
     expect($nth->refresh()->archived_at)->not->toBeNull()->and(DiscountRule::query()->whereKey($nth->id)->exists())->toBeTrue();
+});
+
+/** Paths waiting for IndexNow, which are then removed. */
+function v32Queued(): array
+{
+    $paths = IndexNowUrl::query()->where('is_queued', true)->orderBy('path')->pluck('path')->all();
+    IndexNowUrl::query()->delete();
+
+    return $paths;
+}
+
+/** @return list<string> the «@type» of every ld+json object of the page */
+function v32Types(string $html): array
+{
+    preg_match_all('~<script type="application/ld\+json">(.*?)</script>~s', $html, $m);
+
+    return array_map(fn (string $json): string => (string) (json_decode($json, true)['@type'] ?? ''), $m[1]);
+}
+
+function v32Sitemap(): string
+{
+    $directory = SitemapGenerator::directory();
+    File::ensureDirectoryExists($directory);
+    app(SitemapGenerator::class)->generate($directory);
+
+    return (string) file_get_contents($directory.'/sitemap.xml');
+}
+
+it('runs scenario 39: an article with products from a draft to search', function (): void {
+    Cache::flush();
+    Storage::fake('public');
+    Storage::fake('local');
+    config(['shop.sitemap_rebuild_on_change' => true]);
+    Carbon::setTestNow('2026-12-24 12:00:00');
+    setSettings(MarketingSettings::class, ['indexnow_enabled' => true, 'indexnow_key' => '0123456789abcdef0123456789abcdef']);
+
+    $shoes = Category::factory()->create(['name' => 'Кроссовки', 'slug' => 'krossovki']);
+    $sneakers = groupProduct($shoes, 'Кроссовки беговые', ['base_price' => '4990.00', 'compare_at_price' => '5990.00', 'stock_qty' => 5]);
+    $socks = groupProduct($shoes, 'Носки спортивные', ['base_price' => '250.00', 'stock_qty' => 5]);
+    $closed = Category::factory()->create(['name' => 'Закрытое']);
+    $secret = groupProduct($closed, 'Тайный товар', ['base_price' => '777.00', 'stock_qty' => 5]);
+    configureGuest([], CategoryAccessMode::AllExcept, [$closed]);
+    $wholesale = CustomerGroup::factory()->create(['name' => 'Опт']);
+    gpTier($sneakers, $wholesale, 1, '3000.00');
+    app(GroupPriceRecalculator::class)->recalculate(Product::query()->pluck('id')->all());
+    CatalogVersion::bump();
+
+    // Before the settings change: no blog anywhere.
+    $this->get('/blog')->assertNotFound();
+    $this->get('/blog/rss.xml')->assertNotFound();
+    expect(BlogPostResource::canAccess())->toBeFalse()
+        ->and(v32Sitemap())->not->toContain('/blog')
+        ->and((string) $this->get('/robots.txt')->getContent())->not->toContain('blog')
+        ->and((string) $this->get('/llms.txt')->getContent())->not->toContain('Статьи');
+
+    enableBlog();
+    $this->get('/blog')->assertNotFound();
+    v32Queued();
+
+    // A writer without `blog.publish`.
+    $writer = staffWith(['dashboard.view', 'blog.view', 'blog.create', 'blog.update']);
+    $this->actingAs($writer);
+    Livewire::test(CreateBlogRubric::class)->fillForm(['name' => 'Советы'])->call('create')->assertHasNoFormErrors();
+    $rubric = BlogRubric::query()->sole();
+
+    $blocks = [
+        homeBlock('text', ['content' => '<p>Перед товарами</p>']),
+        homeBlock('products', ['title' => 'Что взять', 'source' => 'manual', 'product_ids' => [$sneakers->id, $socks->id, $secret->id], 'limit' => 6, 'sort' => 'default']),
+        homeBlock('faq', ['title' => 'Вопросы', 'json_ld' => true, 'items' => [
+            ['question' => 'Как выбрать размер?', 'answer' => '<p>Измерьте стопу.</p>'],
+            ['question' => 'Можно ли вернуть?', 'answer' => '<p>Да.</p>'],
+        ]]),
+    ];
+    $form = [
+        'title' => 'Как выбрать кроссовки для бега',
+        'rubric_id' => $rubric->id,
+        'content' => '<p>Текст <script>alert(1)</script><a href="javascript:alert(1)">ссылка</a> [product 1]</p>',
+        'blocks' => $blocks,
+    ];
+
+    Livewire::test(CreateBlogPost::class)->fillForm($form)
+        ->set('data.new_cover', [UploadedFile::fake()->createWithContent('x.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')])
+        ->call('create')->assertHasFormErrors(['new_cover']);
+    expect(BlogPost::query()->count())->toBe(0);
+
+    Livewire::test(CreateBlogPost::class)->fillForm($form)
+        ->set('data.new_cover', [v32GeoJpeg()])
+        ->set('data.status', 'published')
+        ->call('create')->assertHasNoFormErrors();
+    $post = BlogPost::query()->sole();
+    $slug = $post->slug;
+
+    foreach ($post->coverFiles() as $file) {
+        Storage::disk('public')->assertExists($file);
+        expect((string) Storage::disk('public')->get($file))->not->toContain('GPSLatitude')->not->toContain('Exif');
+    }
+
+    expect($post->status)->toBe(BlogPostStatus::Draft)->and(count($post->coverFiles()))->toBe(3);
+    $picker = Livewire::test(CreateBlogPost::class)->instance()->getSchema('form')->getComponent(fn ($component): bool => $component instanceof Builder);
+    expect(array_map(fn ($block): string => $block->getName(), $picker->getBlockPickerBlocks()))->not->toContain('html');
+
+    // The draft: 404 for visitors, a marked preview for the writer.
+    v32Visitor($this);
+    $this->get('/blog/'.$slug)->assertNotFound();
+    $this->actingAs($writer)->get('/blog/'.$slug)->assertOk()->assertSee('Черновик — виден только сотрудникам')->assertSee('noindex,nofollow', false);
+
+    // The manager schedules it for tomorrow 09:00.
+    $manager = User::factory()->manager()->create();
+    $this->actingAs($manager);
+    Livewire::test(EditBlogPost::class, ['record' => $post->getRouteKey()])
+        ->fillForm(['status' => 'published', 'published_at' => '2026-12-25 09:00:00'])
+        ->call('save')->assertHasNoFormErrors();
+    expect($post->refresh()->isScheduled())->toBeTrue()->and(v32Queued())->toBe([]);
+    v32Visitor($this);
+    $this->get('/blog/'.$slug)->assertNotFound();
+    $this->get('/blog')->assertNotFound();
+    $this->get('/blog/rss.xml')->assertNotFound();
+    expect(v32Sitemap())->not->toContain($slug);
+
+    Carbon::setTestNow('2026-12-25 09:05:00');
+    Queue::fake();
+    $this->artisan('shop:content')->assertSuccessful();
+    Queue::assertPushed(GenerateSitemap::class);
+    expect(v32Queued())->toBe(['/blog', '/blog/'.$slug, '/blog/rubric/'.$rubric->slug]);
+    $this->artisan('shop:content')->assertSuccessful();
+    expect(v32Queued())->toBe([]);
+    @unlink(app(ContentRunner::class)->runPath());
+    $this->get('/blog')->assertSee('Как выбрать кроссовки для бега');
+    $this->get('/blog/rubric/'.$rubric->slug)->assertSee('Как выбрать кроссовки для бега');
+
+    // The article page.
+    $html = (string) $this->get('/blog/'.$slug)->assertOk()->getContent();
+    $main = homeMain($this->get('/blog/'.$slug));
+    expect($main)->toContain('[product 1]')->toContain('25 декабря 2026')->not->toContain('alert(1)</script>')->not->toContain('javascript:')
+        ->toContain('Кроссовки беговые')->toContain(number_format(4990, 0, '', Money::THOUSANDS_SEPARATOR))->toContain(number_format(5990, 0, '', Money::THOUSANDS_SEPARATOR))->toContain('В корзину')
+        ->not->toContain('Тайный товар')
+        ->and($html)->toContain('<link rel="canonical" href="'.url('/blog/'.$slug).'">')
+        ->toContain('<meta property="og:type" content="article">')
+        ->toMatch('~<img[^>]+width="\d+"[^>]+height="\d+"[^>]+fetchpriority="high"|<img[^>]+fetchpriority="high"[^>]+width="\d+"~');
+    $types = v32Types($html);
+    expect($types)->toContain('BlogPosting')->toContain('BreadcrumbList')->not->toContain('Product')
+        ->and(array_count_values($types)['FAQPage'])->toBe(1);
+
+    $rss = $this->get('/blog/rss.xml')->assertOk();
+    expect($rss->headers->getCookies())->toBe([])
+        ->and((string) $rss->getContent())->toContain('<link>'.url('/blog/'.$slug).'</link>')->toContain('<enclosure')
+        ->not->toContain(number_format(4990, 0, '', Money::THOUSANDS_SEPARATOR))->and(substr_count((string) $rss->getContent(), '<item>'))->toBe(1)
+        ->and((string) $this->get('/llms.txt')->getContent())->toContain('## Статьи');
+
+    // The guest buys from the article; the wholesale customer sees a price of their own; a new price shows at once.
+    $this->post(route('cart.add'), ['product_id' => $sneakers->id])->assertRedirect();
+    expect(CartItem::query()->where('product_id', $sneakers->id)->count())->toBe(1);
+    v32Visitor($this);
+    gpSignInAs($this, $wholesale);
+    expect(homeMain($this->get('/blog/'.$slug)))->toContain(number_format(3000, 0, '', Money::THOUSANDS_SEPARATOR));
+    v32Visitor($this);
+    $sneakers->update(['base_price' => '4490.00']);
+    expect(homeMain($this->get('/blog/'.$slug)))->toContain(number_format(4490, 0, '', Money::THOUSANDS_SEPARATOR));
+
+    // A menu item, a new address, and unpublishing.
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    Livewire::test(CreateMenuItem::class)->fillForm(['label' => 'Наш блог', 'link_type' => 'blog'])->call('create')->assertHasNoFormErrors();
+    $this->get('/')->assertSee('Наш блог');
+    v32Queued();
+    $post->refresh()->update(['slug' => 'krossovki-dlya-bega']);
+    $this->get('/blog/'.$slug)->assertStatus(301)->assertRedirect('/blog/krossovki-dlya-bega');
+    expect(v32Queued())->toEqualCanonicalizing(['/blog/krossovki-dlya-bega', '/blog/'.$slug]);
+
+    connectTelegramBot(['miniapp_enabled' => true]);
+    $account = TelegramAccount::factory()->create(['telegram_user_id' => 777]);
+    $miniApp = tgSession($account) + [TelegramMode::START_KEY => 'b_'.$post->id];
+    v32Visitor($this);
+    $this->withSession($miniApp)->get('/tg/start')->assertRedirect(route('blog.show', 'krossovki-dlya-bega'));
+    $this->flushSession();
+
+    $this->actingAs($manager);
+    Livewire::test(EditBlogPost::class, ['record' => $post->refresh()->getRouteKey()])
+        ->fillForm(['status' => 'draft'])->call('save')->assertHasNoFormErrors();
+    v32Visitor($this);
+    $this->get('/blog/krossovki-dlya-bega')->assertNotFound();
+    $this->get('/blog')->assertNotFound();
+    $this->get('/blog/rss.xml')->assertNotFound();
+    $this->get('/')->assertDontSee('Наш блог');
+    $this->withSession($miniApp)->get('/tg/start')->assertRedirect(route('home'))->assertSessionHas(TelegramStartParamResolver::NOTICE_KEY);
+    expect(AdminAuditEntry::query()->where('subject_type', 'blog_posts')->orderBy('id')->pluck('action')->map(fn ($a) => $a instanceof AuditAction ? $a->value : $a)->all())
+        ->toContain(AuditAction::BlogPostPublished->value, AuditAction::BlogPostUnpublished->value);
+});
+
+it('runs scenario 40: a rule collection, a category banner and questions', function (): void {
+    Cache::flush();
+    Storage::fake('public');
+    Storage::fake('local');
+    Carbon::setTestNow('2026-12-24 12:00:00');
+    attrMigrated();
+
+    $shoes = Category::factory()->create(['name' => 'Обувь', 'slug' => 'obuv']);
+    $sneakersCategory = Category::factory()->childOf($shoes)->create(['name' => 'Кроссовки', 'slug' => 'krossovki']);
+    $accessories = Category::factory()->create(['name' => 'Аксессуары', 'slug' => 'aksessuary']);
+    $season = facetAttr('sezon', attributes: ['index_single_value' => true]);
+    $summer = facetValue($season, 'leto', 'Лето');
+    facetSet($shoes, [$season]);
+    setSettings(CatalogSettings::class, ['seo_single_value_min_products' => 1]);
+
+    $belt = groupProduct($accessories, 'Ремень', ['base_price' => '900.00', 'brand' => 'Марка', 'stock_qty' => 5]);
+    $sandals = groupProduct($sneakersCategory, 'Сандалии', ['base_price' => '2500.00', 'brand' => 'Марка', 'stock_qty' => 5]);
+    $boots = groupProduct($shoes, 'Кеды', ['base_price' => '3200.00', 'brand' => 'Другая', 'stock_qty' => 5]);
+    groupProduct($shoes, 'Без остатка', ['base_price' => '100.00', 'stock_qty' => 0]);
+    groupProduct($shoes, 'Цена по запросу', ['base_price' => '0.00', 'price_on_request' => true, 'stock_qty' => 5]);
+    DB::table('product_attribute_values')->insert(['product_id' => $sandals->id, 'attribute_id' => $season->id, 'attribute_value_id' => $summer->id]);
+    $wholesale = CustomerGroup::factory()->create(['name' => 'Опт']);
+    gpTier($boots, $wholesale, 1, '2900.00');
+    app(GroupPriceRecalculator::class)->recalculate(Product::query()->pluck('id')->all());
+    CatalogVersion::bump();
+    $filterPage = '/catalog/obuv?a%5Bsezon%5D%5B0%5D=leto';
+
+    // Before the settings change.
+    $this->get('/collections')->assertNotFound();
+    $categoryBefore = homeMain($this->get('/catalog/obuv'));
+
+    colEnable();
+    expect(homeMain($this->get('/catalog/obuv')))->toBe($categoryBefore);
+
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    $rules = ['name' => 'Подарки до 3 000 ₽', 'slug' => 'podarki-do-3000', 'mode' => 'rules', 'rule_categories' => [$accessories->id, $shoes->id], 'rule_price_to' => '3000', 'rule_in_stock' => true, 'is_active' => true];
+    $preview = Livewire::test(CreateCollection::class)->fillForm($rules)->call('checkRules')->get('rulesPreview');
+    expect($preview[0])->toBe('Товаров по правилам: 2')->and(Collection::query()->count())->toBe(0);
+    // The wholesale price of the sneakers brings them in for that group only.
+    expect(app(Collections::class)->preview(CollectionRules::fromForm($rules), app(CatalogAccess::class)->for($wholesale))['count'])->toBe(3);
+    Livewire::test(CreateCollection::class)->fillForm(['name' => 'Пустая', 'mode' => 'rules'])->call('create')->assertHasFormErrors(['rule_categories']);
+    Livewire::test(CreateCollection::class)->fillForm($rules)->call('create')->assertHasNoFormErrors();
+    $gifts = Collection::query()->sole();
+    v32Visitor($this);
+
+    $names = ['Ремень', 'Сандалии', 'Кеды', 'Без остатка', 'Цена по запросу'];
+    expect(colListed($gifts, $names))->toEqualCanonicalizing(['Ремень', 'Сандалии']);
+    v32Visitor($this);
+    gpSignInAs($this, $wholesale);
+    expect(colListed($gifts, $names))->toContain('Кеды');
+    v32Visitor($this);
+
+    $filtered = (string) colPage($gifts, '?brand%5B0%5D=%D0%9C%D0%B0%D1%80%D0%BA%D0%B0&sort=price_asc')->assertOk()->getContent();
+    expect(colRobots($filtered))->toBe('noindex,follow')->and(colCanonical($filtered))->toBe(url('/collections/podarki-do-3000'))
+        ->and($filtered)->not->toContain('name="in_stock"');
+    $plain = (string) colPage($gifts)->getContent();
+    expect(colCanonical($plain))->toBe(url('/collections/podarki-do-3000'))->and(colRobots($plain))->toBeNull()
+        ->and(json_encode(colJsonLd($plain, 'CollectionPage')))->toContain('ItemList')->not->toContain('price');
+
+    $gifts->update(['filter_category_id' => $shoes->id]);
+    expect((string) colPage($gifts)->getContent())->toContain('a[sezon]');
+
+    // «Распродажа» needs the «Акции» section.
+    $sale = colRules(['discounted' => true], ['name' => 'Распродажа', 'slug' => 'rasprodazha']);
+    $belt->update(['compare_at_price' => '1200.00']);
+    $noSales = CustomerGroup::factory()->create(['visible_sections' => array_values(array_diff(
+        array_map(fn (StorefrontSection $section): string => $section->value, StorefrontSection::cases()),
+        [StorefrontSection::Promotions->value],
+    ))]);
+    expect(colListed($sale, $names))->toBe(['Ремень']);
+    v32Visitor($this);
+    gpSignInAs($this, $noSales);
+    colPage($sale)->assertNotFound();
+    v32Visitor($this);
+
+    // Duplicates (CL-20) and the sitemap.
+    $allShoes = colRules(['categories' => [$shoes->id]], ['name' => 'Вся обувь', 'slug' => 'vsya-obuv']);
+    $summerShoes = colRules(['categories' => [$shoes->id], 'attributes' => [['attribute_id' => $season->id, 'value_ids' => [$summer->id]]]], ['name' => 'Летняя обувь', 'slug' => 'letnyaya-obuv']);
+    $empty = colRules(['brands' => ['Нет такой']], ['name' => 'Ничего', 'slug' => 'nichego']);
+    $html = (string) colPage($allShoes)->getContent();
+    expect([colRobots($html), colCanonical($html)])->toBe(['noindex,follow', url('/catalog/obuv')])
+        ->and(colCanonical((string) $this->get($filterPage)->getContent()))->toBe(url('/collections/letnyaya-obuv'));
+    $map = v32Sitemap();
+    expect($map)->toContain('/collections/podarki-do-3000')->toContain('/collections/letnyaya-obuv')
+        ->not->toContain('vsya-obuv')->not->toContain('nichego')->not->toContain('catalog/obuv?a%5Bsezon');
+    colPage($empty)->assertOk()->assertSee('В подборке пока нет товаров');
+    $this->get('/collections')->assertOk()->assertDontSee('/collections/nichego');
+
+    $summerShoes->update(['is_active' => false]);
+    expect(v32Sitemap())->toContain('catalog/obuv?a%5Bsezon')->not->toContain('letnyaya-obuv')
+        ->and(colCanonical((string) $this->get($filterPage)->getContent()))->not->toContain('collections');
+
+    // «Выбор редакции»: a manual list whose period ended yesterday and is then extended.
+    setSettings(MarketingSettings::class, ['indexnow_enabled' => true, 'indexnow_key' => '0123456789abcdef0123456789abcdef']);
+    $editors = colManual([$boots->id, $belt->id, $sandals->id], ['name' => 'Выбор редакции', 'slug' => 'vybor', 'ends_at' => now()->subDay()]);
+    colPage($editors)->assertNotFound();
+    v32Queued();
+    $editors->update(['ends_at' => now()->addDay()]);
+    $this->artisan('shop:content')->assertSuccessful();
+    @unlink(app(ContentRunner::class)->runPath());
+    expect(v32Queued())->toBe(['/collections/vybor']);
+    $belt->update(['is_active' => false]);
+    expect(colListed($editors->refresh(), $names))->toBe(['Кеды', 'Сандалии']);
+
+    // A promo link and a menu item.
+    $this->actingAs($admin);
+    Livewire::test(CreatePromoLink::class)
+        ->fillForm(['name' => 'Подарки', 'slug' => 'gifts', 'target_type' => PromoLinkTargetType::Collection->value, 'collection_id' => $gifts->id, 'utm_source' => 'vk'])
+        ->call('create')->assertHasNoFormErrors();
+    Livewire::test(CreateMenuItem::class)->fillForm(['label' => 'Подарки', 'link_type' => 'collection', 'collection_id' => $gifts->id])->call('create')->assertHasNoFormErrors();
+    v32Visitor($this);
+    expect($this->get('/go/gifts')->assertRedirect()->headers->get('Location'))->toContain('/collections/podarki-do-3000')->toContain('utm_source=vk');
+    $this->get('/')->assertSee('href="/collections/podarki-do-3000"', false);
+
+    // Home blocks of the collection.
+    storeHomeBlocks([
+        homeBlock('products', ['source' => 'collection', 'collection_id' => $gifts->id, 'limit' => 8, 'show_all' => true]),
+        homeBlock('collections', ['mode' => 'selected', 'collection_ids' => [$gifts->id]]),
+    ]);
+    expect(homeMain($this->get('/')))->toContain('Сандалии')->toContain('/collections/podarki-do-3000')->not->toContain('Без остатка');
+
+    // The manager builds the blocks of the category.
+    $manager = User::factory()->manager()->create();
+    $shoes->update(['blocks_bottom' => [homeBlock('html', ['html' => '<b>админский-блок</b>'])]]);
+    $this->actingAs($manager);
+    $banner = fn (string $link): array => [homeBlock('banner', ['title' => 'Баннер обуви', 'button_text' => 'Смотреть', 'button_link' => $link, 'image_upload' => [UploadedFile::fake()->image('b.jpg', 1600, 600)]])];
+    Livewire::test(EditCategory::class, ['record' => $shoes->getRouteKey()])->fillForm(['blocks_top' => $banner('javascript:alert(1)')])->call('save')->assertHasErrors();
+    $faq = homeBlock('faq', ['title' => 'Вопросы', 'json_ld' => true, 'items' => array_map(fn (int $i): array => ['question' => 'Вопрос '.$i.'?', 'answer' => '<p>Ответ.</p>'], [1, 2, 3])]);
+    Livewire::test(EditCategory::class, ['record' => $shoes->getRouteKey()])
+        ->fillForm(['blocks_top' => $banner('/collections/podarki-do-3000'), 'blocks_bottom' => [$faq]])->call('save')->assertHasNoFormErrors();
+    expect(array_column($shoes->refresh()->blocks_bottom, 'type'))->toContain('html');
+    v32Visitor($this);
+
+    $category = (string) $this->get('/catalog/obuv')->assertOk()->getContent();
+    expect($category)->toContain('Баннер обуви')->toContain('<details')
+        ->and(array_count_values(v32Types($category))['FAQPage'])->toBe(1)
+        ->and(substr_count($category, '"@type":"Question"'))->toBe(3);
+
+    foreach (['/catalog/obuv?page=2', '/catalog/obuv?in_stock=1'] as $url) {
+        expect((string) $this->get($url)->getContent())->not->toContain('Баннер обуви')->not->toContain('FAQPage');
+    }
+
+    // A text page: the text stays before the blocks.
+    Page::factory()->create(['slug' => 'dostavka', 'content' => '<p>Текст доставки</p>', 'blocks' => [
+        homeBlock('advantages', ['items' => [['icon' => 'truck', 'title' => 'Быстро', 'text' => 'в срок']]]), $faq,
+    ]]);
+    $page = homeMain($this->get('/page/dostavka'));
+    expect(strpos($page, 'Текст доставки'))->toBeLessThan(strpos($page, 'Быстро'));
+
+    // The Mini App opens the collection.
+    connectTelegramBot(['miniapp_enabled' => true]);
+    $account = TelegramAccount::factory()->create(['telegram_user_id' => 777]);
+    $this->withSession(tgSession($account) + [TelegramMode::START_KEY => 'k_'.$gifts->id])->get('/tg/start')
+        ->assertRedirect(route('collections.show', 'podarki-do-3000'));
+    $this->flushSession();
+
+    // Switched off, the promo link is stale and the menu item is gone.
+    $gifts->update(['is_active' => false]);
+    $this->followingRedirects()->get('/go/gifts')->assertSee('Ссылка устарела');
+    $this->get('/')->assertDontSee('href="/collections/podarki-do-3000"', false);
 });

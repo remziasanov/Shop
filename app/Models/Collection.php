@@ -94,6 +94,17 @@ class Collection extends Model
         ];
     }
 
+    /** CL-09: where «now» is against the period: `pending`, `current`, `ended`; null without a period. */
+    public function periodState(): ?string
+    {
+        return match (true) {
+            $this->starts_at === null && $this->ends_at === null => null,
+            $this->starts_at !== null && $this->starts_at->isFuture() => 'pending',
+            $this->ends_at !== null && $this->ends_at->lt(now()) => 'ended',
+            default => 'current',
+        };
+    }
+
     /** @return BelongsTo<Category, $this> */
     public function filterCategory(): BelongsTo
     {

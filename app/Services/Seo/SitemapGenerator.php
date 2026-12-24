@@ -6,10 +6,14 @@ namespace App\Services\Seo;
 
 use App\Enums\StorefrontSection;
 use App\Models\Category;
+use App\Models\Collection;
 use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Services\Access\CatalogAccess;
+use App\Services\Blog\BlogPosts;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Collections\Collections;
+use App\Settings\ContentSettings;
 use Carbon\CarbonInterface;
 use Generator;
 use Illuminate\Support\Carbon;
@@ -39,6 +43,9 @@ final class SitemapGenerator
         private readonly CategoryTree $tree,
         private readonly CatalogAccess $access,
         private readonly IndexableFilterPages $filterPages,
+        private readonly ContentSettings $content,
+        private readonly BlogPosts $posts,
+        private readonly Collections $collections,
     ) {}
 
     public static function directory(): string
@@ -195,6 +202,9 @@ final class SitemapGenerator
             }
         }
 
+        yield from $this->blogEntries();
+        yield from $this->collectionEntries();
+
         // Pages are optional: the module may be absent or the route not registered.
         if (Route::has('page.show') && Schema::hasTable('pages')) {
             $pages = DB::table('pages')->where('is_active', true)->orderBy('id')->get(['slug', 'updated_at', 'visible_group_ids']);
@@ -211,6 +221,49 @@ final class SitemapGenerator
 
                 yield [route('page.show', [$page->slug], false), $updated, 'monthly', '0.4'];
             }
+        }
+    }
+
+    /**
+     * BL-18: the list, the rubrics with visible articles and the articles search engines may list.
+     *
+     * @return Generator<int, array{0: string, 1: CarbonInterface|null, 2: string, 3: string}>
+     */
+    private function blogEntries(): Generator
+    {
+        if (! $this->content->blog_enabled || ! $this->posts->hasVisible()) {
+            return;
+        }
+
+        yield [route('blog.index', [], false), null, 'weekly', '0.5'];
+
+        foreach ($this->posts->rubrics() as $rubric) {
+            yield [route('blog.rubric', $rubric->slug, false), null, 'weekly', '0.4'];
+        }
+
+        $query = $this->posts->visibleQuery()->where('blog_posts.noindex', false)
+            ->select(['blog_posts.id', 'blog_posts.slug', 'blog_posts.updated_at']);
+
+        foreach ($query->lazyById(1000, 'blog_posts.id', 'id') as $post) {
+            yield [route('blog.show', $post->slug, false), $post->updated_at, 'monthly', '0.5'];
+        }
+    }
+
+    /**
+     * CL-21: the indexable collections and their list page.
+     *
+     * @return Generator<int, array{0: string, 1: CarbonInterface|null, 2: string, 3: string}>
+     */
+    private function collectionEntries(): Generator
+    {
+        $collections = $this->collections->indexable();
+
+        if ($this->content->collections_index_enabled && array_filter($collections, fn (Collection $collection): bool => $collection->in_index) !== []) {
+            yield [route('collections.index', [], false), null, 'weekly', '0.5'];
+        }
+
+        foreach ($collections as $collection) {
+            yield [route('collections.show', $collection->slug, false), $collection->updated_at, 'weekly', '0.6'];
         }
     }
 
