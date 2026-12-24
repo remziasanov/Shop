@@ -102,6 +102,7 @@
                 @endif
             </div>
             @include('storefront.partials.telegram-links', ['param' => 'p_'.$product->id, 'shareName' => $product->name])
+            @include('storefront.product.rating-summary')
 
             <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-ink-mid">
                 <dt>{{ __('storefront.product.sku') }}</dt>
@@ -276,6 +277,8 @@
             @endif
         @endforeach
     </section>
+
+    @include('storefront.product.reviews')
 
     @include('storefront.product.related', ['productId' => $product->id])
 

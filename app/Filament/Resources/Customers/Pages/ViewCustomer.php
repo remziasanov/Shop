@@ -9,6 +9,7 @@ use App\Exceptions\CustomerAuthException;
 use App\Exceptions\CustomerThrottledException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
+use App\Filament\Resources\Reviews\Actions\ReviewsLink;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
@@ -54,6 +55,7 @@ class ViewCustomer extends ViewRecord
     {
         return [
             EditAction::make(),
+            ReviewsLink::make('customer_id'),
             $this->changeGroupAction(),
             $this->blockAction(),
             $this->unblockAction(),

@@ -25,6 +25,7 @@ use App\Http\Controllers\Storefront\Account\PasswordResetController;
 use App\Http\Controllers\Storefront\Account\PhoneVerificationController;
 use App\Http\Controllers\Storefront\Account\ProfileController;
 use App\Http\Controllers\Storefront\Account\RegisterController;
+use App\Http\Controllers\Storefront\Account\ReviewsController;
 use App\Http\Controllers\Storefront\Account\SecurityController;
 use App\Http\Controllers\Storefront\Account\TelegramLinkController;
 use App\Http\Controllers\Storefront\Account\WholesaleApplicationController;
@@ -43,6 +44,7 @@ use App\Http\Controllers\Storefront\PriceListController;
 use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
 use App\Http\Controllers\Storefront\PromoLinkController;
+use App\Http\Controllers\Storefront\ReviewController;
 use App\Http\Controllers\Storefront\RobotsController;
 use App\Http\Controllers\Storefront\SearchController;
 use App\Http\Controllers\Storefront\SearchSuggestController;
@@ -54,6 +56,7 @@ use App\Http\Controllers\Storefront\ThemePreviewController;
 use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
+use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Http\Middleware\StorefrontOpen;
 use Filament\Http\Middleware\Authenticate as FilamentAuthenticate;
@@ -99,6 +102,26 @@ Route::get('/manifest.webmanifest', ManifestController::class)->name('pwa.manife
 Route::get('/catalog', [CatalogController::class, 'index'])->name('catalog.index');
 Route::get('/catalog/{slug}', [CatalogController::class, 'category'])->name('catalog.category');
 Route::get('/product/{slug}', [ProductController::class, 'show'])->name('product.show');
+// RV-27: the refusal of review reminders works while reviews are off as well — a message already sent keeps its link
+// (RV-01, PM-22).
+Route::get('/reviews/unsubscribe/{uuid}', [ReviewController::class, 'unsubscribePage'])->middleware('throttle:30,1')->name('reviews.unsubscribe');
+// RFC 8058: mail clients post here without a CSRF token; the signature of the address is the proof.
+Route::post('/reviews/unsubscribe/{uuid}', [ReviewController::class, 'unsubscribe'])->middleware('throttle:30,1')->name('reviews.unsubscribe.store')
+    ->withoutMiddleware(PreventRequestForgery::class);
+Route::post('/reviews/resubscribe/{uuid}', [ReviewController::class, 'resubscribe'])->middleware('throttle:30,1')->name('reviews.resubscribe');
+
+// Reviews (TZ section 38): 404 while they are off (RV-01).
+Route::middleware(EnsureReviewsEnabled::class)->group(function (): void {
+    Route::get('/product/{slug}/reviews', [ReviewController::class, 'index'])->middleware('throttle:30,1')->name('reviews.fragment');
+    Route::post('/product/{slug}/reviews', [ReviewController::class, 'store'])->name('reviews.store');
+    Route::get('/product/{slug}/reviews/login', [ReviewController::class, 'login'])->name('reviews.login');
+    Route::get('/product/{slug}/reviews/confirm', [ReviewController::class, 'confirm'])->name('reviews.confirm');
+    Route::post('/product/{slug}/reviews/confirm', [ReviewController::class, 'confirmStore'])->name('reviews.confirm.store');
+    Route::post('/product/{slug}/reviews/confirm/resend', [ReviewController::class, 'resend'])->middleware('throttle:10,1')->name('reviews.confirm.resend');
+    // RV-04, RV-27: signed addresses, excluded from robots.
+    Route::get('/reviews/order/{uuid}', [ReviewController::class, 'order'])->middleware('throttle:30,1')->name('reviews.order');
+    Route::post('/reviews/order/{uuid}', [ReviewController::class, 'orderStore'])->name('reviews.order.store');
+});
 Route::get('/page/{slug}', [PageController::class, 'show'])->name('page.show');
 Route::get('/search', SearchController::class)->name('search');
 Route::get('/search/suggest', SearchSuggestController::class)->middleware('throttle:60,1')->name('search.suggest');
@@ -166,6 +189,14 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
     Route::middleware('customer.auth')->group(function (): void {
         Route::get('/', [AccountController::class, 'index'])->name('account');
         Route::post('/logout', LogoutController::class)->name('customer.logout');
+
+        // RV-22: «Мои отзывы».
+        Route::middleware(EnsureReviewsEnabled::class)->prefix('reviews')->group(function (): void {
+            Route::get('/', [ReviewsController::class, 'index'])->name('customer.reviews');
+            Route::post('/reminders', [ReviewsController::class, 'reminders'])->name('customer.reviews.reminders');
+            Route::post('/{review}', [ReviewsController::class, 'update'])->whereNumber('review')->name('customer.reviews.update');
+            Route::post('/{review}/delete', [ReviewsController::class, 'destroy'])->whereNumber('review')->name('customer.reviews.destroy');
+        });
 
         Route::get('/profile', [ProfileController::class, 'show'])->name('customer.profile');
         Route::post('/profile', [ProfileController::class, 'update'])->name('customer.profile.update');

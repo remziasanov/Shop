@@ -6,6 +6,7 @@ namespace App\Listeners;
 
 use App\Events\CustomerEmailVerified;
 use App\Services\Customers\OrderLinker;
+use App\Services\Reviews\ReviewLinker;
 use Throwable;
 
 /**
@@ -20,6 +21,8 @@ final class LinkGuestOrders
     {
         try {
             $this->linker->link($event->customer);
+            // RV-05: guest reviews of the confirmed address follow the account.
+            app(ReviewLinker::class)->link($event->customer);
         } catch (Throwable $e) {
             report($e);
         }

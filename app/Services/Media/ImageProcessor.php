@@ -50,6 +50,16 @@ final class ImageProcessor
 
     public const BANNER_SMALL = 800;
 
+    /** RV-07: limits and sizes of a review photo. */
+    public const REVIEW_MAX_BYTES = 5 * 1024 * 1024;
+
+    /** RV-07: tighter than {@see self::MAX_PIXELS}: up to three files are decoded in the request of a visitor. */
+    public const REVIEW_MAX_PIXELS = 13_000_000;
+
+    public const REVIEW_SIZE = 1200;
+
+    public const REVIEW_THUMB_SIZE = 240;
+
     public const WEBP_QUALITY = 80;
 
     public const JPEG_QUALITY = 85;
@@ -256,6 +266,67 @@ final class ImageProcessor
                     $result['width'] = $variant->width();
                     $result['height'] = $variant->height();
                 }
+            }
+
+            return $result;
+        } catch (ImageProcessingException $e) {
+            $disk->delete($written);
+
+            throw $e;
+        } catch (Throwable $e) {
+            $disk->delete($written);
+
+            throw ImageProcessingException::corrupt($e);
+        }
+    }
+
+    /**
+     * RV-07: a review photo — JPEG, PNG or WebP (decided by the content) of at most 5 MB and 13 million pixels, turned
+     * by its EXIF orientation and written again without any metadata: the long side at most 1200 px and a 240 px
+     * thumbnail, both under random names in `$directory` of the "public" disk. The source is not stored.
+     *
+     * @return array{path: string, thumb_path: string, width: int, height: int}
+     *
+     * @throws ImageProcessingException
+     */
+    public function processReviewImage(string $sourceAbsolutePath, string $directory): array
+    {
+        if (is_file($sourceAbsolutePath) && (int) filesize($sourceAbsolutePath) > self::REVIEW_MAX_BYTES) {
+            throw ImageProcessingException::tooBig(intdiv(self::REVIEW_MAX_BYTES, 1024 * 1024));
+        }
+
+        // The header only, before anything is decoded: a big bitmap would exhaust the memory of the request.
+        $info = is_file($sourceAbsolutePath) ? @getimagesize($sourceAbsolutePath) : false;
+        $maxPixels = min(self::REVIEW_MAX_PIXELS, self::MAX_PIXELS);
+
+        if ($info !== false && $maxPixels < $info[0] * $info[1]) {
+            throw ImageProcessingException::rejectedPixels(intdiv($maxPixels, 1_000_000));
+        }
+
+        $this->assertReadable($sourceAbsolutePath);
+
+        if (($info[2] ?? null) === IMAGETYPE_GIF) {
+            throw ImageProcessingException::unsupportedType();
+        }
+
+        $extension = $this->outputExtension();
+        $disk = $this->disk();
+        $written = [];
+
+        try {
+            $image = $this->manager()->read($sourceAbsolutePath);
+            $large = $image->scaleDown(self::REVIEW_SIZE, self::REVIEW_SIZE);
+            $result = ['path' => '', 'thumb_path' => '', 'width' => $large->width(), 'height' => $large->height()];
+
+            foreach (['path' => self::REVIEW_SIZE, 'thumb_path' => self::REVIEW_THUMB_SIZE] as $key => $size) {
+                $path = $directory.'/'.bin2hex(random_bytes(16)).'.'.$extension;
+
+                if (! $disk->put($path, $this->encode($image->scaleDown($size, $size), $extension))) {
+                    throw ImageProcessingException::storageFailed();
+                }
+
+                $written[] = $path;
+                $result[$key] = $path;
             }
 
             return $result;

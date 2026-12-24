@@ -17,6 +17,7 @@ use App\Filament\Pages\Settings\Sections\Reviews\NotificationsTab;
 use App\Filament\Pages\Settings\Sections\Reviews\PhotosTab;
 use App\Filament\Pages\Settings\Sections\Reviews\PublishingTab;
 use App\Filament\Pages\Settings\Sections\Reviews\ReminderTab;
+use App\Services\Reviews\ReviewModeration;
 use App\Services\Users\AuditLogger;
 use App\Settings\ReviewSettings;
 use BackedEnum;
@@ -146,10 +147,9 @@ class ManageReviewSettings extends SettingsPage
             throw ValidationException::withMessages(['data.reject_reasons' => __('reviews.settings.errors.reject_reasons_required')]);
         }
 
-        // RV-13: a reason is stored in `reviews.reject_reason`.
         foreach ($data['reject_reasons'] ?? [] as $reason) {
-            if (mb_strlen($reason) > 190) {
-                throw ValidationException::withMessages(['data.reject_reasons' => __('reviews.settings.errors.reject_reason_long')]);
+            if (mb_strlen($reason) > ReviewModeration::REASON_MAX) {
+                throw ValidationException::withMessages(['data.reject_reasons' => __('reviews.errors.reason_long', ['max' => ReviewModeration::REASON_MAX])]);
             }
         }
 

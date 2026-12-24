@@ -884,6 +884,51 @@ document.addEventListener('alpine:init', () => {
      * (cart, reservation or inquiry; the block keeps the quantity field and the forms). Without a selected variant it
      * scrolls to the picker and highlights it.
      */
+    // RV-18: further pages, sorting and filters of the reviews block (an HTML fragment of the same site).
+    Alpine.data('reviewList', (url, more) => ({
+        url,
+        more,
+        sort: 'new',
+        rating: null,
+        photos: false,
+        page: 1,
+        busy: false,
+        empty: false,
+        photo: null,
+        filter(stars) {
+            this.rating = this.rating === stars ? null : stars;
+            this.reload();
+        },
+        reload() {
+            this.page = 1;
+            this.load(true);
+        },
+        next() {
+            this.page += 1;
+            this.load(false);
+        },
+        async load(replace) {
+            const params = new URLSearchParams({ page: this.page, sort: this.sort });
+            if (this.rating) params.set('rating', this.rating);
+            if (this.photos) params.set('photos', '1');
+            this.busy = true;
+            try {
+                const response = await fetch(this.url + '?' + params.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!response.ok) return;
+                const holder = document.createElement('ul');
+                holder.innerHTML = await response.text();
+                this.more = holder.querySelector('[data-more]') !== null;
+                holder.querySelectorAll('[data-more]').forEach((marker) => marker.remove());
+                const items = Array.from(holder.children);
+                if (replace) this.$refs.list.replaceChildren(...items);
+                else this.$refs.list.append(...items);
+                this.empty = replace && items.length === 0;
+            } finally {
+                this.busy = false;
+            }
+        },
+    }));
+
     Alpine.data('stickyBuy', () => ({
         label: '',
         kind: null,

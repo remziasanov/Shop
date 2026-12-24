@@ -6,6 +6,7 @@ namespace App\Services\Seo;
 
 use App\Enums\StorefrontSection;
 use App\Services\Access\CatalogAccess;
+use App\Settings\ReviewSettings;
 use App\Settings\SeoSettings;
 
 /**
@@ -30,6 +31,11 @@ final class RobotsBuilder
 
         // The admin path is configurable (ADMIN_PATH): always keep it disallowed, plus the order pages and the promo links (PM-22).
         $paths = [$admin, '/order/', '/go/'];
+
+        // RV-04: the signed review pages of orders.
+        if (app(ReviewSettings::class)->enabled) {
+            $paths[] = '/reviews/';
+        }
 
         // CG-15: built for the «Гость» group; when it has no catalog section, crawlers are told to stay out of it.
         if (! $this->access->guest()->allowsSection(StorefrontSection::Catalog)) {

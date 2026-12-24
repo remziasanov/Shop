@@ -32,6 +32,11 @@ class ExportPolicy
             return false;
         }
 
+        // RV-30: a file of reviews needs `reviews.view`, whoever made it.
+        if ($export->type === ExportType::Reviews && ! $this->allows($user, 'reviews.view')) {
+            return false;
+        }
+
         if (app(PermissionService::class)->isAdministrator($user)) {
             return $this->allows($user, 'exports.view');
         }
@@ -43,7 +48,8 @@ class ExportPolicy
         return $this->allows($user, 'exports.view')
             || ($export->type === ExportType::Orders && $this->allows($user, 'orders.export'))
             || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'))
-            || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'));
+            || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
+            || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'));
     }
 
     public function download(User $user, Export $export): bool

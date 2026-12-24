@@ -7,18 +7,23 @@ use App\Enums\AttributeType;
 use App\Enums\CategoryAccessMode;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
+use App\Enums\ReviewStatus;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderNotifications;
+use App\Jobs\SendReviewNotification;
+use App\Jobs\SendReviewRequest;
 use App\Jobs\SendTelegramMessage;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\CategoryFilter;
 use App\Models\CustomerGroup;
+use App\Models\DiscountRule;
 use App\Models\FeedBuild;
 use App\Models\IndexNowUrl;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Order;
+use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
@@ -32,17 +37,24 @@ use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Models\ReportDay;
+use App\Models\Review;
+use App\Models\ReviewEvent;
+use App\Models\ReviewPhoto;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
 use App\Models\User;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Demo\DemoDiscountSeeder;
 use App\Services\Demo\DemoFeatureSeeder;
 use App\Services\Demo\DemoOrderSeeder;
+use App\Services\Demo\DemoReviewSeeder;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
 use App\Services\Promo\PromoLinkQr;
+use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
+use App\Settings\ReviewSettings;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -355,4 +367,70 @@ it('keeps the demo inquiry and the expired reservation when the demo reservation
     expect(Order::query()->where('customer_email', 'demo-order-31@example.com')->exists())->toBeFalse()
         ->and(Order::query()->where('customer_email', 'demo-order-32@example.com')->exists())->toBeTrue()
         ->and(Order::query()->where('customer_email', 'demo-order-33@example.com')->exists())->toBeTrue();
+});
+
+it('adds demo reviews and switched-off discount rules of version 3.2, idempotently, with every switch off (NF-96)', function (): void {
+    Mail::fake();
+    Queue::fake();
+    User::factory()->admin()->create();
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $snapshot = fn (): array => [
+        Review::query()->count(), ReviewEvent::query()->count(), DiscountRule::query()->count(),
+        (int) Product::query()->sum('reviews_count'), (int) Product::query()->sum('rating_sum'),
+    ];
+    $first = $snapshot();
+
+    expect(Review::query()->count())->toBe(DemoReviewSeeder::COUNT)
+        ->and(Review::query()->distinct()->count('product_id'))->toBe(count(DemoReviewSeeder::PRODUCTS))
+        ->and(Review::query()->pluck('status')->map->value->unique()->sort()->values()->all())->toBe(['hidden', 'pending', 'published', 'rejected'])
+        ->and(Review::query()->whereNotNull('reply')->count())->toBeGreaterThan(2)
+        ->and(Review::query()->whereNotNull('flags')->count())->toBeGreaterThan(2)
+        ->and(Review::query()->where('verified_purchase', true)->count())->toBeGreaterThanOrEqual(4)
+        ->and(ReviewPhoto::query()->count())->toBe(0)
+        // The rating columns hold the published reviews only (RV-15).
+        ->and($first[3])->toBe(Review::query()->where('status', ReviewStatus::Published->value)->count())
+        ->and($first[4])->toBe((int) Review::query()->where('status', ReviewStatus::Published->value)->sum('rating'))
+        ->and(DiscountRule::query()->count())->toBe(4)
+        ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0)
+        ->and(app(ReviewSettings::class)->enabled)->toBeFalse()
+        ->and(app(ReviewSettings::class)->requests_enabled)->toBeFalse()
+        ->and(app(DiscountSettings::class)->enabled)->toBeFalse();
+
+    // The made-up buyers of the completed demo requests are never reminded (RV-28).
+    $completed = Order::query()->where('customer_email', 'like', 'demo-order-%@example.com')->where('status', OrderStatus::Completed->value);
+    expect((clone $completed)->count())->toBeGreaterThan(0)
+        ->and((clone $completed)->whereNull('review_request_sent_at')->count())->toBe(0);
+
+    Mail::assertNothingOutgoing();
+    Queue::assertNotPushed(SendReviewNotification::class);
+    Queue::assertNotPushed(SendReviewRequest::class);
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+    expect($snapshot())->toBe($first);
+
+    $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+    expect($snapshot())->toBe($first);
+});
+
+it('archives a demo rule that is in an order on --fresh and creates a new switched-off one in its place (NF-96, DS-18)', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $used = DiscountRule::query()->where('name', 'like', DemoDiscountSeeder::NAME_PREFIX.'%')->orderBy('id')->firstOrFail();
+    $name = $used->name;
+    OrderDiscount::factory()->create(['discount_rule_id' => $used->id]);
+
+    $usable = fn () => DiscountRule::query()->whereNull('archived_at');
+
+    foreach (range(1, 2) as $run) {
+        $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
+
+        expect($used->refresh()->archived_at)->not->toBeNull()
+            ->and($used->name)->toBe($name.DemoDiscountSeeder::ARCHIVED_SUFFIX)
+            ->and($usable()->count())->toBe(4)
+            ->and($usable()->where('name', $name)->count())->toBe(1)
+            ->and(DiscountRule::query()->count())->toBe(5)
+            ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0);
+    }
 });

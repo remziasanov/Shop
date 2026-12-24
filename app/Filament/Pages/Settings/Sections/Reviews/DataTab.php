@@ -7,17 +7,18 @@ namespace App\Filament\Pages\Settings\Sections\Reviews;
 use App\Enums\ReviewNameFormat;
 use App\Enums\ReviewOnAccountDeletion;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Данные» (RV-29). Hidden until the feature exists: the owning task switches `isLive()` on.
+ * «Данные» (RV-29). Live since the reviews of stage 27.
  */
 final class DataTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -36,6 +37,14 @@ final class DataTab
                     ->options(ReviewOnAccountDeletion::options())
                     ->required()
                     ->native(false),
+                // RV-29: existing pages are never overwritten, the text to paste is shown here.
+                Textarea::make('policy_paragraph')
+                    ->label(__('reviews.settings.fields.policy_paragraph'))
+                    ->helperText(__('reviews.settings.hints.policy_paragraph'))
+                    ->formatStateUsing(fn (): string => __('reviews.privacy.policy_paragraph'))
+                    ->rows(8)
+                    ->readOnly()
+                    ->dehydrated(false),
             ]);
     }
 }

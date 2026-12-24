@@ -42,7 +42,7 @@ class NotificationServiceProvider extends ServiceProvider
                     return;
                 }
 
-                if (OrderStatusChangedCustomerMail::shouldNotify($event->to)) {
+                if (OrderStatusChangedCustomerMail::shouldNotify($event->to, $event->order)) {
                     SendOrderNotifications::dispatch($event->order->id, SendOrderNotifications::EVENT_STATUS_CHANGED, $event->to->value)->afterCommit();
                 }
             });

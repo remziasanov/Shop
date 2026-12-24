@@ -29,6 +29,12 @@ final class ImageProcessingException extends RuntimeException
         return new self(__('catalog.errors.image_too_many_pixels'));
     }
 
+    /** RV-07: a review photo over its pixel limit, refused by its header. */
+    public static function rejectedPixels(int $maxMegapixels): self
+    {
+        return new self(__('reviews.errors.photo_pixels', ['max' => $maxMegapixels]));
+    }
+
     public static function unsupportedType(): self
     {
         return new self(__('catalog.errors.image_unsupported_type'));

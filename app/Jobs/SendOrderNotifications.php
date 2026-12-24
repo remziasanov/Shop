@@ -130,7 +130,7 @@ class SendOrderNotifications implements ShouldQueue
     {
         $status = $this->toStatus !== null ? OrderStatus::tryFrom($this->toStatus) : null;
 
-        if ($status === null || ! OrderStatusChangedCustomerMail::shouldNotify($status)) {
+        if ($status === null || ! OrderStatusChangedCustomerMail::shouldNotify($status, $order)) {
             return [];
         }
 

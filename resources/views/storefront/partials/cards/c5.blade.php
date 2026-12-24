@@ -15,6 +15,7 @@
                     <h3 class="font-body text-base font-medium leading-snug">
                         <a href="{{ $view->url }}" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $product->name }}</a>
                     </h3>
+    @include('storefront.partials.rating')
                     @include('storefront.partials.labels', ['labels' => $view->labels, 'class' => 'mb-1'])
                 </div>
                 @if ($product->sku)

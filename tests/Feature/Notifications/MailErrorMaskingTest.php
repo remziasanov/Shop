@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/reviews.php';
 
 use App\Enums\OrderStatus;
 use App\Enums\VerificationPurpose;
@@ -11,6 +12,8 @@ use App\Jobs\SendOrderChangedMail;
 use App\Jobs\SendOrderPaymentMail;
 use App\Jobs\SendOrderTrackingMail;
 use App\Jobs\SendPhoneVerificationAlert;
+use App\Jobs\SendReviewNotification;
+use App\Jobs\SendReviewRequest;
 use App\Jobs\SendWholesaleApplicationNotification;
 use App\Mail\BackInStockMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -18,8 +21,10 @@ use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
 use App\Mail\CustomerEmailChangedMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\ReviewAuthorMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\WholesaleDecisionMail;
+use App\Models\Review;
 use App\Models\User;
 use App\Models\WholesaleApplication;
 use App\Services\Notifications\MailDeliveryException;
@@ -95,6 +100,7 @@ $queuedMailables = [
     'code' => [CustomerCodeMail::class, fn () => new CustomerCodeMail(VerificationPurpose::cases()[0], '123456', 10, 'Покупатель')],
     'email changed' => [CustomerEmailChangedMail::class, fn () => new CustomerEmailChangedMail('n***@example.com')],
     'export ready' => [CustomerExportReadyMail::class, fn () => new CustomerExportReadyMail('Покупатель', 'PDF', 'https://shop.test/e', '01.01.2027 10:00')],
+    'review author' => [ReviewAuthorMail::class, fn () => new ReviewAuthorMail(Review::factory()->create()->id, 'published')],
     'telegram linked' => [TelegramLinkedMail::class, fn () => new TelegramLinkedMail('@someone', false)],
     'wholesale decision' => [WholesaleDecisionMail::class, fn () => new WholesaleDecisionMail('Покупатель', false, null, [], 'Причина', 'https://shop.test/w')],
 ];
@@ -111,6 +117,8 @@ $sends = array_map(
     'order tracking job' => [fn () => desk(['tracking_enabled' => true]) && dispatch(new SendOrderTrackingMail(newOrder(['customer_email' => SECRET_EMAIL, 'tracking_number' => 'RA123456RU'])->id, 'RA123456RU'))],
     'phone alert job' => [fn () => dispatch(new SendPhoneVerificationAlert(SendPhoneVerificationAlert::TOPIC_PROVIDER_FAILURE, SendPhoneVerificationAlert::MAIL, SECRET_EMAIL, ['kind' => 'x']))],
     'wholesale application job' => [fn () => dispatch(new SendWholesaleApplicationNotification(WholesaleApplication::factory()->create()->id, SendWholesaleApplicationNotification::MAIL, SECRET_EMAIL))],
+    'review shop job' => [fn () => reviewsOn() && dispatch(new SendReviewNotification(Review::factory()->create()->id, SendReviewNotification::MAIL, SECRET_EMAIL))],
+    'review request job' => [fn () => reviewsOn(['requests_enabled' => true]) && dispatch(new SendReviewRequest(boughtOrder(sellable(), null, ['customer_email' => SECRET_EMAIL, 'review_request_allowed' => true])->id))],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');
         $notification->url = 'https://shop.test/reset';
@@ -145,6 +153,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendOrderPaymentMail::class,
         SendOrderTrackingMail::class,
         SendPhoneVerificationAlert::class,
+        SendReviewNotification::class,
         SendWholesaleApplicationNotification::class,
     ]);
 });

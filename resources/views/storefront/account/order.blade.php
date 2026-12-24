@@ -88,6 +88,7 @@
                                 {{-- CA-11: the price type of the line (GP-12 snapshot). --}}
                                 <span class="block text-xs text-muted" data-price-type>{{ __('account.orders.price_type') }}: {{ $item->price_source->label() }}</span>
                             @endif
+                            @include('storefront.account.partials.order-review-link', ['item' => $item])
                         </span>
                         <span class="font-medium">
                             @if ($item->price !== null)

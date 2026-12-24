@@ -18,7 +18,9 @@ use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Import\ColumnMapper;
 use App\Services\Media\ImageProcessor;
+use App\Services\Reviews\ReviewRating;
 use App\Settings\CatalogSettings;
+use App\Settings\ReviewSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -168,6 +170,12 @@ final class CatalogExporter
         $groupColumns = $this->groupPriceColumns($filters);
         $headers = self::productHeaders($attributeNames, array_map(fn (OptionType $type): string => $type->name, $options), array_map(fn (array $column): array => ['code' => $column['code'], 'qty' => $column['qty']], $groupColumns));
         $widths = [1 => 16, 2 => 40, 3 => 36, 12 => 50];
+        // RV-30: «Рейтинг» and «Отзывов» while reviews are on; the import does not read them.
+        $ratings = app(ReviewSettings::class)->enabled;
+
+        if ($ratings) {
+            array_push($headers, __('reviews.export.columns.average'), __('reviews.export.columns.count'));
+        }
 
         $book = new XlsxBook($path);
         $rows = 0;
@@ -177,9 +185,9 @@ final class CatalogExporter
             $book->header($headers);
 
             $this->query($filters)
-                ->select(self::COLUMNS)
+                ->select($ratings ? [...self::COLUMNS, 'reviews_count', 'rating_sum'] : self::COLUMNS)
                 ->with('images')
-                ->chunkById(self::CHUNK, function ($products) use ($book, $paths, $attributeNames, $options, $groupColumns, &$rows): void {
+                ->chunkById(self::CHUNK, function ($products) use ($book, $paths, $attributeNames, $options, $groupColumns, $ratings, &$rows): void {
                     $cells = $this->attributeCells($products->pluck('id')->map(fn ($id): int => (int) $id)->all());
                     $legacy = $this->legacyCells($products, $cells);
                     /** @var list<Product> $variantCards */
@@ -192,6 +200,7 @@ final class CatalogExporter
                         $book->row([
                             ...$this->productRow($product, $paths, $attributeNames, $cells[$product->id] ?? $legacy[$product->id] ?? [], count($options)),
                             ...$this->groupCells($groupColumns, $groupPrices[$product->id][0] ?? []),
+                            ...($ratings ? [ReviewRating::format((int) $product->rating_sum, (int) $product->reviews_count), (int) $product->reviews_count] : []),
                         ]);
                         $rows++;
 
