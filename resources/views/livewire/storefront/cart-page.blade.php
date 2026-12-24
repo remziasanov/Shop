@@ -1,6 +1,6 @@
 <div x-on:card-added.window="$wire.$refresh()">
     @if ($promo['pricing']?->needsChannel)
-        {{-- DS-17: a rule limited to the installed app. --}}
+        {{-- DS-17: a rule treats the site and the installed app differently. --}}
         <span hidden x-data x-init="if (window.shopPwa && window.shopPwa.standalone()) { $wire.set('channel', 'pwa') }"></span>
     @endif
     {{-- CA-13: result of «Повторить заказ». --}}

@@ -1,6 +1,6 @@
 <form wire:submit="submit" class="ym-hide-content ym-disable-keys relative grid gap-6 lg:grid-cols-[1fr_22rem]" novalidate @if (\App\Support\TelegramMode::active()) data-tg-checkout @unless (session(\App\Support\TelegramMode::CHAT_KEY)) data-tg-write @endunless @endif aria-label="{{ __('storefront_sales.checkout.title') }}">
     @if ($promo['pricing']?->needsChannel)
-        {{-- DS-17: a rule limited to the installed app. --}}
+        {{-- DS-17: a rule treats the site and the installed app differently. --}}
         <span hidden x-data x-init="if (window.shopPwa && window.shopPwa.standalone()) { $wire.set('channel', 'pwa') }"></span>
     @endif
     <div class="space-y-6">

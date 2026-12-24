@@ -225,6 +225,50 @@ it('refuses the code variant when the claimed code no longer beats the automatic
     'turned into free delivery' => [['type' => 'free_delivery', 'value' => null]],
 ]);
 
+it('removes a code that takes nothing off by itself and then creates the order (DS-12, DS-15)', function (): void {
+    $sale = sellable(['base_price' => '1000.00', 'compare_at_price' => '1250.00', 'stock_qty' => 10]);
+    discountRule(['value' => '10.00', 'applies_to_discounted' => true, 'priority' => 1]);
+    // «Лучшая цена»: 10 % of 1 250 ₽ is 1 125 ₽, above the price of the promotion.
+    PromoCode::factory()->create(['code' => 'BEST', 'value' => '10', 'applies_to_discounted' => true]);
+    $cart = cartOf([[$sale, 1]], 'BEST');
+
+    expect(fn () => promoCheckout($cart))->toThrow(CartChangedException::class)
+        ->and($cart->refresh()->promo_code)->toBeNull()
+        ->and(Order::query()->count())->toBe(0);
+
+    $order = promoCheckout($cart);
+
+    expect($order->auto_discount)->toBe('100.00')
+        ->and($order->promo_code)->toBeNull()
+        ->and($order->total)->toBe('900.00')
+        ->and(PromoCode::query()->where('code', 'BEST')->value('usage_count'))->toBe(0);
+});
+
+it('refuses a code that changed from free delivery to a percent while it was claimed (DS-12)', function (): void {
+    ['socks' => $socks, 'shirt' => $shirt] = $this->data;
+    PromoCode::factory()->freeDelivery()->create(['code' => 'FREE']);
+    $cart = cartOf([[$socks, 3], [$shirt, 3]], 'FREE');
+    $changed = false;
+    DB::listen(function (QueryExecuted $query) use (&$changed): void {
+        if (! $changed && preg_match('/from .promo_codes. where .code./', $query->sql)) {
+            $changed = true;
+            DB::table('promo_codes')->where('code', 'FREE')->update(['type' => 'percent', 'value' => '10.00']);
+        }
+    });
+
+    expect(fn () => promoCheckout($cart))->toThrow(CartChangedException::class)
+        ->and(Order::query()->count())->toBe(0)
+        ->and(PromoCode::query()->where('code', 'FREE')->value('usage_count'))->toBe(0)
+        ->and($cart->refresh()->promo_code)->toBe('FREE');
+
+    // The change made inside the refused transaction was rolled back with it; make it for good. The next attempt
+    // chooses the variant for the percent code: 300 ₽ and 642 ₽.
+    PromoCode::query()->where('code', 'FREE')->update(['type' => 'percent', 'value' => '10.00']);
+    $order = promoCheckout($cart);
+
+    expect($order->auto_discount)->toBe('300.00')->and($order->promo_discount)->toBe('642.00');
+});
+
 it('gives nothing to a wholesale group that is not listed and follows the channel (DS-06, DS-17)', function (): void {
     ['socks' => $socks, 'shirt' => $shirt] = $this->data;
     $cart = cartOf([[$socks, 3], [$shirt, 3]]);

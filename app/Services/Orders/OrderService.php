@@ -415,11 +415,15 @@ final class OrderService
 
         if ($code !== null && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
             $promo = $this->promos->claim($code, $outcome->lines, $promoViewer);
-            // DS-12: the claim read the code under lock; variant A is compared with what it gave once more.
+            // DS-12: the claim read the code under lock; it is compared with the evaluation without the lock (null while
+            // there are no rules). Every refusal below that keeps the code in the cart needs the two to differ, so that
+            // the next attempt, which evaluates the code as it is now, gets through or removes the code.
             $all = $outcome->all->total();
+            $evaluated = $outcome->promo;
 
             if (! $promo->isApplied()) {
-                if ($all > 0 && $promo->failure === PromoFailure::NoDiscount) {
+                // Only when the code applied a moment ago: a code that never takes anything off leaves the cart below.
+                if ($all > 0 && $evaluated?->isApplied() && $promo->failure === PromoFailure::NoDiscount) {
                     return new CartChangedException([__('discounts.cart.changed')]);
                 }
 
@@ -432,8 +436,10 @@ final class OrderService
                 return new CartChangedException([(string) $promo->message]);
             }
 
-            // Thrown inside the transaction: the use that was just counted is rolled back.
-            if ($all > 0 && ($promo->freeDelivery ? $autoDiscount < $all : $autoDiscount + $promo->discount <= $all)) {
+            // Thrown inside the transaction: the use that was just counted is rolled back. The variant was chosen for
+            // another kind of code, or the automatic discounts alone are no worse now.
+            if (($evaluated !== null && $promo->freeDelivery !== $evaluated->freeDelivery)
+                || ($all > 0 && ! $promo->freeDelivery && (! $evaluated?->isApplied() || $autoDiscount + $promo->discount <= $all))) {
                 throw new CartChangedException([__('discounts.cart.changed')]);
             }
         }

@@ -55,7 +55,9 @@ final class CartPricing
             $hint = $this->engine->hint($discountLines, $rules, $context, $outcome->all)?->text();
         }
 
-        $needsChannel = array_filter($rules, fn (DiscountRuleData $rule): bool => in_array(OrderChannel::Pwa->value, $rule->channels, true)) !== [];
+        // A rule that tells the site from the installed app, either way: otherwise the page would show a discount for
+        // «Сайт» that the order from the app does not get, and the checkout would be refused for good (DS-15).
+        $needsChannel = array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->hasChannel(OrderChannel::Web) !== $rule->hasChannel(OrderChannel::Pwa)) !== [];
 
         return new CartPricingResult($outcome->discounts, $outcome->promo, $outcome->partial, $hint, $needsChannel);
     }

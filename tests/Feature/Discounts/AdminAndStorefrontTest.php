@@ -227,8 +227,13 @@ it('tells the page to send the channel of the installed app only when a rule nee
     $cart = cartWith($socks);
 
     Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class)->assertDontSee("set('channel', 'pwa')", false);
-    discountRule(['channels' => ['pwa']]);
+    $rule = discountRule(['channels' => ['pwa']]);
     Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class)->assertSee("set('channel', 'pwa')", false);
+    // A rule for the site only matters as much: the app must not be shown its discount (DS-15).
+    $rule->forceFill(['channels' => ['web']])->save();
+    Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class)->assertSee("set('channel', 'pwa')", false);
+    $rule->forceFill(['channels' => ['web', 'pwa']])->save();
+    Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class)->assertDontSee("set('channel', 'pwa')", false);
 });
 
 it('shows the review request checkbox only while the reminders are on and stores it (RV-27)', function (): void {

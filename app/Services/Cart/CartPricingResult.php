@@ -20,7 +20,7 @@ final readonly class CartPricingResult
         public ?PromoResult $promo,
         public bool $partial,
         public ?string $hint,
-        /** Some rule is limited to the installed app: the page has to tell the server it runs there (DS-17). */
+        /** Some rule tells the site from the installed app: the page has to say where it runs (DS-17). */
         public bool $needsChannel = false,
     ) {}
 
