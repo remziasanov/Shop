@@ -15,6 +15,7 @@ use App\Filament\Pages\SalesReports;
 use App\Filament\Pages\Settings\ManageOrderDeskSettings;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Models\AdminAuditEntry;
 use App\Models\User;
 use App\Services\Export\OrdersExporter;
@@ -178,4 +179,36 @@ it('opens the list filtered by a report link (RP-11)', function (): void {
 
     Livewire::withQueryParams(['tab' => 'all', 'filters' => ['payment_status' => ['values' => ['paid']]]])
         ->test(ListOrders::class)->assertCanSeeTableRecords([$paid])->assertCanNotSeeTableRecords([$unpaid]);
+});
+
+it('ignores filter values of a wrong shape sent by a client instead of failing (RP-20)', function (): void {
+    desk(['manager_field_enabled' => true, 'manual_order_enabled' => true, 'saved_views_enabled' => true, 'payments_enabled' => true]);
+    actingAs(editAdmin());
+    $order = paidOrder();
+
+    foreach (['manager', 'quick', 'channel', 'status', 'type', 'source', 'delivery_method'] as $filter) {
+        $page = Livewire::test(ListOrders::class)
+            ->set("tableFilters.{$filter}.value", [['x']])
+            ->set("tableDeferredFilters.{$filter}.value", ['x'])
+            ->call('applyTableFilters')
+            ->assertOk()
+            ->assertCanSeeTableRecords([$order]);
+        expect($page->instance()->exportParams())->toBe([], $filter)
+            ->and(app(OrdersExporter::class)->query([$filter === 'manager' ? 'manager_id' : $filter => ['x']])->count())->toBe(1);
+    }
+
+    expect(OrdersTable::managerId(['1']))->toBeNull()
+        ->and(OrdersTable::quick(['expiring_today']))->toBeNull()
+        ->and(OrdersTable::channel(['web']))->toBeNull();
+});
+
+it('opens the list when the address holds filter values of a wrong shape (RP-20)', function (): void {
+    desk(['manager_field_enabled' => true, 'manual_order_enabled' => true, 'payments_enabled' => true]);
+    actingAs(editAdmin());
+    $order = paidOrder();
+
+    Livewire::withQueryParams(['filters' => [
+        'manager' => ['value' => ['x']], 'channel' => ['value' => [['y']]], 'status' => 'text',
+        'payment_status' => ['values' => [['z']]], 'period' => ['created_from' => ['x']], 'campaign' => ['campaign' => ['x']],
+    ]])->test(ListOrders::class)->assertOk()->assertCanSeeTableRecords([$order]);
 });

@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
+use App\Jobs\SendOrderTrackingMail;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderStatusHistory;
@@ -43,7 +44,12 @@ final class OrderTimeline
 
         $batches = [];
 
-        foreach ($order->editLog()->with('user')->get() as $change) {
+        // The mark of a sent tracking mail is bookkeeping, not a change of the order.
+        $changes = $order->editLog()->with('user')
+            ->where(fn ($query) => $query->whereNull('field')->orWhere('field', '!=', SendOrderTrackingMail::MARK_FIELD))
+            ->get();
+
+        foreach ($changes as $change) {
             $batches[$change->batch_uuid][] = $change;
         }
 

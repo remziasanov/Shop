@@ -102,15 +102,17 @@ final class TableViewService
     }
 
     /**
-     * The «Управлять…» form: the group (own or shared) becomes the given rows. A missing view is deleted, the order of
-     * the rows is the order of the views; `shared` moves a personal view to the shared group (needs the permission).
+     * The «Управлять…» form: the listed views of the group (own or shared) become the given rows. A listed view without
+     * a row is deleted, the order of the rows is the order of the views; `shared` moves a personal view to the shared
+     * group (needs the permission). A view the form did not list (created meanwhile) is left as it is.
      *
      * @param  list<array{id: int, name: string, shared?: bool}>  $rows
+     * @param  list<int>  $listed  ids the form showed when it was opened
      *
      * @throws TableViewException
      * @throws AuthorizationException
      */
-    public function sync(AdminTable $table, User $user, bool $shared, array $rows): void
+    public function sync(AdminTable $table, User $user, bool $shared, array $rows, array $listed): void
     {
         $this->assertTableAccess($table, $user);
 
@@ -120,7 +122,7 @@ final class TableViewService
 
         $owner = $shared ? null : $user->id;
 
-        DB::transaction(function () use ($table, $user, $owner, $rows): void {
+        DB::transaction(function () use ($table, $user, $owner, $rows, $listed): void {
             $existing = $this->group($table, $owner)->lockForUpdate()->get()->keyBy('id');
             $kept = [];
 
@@ -133,11 +135,12 @@ final class TableViewService
                 }
             }
 
-            foreach ($existing->keys()->diff(array_keys($kept)) as $id) {
+            foreach ($existing->keys()->intersect($listed)->diff(array_keys($kept)) as $id) {
                 $existing[$id]->delete();
             }
 
-            $names = [];
+            // The names of the views the form did not show stay taken.
+            $names = $existing->except([...array_keys($kept), ...$listed])->pluck('name')->all();
             $position = 0;
 
             foreach ($kept as $id => $row) {

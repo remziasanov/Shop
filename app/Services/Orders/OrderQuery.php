@@ -24,7 +24,7 @@ use Throwable;
  * `campaign` (`utm_campaign`, exact), AN-18, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
  * (a user id; «Мои» is resolved by the caller, RP-12) `quick` ({@see OrderQuickFilter}, RP-19) and `phone_verified`.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: list<string>|null, has_tracking?: string|null, manager_id?: int|string|null, quick?: string|null, phone_verified?: bool|int|string|null}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null}
  */
 final class OrderQuery
 {
@@ -35,6 +35,9 @@ final class OrderQuery
      */
     public static function apply(Builder $query, array $params): Builder
     {
+        // Filter state comes from a client: every parameter but the list of statuses is a scalar or nothing.
+        $params = array_filter($params, fn (mixed $value, string $key): bool => $key === 'payment_status' || is_scalar($value), ARRAY_FILTER_USE_BOTH);
+
         foreach (['tab', 'type'] as $key) {
             $type = filled($params[$key] ?? null) ? OrderType::tryFrom((string) $params[$key]) : null;
 
@@ -86,7 +89,8 @@ final class OrderQuery
         // PS-06: several statuses; inquiries carry no mark.
         $payments = array_values(array_filter(
             (array) ($params['payment_status'] ?? []),
-            fn (string $value): bool => PaymentStatus::tryFrom($value) !== null,
+            // The values come from the filter state of a client: anything but a known string is ignored.
+            fn (mixed $value): bool => is_string($value) && PaymentStatus::tryFrom($value) !== null,
         ));
 
         if ($payments !== []) {
@@ -101,11 +105,15 @@ final class OrderQuery
         };
 
         // RP-12: only a real id; anything else is ignored.
-        if (ctype_digit((string) ($params['manager_id'] ?? ''))) {
-            $query->where('orders.manager_id', (int) $params['manager_id']);
+        $manager = $params['manager_id'] ?? null;
+
+        if ((is_int($manager) || is_string($manager)) && ctype_digit((string) $manager)) {
+            $query->where('orders.manager_id', (int) $manager);
         }
 
-        match (OrderQuickFilter::tryFrom((string) ($params['quick'] ?? ''))) {
+        $quick = $params['quick'] ?? null;
+
+        match (is_string($quick) ? OrderQuickFilter::tryFrom($quick) : null) {
             OrderQuickFilter::ExpiringToday => $query->where('orders.type', OrderType::Reservation->value)
                 ->whereIn('orders.status', [OrderStatus::New->value, OrderStatus::Reserved->value])
                 ->whereBetween('orders.reserved_until', [now()->startOfDay(), now()->endOfDay()]),

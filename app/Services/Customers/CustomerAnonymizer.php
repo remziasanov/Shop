@@ -46,7 +46,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'payment_void_reason'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';

@@ -845,7 +845,8 @@ it('36. how much was sold and by whom: reports, rights, excel, saved views', fun
     $untracked = sellable(['stock_qty' => null]);
     Livewire::test(ListProducts::class)->callAction('view_preset_low_stock')->assertCanSeeTableRecords([$shirt])->assertCanNotSeeTableRecords([$untracked]);
 
-    // A personal view with a relative period, without the search; a shared one.
+    // A personal view with a channel and a relative period, without the search; a shared one.
+    desk(['manual_order_enabled' => true]);
     $this->actingAs($boris);
     Livewire::test(ListOrders::class)
         ->filterTable('channel', OrderChannel::Manual->value)
@@ -855,13 +856,17 @@ it('36. how much was sold and by whom: reports, rights, excel, saved views', fun
         ->assertHasNoActionErrors();
     $own = AdminTableView::query()->sole();
     expect($own->user_id)->toBe($boris->id)->and($own->state['filters']['period'])->toBe(['preset' => 'month'])
+        ->and($own->state['filters']['channel'])->toBe(['value' => OrderChannel::Manual->value])
         ->and(json_encode($own->state))->not->toContain('79990000003')
         ->and(app(TableViewService::class)->visible(AdminTable::Orders, $vera)['own'])->toHaveCount(0);
+    Livewire::test(ListOrders::class)->callAction('view_saved_'.$own->id)
+        ->assertCanSeeTableRecords([$sales[3]])->assertCanNotSeeTableRecords([$sales[0], $sales[1], $sales[2]]);
 
+    Order::query()->whereKey($sales[0]->id)->toBase()->update(['tracking_number' => 'AB123456']);
     desk(['tracking_enabled' => true]);
     $shared = app(TableViewService::class)->create(AdminTable::Orders, $admin, 'СДЭК без трека', ['filters' => ['has_tracking' => ['value' => 'no']]], true);
     expect(app(TableViewService::class)->visible(AdminTable::Orders, $vera)['shared']->pluck('id')->all())->toBe([$shared->id]);
     $this->actingAs($vera);
     Livewire::withQueryParams(['view' => (string) $shared->id])->test(ListOrders::class)->assertSet('tableView', (string) $shared->id)
-        ->assertCanSeeTableRecords([$sales[3]]);
+        ->assertCanSeeTableRecords([$sales[3]])->assertCanNotSeeTableRecords([$sales[0]]);
 });

@@ -7,12 +7,14 @@ require_once __DIR__.'/../../Support/payments.php';
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Filament\Pages\Settings\ManageOrderDeskSettings;
+use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Pages\CreateOrder;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Services\Export\OrdersExporter;
+use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentLedger;
 use App\Settings\OrderDeskSettings;
@@ -192,4 +194,44 @@ it('has «Оплата получена» in the manual order form only with the
         ->call('save');
 
     expect(Order::query()->sole()->paid_amount)->toBe('250.00');
+});
+
+it('answers an amount such as 1e3 with a message, not with an error page (PS-04)', function (string $action): void {
+    payments();
+    $order = paidOrder('1000.00');
+    pay($order, 500);
+    actingAs(editAdmin());
+
+    Livewire::test(ViewOrder::class, ['record' => $order->uuid])
+        ->callAction($action, ['amount' => '1e3', 'paid_at' => now()->format('Y-m-d H:i'), 'comment' => 'Проверка'])
+        ->assertNotified(__('payments.actions.failed'));
+
+    expect(OrderPayment::query()->count())->toBe(1);
+})->with(['add_payment', 'refund']);
+
+it('ignores list filter values that are not strings (PS-06, TR-07, RP-12, RP-19)', function (): void {
+    payments();
+    $order = paidOrder('1000.00');
+    pay($order, 1000);
+    $ids = fn (array $params): array => OrderQuery::apply(Order::query(), $params)->pluck('orders.id')->all();
+
+    expect($ids(['payment_status' => [['x' => 1], 5, null, 'paid']]))->toBe([$order->id])
+        ->and($ids(['payment_status' => [['x' => 1]], 'has_tracking' => ['yes'], 'manager_id' => ['1'], 'quick' => ['x']]))->toBe([$order->id]);
+});
+
+it('says that the order was already created when the same page is saved again (DO-10)', function (): void {
+    manualOrders();
+    $product = sellable(['base_price' => '1000.00']);
+    actingAs(editAdmin());
+    $page = Livewire::test(CreateOrder::class)
+        ->fillForm(['buyer_mode' => 'new', 'customer_name' => 'Иван', 'customer_phone' => '+79001234567', 'items' => [['product_id' => $product->id, 'variant_id' => null, 'qty' => 1, 'price' => null]], 'delivery_method' => 'samovyvoz', 'source' => 'Телефон', 'consent' => true, 'consent_source' => 'verbal']);
+
+    $page->call('save');
+    $number = Order::query()->sole()->number;
+    $page->assertNotified(__('order_edit.page.order_created', ['number' => $number]));
+
+    $page->call('save')
+        ->assertNotified(__('order_desk.manual.already_created', ['number' => $number]))
+        ->assertRedirect(OrderResource::getUrl('view', ['record' => Order::query()->sole()]));
+    expect(Order::query()->count())->toBe(1);
 });

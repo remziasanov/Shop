@@ -9,16 +9,22 @@ use App\Enums\CustomerNotificationType;
 use App\Enums\OrderStatus;
 use App\Enums\StaffOrderAction;
 use App\Enums\TelegramMessageKind;
+use App\Jobs\SendOrderPaymentMail;
+use App\Jobs\SendOrderTrackingMail;
+use App\Mail\OrderPaymentCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\OrderTrackingCustomerMail;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\Order;
+use App\Models\OrderChange;
 use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
+use App\Services\Orders\OrderTimeline;
 use App\Services\Orders\TrackingData;
 use App\Services\Telegram\Staff\StaffOrderActions;
 use App\Settings\NotificationSettings;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
@@ -102,6 +108,57 @@ it('sends one «Трек-номер отправления» per number entered 
     Mail::assertSent(OrderTrackingCustomerMail::class, fn (OrderTrackingCustomerMail $mail): bool => (bool) $mail->assertSeeInHtml('LATE3333'));
     expect(TelegramMessage::query()->where('kind', TelegramMessageKind::TrackingUpdated->value)->count())->toBe(1)
         ->and(CustomerNotification::query()->where('type', CustomerNotificationType::OrderTracking->value)->count())->toBe(1);
+});
+
+it('puts the address into the plain-text part of both mails (TR-03)', function (string $mail): void {
+    tracking();
+    $order = ship(shipmentOrder(), new TrackingData('yandex', 'YD123456', 'https://d.example/t?a_b=1&c=2'));
+    $mailable = $mail === 'status' ? new OrderStatusChangedCustomerMail($order, OrderStatus::Shipped) : new OrderTrackingCustomerMail($order);
+
+    // The array transport keeps the message as it would be sent, the text part with the escapes removed.
+    Mail::swap(app()->make(MailManager::class, ['app' => app()]));
+    $sent = Mail::mailer('array')->to('buyer@example.com')->send($mailable);
+
+    expect($sent?->getOriginalMessage()->getTextBody())->toContain('https://d.example/t?a_b=1&c=2');
+})->with(['status', 'tracking']);
+
+it('mails one number once, also after A, B and A again (TR-06)', function (): void {
+    tracking();
+    $order = ship(shipmentOrder(), cdek('FIRST111'));
+    Mail::fake();
+
+    foreach (['AAAA1111', 'BBBB2222', 'AAAA1111'] as $number) {
+        setTracking($order, cdek($number), notify: true);
+    }
+
+    Mail::assertSent(OrderTrackingCustomerMail::class, 2);
+    $titles = collect(app(OrderTimeline::class)->for($order->refresh()))->flatMap(fn (array $entry): array => array_column($entry['rows'], 'title'));
+    expect(OrderChange::query()->where('field', SendOrderTrackingMail::MARK_FIELD)->count())->toBe(2)
+        ->and($titles->filter(fn (string $title): bool => str_contains($title, SendOrderTrackingMail::MARK_FIELD)))->toBeEmpty();
+});
+
+it('sends no queued mail after its switch was turned off (PS-07, TR-06)', function (): void {
+    tracking();
+    payments(['payment_notify_paid' => true]);
+    $order = ship(shipmentOrder(), cdek('AAAA1111'));
+    Mail::fake();
+    $tracking = new SendOrderTrackingMail($order->id, 'AAAA1111');
+    $payment = new SendOrderPaymentMail($order->id, false, 100, 100_000, 100_000);
+
+    payments(['payments_enabled' => false]);
+    desk(['tracking_enabled' => false]);
+    app()->call([$tracking, 'handle']);
+    app()->call([$payment, 'handle']);
+    payments(['payment_notify_paid' => false]);
+    app()->call([$payment, 'handle']);
+    Mail::assertNothingSent();
+
+    desk(['tracking_enabled' => true]);
+    payments(['payment_notify_paid' => true]);
+    app()->call([$tracking, 'handle']);
+    app()->call([$payment, 'handle']);
+    Mail::assertSent(OrderTrackingCustomerMail::class, 1);
+    Mail::assertSent(OrderPaymentCustomerMail::class, 1);
 });
 
 it('escapes a typed address in the mail and the cabinet (TR-03)', function (): void {

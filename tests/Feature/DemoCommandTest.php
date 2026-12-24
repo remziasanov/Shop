@@ -6,6 +6,7 @@ use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
 use App\Enums\CategoryAccessMode;
 use App\Enums\OrderChannel;
+use App\Enums\OrderStatus;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendTelegramMessage;
@@ -30,11 +31,13 @@ use App\Models\ProductRelation;
 use App\Models\ProductVariant;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
+use App\Models\ReportDay;
 use App\Models\SearchSynonym;
 use App\Models\StockSubscription;
 use App\Models\User;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Demo\DemoFeatureSeeder;
+use App\Services\Demo\DemoOrderSeeder;
 use App\Services\Demo\DemoWholesaleSeeder;
 use App\Services\Pricing\PriceTierService;
 use App\Services\Promo\PromoLinkQr;
@@ -261,15 +264,20 @@ it('shows stage 25 on the demo catalog and switches nothing external on (NF-79)'
 it('adds demo requests of version 3.1 with payments and a tracking number, sends nothing and leaves the switches off (NF-88)', function (): void {
     Mail::fake();
     Queue::fake();
-    User::factory()->admin()->create();
+    $first = User::factory()->admin()->create();
+    $second = User::factory()->manager()->create();
 
     $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
 
     $demo = fn () => Order::query()->where('customer_email', 'like', 'demo-order-%@example.com');
     $settings = app(OrderDeskSettings::class)->refresh();
 
-    expect($demo()->count())->toBe(15)
+    expect($demo()->count())->toBe(16)
+        ->and($demo()->whereNotNull('manager_id')->distinct()->orderBy('manager_id')->pluck('manager_id')->all())->toBe([$first->id, $second->id])
+        ->and($demo()->where('status', OrderStatus::Expired->value)->count())->toBe(1)
+        ->and(ReportDay::query()->count())->toBe(0)
         ->and($demo()->where('channel', OrderChannel::Manual->value)->count())->toBe(2)
+        ->and($demo()->where('customer_group_name', 'Опт')->count())->toBe(1)
         ->and($demo()->pluck('channel')->map->value->unique()->sort()->values()->all())->toBe(['manual', 'pwa', 'telegram', 'web'])
         ->and($demo()->pluck('payment_status')->map->value->unique()->sort()->values()->all())->toBe(['paid', 'partial', 'refunded', 'unpaid'])
         ->and($demo()->whereNotNull('tracking_number')->exists())->toBeTrue()
@@ -290,5 +298,27 @@ it('adds demo requests of version 3.1 with payments and a tracking number, sends
     expect($snapshot())->toBe($first);
 
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
-    expect($demo()->count())->toBe(15)->and(Order::withTrashed()->count())->toBe(15);
+    expect($demo()->count())->toBe(16)->and(Order::withTrashed()->count())->toBe(16);
+});
+
+it('marks the report days of the demo requests, and again when they are removed, while the reports are on (NF-88, RP-07)', function (): void {
+    Mail::fake();
+    Queue::fake();
+    User::factory()->admin()->create();
+    $settings = app(OrderDeskSettings::class);
+    $settings->reports_enabled = true;
+    $settings->save();
+    $dirty = fn (): array => ReportDay::query()->whereNotNull('dirty_at')->orderBy('day')->get()
+        ->map(fn (ReportDay $row): string => substr((string) $row->getRawOriginal('day'), 0, 10))->all();
+
+    $this->artisan('shop:demo', ['--no-images' => true])->assertSuccessful();
+
+    $days = Order::query()->get()->map(fn (Order $order): string => $order->created_at->format('Y-m-d'))->unique()->sort()->values()->all();
+    expect($days)->not->toBeEmpty()->and($dirty())->toBe($days)
+        ->and($days[0])->toBeLessThan(now()->subDays(80)->format('Y-m-d'));
+
+    ReportDay::query()->update(['dirty_at' => null]);
+    app(DemoOrderSeeder::class)->fresh();
+
+    expect(Order::withTrashed()->count())->toBe(0)->and($dirty())->toBe($days);
 });

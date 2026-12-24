@@ -180,7 +180,7 @@ final class OrdersTable
                 SelectFilter::make('channel')
                     ->label(__('pwa.admin.channel'))
                     ->options(fn (): array => OrderChannel::options(app(OrderDeskSettings::class)->manual_order_enabled))
-                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => $data['value'] ?? null])),
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['channel' => self::channel($data['value'] ?? null)])),
                 SelectFilter::make('source')
                     ->label(__('analytics.source.column'))
                     ->options(fn (): array => app(SourceOptions::class)->all())
@@ -275,6 +275,11 @@ final class OrdersTable
     /** «Мои» means the signed-in staff member; the export gets the id, because it may run in the queue. */
     public static function managerId(mixed $value): ?int
     {
+        // The filter state comes from the client: it may be anything.
+        if (! is_scalar($value)) {
+            return null;
+        }
+
         if ($value === StaffOptions::MINE) {
             return (int) Auth::id();
         }
@@ -282,10 +287,20 @@ final class OrdersTable
         return ctype_digit((string) $value) ? (int) $value : null;
     }
 
+    /** «Вручную» is not applied while manual orders are off (RP-20). */
+    public static function channel(mixed $value): ?string
+    {
+        $channel = is_scalar($value) ? OrderChannel::tryFrom((string) $value) : null;
+
+        return $channel === null || ($channel === OrderChannel::Manual && ! app(OrderDeskSettings::class)->manual_order_enabled)
+            ? null
+            : $channel->value;
+    }
+
     /** A condition of a switched-off feature is not applied (RP-20). */
     public static function quick(mixed $value): ?string
     {
-        $filter = OrderQuickFilter::tryFrom((string) $value);
+        $filter = is_scalar($value) ? OrderQuickFilter::tryFrom((string) $value) : null;
 
         return $filter !== null && $filter->isAvailable(app(OrderDeskSettings::class)) ? $filter->value : null;
     }

@@ -209,3 +209,20 @@ it('wipes number, address and their change log on anonymization and keeps the se
         ->and($values)->toHaveCount(2)
         ->and($values->pluck('new_value')->filter())->toBeEmpty();
 });
+
+it('does not erase the number of a shipped order while it is required, but changes it (TR-05)', function (): void {
+    tracking(['tracking_required' => true]);
+    $order = ship(confirmedOrder(), cdek());
+
+    expect(fn () => setTracking($order, new TrackingData))->toThrow(SalesException::class, __('order_desk.tracking.errors.erase_required'))
+        ->and($order->refresh()->tracking_number)->toBe('RA123456789RU')
+        ->and(setTracking($order, cdek('NEW12345'))->tracking_number)->toBe('NEW12345');
+
+    // Before shipping, and with the setting off, it may be erased.
+    $early = confirmedOrder();
+    setTracking($early, cdek());
+    expect(setTracking($early, new TrackingData)->tracking_number)->toBeNull();
+
+    desk(['tracking_required' => false]);
+    expect(setTracking($order, new TrackingData)->tracking_number)->toBeNull();
+});

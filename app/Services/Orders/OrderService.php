@@ -634,6 +634,11 @@ final class OrderService
                 throw new SalesException(__('order_desk.tracking.errors.status'));
             }
 
+            // TR-05: with «Требовать трек-номер» a shipped order keeps a number; it may still be changed.
+            if ($this->desk->tracking_required && $fresh->status === OrderStatus::Shipped && filled($fresh->tracking_number) && $data->isEmpty()) {
+                throw new SalesException(__('order_desk.tracking.errors.erase_required'));
+            }
+
             $numberBefore = $fresh->tracking_number;
 
             if (! $this->applyTracking($fresh, $data, $actor)) {

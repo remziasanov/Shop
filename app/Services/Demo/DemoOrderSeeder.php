@@ -7,6 +7,7 @@ namespace App\Services\Demo;
 use App\Enums\ConsentSource;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Models\Cart;
 use App\Models\CustomerGroup;
 use App\Models\Order;
@@ -26,11 +27,15 @@ use App\Services\Orders\PaymentData;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\ReservationData;
 use App\Services\Orders\TrackingData;
+use App\Services\Reports\ReportDirtyDays;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
+use App\Settings\SalesSettings;
 use App\Support\Money;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Events\NullDispatcher;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
@@ -42,8 +47,15 @@ use Throwable;
  *
  * Everything goes through the ordinary services (stock, prices, promo codes, numbers). Nothing is sent: the application
  * events that start mail and Telegram messages are muted while the data is written. The feature switches are turned on
- * in memory only for the write and are never saved, so they stay off afterwards. Idempotent by the customer address of
- * every request; manual orders and payments need a staff member and are skipped (not remembered) without one.
+ * in memory only for the write and are never saved, so they stay off afterwards. Because the report listener is muted
+ * with them, the days of the demo requests are marked for recalculation here.
+ *
+ * The first two staff members who may create orders and mark payments act on the requests in turn, so there are two
+ * responsible managers; no account is ever created. Idempotent by the customer address of every request. Without a
+ * staff member the manual orders are left out (a later run adds them) and the storefront orders are written without
+ * payments; a later run does not complete those, `shop:demo --fresh` recreates them.
+ *
+ * The phones are made up («+7900000NNNN»): the validation has no reserved range for fiction and nothing is sent.
  */
 final class DemoOrderSeeder
 {
@@ -76,7 +88,15 @@ final class DemoOrderSeeder
 
     private const INQUIRY = 32;
 
-    public function __construct(private readonly CheckoutMethods $methods) {}
+    private const EXPIRED_RESERVATION = 33;
+
+    /** @var list<User> up to two staff members who act on the demo requests */
+    private array $actors = [];
+
+    public function __construct(
+        private readonly CheckoutMethods $methods,
+        private readonly ReportDirtyDays $reportDays,
+    ) {}
 
     /**
      * @return list<string> warnings
@@ -101,17 +121,17 @@ final class DemoOrderSeeder
             // NF-88: nothing is sent for made-up customers.
             Event::swap(new NullDispatcher($events));
 
-            $actor = $this->actor();
+            $this->actors = $this->staff();
 
-            if ($actor === null) {
+            if ($this->actors === []) {
                 $warnings[] = __('demo.orders_need_staff');
             }
 
-            $this->storefront($actor, $warnings);
-            $this->reservationAndInquiry($actor, $warnings);
+            $this->storefront($warnings);
+            $this->reservationAndInquiry($warnings);
 
-            if ($actor !== null) {
-                $this->manual($actor, $warnings);
+            if ($this->actors !== []) {
+                $this->manual($warnings);
             }
         } finally {
             Event::swap($events);
@@ -122,6 +142,7 @@ final class DemoOrderSeeder
             }
 
             app(NewRequestsCounter::class)->forget();
+            $this->markReportDays($this->demoOrders()->get(['id', 'created_at']));
         }
 
         return $warnings;
@@ -132,17 +153,43 @@ final class DemoOrderSeeder
     {
         $events = app('events');
         Event::swap(new NullDispatcher($events));
+        $orders = $this->demoOrders()->get();
 
         try {
-            Order::withTrashed()->where('customer_email', 'like', 'demo-order-%@example.com')->get()->each(function (Order $order): void {
+            foreach ($orders as $order) {
                 if (! $order->trashed()) {
                     app(OrderService::class)->delete($order);
                 }
 
                 Order::withTrashed()->find($order->id)?->forceDelete();
-            });
+            }
         } finally {
             Event::swap($events);
+            $this->markReportDays($orders);
+        }
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private function demoOrders(): Builder
+    {
+        return Order::withTrashed()->where('customer_email', 'like', 'demo-order-%@example.com');
+    }
+
+    /**
+     * RP-07: the sales reports learn of the demo requests, and of their removal, while the reports are on.
+     *
+     * @param  Collection<int, Order>  $orders
+     */
+    private function markReportDays(Collection $orders): void
+    {
+        if (! $this->reportDays->enabled()) {
+            return;
+        }
+
+        foreach ($orders as $order) {
+            $this->reportDays->markOrder($order);
         }
     }
 
@@ -167,12 +214,23 @@ final class DemoOrderSeeder
         return Money::toRubles(intdiv(Money::fromRubles((string) ($price ?? '0')) * 60, 100));
     }
 
-    private function actor(): ?User
+    /**
+     * @return list<User>
+     */
+    private function staff(): array
     {
         $permissions = app(PermissionService::class);
 
-        return User::query()->where('is_active', true)->orderBy('id')->get()
-            ->first(fn (User $user): bool => $permissions->allows($user, 'orders.create') && $permissions->allows($user, 'orders.payment'));
+        return array_values(User::query()->where('is_active', true)->orderBy('id')->get()
+            ->filter(fn (User $user): bool => $permissions->allows($user, 'orders.create') && $permissions->allows($user, 'orders.payment'))
+            ->take(2)
+            ->all());
+    }
+
+    /** The staff member of the request with this number: the two take turns. */
+    private function actor(int $number): ?User
+    {
+        return $this->actors === [] ? null : $this->actors[$number % count($this->actors)];
     }
 
     private function exists(int $number): bool
@@ -196,7 +254,7 @@ final class DemoOrderSeeder
     /**
      * @param  list<string>  $warnings
      */
-    private function storefront(?User $actor, array &$warnings): void
+    private function storefront(array &$warnings): void
     {
         $delivery = $this->methods->allDeliveries()[0]->key ?? '';
         $payment = $this->methods->allPayments()[0]->key ?? '';
@@ -235,7 +293,7 @@ final class DemoOrderSeeder
                     source: $utm === null ? null : TrafficSource::from(['utm_source' => $utm, 'utm_medium' => 'cpc', 'utm_campaign' => 'demo']),
                 ));
 
-                $this->finish($order, $status, $paid, $actor);
+                $this->finish($order, $status, $paid, $this->actor($number));
             } catch (Throwable $e) {
                 $warnings[] = 'demo order '.$number.': '.$e->getMessage();
             } finally {
@@ -283,7 +341,7 @@ final class DemoOrderSeeder
     /**
      * @param  list<string>  $warnings
      */
-    private function reservationAndInquiry(?User $actor, array &$warnings): void
+    private function reservationAndInquiry(array &$warnings): void
     {
         $orders = app(OrderService::class);
 
@@ -296,9 +354,12 @@ final class DemoOrderSeeder
                 ));
 
                 // Closed at once: an open hold would expire later and send its messages.
+                $actor = $this->actor(self::RESERVATION);
                 $orders->changeStatus($reservation, OrderStatus::Reserved, $actor, quiet: true);
                 $orders->changeStatus($reservation, OrderStatus::Completed, $actor, quiet: true);
             }
+
+            $this->expiredReservation();
 
             if (! $this->exists(self::INQUIRY)) {
                 Carbon::setTestNow(null);
@@ -316,9 +377,40 @@ final class DemoOrderSeeder
     }
 
     /**
+     * A reservation that ran out, written at a past moment through the same expiry as the schedule. That expiry takes
+     * every overdue hold, so it runs only when no hold of the shop itself was overdue then.
+     */
+    private function expiredReservation(): void
+    {
+        if ($this->exists(self::EXPIRED_RESERVATION)) {
+            return;
+        }
+
+        $hours = app(SalesSettings::class)->reservation_hours;
+        $this->at(intdiv($hours, 24) + 10, self::EXPIRED_RESERVATION);
+
+        $overdue = Order::query()->where('type', OrderType::Reservation->value)
+            ->whereIn('status', [OrderStatus::New->value, OrderStatus::Reserved->value])
+            ->where('reserved_until', '<', now()->addHours($hours + 1))
+            ->exists();
+
+        if ($overdue) {
+            return;
+        }
+
+        $reservation = app(OrderService::class)->createReservation($this->product(26), new ReservationData(
+            1, 'Демо-покупатель '.self::EXPIRED_RESERVATION, sprintf('+7900000%04d', self::EXPIRED_RESERVATION),
+            sprintf(self::EMAIL, self::EXPIRED_RESERVATION), null, null, true, '0.0.0.0',
+        ));
+
+        Carbon::setTestNow($reservation->reserved_until?->copy()->addMinute());
+        app(OrderService::class)->expireReservations();
+    }
+
+    /**
      * @param  list<string>  $warnings
      */
-    private function manual(User $actor, array &$warnings): void
+    private function manual(array &$warnings): void
     {
         $desk = app(OrderDeskSettings::class);
         $delivery = $this->methods->allDeliveries()[0]->key ?? null;
@@ -332,6 +424,10 @@ final class DemoOrderSeeder
             try {
                 Carbon::setTestNow(null);
                 $this->at($days, $number);
+                // Choosing a price group needs the right to set prices.
+                $pricer = $groupCode === null ? null : collect($this->actors)->first(fn (User $user): bool => app(PermissionService::class)->allows($user, 'orders.edit_prices'));
+                $actor = $pricer ?? $this->actors[$number % count($this->actors)];
+                $groupCode = $pricer === null ? null : $groupCode;
                 $group = $groupCode === null ? null : CustomerGroup::query()->where('code', $groupCode)->where('is_active', true)->value('id');
 
                 $order = app(OrderEditor::class)->createManual(new ManualOrderData(

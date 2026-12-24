@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/../../Support/payments.php';
+
 use App\Enums\OrderStatus;
 use App\Enums\VerificationPurpose;
 use App\Jobs\SendMailNotification;
@@ -105,8 +107,8 @@ $sends = array_map(
     'order status job' => [fn () => dispatch(new SendMailNotification(newOrder(['customer_email' => SECRET_EMAIL])->id, SendMailNotification::CUSTOMER_STATUS, null, OrderStatus::Confirmed->value))],
     'shop order job' => [fn () => dispatch(new SendMailNotification(newOrder()->id, SendMailNotification::SHOP_NEW, SECRET_EMAIL))],
     'order changed job' => [fn () => dispatch(new SendOrderChangedMail(newOrder(['customer_email' => SECRET_EMAIL])->id, 100, 200))],
-    'order payment job' => [fn () => dispatch(new SendOrderPaymentMail(newOrder(['customer_email' => SECRET_EMAIL])->id, false, 100, 100, 200))],
-    'order tracking job' => [fn () => dispatch(new SendOrderTrackingMail(newOrder(['customer_email' => SECRET_EMAIL, 'tracking_number' => 'RA123456RU'])->id, 'RA123456RU'))],
+    'order payment job' => [fn () => payments(['payment_notify_partial' => true]) && dispatch(new SendOrderPaymentMail(newOrder(['customer_email' => SECRET_EMAIL])->id, false, 100, 100, 200))],
+    'order tracking job' => [fn () => desk(['tracking_enabled' => true]) && dispatch(new SendOrderTrackingMail(newOrder(['customer_email' => SECRET_EMAIL, 'tracking_number' => 'RA123456RU'])->id, 'RA123456RU'))],
     'phone alert job' => [fn () => dispatch(new SendPhoneVerificationAlert(SendPhoneVerificationAlert::TOPIC_PROVIDER_FAILURE, SendPhoneVerificationAlert::MAIL, SECRET_EMAIL, ['kind' => 'x']))],
     'wholesale application job' => [fn () => dispatch(new SendWholesaleApplicationNotification(WholesaleApplication::factory()->create()->id, SendWholesaleApplicationNotification::MAIL, SECRET_EMAIL))],
     'staff password reset notification' => [function (): void {

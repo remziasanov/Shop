@@ -7,6 +7,8 @@ namespace App\Jobs;
 use App\Mail\OrderPaymentCustomerMail;
 use App\Models\Order;
 use App\Services\Notifications\MailDeliveryException;
+use App\Services\Orders\PaymentLedger;
+use App\Services\Orders\PaymentNotifier;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -14,7 +16,8 @@ use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * «Оплата заказа» to the customer (PS-07), queued after the operation commits. Amounts are kopecks of that moment.
+ * «Оплата заказа» to the customer (PS-07), queued after the operation commits. Amounts are kopecks of that moment; the
+ * switches are read again when the job runs.
  */
 class SendOrderPaymentMail implements ShouldQueue
 {
@@ -42,8 +45,18 @@ class SendOrderPaymentMail implements ShouldQueue
         return [60, 300];
     }
 
-    public function handle(): void
+    public function handle(PaymentNotifier $notifier): void
     {
+        $event = match (true) {
+            $this->refund => PaymentLedger::EVENT_REFUND,
+            $this->paid >= $this->total => PaymentLedger::EVENT_PAID,
+            default => PaymentLedger::EVENT_PARTIAL,
+        };
+
+        if (! $notifier->isEventEnabled($event)) {
+            return;
+        }
+
         $order = Order::query()->find($this->orderId);
 
         if ($order === null || blank($order->customer_email)) {

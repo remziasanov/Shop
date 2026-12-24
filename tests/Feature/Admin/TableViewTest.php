@@ -242,16 +242,16 @@ it('keeps personal views to their owner and shared views behind table_views.mana
         ->and($service->find($own->id, AdminTable::Orders, $clerk))->toBeNull()
         ->and($service->find($own->id, AdminTable::Products, $owner))->toBeNull()
         ->and(fn () => $service->create(AdminTable::Orders, $clerk, 'Чужое', [], true))->toThrow(AuthorizationException::class)
-        ->and(fn () => $service->sync(AdminTable::Orders, $clerk, true, []))->toThrow(AuthorizationException::class)
+        ->and(fn () => $service->sync(AdminTable::Orders, $clerk, true, [], []))->toThrow(AuthorizationException::class)
         ->and(fn () => $service->create(AdminTable::Products, $clerk, 'Товары', [], false))->toThrow(AuthorizationException::class)
         // A move to the shared group needs the permission too.
         ->and(function () use ($service, $clerk): void {
             $mine = $service->create(AdminTable::Orders, $clerk, 'Своё', [], false);
-            $service->sync(AdminTable::Orders, $clerk, false, [['id' => $mine->id, 'name' => 'Своё', 'shared' => true]]);
+            $service->sync(AdminTable::Orders, $clerk, false, [['id' => $mine->id, 'name' => 'Своё', 'shared' => true]], [$mine->id]);
         })->toThrow(AuthorizationException::class);
 
     // Someone else's view id in my rows is ignored.
-    $service->sync(AdminTable::Orders, $clerk, false, [['id' => $own->id, 'name' => 'Взлом']]);
+    $service->sync(AdminTable::Orders, $clerk, false, [['id' => $own->id, 'name' => 'Взлом']], [$own->id]);
     expect($own->refresh()->name)->toBe('Моё');
 
     actingAs($clerk);
@@ -304,6 +304,41 @@ it('renames, reorders, shares and deletes in «Управлять…» (RP-21)',
     expect($second->refresh()->position)->toBe(1)->and($second->name)->toBe('Второе новое')
         ->and($first->refresh()->user_id)->toBeNull()
         ->and(AdminTableView::query()->whereKey($third->id)->exists())->toBeFalse();
+});
+
+it('keeps a view created while «Управлять…» was open (RP-21)', function (): void {
+    viewsOn();
+    $user = editAdmin();
+    $other = editAdmin();
+    actingAs($user);
+    $service = app(TableViewService::class);
+    $old = $service->create(AdminTable::Orders, $user, 'Общее старое', ['filters' => []], true);
+
+    $page = Livewire::test(ListOrders::class)->mountAction('view_manage');
+    $new = $service->create(AdminTable::Orders, $other, 'Общее новое', ['filters' => []], true);
+    $own = $service->create(AdminTable::Orders, $user, 'Моё из другой вкладки', ['filters' => []], false);
+    $page->callMountedAction()->assertHasNoActionErrors();
+
+    expect(AdminTableView::query()->whereKey([$old->id, $new->id, $own->id])->count())->toBe(3);
+
+    // What was listed and removed from the form is deleted, the new one still is not.
+    $service->sync(AdminTable::Orders, $user, true, [], [$old->id]);
+    expect(AdminTableView::query()->pluck('id')->sort()->values()->all())->toBe([$new->id, $own->id]);
+});
+
+it('does not apply the channel «Вручную» while manual orders are off (RP-20)', function (): void {
+    actingAs(editAdmin());
+    $manual = viewOrder(['channel' => OrderChannel::Manual]);
+    $web = viewOrder();
+
+    $page = Livewire::withQueryParams(['filters' => ['channel' => ['value' => 'manual']]])->test(ListOrders::class)
+        ->assertCanSeeTableRecords([$manual, $web]);
+    expect($page->instance()->exportParams())->not->toHaveKey('channel');
+
+    desk(['manual_order_enabled' => true]);
+    $page = Livewire::withQueryParams(['filters' => ['channel' => ['value' => 'manual']]])->test(ListOrders::class)
+        ->assertCanSeeTableRecords([$manual])->assertCanNotSeeTableRecords([$web]);
+    expect($page->instance()->exportParams()['channel'])->toBe('manual');
 });
 
 it('has the low stock and no cost product filters and presets (RP-19, RP-20)', function (): void {

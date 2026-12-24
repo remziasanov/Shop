@@ -464,7 +464,11 @@ class CreateOrder extends Page
             return;
         }
 
-        Notification::make()->success()->title(__('order_edit.page.order_created', ['number' => $order->number]))->send();
+        // A repeated save of the same page gives back the order it made before: say so, nothing new was stored.
+        $order->wasRecentlyCreated
+            ? Notification::make()->success()->title(__('order_edit.page.order_created', ['number' => $order->number]))->send()
+            : Notification::make()->warning()->title(__('order_desk.manual.already_created', ['number' => $order->number]))->send();
+
         $this->redirect(OrderResource::getUrl('view', ['record' => $order]));
     }
 

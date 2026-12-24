@@ -62,6 +62,47 @@ class ListOrders extends ListRecords
         return $tabs;
     }
 
+    /** The filter values of the address are there before the table is built. */
+    public function mount(): void
+    {
+        parent::mount();
+
+        $this->dropMalformedFilterValues();
+    }
+
+    /** Runs after every property a client has changed. */
+    public function updated(string $property): void
+    {
+        if (str_starts_with($property, 'tableFilters') || str_starts_with($property, 'tableDeferredFilters')) {
+            $this->dropMalformedFilterValues();
+        }
+    }
+
+    /**
+     * A filter value is a scalar, or a list of scalars under `values`. A request may send anything: what has another
+     * shape is dropped here, before the table reads it (Filament itself fails on an array where it expects a value).
+     */
+    private function dropMalformedFilterValues(): void
+    {
+        foreach (['tableFilters', 'tableDeferredFilters'] as $property) {
+            foreach ($this->{$property} ?? [] as $name => $fields) {
+                if (! is_array($fields)) {
+                    unset($this->{$property}[$name]);
+
+                    continue;
+                }
+
+                foreach ($fields as $field => $value) {
+                    if ($field === 'values') {
+                        $this->{$property}[$name][$field] = array_values(array_filter((array) $value, is_scalar(...)));
+                    } elseif ($value !== null && ! is_scalar($value)) {
+                        $this->{$property}[$name][$field] = null;
+                    }
+                }
+            }
+        }
+    }
+
     public function savedViewsTable(): AdminTable
     {
         return AdminTable::Orders;
@@ -121,7 +162,7 @@ class ListOrders extends ListRecords
             'created_until' => $period['created_until'] ?? null,
             'delivery_method' => $this->getTableFilterState('delivery_method')['value'] ?? null,
             // RP-23: the export holds what the list shows, so a view exports its rows.
-            'channel' => $this->getTableFilterState('channel')['value'] ?? null,
+            'channel' => OrdersTable::channel($this->getTableFilterState('channel')['value'] ?? null),
             'reserved_via_cart' => ($this->getTableFilterState('reserved_via_cart')['isActive'] ?? false) ? true : null,
             'phone_verified' => $this->getTableFilterState('phone_verified')['value'] ?? null,
             'source' => $this->getTableFilterState('source')['value'] ?? null,

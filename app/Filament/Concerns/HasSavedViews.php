@@ -324,8 +324,21 @@ trait HasSavedViews
             ->icon(Heroicon::OutlinedCog6Tooth)
             ->modalHeading(__('table_views.manage'))
             ->modalDescription(__('table_views.manage_description'))
-            ->fillForm(fn (): array => ['own' => $rows(false), 'shared' => $canShare() ? $rows(true) : []])
+            ->fillForm(function () use ($canShare, $rows): array {
+                $own = $rows(false);
+                $shared = $canShare() ? $rows(true) : [];
+
+                // R8: only what the form showed may be deleted by it.
+                return [
+                    'own' => $own,
+                    'shared' => $shared,
+                    'listed_own' => implode(',', array_column($own, 'id')),
+                    'listed_shared' => implode(',', array_column($shared, 'id')),
+                ];
+            })
             ->schema([
+                Hidden::make('listed_own'),
+                Hidden::make('listed_shared'),
                 $repeater('own')->schema([
                     Hidden::make('id'),
                     TextInput::make('name')->label(__('table_views.name'))->required()->maxLength(TableViewService::NAME_LENGTH),
@@ -341,14 +354,15 @@ trait HasSavedViews
                 abort_unless($user instanceof User && app(OrderDeskSettings::class)->saved_views_enabled, 403);
                 $service = app(TableViewService::class);
                 $table = $this->savedViewsTable();
+                $listed = fn (string $key): array => array_map(intval(...), array_filter(explode(',', (string) ($data[$key] ?? ''))));
 
                 try {
                     // The shared group first, so a view moved there from the personal one is not dropped again.
                     if ($canShare()) {
-                        $service->sync($table, $user, true, array_values($data['shared'] ?? []));
+                        $service->sync($table, $user, true, array_values($data['shared'] ?? []), array_values($listed('listed_shared')));
                     }
 
-                    $service->sync($table, $user, false, array_values($data['own'] ?? []));
+                    $service->sync($table, $user, false, array_values($data['own'] ?? []), array_values($listed('listed_own')));
                 } catch (TableViewException $e) {
                     Notification::make()->danger()->title($e->getMessage())->send();
 

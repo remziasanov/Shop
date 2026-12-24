@@ -46,6 +46,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
 
 /**
  * @property Order $record
@@ -487,6 +488,11 @@ class ViewOrder extends ViewRecord
 
         try {
             $operation(app(PaymentLedger::class), $actor);
+        } catch (InvalidArgumentException) {
+            // The `numeric` rule of the field lets `1e3` through, money does not.
+            Notification::make()->danger()->title(__('payments.actions.failed'))->body(__('order_edit.errors.amount_invalid'))->send();
+
+            return;
         } catch (SalesException $e) {
             Notification::make()->danger()->title(__('payments.actions.failed'))->body($e->getMessage())->send();
             $this->afterChange();
