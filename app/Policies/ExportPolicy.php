@@ -9,6 +9,7 @@ use App\Models\Export;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
 use App\Services\Users\PermissionService;
+use App\Settings\WarehouseSettings;
 
 /**
  * Exports (TZ 6.13, 25.4): `exports.view` opens the journal, `exports.create` starts a catalog export. A file is
@@ -37,6 +38,12 @@ class ExportPolicy
             return false;
         }
 
+        // SJ-10, SJ-17: a file of the stock journal needs the switch and `stock_movements.view`, whoever made it.
+        if ($export->type === ExportType::StockMovements
+            && (! app(WarehouseSettings::class)->journal_enabled || ! $this->allows($user, 'stock_movements.view'))) {
+            return false;
+        }
+
         if (app(PermissionService::class)->isAdministrator($user)) {
             return $this->allows($user, 'exports.view');
         }
@@ -49,7 +56,8 @@ class ExportPolicy
             || ($export->type === ExportType::Orders && $this->allows($user, 'orders.export'))
             || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'))
             || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
-            || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'));
+            || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
+            || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'));
     }
 
     public function download(User $user, Export $export): bool

@@ -473,6 +473,10 @@ final class RowImporter
             $data['age_restriction'] = AgeRestriction::fromAge($values['age']);
         }
 
+        if (isset($values['low_stock']) && is_int($values['low_stock'])) {
+            $data['low_stock_threshold'] = $values['low_stock'];
+        }
+
         $product = Product::query()->create($data);
 
         // Stock is written only by StockService (D-046).
@@ -573,6 +577,15 @@ final class RowImporter
                     $changes['age_restriction'] = $age > 0 ? AgeRestriction::fromAge($age) : null;
                 } elseif ($clear) {
                     $changes['age_restriction'] = null;
+                }
+            }
+
+            // LS-07: an empty cell follows the policy.
+            if (array_key_exists('low_stock', $values)) {
+                if (is_int($values['low_stock'])) {
+                    $changes['low_stock_threshold'] = $values['low_stock'];
+                } elseif ($clear) {
+                    $changes['low_stock_threshold'] = null;
                 }
             }
 
@@ -1132,6 +1145,10 @@ final class RowImporter
             $data['barcode'] = $values['barcode'];
         }
 
+        if (isset($values['low_stock']) && is_int($values['low_stock'])) {
+            $data['low_stock_threshold'] = $values['low_stock'];
+        }
+
         if (isset($values['active']) && is_bool($values['active'])) {
             $data['is_active'] = $values['active'];
         }
@@ -1187,6 +1204,18 @@ final class RowImporter
 
         if ($pricesOnly) {
             return $data;
+        }
+
+        if (array_key_exists('low_stock', $values)) {
+            $threshold = $values['low_stock'];
+
+            if (is_int($threshold)) {
+                if ($threshold !== $variant->low_stock_threshold) {
+                    $data['low_stock_threshold'] = $threshold;
+                }
+            } elseif ($clear && $variant->low_stock_threshold !== null) {
+                $data['low_stock_threshold'] = null;
+            }
         }
 
         if (array_key_exists('barcode', $values)) {

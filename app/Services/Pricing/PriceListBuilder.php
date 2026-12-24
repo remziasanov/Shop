@@ -16,6 +16,7 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Export\XlsxBook;
 use App\Services\Stock\Stockable;
 use App\Services\Variants\VariantLabel;
+use App\Services\Warehouse\LowStockThreshold;
 use App\Settings\SalesSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -340,7 +341,7 @@ final class PriceListBuilder
 
         return match (true) {
             $display === StockDisplay::Exact => $available,
-            $display === StockDisplay::Low && $available <= $this->sales->low_stock_threshold => __('storefront.availability.low'),
+            $display === StockDisplay::Low && $available <= app(LowStockThreshold::class)->storefront($unit) => __('storefront.availability.low'),
             default => __('storefront.availability.in'),
         };
     }

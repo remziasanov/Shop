@@ -37,8 +37,8 @@ it('builds a template with three sheets, all columns and an example row', functi
         ->and(array_slice($headers, -2))->toBe(['Х: Цвет', 'Х: Материал']);
 
     $mapping = app(ColumnMapper::class)->autoMap($headers);
-    expect(array_slice($mapping, 0, count(ImportField::cases())))->toBe(array_map(fn (ImportField $f): string => $f->value, ImportField::cases()))
-        ->and(array_slice($mapping, count(ImportField::cases())))->toBe(['attr:Цвет', 'attr:Материал']);
+    expect(array_slice($mapping, 0, count(ImportField::columns())))->toBe(array_map(fn (ImportField $f): string => $f->value, ImportField::columns()))
+        ->and(array_slice($mapping, count(ImportField::columns())))->toBe(['attr:Цвет', 'attr:Материал']);
 
     $categories = sheetRows($path, 'Категории');
     expect($categories[1])->toBe(CatalogExporter::categoryHeaders())
@@ -47,7 +47,7 @@ it('builds a template with three sheets, all columns and an example row', functi
     $help = sheetRows($path, 'Справка');
     $names = array_map(fn (array $row): ?string => $row[0], $help);
 
-    foreach (ImportField::cases() as $field) {
+    foreach (ImportField::columns() as $field) {
         expect($names)->toContain($field->label());
     }
 

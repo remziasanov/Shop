@@ -86,7 +86,7 @@ final class VariantsExampleBuilder
 
         $row = [];
 
-        foreach (ImportField::cases() as $field) {
+        foreach (ImportField::columns() as $field) {
             $row[] = $values[$field->value] ?? null;
         }
 

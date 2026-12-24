@@ -7,6 +7,7 @@ return [
     'navigation' => [
         'sales' => 'Продажи',
         'catalog' => 'Каталог',
+        'warehouse' => 'Склад',
         'prices' => 'Цены',
         'content' => 'Контент',
         'settings' => 'Настройки',

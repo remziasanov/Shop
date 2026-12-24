@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Settings\WarehouseSettings;
+
 /**
  * Canonical product import columns (TZ appendix A). The backing value is the field key stored in
  * `imports.mapping` and used as the key of normalized staged rows.
@@ -33,6 +35,8 @@ enum ImportField: string
     case Age = 'age';
     case ParentSku = 'parent_sku';
     case Barcode = 'barcode';
+    /** LS-07: read always; in the template and the catalog export only while the thresholds are on. */
+    case LowStock = 'low_stock';
 
     /** Prefix of mapping values that denote a characteristic column: "attr:Цвет". */
     public const ATTRIBUTE_PREFIX = 'attr:';
@@ -80,6 +84,7 @@ enum ImportField: string
             self::Age => ['возрастное ограничение', 'age'],
             self::ParentSku => ['родительский артикул', 'parent sku', 'карточка'],
             self::Barcode => ['barcode', 'ean', 'gtin'],
+            self::LowStock => ['порог', 'мало на складе', 'low stock', 'reorder point'],
         };
 
         return [...$own, $this->label(), $this->value];
@@ -99,6 +104,19 @@ enum ImportField: string
     public function isPriceOrStock(): bool
     {
         return in_array($this, [self::Price, self::CostPrice, self::OldPrice, self::Stock], true);
+    }
+
+    /**
+     * The columns of the import template and of the catalog export (LS-07): «Порог остатка» only while the thresholds
+     * are on, so the files of other shops do not change.
+     *
+     * @return list<self>
+     */
+    public static function columns(): array
+    {
+        $enabled = app(WarehouseSettings::class)->low_stock_enabled;
+
+        return collect(self::cases())->filter(fn (self $field): bool => $field !== self::LowStock || $enabled)->values()->all();
     }
 
     /**

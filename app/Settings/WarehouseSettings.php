@@ -22,6 +22,9 @@ class WarehouseSettings extends Settings
     /** @var list<string> SJ-11: up to 20 reasons of a manual correction. */
     public array $adjustment_reasons;
 
+    /** SJ-11: the reason of the list that needs a comment («Другое»); empty = none does. */
+    public ?string $adjustment_comment_reason;
+
     /** RC-01. */
     public bool $receiving_enabled;
 

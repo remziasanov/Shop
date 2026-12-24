@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Products\RelationManagers;
 
 use App\Exceptions\VariantException;
+use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
+use App\Filament\Resources\StockMovements\Actions\AdjustStockAction;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Rules\RublesAmount;
 use App\Services\Pricing\GroupPriceEditor;
@@ -17,6 +20,8 @@ use App\Services\Users\PermissionService;
 use App\Services\Variants\CombinationGenerator;
 use App\Services\Variants\VariantLabel;
 use App\Services\Variants\VariantService;
+use App\Services\Warehouse\LowStockThreshold;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -40,6 +45,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Enumerable;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -117,6 +123,14 @@ class VariantsRelationManager extends RelationManager
                 TextColumn::make('reserved_qty')
                     ->label(__('admin_variants.variants.columns.reserved'))
                     ->alignEnd(),
+                TextInputColumn::make('low_stock_threshold')
+                    ->label(__('admin_variants.variants.columns.low_stock_threshold'))
+                    ->placeholder(fn (ProductVariant $record): string => $this->inheritedThreshold())
+                    ->inputMode('numeric')
+                    ->rules(['nullable', 'integer', 'min:0', 'max:1000000'])
+                    ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled)
+                    ->disabled(fn (): bool => ! $this->mayEdit())
+                    ->updateStateUsing(fn (ProductVariant $record, mixed $state): mixed => $this->inline($record, 'low_stock_threshold', $state)),
                 ToggleColumn::make('is_active')
                     ->label(__('admin_variants.variants.columns.active'))
                     ->disabled(fn (): bool => ! $this->mayEdit())
@@ -136,17 +150,37 @@ class VariantsRelationManager extends RelationManager
                 $this->pricesAction(),
                 $this->groupPricesAction(),
                 $this->duplicateAction(),
+                AdjustStockAction::make(fn (?Model $record): ?ProductVariant => $record instanceof ProductVariant ? $record->setRelation('product', $this->product()) : null),
+                $this->historyAction(),
                 $this->deleteAction(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
                     $this->setStockAction(),
+                    $this->setThresholdAction(),
                     $this->setPriceAction(),
                     $this->activeAction('activate', true),
                     $this->activeAction('hide', false),
                 ]),
             ])
             ->paginated([25, 50, 100]);
+    }
+
+    /**
+     * «История» (SJ-12): the journal tab of this card with the variant chosen.
+     */
+    private function historyAction(): Action
+    {
+        return Action::make('history')
+            ->label(__('stock_journal.history'))
+            ->icon(Heroicon::OutlinedClock)
+            ->color('gray')
+            ->visible(fn (): bool => app(WarehouseSettings::class)->journal_enabled && Gate::allows('viewAny', StockMovement::class))
+            ->url(fn (ProductVariant $record): string => ProductResource::getUrl('edit', [
+                'record' => $this->product(),
+                'relation' => 'movements',
+                'history_variant' => $record->id,
+            ]));
     }
 
     // ------------------------------------------------------------------
@@ -164,7 +198,7 @@ class VariantsRelationManager extends RelationManager
             return ['error' => __('admin_variants.variants.forbidden')];
         }
 
-        if ($field === 'stock_qty' && $state !== null) {
+        if (($field === 'stock_qty' || $field === 'low_stock_threshold') && $state !== null) {
             $state = (int) $state;
         }
 
@@ -387,6 +421,7 @@ class VariantsRelationManager extends RelationManager
                     ->label(__('admin_variants.variants.columns.stock'))
                     ->helperText(__('admin_variants.variants.stock_hint'))
                     ->numeric()->integer()->minValue(0)->maxValue(2_000_000_000),
+                $this->thresholdField(),
             ])
             ->action(function (array $data): void {
                 abort_unless($this->mayEdit(), 403);
@@ -402,6 +437,7 @@ class VariantsRelationManager extends RelationManager
                         'values' => $values,
                         'sku' => (string) $data['sku'],
                         'stock_qty' => filled($data['stock_qty'] ?? null) ? (int) $data['stock_qty'] : null,
+                        ...(filled($data['low_stock_threshold'] ?? null) ? ['low_stock_threshold' => (int) $data['low_stock_threshold']] : []),
                     ]);
                 } catch (VariantException $e) {
                     Notification::make()->danger()->title($e->getMessage())->send();
@@ -575,6 +611,40 @@ class VariantsRelationManager extends RelationManager
 
                 Notification::make()->success()->title(__('admin_variants.bulk.done', ['count' => $count]))->send();
             });
+    }
+
+    private function setThresholdAction(): BulkAction
+    {
+        return BulkAction::make('set_threshold')
+            ->label(__('admin_variants.bulk.set_threshold'))
+            ->icon(Heroicon::OutlinedBellAlert)
+            ->visible(fn (): bool => $this->mayEdit() && app(WarehouseSettings::class)->low_stock_enabled)
+            ->schema([$this->thresholdField()])
+            ->chunkSelectedRecords(VariantService::CHUNK_SIZE)
+            ->deselectRecordsAfterCompletion()
+            ->action(function (Enumerable $records, array $data): void {
+                abort_unless($this->mayEdit(), 403);
+
+                $count = app(VariantService::class)->bulkSetThreshold($this->ids($records), filled($data['low_stock_threshold'] ?? null) ? (int) $data['low_stock_threshold'] : null);
+
+                Notification::make()->success()->title(__('admin_variants.bulk.done', ['count' => $count]))->send();
+            });
+    }
+
+    /** LS-02: the own threshold of a variant; hidden (and so not saved) while the thresholds are off. */
+    private function thresholdField(): TextInput
+    {
+        return TextInput::make('low_stock_threshold')
+            ->label(__('admin_variants.variants.columns.low_stock_threshold'))
+            ->helperText(fn (): string => __('admin_variants.variants.threshold_hint', ['value' => $this->inheritedThreshold()]))
+            ->numeric()->integer()->minValue(0)->maxValue(1_000_000)
+            ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled);
+    }
+
+    /** What a variant without its own threshold uses: the card's, else the shop-wide one. */
+    private function inheritedThreshold(): string
+    {
+        return (string) app(LowStockThreshold::class)->of($this->product());
     }
 
     private function setPriceAction(): BulkAction

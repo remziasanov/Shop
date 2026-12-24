@@ -11,6 +11,7 @@ use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
 use App\Jobs\ExportReviews;
 use App\Jobs\ExportSalesReport;
+use App\Jobs\ExportStockMovements;
 use App\Models\Export;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -38,6 +39,7 @@ final class ExportManager
         private readonly PromoBatchExporter $promoBatches,
         private readonly SalesReportExporter $salesReport,
         private readonly ReviewsExporter $reviews,
+        private readonly StockMovementsExporter $movements,
         private readonly PermissionService $permissions,
     ) {}
 
@@ -55,6 +57,7 @@ final class ExportManager
             ExportType::PromoBatch => $this->promoBatches->count($filters),
             ExportType::SalesReport => $this->salesReport->count($filters),
             ExportType::Reviews => $this->reviews->count($filters),
+            ExportType::StockMovements => $this->movements->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -71,6 +74,7 @@ final class ExportManager
             ExportType::Catalog => 'exports.create',
             ExportType::SalesReport => 'reports.export',
             ExportType::Reviews => 'reviews.export',
+            ExportType::StockMovements => 'stock_movements.export',
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
@@ -94,6 +98,10 @@ final class ExportManager
             throw new InvalidArgumentException(__('reviews.export.too_many', ['max' => ReviewsExporter::MAX_ROWS]));
         }
 
+        if ($type === ExportType::StockMovements && $rows > StockMovementsExporter::MAX_ROWS) {
+            throw new InvalidArgumentException(__('stock_journal.export.too_many', ['max' => StockMovementsExporter::MAX_ROWS]));
+        }
+
         $export = Export::query()->create([
             'user_id' => $user?->id,
             'type' => $type,
@@ -114,6 +122,7 @@ final class ExportManager
             ExportType::PromoBatch => ExportPromoBatch::dispatch($export->id),
             ExportType::SalesReport => ExportSalesReport::dispatch($export->id),
             ExportType::Reviews => ExportReviews::dispatch($export->id),
+            ExportType::StockMovements => ExportStockMovements::dispatch($export->id),
         };
 
         return $export;
@@ -138,6 +147,7 @@ final class ExportManager
                 ExportType::PromoBatch => $this->promoBatches->export($params, $disk->path($relative)),
                 ExportType::SalesReport => $this->salesReport->export($params, $disk->path($relative)),
                 ExportType::Reviews => $this->reviews->export($params, $disk->path($relative)),
+                ExportType::StockMovements => $this->movements->export($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {
@@ -158,6 +168,15 @@ final class ExportManager
         }
 
         return $export;
+    }
+
+    /**
+     * A file built in steps by its own job is ready.
+     */
+    public function complete(Export $export, string $relative, int $rows): void
+    {
+        $export->update(['status' => ExportStatus::Completed, 'file_path' => $relative, 'rows' => $rows]);
+        $this->notify($export);
     }
 
     public function markFailed(Export $export, string $message): void

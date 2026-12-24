@@ -59,6 +59,7 @@ final class ImportTemplateBuilder
             null,
             null,
             null,
+            ...(in_array(ImportField::LowStock, ImportField::columns(), true) ? [5] : []),
             'Чёрный',
             'Стекло, алюминий',
         ]);
@@ -81,7 +82,7 @@ final class ImportTemplateBuilder
         $book->sheet(__('export.sheets.help'), [1 => 24, 2 => 20, 3 => 44, 4 => 90]);
         $book->header(__('export.template.help_columns'));
 
-        foreach (ImportField::cases() as $field) {
+        foreach (ImportField::columns() as $field) {
             $book->row([
                 $field->label(),
                 $this->requirement($field),

@@ -142,7 +142,7 @@ it('adds no option columns when no card has variants', function (): void {
     $headers = variantExportRows()[1];
 
     expect(collect($headers)->filter(fn (?string $header): bool => str_starts_with((string) $header, 'Опция: ')))->toBeEmpty()
-        ->and(array_slice($headers, 0, count(ImportField::cases())))->toBe(CatalogExporter::productHeaders());
+        ->and(array_slice($headers, 0, count(ImportField::columns())))->toBe(CatalogExporter::productHeaders());
 });
 
 it('exports the variants of the selected cards only and skips deleted variants', function (): void {

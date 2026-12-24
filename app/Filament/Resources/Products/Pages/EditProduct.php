@@ -11,8 +11,10 @@ use App\Filament\Resources\Products\Support\RelatedProductsEditor;
 use App\Filament\Resources\Products\Support\VariantSwitchActions;
 use App\Filament\Resources\Products\Tables\ProductsTable;
 use App\Filament\Resources\Reviews\Actions\ReviewsLink;
+use App\Filament\Resources\StockMovements\Actions\AdjustStockAction;
 use App\Models\Product;
 use App\Services\Catalog\ProductDuplicator;
+use App\Services\Stock\Stockable;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\ForceDeleteAction;
@@ -34,6 +36,8 @@ class EditProduct extends EditRecord
         return [
             ProductsTable::openOnSiteAction(),
             ReviewsLink::make('product_id'),
+            AdjustStockAction::make(fn (): ?Stockable => $this->adjustableUnit())
+                ->after(fn () => $this->refreshStockFields()),
             ...VariantSwitchActions::make(),
             Action::make('duplicate')
                 ->label(__('admin_products.actions.duplicate'))
@@ -58,6 +62,25 @@ class EditProduct extends EditRecord
             RestoreAction::make(),
             ForceDeleteAction::make(),
         ];
+    }
+
+    /** SJ-11: the card itself, unless it is deleted or its stock is the sum of its variants. */
+    private function adjustableUnit(): ?Product
+    {
+        /** @var Product $product */
+        $product = $this->getRecord();
+
+        return $product->has_variants || $product->trashed() ? null : $product;
+    }
+
+    /** The stock changed past the form: it shows the new figure and compares against it on save (D-052). */
+    private function refreshStockFields(): void
+    {
+        /** @var Product $product */
+        $product = $this->getRecord();
+        $product->refresh();
+        $this->rememberLoadedStock($product);
+        $this->data['stock_qty'] = $product->stock_qty;
     }
 
     protected function mutateFormDataBeforeFill(array $data): array

@@ -96,4 +96,20 @@ class StockMovement extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /** SJ-07: what can be sold after this change; null for a unit without stock tracking. */
+    public function availableAfter(): ?int
+    {
+        return $this->stock_after === null ? null : $this->stock_after - $this->reserved_after;
+    }
+
+    /** «Обращение Z-00042», «Приёмка ПР-000001», «Импорт №5»; null without a document. */
+    public function documentTitle(): ?string
+    {
+        if ($this->source_type === null) {
+            return null;
+        }
+
+        return $this->source_type->label().' '.($this->source_number ?? '№'.$this->source_id);
+    }
 }

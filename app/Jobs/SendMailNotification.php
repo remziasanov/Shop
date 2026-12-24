@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\OrderStatus;
+use App\Mail\LowStockDigestMail;
 use App\Mail\NewRequestShopMail;
 use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
@@ -31,6 +32,9 @@ class SendMailNotification implements ShouldBeUnique, ShouldQueue
 
     public const SHOP_NEW = 'shop_new';
 
+    /** LS-06: the «low stock» digest to one staff address; not about an order. */
+    public const LOW_STOCK = 'low_stock';
+
     public int $tries = 3;
 
     public int $timeout = 30;
@@ -40,12 +44,15 @@ class SendMailNotification implements ShouldBeUnique, ShouldQueue
 
     /**
      * @param  ?string  $to  recipient of shop emails; customer emails go to the order's address
+     * @param  int  $orderId  0 for the digest
+     * @param  ?array<string, mixed>  $digest  the content of the «low stock» digest
      */
     public function __construct(
         public readonly int $orderId,
         public readonly string $kind,
         public readonly ?string $to = null,
         public readonly ?string $status = null,
+        public readonly ?array $digest = null,
     ) {}
 
     /**
@@ -63,6 +70,16 @@ class SendMailNotification implements ShouldBeUnique, ShouldQueue
 
     public function handle(): void
     {
+        if ($this->kind === self::LOW_STOCK) {
+            if (filled($this->to) && $this->digest !== null) {
+                /** @var array{out_count: int, low_count: int, out: list<array{name: string, variant: string, sku: string, available: int, threshold: int}>, low: list<array{name: string, variant: string, sku: string, available: int, threshold: int}>, url: string} $digest */
+                $digest = $this->digest;
+                Mail::to($this->to)->send(new LowStockDigestMail($digest));
+            }
+
+            return;
+        }
+
         $order = Order::query()->find($this->orderId);
 
         if ($order === null) {

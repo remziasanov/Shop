@@ -72,18 +72,18 @@ it('writes the canonical template headers that map back to the right fields', fu
     $rows = runExport();
     $headers = $rows[1];
 
-    expect(array_slice($headers, 0, count(ImportField::cases())))->toBe(CatalogExporter::productHeaders())
+    expect(array_slice($headers, 0, count(ImportField::columns())))->toBe(CatalogExporter::productHeaders())
         ->and($headers[0])->toBe('Артикул')
         ->and($headers[2])->toBe('Категория')
-        ->and($headers[count(ImportField::cases())])->toBe('Х: Цвет');
+        ->and($headers[count(ImportField::columns())])->toBe('Х: Цвет');
 
     $mapping = app(ColumnMapper::class)->autoMap($headers);
 
-    foreach (ImportField::cases() as $i => $field) {
+    foreach (ImportField::columns() as $i => $field) {
         expect($mapping[$i])->toBe($field->value);
     }
 
-    expect($mapping[count(ImportField::cases())])->toBe('attr:Цвет');
+    expect($mapping[count(ImportField::columns())])->toBe('attr:Цвет');
 });
 
 it('formats values like the import template', function (): void {
@@ -201,7 +201,7 @@ it('exports characteristic columns in a stable sorted order', function (): void 
 
     $headers = runExport()[1];
 
-    expect(array_slice($headers, count(ImportField::cases())))->toBe(['Х: Бренд', 'Х: Вес', 'Х: Цвет']);
+    expect(array_slice($headers, count(ImportField::columns())))->toBe(['Х: Бренд', 'Х: Вес', 'Х: Цвет']);
 });
 
 it('filters by category with descendants and by activity', function (): void {

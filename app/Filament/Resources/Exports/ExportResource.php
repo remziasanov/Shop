@@ -195,6 +195,12 @@ class ExportResource extends Resource
             return $status === null ? __('reviews.export.all') : $status->label();
         }
 
+        if ($export->type === ExportType::StockMovements) {
+            return filled($params['from'] ?? null)
+                ? __('admin_orders.export.period', ['from' => $params['from'], 'until' => $params['until'] ?? '…'])
+                : __('stock_journal.export.all_time');
+        }
+
         if ($export->type->isCustomerOrders()) {
             return __('customer_export.admin.period', ['from' => $params['from'] ?? '…', 'until' => $params['until'] ?? '…']);
         }

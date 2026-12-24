@@ -8,6 +8,7 @@ use App\Services\Stock\StockJournalPruner;
 use App\Settings\WarehouseSettings;
 use Closure;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -27,7 +28,7 @@ final class JournalTab
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -59,9 +60,27 @@ final class JournalTab
                     ->label(__('warehouse.settings.fields.adjustment_reasons'))
                     ->helperText(__('warehouse.settings.hints.adjustment_reasons'))
                     ->required()
+                    ->live()
                     ->nestedRecursiveRules(['string', 'max:100'])
                     ->rule('max:'.self::MAX_REASONS),
+                // SJ-11: which reason needs a comment. A renamed reason leaves a value that is not in the list, so the
+                // form asks to choose again instead of silently dropping the rule.
+                Select::make('adjustment_comment_reason')
+                    ->label(__('warehouse.settings.fields.adjustment_comment_reason'))
+                    ->helperText(__('warehouse.settings.hints.adjustment_comment_reason'))
+                    ->options(fn (Get $get): array => self::reasonOptions($get('adjustment_reasons')))
+                    ->native(false),
             ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function reasonOptions(mixed $reasons): array
+    {
+        $reasons = array_values(array_filter(array_map(fn (mixed $reason): string => trim((string) $reason), (array) $reasons), fn (string $reason): bool => $reason !== ''));
+
+        return array_combine($reasons, $reasons);
     }
 
     /**

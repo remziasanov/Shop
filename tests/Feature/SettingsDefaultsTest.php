@@ -91,6 +91,7 @@ it('loads defaults of every settings group after migrations', function () {
         ->and([$warehouse->journal_retention_months, $warehouse->low_stock_hour, $warehouse->returns_warn_days])->toBe([24, 9, 0])
         ->and($warehouse->receiving_cost_mode)->toBe(ReceivingCostMode::Last)
         ->and($warehouse->adjustment_reasons)->toHaveCount(5)
+        ->and($warehouse->adjustment_comment_reason)->toBe('Другое')
         ->and($warehouse->returns_used_at)->toBeNull();
 
     // NF-97: after an update the blog and collections are off; the other values are those of section 39.

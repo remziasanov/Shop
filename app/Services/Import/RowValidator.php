@@ -137,6 +137,7 @@ final class RowValidator
         }
 
         $this->parsed($row, ImportField::Sort, fn (?string $v): ?int => $this->parser->integer($v), $values, $errors);
+        $this->parsed($row, ImportField::LowStock, fn (?string $v): ?int => $this->parser->stock($v), $values, $errors);
 
         if ($row->has('sales_mode')) {
             try {
@@ -276,6 +277,7 @@ final class RowValidator
         }
 
         $this->parsed($row, ImportField::Sort, fn (?string $v): ?int => $this->parser->integer($v), $values, $errors);
+        $this->parsed($row, ImportField::LowStock, fn (?string $v): ?int => $this->parser->stock($v), $values, $errors);
         $this->photos($row, $values, $errors);
 
         $options = [];

@@ -71,6 +71,7 @@ final class CatalogExporter
         'id', 'category_id', 'sku', 'name', 'brand', 'short_description', 'description', 'base_price', 'cost_price',
         'compare_at_price', 'price_on_request', 'stock_qty', 'unit', 'sales_mode', 'is_active', 'is_featured',
         'is_new', 'sort_order', 'meta_title', 'meta_description', 'age_restriction', 'attributes', 'has_variants',
+        'low_stock_threshold',
     ];
 
     public function __construct(private readonly CategoryTree $tree) {}
@@ -122,7 +123,7 @@ final class CatalogExporter
      */
     public static function productHeaders(array $attributeNames = [], array $optionNames = [], array $groupColumns = []): array
     {
-        $headers = array_map(fn (ImportField $field): string => $field->label(), ImportField::cases());
+        $headers = array_map(fn (ImportField $field): string => $field->label(), ImportField::columns());
 
         foreach ($attributeNames as $name) {
             $headers[] = self::attributeHeader($name);
@@ -419,6 +420,7 @@ final class CatalogExporter
             // «Артикул карточки» and «Штрихкод» belong to variant rows.
             null,
             null,
+            ...self::thresholdCell($product->low_stock_threshold),
         ];
 
         foreach ($attributeNames as $name) {
@@ -430,6 +432,16 @@ final class CatalogExporter
         }
 
         return $row;
+    }
+
+    /**
+     * LS-07: the cell of «Порог остатка», only while the column is exported.
+     *
+     * @return list<int|null>
+     */
+    private static function thresholdCell(?int $threshold): array
+    {
+        return in_array(ImportField::LowStock, ImportField::columns(), true) ? [$threshold] : [];
     }
 
     /**
@@ -559,6 +571,7 @@ final class CatalogExporter
             null,
             $card->sku,
             $variant->barcode,
+            ...self::thresholdCell($variant->low_stock_threshold),
         ];
 
         for ($i = 0; $i < $attributeColumns; $i++) {

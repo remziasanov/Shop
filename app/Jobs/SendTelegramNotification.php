@@ -31,6 +31,9 @@ class SendTelegramNotification implements ShouldBeUnique, ShouldQueue
 
     public const EXPIRED = 'expired';
 
+    /** LS-06: the «low stock» digest; not about an order. */
+    public const LOW_STOCK = 'low_stock';
+
     /** Three failed attempts end the job; releases for rate limits do not count (see the trait). */
     public int $maxExceptions = 3;
 
@@ -39,7 +42,17 @@ class SendTelegramNotification implements ShouldBeUnique, ShouldQueue
     /** Seconds a queued or running twin of this job blocks a duplicate (a parent retry must not resend). */
     public int $uniqueFor = 3600;
 
-    public function __construct(public readonly int $orderId, public readonly string $kind) {}
+    /**
+     * @param  int  $orderId  0 for the digest
+     * @param  ?string  $html  the text of the digest
+     * @param  ?string  $day  the day of the digest, part of the unique key
+     */
+    public function __construct(
+        public readonly int $orderId,
+        public readonly string $kind,
+        public readonly ?string $html = null,
+        public readonly ?string $day = null,
+    ) {}
 
     /**
      * @return list<int>
@@ -51,11 +64,19 @@ class SendTelegramNotification implements ShouldBeUnique, ShouldQueue
 
     public function uniqueId(): string
     {
-        return implode(':', ['telegram', $this->orderId, $this->kind]);
+        return implode(':', array_filter(['telegram', (string) $this->orderId, $this->kind, $this->day], fn (?string $part): bool => $part !== null));
     }
 
     public function handle(TelegramNotifier $telegram, ?StaffOrderNotifier $staff = null): void
     {
+        if ($this->kind === self::LOW_STOCK) {
+            if ($this->html !== null) {
+                $this->deliverTelegram(fn () => $telegram->send($this->html));
+            }
+
+            return;
+        }
+
         $order = Order::query()->find($this->orderId);
 
         if ($order === null) {

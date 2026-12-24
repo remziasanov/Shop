@@ -94,6 +94,7 @@ return [
         'age' => 'Возраст',
         'parent_sku' => 'Артикул карточки',
         'barcode' => 'Штрихкод',
+        'low_stock' => 'Порог остатка',
     ],
 
     'category_fields' => [
