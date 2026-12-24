@@ -23,7 +23,7 @@ function movements(?Product $product = null, ?ProductVariant $variant = null): C
  */
 function assertJournalContinuous(Product $product, ?ProductVariant $variant = null): void
 {
-    $rows = movements($product, $variant)->where('variant_id', $variant?->id)->values();
+    $rows = movements($product, $variant)->where('is_variant_row', $variant !== null)->values();
 
     foreach ($rows->skip(1)->values() as $i => $row) {
         expect([$row->stock_before, $row->reserved_before])->toBe([$rows[$i]->stock_after, $rows[$i]->reserved_after], 'row '.$row->id);

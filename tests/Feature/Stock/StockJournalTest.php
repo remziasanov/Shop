@@ -321,3 +321,89 @@ it('keeps the history of a deleted product', function (): void {
     expect(StockMovement::query()->first()->product_id)->toBeNull()
         ->and(StockMovement::query()->first()->sku)->toBe($product->sku);
 });
+
+it('counts the goods once: a variants switch moves none on the card (SJ-02, SJ-06)', function (): void {
+    $size = optionWith('Размер', ['S']);
+    $product = sellable(['stock_qty' => 7]);
+    $variants = app(VariantService::class);
+
+    $variants->enable($product, [$size->id]);
+    $variants->create($product->fresh(), ['values' => [$size->values[0]->id], 'sku' => 'ONE-S', 'stock_qty' => 9]);
+    $variants->disable($product->fresh());
+
+    $card = movements($product)->where('is_variant_row', false)->values();
+    expect($card->map(fn (StockMovement $m): array => [$m->stock_before, $m->stock_after, $m->stock_delta])->all())
+        ->toBe([[7, 0, 0], [0, 9, 0]])
+        // Rows of the deleted variant keep saying that they were variant rows.
+        ->and(movements($product)->where('is_variant_row', true))->toHaveCount(1)
+        ->and(movements($product)->where('is_variant_row', true)->pluck('variant_id')->filter()->all())->toBe([]);
+});
+
+it('takes the last card row, not the row of a deleted variant, when variants are switched off (SJ-06)', function (): void {
+    $size = optionWith('Размер', ['S']);
+    $product = sellable(['stock_qty' => 3]);
+    $variants = app(VariantService::class);
+    $variants->enable($product, [$size->id]);
+    $variant = $variants->create($product->fresh(), ['values' => [$size->values[0]->id], 'sku' => 'GONE-1', 'stock_qty' => 5]);
+    $variant->forceDelete();
+    DB::table('stock_movements')->where('sku', 'GONE-1')->update(['variant_id' => null]);
+
+    $variants->disable($product->fresh());
+
+    $card = movements($product)->where('is_variant_row', false)->values();
+    expect($card->last()->stock_before)->toBe($card[0]->stock_after);
+});
+
+/**
+ * @return int reads of the variant label tables
+ */
+function labelReads(Closure $work): int
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $work();
+    $log = array_column(DB::getQueryLog(), 'query');
+    DB::disableQueryLog();
+
+    return count(array_filter($log, fn (string $sql): bool => (str_starts_with($sql, 'select') && str_contains($sql, 'product_variant_values'))));
+}
+
+it('needs no label read where the operation knows the label (SJ-03)', function (): void {
+    $size = optionWith('Размер', ['S', 'M']);
+    $card = variantCard([], $size);
+    $variants = app(VariantService::class);
+    $admin = User::factory()->admin()->create();
+    $first = $second = null;
+
+    expect(labelReads(function () use (&$first, $variants, $card, $size): void {
+        $first = $variants->create($card, ['values' => [$size->values[0]->id], 'sku' => 'L-S', 'stock_qty' => 5]);
+    }))->toBe(0)
+        ->and(movements(variant: $first)->first()->variant_label)->toBe('Размер: S');
+
+    $second = variantOf($card->fresh(), [$size->values[1]], ['stock_qty' => 5]);
+
+    expect(labelReads(fn () => $variants->bulkSetStock([$first->id, $second->id], 8)))->toBe(1)
+        ->and(movements(variant: $second)->last()->variant_label)->toBe('Размер: M')
+        // One manual change of an existing variant reads its label.
+        ->and(labelReads(fn () => $variants->update($first->fresh(), ['stock_qty' => 2])))->toBe(1);
+
+    // A new position in the editor: as many label reads as without any journal row (stock tracking off).
+    manualOrders();
+    $manualOrder = fn (): int => labelReads(fn () => app(OrderEditor::class)->createManual(manualData([manualItem($second->fresh(), 1)]), $admin));
+    sales(['stock_tracking' => false]);
+    $without = $manualOrder();
+    sales(['stock_tracking' => true]);
+    $with = $manualOrder();
+
+    expect(movements(variant: $second)->last()->reason)->toBe(StockMovementReason::OrderCreated)
+        ->and(movements(variant: $second)->last()->variant_label)->toBe('Размер: M')
+        ->and($with)->toBe($without);
+});
+
+it('marks what the demo data writes (NF-114)', function (): void {
+    $this->artisan('shop:demo', ['--no-images' => true, '--limit' => 12])->assertSuccessful();
+    $this->artisan('shop:demo', ['--no-images' => true, '--limit' => 12])->assertSuccessful();
+
+    expect(StockMovement::query()->count())->toBeGreaterThan(0)
+        ->and(StockMovement::query()->where(fn ($q) => $q->whereNull('comment')->orWhere('comment', '!=', 'demo'))->count())->toBe(0);
+});

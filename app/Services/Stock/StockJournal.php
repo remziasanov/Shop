@@ -74,8 +74,10 @@ final class StockJournal
 
     /**
      * Record the watched units whose stock or reserved figure changed, in one INSERT (chunks of 500).
+     *
+     * @param  bool  $countStartedTracking  a receipt that starts tracking brought the goods: its delta is the new stock
      */
-    public function record(StockWatch $watch, StockContext $context): void
+    public function record(StockWatch $watch, StockContext $context, bool $countStartedTracking = false): void
     {
         $changed = [];
 
@@ -104,6 +106,7 @@ final class StockJournal
             $rows[] = [
                 'product_id' => $unit instanceof ProductVariant ? $unit->product_id : $unit->id,
                 'variant_id' => $variantId,
+                'is_variant_row' => $variantId !== null,
                 'sku' => mb_substr((string) $unit->sku, 0, 100),
                 'variant_label' => $label === null || $label === '' ? null : mb_substr($label, 0, 150),
                 'reason' => ($context->reason ?? throw new LogicException('A stock movement needs a reason.'))->value,
@@ -111,8 +114,7 @@ final class StockJournal
                 'stock_after' => $stock,
                 'reserved_before' => $entry['reserved'],
                 'reserved_after' => $reserved,
-                // Switching tracking on or off is not a movement of goods.
-                'stock_delta' => $stock === null || $entry['stock'] === null ? 0 : $stock - $entry['stock'],
+                'stock_delta' => $this->stockDelta($unit, $entry['stock'], $context->reason, $countStartedTracking),
                 'reserved_delta' => $reserved - $entry['reserved'],
                 'source_type' => $context->documentType?->value,
                 'source_id' => $context->documentId,
@@ -127,6 +129,35 @@ final class StockJournal
         foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
             DB::table('stock_movements')->insert($chunk);
         }
+    }
+
+    /**
+     * SJ-02: the goods that moved. Switching tracking on or off moves none (except a receipt that starts it), and the
+     * card row of a variants switch carries none: the rows of the variants do.
+     */
+    private function stockDelta(Product|ProductVariant $unit, ?int $before, ?StockMovementReason $reason, bool $countStartedTracking): int
+    {
+        $after = $unit->stock_qty;
+
+        if ($after === null || ($reason === StockMovementReason::VariantsChanged && $unit instanceof Product)) {
+            return 0;
+        }
+
+        if ($before === null) {
+            return $countStartedTracking ? $after : 0;
+        }
+
+        return $after - $before;
+    }
+
+    /**
+     * Labels of the variants an ambient context is about to change (an import chunk), looked up once.
+     *
+     * @param  array<int, string>  $labels  by variant id
+     */
+    public function rememberVariantLabels(array $labels): void
+    {
+        $this->ambient = $this->ambient?->withVariantLabels($labels);
     }
 
     /**
@@ -157,7 +188,8 @@ final class StockJournal
             documentId: $ambient?->documentType !== null ? $ambient->documentId : $context->documentId,
             documentNumber: $ambient?->documentType !== null ? $ambient->documentNumber : $context->documentNumber,
             comment: $context->comment ?? $ambient?->comment,
-            variantLabels: $context->variantLabels,
+            // What the caller knows about this very change beats what was looked up for the whole chunk.
+            variantLabels: $context->variantLabels + ($ambient->variantLabels ?? []),
         );
     }
 

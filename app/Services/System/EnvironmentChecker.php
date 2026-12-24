@@ -810,7 +810,7 @@ class EnvironmentChecker
         $checked = 0;
         $wrong = [];
         $products = Product::query()->where('has_variants', false)
-            ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.product_id', 'products.id')->whereNull('stock_movements.variant_id'))
+            ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.product_id', 'products.id')->where('stock_movements.is_variant_row', false))
             ->inRandomOrder()->limit(self::JOURNAL_SAMPLE)->get(['id', 'sku', 'stock_qty', 'reserved_qty'])->keyBy('id');
         $variants = ProductVariant::query()
             ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.variant_id', 'product_variants.id'))
@@ -823,15 +823,14 @@ class EnvironmentChecker
 
             $latest = StockMovement::query()->selectRaw('MAX(id) as id')
                 ->whereIn($column, $units->modelKeys())
-                ->when($column === 'product_id', fn ($query) => $query->whereNull('variant_id'))
+                ->when($column === 'product_id', fn ($query) => $query->where('is_variant_row', false))
                 ->groupBy($column)
                 ->pluck('id');
 
             foreach (StockMovement::query()->whereKey($latest->all())->get() as $movement) {
                 $unit = $units->get($movement->{$column});
 
-                // Rows of deleted variants lose their id and are not the card's own.
-                if ($unit === null || $movement->sku !== $unit->sku) {
+                if ($unit === null) {
                     continue;
                 }
 

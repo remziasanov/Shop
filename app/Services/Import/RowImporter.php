@@ -42,6 +42,7 @@ use App\Services\Stock\StockService;
 use App\Services\Variants\OptionService;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
+use App\Services\Variants\VariantLabel;
 use App\Services\Variants\VariantService;
 use App\Settings\CatalogSettings;
 use App\Support\Money;
@@ -191,6 +192,28 @@ final class RowImporter
     }
 
     /**
+     * SJ-03: the labels of the existing variants whose stock the chunk may change, looked up once.
+     *
+     * @param  list<array<string, mixed>>  $lines
+     */
+    private function rememberVariantLabels(array $lines): void
+    {
+        $skus = [];
+
+        foreach ($lines as $line) {
+            $values = (array) ($line['values'] ?? []);
+
+            if (filled($values['parent_sku'] ?? null) && filled($values['sku'] ?? null) && array_key_exists('stock', $values)) {
+                $skus[] = (string) $values['sku'];
+            }
+        }
+
+        if ($skus !== []) {
+            $this->journal->rememberVariantLabels(app(VariantLabel::class)->forMany(ProductVariant::withTrashed()->whereIn('sku', $skus)->get()));
+        }
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $lines
      */
     private function apply(Import $import, ImportOptions $options, int $chunkIndex, array $lines, CategoryPathResolver $resolver, IssueBatch $issues): ChunkResult
@@ -205,6 +228,7 @@ final class RowImporter
         $this->optionService = app(OptionService::class);
         $this->variantService = app(VariantService::class);
         $this->groupPrices = app(GroupPriceImporter::class);
+        $this->rememberVariantLabels($lines);
 
         foreach ($lines as $line) {
             $row = (int) ($line['row'] ?? 0);

@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int|null $product_id
  * @property int|null $variant_id
+ * @property bool $is_variant_row true for a row of a variant, also after the variant is gone
  * @property string $sku snapshot of the unit article
  * @property string|null $variant_label
  * @property StockMovementReason $reason
@@ -65,6 +66,7 @@ class StockMovement extends Model
             'reserved_delta' => 'integer',
             'product_id' => 'integer',
             'variant_id' => 'integer',
+            'is_variant_row' => 'boolean',
             'source_id' => 'integer',
             'user_id' => 'integer',
             'created_at' => 'datetime',

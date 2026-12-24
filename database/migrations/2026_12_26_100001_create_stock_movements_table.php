@@ -18,6 +18,8 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('product_id')->nullable();
             $table->unsignedBigInteger('variant_id')->nullable();
+            // A row of a variant stays one after the variant is force-deleted and `variant_id` becomes null.
+            $table->boolean('is_variant_row')->default(false);
             $table->string('sku', 100);
             $table->string('variant_label', 150)->nullable();
             $table->string('reason', 24);
@@ -41,6 +43,9 @@ return new class extends Migration
             $table->index(['reason', 'created_at']);
             $table->index(['source_type', 'source_id']);
             $table->index(['user_id', 'created_at']);
+            // SJ-13: search by the start of the article and by the document number.
+            $table->index(['sku', 'id']);
+            $table->index(['source_number', 'id']);
 
             $table->foreign('product_id')->references('id')->on('products')->nullOnDelete();
             $table->foreign('variant_id')->references('id')->on('product_variants')->nullOnDelete();

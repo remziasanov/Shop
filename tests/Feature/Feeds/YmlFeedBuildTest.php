@@ -227,7 +227,7 @@ it('rebuilds when the guest access changes (NF-74)', function (): void {
     FeedBuild::query()->delete();
     Queue::fake();
     $category->update(['name' => 'Переименована']);
-    Product::query()->firstOrFail()->update(['base_price' => '1.00', 'stock_qty' => 1]);
+    Product::query()->firstOrFail()->forceFill(['base_price' => '1.00', 'stock_qty' => 1])->save();
     Queue::assertNothingPushed();
 });
 

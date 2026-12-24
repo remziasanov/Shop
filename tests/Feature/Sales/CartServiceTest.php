@@ -89,7 +89,7 @@ it('summarizes lines at current prices and flags changes (SF-42)', function () {
     $this->carts->add($this->cart, $same, 1);
     $this->carts->add($this->cart, $gone, 1);
     $changed->update(['base_price' => '150.00']);
-    $gone->update(['stock_qty' => 0]);
+    $gone->forceFill(['stock_qty' => 0])->save();
 
     $summary = $this->carts->summary($this->cart->fresh());
 

@@ -270,7 +270,7 @@ it('sends nothing from the card form without the counter or e-commerce, or when 
 
     $nothing();
     metrika(['metrika_ecommerce' => false]);
-    $product->update(['stock_qty' => 10]);
+    $product->forceFill(['stock_qty' => 10])->save();
     $nothing();
 
     metrika(['metrika_ecommerce' => true]);

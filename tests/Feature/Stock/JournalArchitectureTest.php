@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\StockMovementReason;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Stock\StockService;
 use Illuminate\Support\Facades\File;
 
@@ -10,21 +12,60 @@ use Illuminate\Support\Facades\File;
  * SJ-08: the journal is complete only while nothing else writes `stock_qty` / `reserved_qty`.
  */
 
-/** Files allowed to write the two columns: the service and the card aggregate. */
+/** Files that are the writers: the service and the card aggregate. */
 const STOCK_WRITERS = ['Services/Stock/StockService.php', 'Services/Variants/VariantAggregator.php'];
 
 /**
- * Lines that write the columns: a property assignment, increment / decrement / setAttribute, or a write method given
- * an array with the key. Comments are dropped first.
- *
- * @return list<string> "file: statement"
+ * Every other line of app/ that names a stock column as an array key or writes it, with the reason it is no database
+ * write. A new line fails the test until it is added here with its own reason.
  */
-function stockColumnWrites(): array
+const STOCK_ALLOWED = [
+    'Models/Product.php' => [
+        '\'stock_qty\' => \'integer\',' => 'cast',
+        '\'reserved_qty\' => \'integer\',' => 'cast',
+    ],
+    'Models/ProductVariant.php' => [
+        '\'stock_qty\' => \'integer\',' => 'cast',
+        '\'reserved_qty\' => \'integer\',' => 'cast',
+    ],
+    'Services/Variants/VariantService.php' => [
+        '$product->stock_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',
+        '$product->reserved_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',
+        '\'stock_qty\' => $card->stock_qty,' => 'data of create(), which writes it through StockService',
+        '\'stock_qty\' => $source->stock_qty === null ? null : 0,' => 'data of create(), which writes it through StockService',
+    ],
+    'Services/Import/RowImporter.php' => [
+        '$data[\'stock_qty\'] = $values[\'stock\'];' => 'data of VariantService, written through StockService',
+        '$data[\'stock_qty\'] = $stock;' => 'data of VariantService::update()',
+        '$data[\'stock_qty\'] = null;' => 'data of VariantService::update()',
+    ],
+    'Services/Demo/DemoWholesaleSeeder.php' => [
+        '\'stock_qty\' => ($position * 3) % 11 === 0 ? 0 : 4 + ($position % 5) * 3,' => 'data of VariantService::create()',
+    ],
+    'Filament/Resources/Products/RelationManagers/VariantsRelationManager.php' => [
+        '\'stock_qty\' => filled($data[\'stock_qty\'] ?? null) ? (int) $data[\'stock_qty\'] : null,' => 'data of VariantService::create()',
+    ],
+    'Filament/Resources/Products/Support/MapsProductFormData.php' => [
+        '$this->data[\'stock_qty\'] = $product->stock_qty;' => 'state of the form field',
+        '$this->data[\'stock_qty\'] = $submitted;' => 'state of the form field',
+    ],
+];
+
+/**
+ * Lines that name the columns as an array key or an array write, assign the property, pass the name to increment /
+ * decrement / setAttribute, or set it in raw SQL. Comments are blanked first.
+ *
+ * @return array<string, list<string>> file => trimmed lines
+ */
+function stockColumnLines(): array
 {
+    $column = '(?:stock_qty|reserved_qty)';
     $patterns = [
-        '/->\s*(?:stock_qty|reserved_qty)\s*(?:=(?![=>])|\+=|-=|\+\+|--)/',
-        '/\b(?:increment|decrement|setAttribute|setRawAttribute)\s*\(\s*[\'"](?:stock_qty|reserved_qty)[\'"]/',
-        '/(?:->|::)(?:update|updateQuietly|forceFill|forceCreate|insert|upsert|updateOrCreate|updateOrInsert)\s*\(\s*\[[^;]*?[\'"](?:stock_qty|reserved_qty)[\'"]\s*=>/s',
+        "/['\"]{$column}['\"]\s*=>/",
+        "/\[\s*['\"]{$column}['\"]\s*\]\s*(?:=(?![=>])|\?\?=|\+=|-=|\+\+|--)/",
+        "/->\s*\{?\s*['\"]?{$column}['\"]?\s*\}?\s*(?:=(?![=>])|\?\?=|\+=|-=|\+\+|--)/",
+        "/\b(?:increment|decrement|incrementQuietly|decrementQuietly|setAttribute|setRawAttribute)\s*\(\s*['\"]{$column}['\"]/",
+        "/\b{$column}\s*=\s*(?:{$column}|\?|:|\d|NULL|GREATEST|CASE)/i",
     ];
     $found = [];
 
@@ -38,16 +79,16 @@ function stockColumnWrites(): array
         $code = '';
 
         foreach (PhpToken::tokenize($file->getContents()) as $token) {
-            if (! $token->is([T_COMMENT, T_DOC_COMMENT])) {
-                $code .= $token->text;
-            }
+            $code .= $token->is([T_COMMENT, T_DOC_COMMENT]) ? str_repeat("\n", substr_count($token->text, "\n")) : $token->text;
         }
 
-        foreach ($patterns as $pattern) {
-            preg_match_all($pattern, $code, $matches);
+        foreach (explode("\n", $code) as $line) {
+            foreach ($patterns as $pattern) {
+                if (preg_match($pattern, $line) === 1) {
+                    $found[$path][] = trim($line);
 
-            foreach ($matches[0] as $match) {
-                $found[] = $path.': '.preg_replace('/\s+/', ' ', $match);
+                    break;
+                }
             }
         }
     }
@@ -56,10 +97,23 @@ function stockColumnWrites(): array
 }
 
 it('writes the stock columns only in StockService and VariantAggregator (SJ-08)', function (): void {
-    // VariantService::enable() only mirrors the aggregate on the caller's instance (syncOriginalAttributes, no write).
-    $inMemory = ['Services/Variants/VariantService.php: ->stock_qty =', 'Services/Variants/VariantService.php: ->reserved_qty ='];
+    $unexplained = [];
 
-    expect(array_values(array_diff(stockColumnWrites(), $inMemory)))->toBe([]);
+    foreach (stockColumnLines() as $path => $lines) {
+        foreach ($lines as $line) {
+            if (! isset(STOCK_ALLOWED[$path][$line])) {
+                $unexplained[] = $path.': '.$line;
+            }
+        }
+    }
+
+    expect($unexplained)->toBe([]);
+});
+
+it('keeps the stock columns out of mass assignment (SJ-08)', function (): void {
+    foreach ([new Product, new ProductVariant] as $model) {
+        expect($model->getFillable())->not->toContain('stock_qty', 'reserved_qty');
+    }
 });
 
 it('has a reason for every public method of StockService that changes stock (SJ-04)', function (): void {

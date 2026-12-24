@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * IV-03: a line of a stocktake: the snapshot (`book_qty`, `in_orders_qty`, `journal_mark`), the counted quantity and
- * what posting applied.
+ * what posting applied. The snapshot figures and the posting columns are written with `forceFill`.
  *
  * @property int $id
  * @property int $stocktake_id
@@ -38,7 +38,7 @@ class StocktakeItem extends Model
 
     protected $attributes = ['name' => '', 'in_orders_qty' => 0, 'journal_mark' => 0];
 
-    protected $fillable = ['stocktake_id', 'product_id', 'variant_id', 'sku', 'name', 'variant_label', 'book_qty', 'in_orders_qty', 'journal_mark', 'counted_qty', 'issue'];
+    protected $fillable = ['stocktake_id', 'product_id', 'variant_id', 'sku', 'name', 'variant_label', 'in_orders_qty', 'counted_qty', 'issue'];
 
     /**
      * @return array<string, string>

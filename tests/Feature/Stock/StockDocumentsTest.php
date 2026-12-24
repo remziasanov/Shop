@@ -144,3 +144,17 @@ it('applies stocktake differences, never below zero, and reports the held quanti
 it('rejects a negative quantity', function (): void {
     expect(fn () => $this->stock->receive([line(sellable(), -1)]))->toThrow(InvalidArgumentException::class);
 });
+
+it('counts the goods of a receipt that starts tracking (SJ-02)', function (): void {
+    $product = sellable(['stock_qty' => null]);
+
+    $this->stock->receive([line($product, 4)], startTracking: true);
+
+    expect([movements($product)->first()->stock_before, movements($product)->first()->stock_after, movements($product)->first()->stock_delta])
+        ->toBe([null, 4, 4]);
+
+    // Switching tracking on by hand moves no goods.
+    $other = sellable(['stock_qty' => null]);
+    $this->stock->setStock($other, 4);
+    expect(movements($other)->first()->stock_delta)->toBe(0);
+});

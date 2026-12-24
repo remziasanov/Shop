@@ -25,6 +25,7 @@ class StockMovementFactory extends Factory
         return [
             'product_id' => Product::factory(),
             'variant_id' => null,
+            'is_variant_row' => false,
             'sku' => strtoupper($this->faker->unique()->bothify('SM-######')),
             'variant_label' => null,
             'reason' => StockMovementReason::Manual,

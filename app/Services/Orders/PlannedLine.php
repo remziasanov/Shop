@@ -37,6 +37,8 @@ final class PlannedLine
         public readonly ?int $oldPrice,
         public readonly string $name,
         public readonly string $label,
+        /** The variant label of a new position, so the stock journal needs no query for it (SJ-03). */
+        public readonly ?string $variantLabel = null,
     ) {}
 
     public function isNew(): bool

@@ -22,11 +22,14 @@ use Filament\Support\Icons\Heroicon;
 
 /**
  * Settings → «Склад и возвраты» (NF-106, D-285). Every tab is a class of its own in Sections/Warehouse; a tab stays
- * hidden until its feature exists (`isLive()`; hidden fields are not saved).
+ * hidden until its feature exists (`isLive()`; hidden fields are not saved), and while no tab is live the page is neither
+ * in the menu nor open by its address.
  */
 class ManageWarehouseSettings extends SettingsPage
 {
-    use AdminOnlySettingsPage;
+    use AdminOnlySettingsPage {
+        canAccess as canAccessByRights;
+    }
 
     /** The tabs in display order. */
     public const TABS = [JournalTab::class, ReceivingTab::class, StocktakingTab::class, LowStockTab::class, ReturnsTab::class];
@@ -38,6 +41,27 @@ class ManageWarehouseSettings extends SettingsPage
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
     protected static ?int $navigationSort = 67;
+
+    public static function hasLiveTab(): bool
+    {
+        foreach (self::TABS as $tab) {
+            if ($tab::isLive()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function canAccess(): bool
+    {
+        return static::hasLiveTab() && static::canAccessByRights();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::hasLiveTab() && parent::shouldRegisterNavigation();
+    }
 
     public static function getNavigationLabel(): string
     {

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * NF-112: the counter of warehouse document numbers (receipt, stocktake, return), as `order_sequences` for requests.
+ * `last_number` is moved by the number generator only.
  *
  * @property int $id
  * @property string $type
@@ -22,7 +23,7 @@ class DocumentSequence extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['type', 'last_number'];
+    protected $fillable = ['type'];
 
     /**
      * @return array<string, string>

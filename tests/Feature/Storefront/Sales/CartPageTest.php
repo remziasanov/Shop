@@ -81,7 +81,7 @@ it('changes the quantity within the stock and removes rows', function () {
 it('explains why an item became unavailable', function () {
     $product = sellable(['stock_qty' => 5]);
     $cart = cartWith($product);
-    $product->update(['stock_qty' => 0]);
+    $product->forceFill(['stock_qty' => 0])->save();
 
     livewireWithCart(CartPage::class, $cart)->assertSee('нет в наличии');
 });

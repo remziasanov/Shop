@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * RC-03: a line of a receipt. `applied_qty`, `prev_cost_price` and `new_cost_price` are written by posting.
+ * RC-03: a line of a receipt. `total`, `applied_qty`, `prev_cost_price` and `new_cost_price` are written by the
+ * receiving service (`forceFill`).
  *
  * @property int $id
  * @property int $receipt_id
@@ -34,7 +35,7 @@ class StockReceiptItem extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['receipt_id', 'product_id', 'variant_id', 'sku', 'name', 'variant_label', 'qty', 'price', 'total', 'position'];
+    protected $fillable = ['receipt_id', 'product_id', 'variant_id', 'sku', 'name', 'variant_label', 'qty', 'price', 'position'];
 
     /**
      * @return array<string, string>

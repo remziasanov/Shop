@@ -7,6 +7,7 @@ namespace App\Services\Demo;
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
 use App\Enums\SalesMode;
+use App\Enums\StockMovementReason;
 use App\Models\Attribute;
 use App\Models\Category;
 use App\Models\Product;
@@ -15,6 +16,8 @@ use App\Models\PromoLink;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Catalog\AttributeService;
 use App\Services\Media\ImageProcessor;
+use App\Services\Stock\StockContext;
+use App\Services\Stock\StockJournal;
 use App\Services\Stock\StockService;
 use Throwable;
 
@@ -138,6 +141,18 @@ final class DemoCatalogSeeder
      * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>}
      */
     public function run(bool $withImages = true, ?int $limit = null): array
+    {
+        // NF-114: every journal row the demo data causes says so in its comment.
+        return app(StockJournal::class)->during(
+            (new StockContext)->withComment('demo'),
+            fn (): array => $this->seed($withImages, $limit),
+        );
+    }
+
+    /**
+     * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>}
+     */
+    private function seed(bool $withImages, ?int $limit): array
     {
         $report = [
             'categories_created' => 0,
@@ -323,8 +338,6 @@ final class DemoCatalogSeeder
             'base_price' => number_format((float) $price, 2, '.', ''),
             'compare_at_price' => $onSale ? bcmul(number_format((float) $price, 2, '.', ''), '1.20', 2) : null,
             'price_on_request' => in_array($index, self::PRICE_ON_REQUEST, true),
-            // A new product only: the stock of an existing one is changed by StockService below (SJ-08).
-            ...($isNew ? ['stock_qty' => $stock] : []),
             'unit' => 'шт',
             'is_active' => true,
             'is_featured' => $index % 7 === 0,
@@ -353,8 +366,9 @@ final class DemoCatalogSeeder
 
         $product->save();
 
-        if (! $isNew && ! $product->has_variants) {
-            app(StockService::class)->setStock($product, $stock);
+        // SJ-08: stock is written by StockService only.
+        if (! $product->has_variants) {
+            app(StockService::class)->setStock($product, $stock, StockContext::because($isNew ? StockMovementReason::Initial : StockMovementReason::Manual));
         }
 
         if ($migrated) {

@@ -15,7 +15,8 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 
 /**
- * «Журнал» (SJ-10, SJ-11, SJ-16). The journal exists, so the tab is shown.
+ * «Журнал» (SJ-10, SJ-11, SJ-16). Part 2 of stage 29 adds the journal screens and makes the tab live: until then the
+ * switch would promise what does not exist. The rows are written all the same.
  */
 final class JournalTab
 {
@@ -26,7 +27,7 @@ final class JournalTab
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return true;
+        return false;
     }
 
     public static function make(): Tab

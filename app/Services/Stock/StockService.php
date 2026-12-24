@@ -130,9 +130,8 @@ final class StockService
             $locked = $this->lockProducts([$product->id])->get($product->id);
 
             if ($locked !== null) {
-                // Rows of force-deleted variants lose their id: the article tells the card apart.
                 $last = StockMovement::query()
-                    ->where('product_id', $locked->id)->whereNull('variant_id')->where('sku', $locked->sku)
+                    ->where('product_id', $locked->id)->where('is_variant_row', false)
                     ->orderByDesc('id')->first();
                 $watch = new StockWatch([[
                     'unit' => $locked,
@@ -573,7 +572,7 @@ final class StockService
             }
 
             return $results;
-        });
+        }, $startTracking);
     }
 
     /**
@@ -669,9 +668,9 @@ final class StockService
      * @param  Closure(list<Product|ProductVariant|null>): list<StockApplied>  $work  gets the unit of every line
      * @return list<StockApplied>
      */
-    private function document(array $lines, StockMovementReason $reason, ?StockContext $context, Closure $work): array
+    private function document(array $lines, StockMovementReason $reason, ?StockContext $context, Closure $work, bool $countStartedTracking = false): array
     {
-        return DB::transaction(function () use ($lines, $reason, $context, $work): array {
+        return DB::transaction(function () use ($lines, $reason, $context, $work, $countStartedTracking): array {
             $products = $this->lockProducts(array_map(fn (StockQuantity|StockDelta $line): int => $line->productId, $lines));
             $variants = $this->lockVariants(array_values(array_filter(array_map(fn (StockQuantity|StockDelta $line): ?int => $line->variantId, $lines))));
 
@@ -713,7 +712,7 @@ final class StockService
                 $this->aggregator->rollupStock($productId);
             }
 
-            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason));
+            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason), $countStartedTracking);
             $this->forgetHomePage();
 
             return $results;

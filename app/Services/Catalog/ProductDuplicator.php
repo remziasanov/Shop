@@ -49,6 +49,12 @@ final class ProductDuplicator
 
                 if ($source->has_variants) {
                     $this->copyVariants($source, $copy);
+                    // VR-08: a card without tracked variants is sold out, not «not tracked».
+                    $this->aggregator->rollupStock($copy->id);
+                    $copy->refresh();
+                } elseif ($source->stock_qty !== null) {
+                    // AD-43: the copy keeps the stock of the source; only StockService writes it (SJ-04).
+                    $this->stock->setStock($copy, $source->stock_qty, StockContext::because(StockMovementReason::Initial));
                 }
 
                 // 20.6: the normalized characteristics follow the copy (and refresh its JSON cache).

@@ -105,7 +105,6 @@ class Product extends Model implements Priceable, Stockable
         'compare_at_price',
         'fixed_price',
         'price_on_request',
-        'stock_qty',
         'low_stock_threshold',
         'unit',
         'sales_mode',

@@ -937,6 +937,12 @@ final class OrderEditor
     {
         $labels = [];
 
+        foreach ($plan->lines as $line) {
+            if ($line->variant !== null && $line->variantLabel !== null) {
+                $labels[$line->variant->id] = $line->variantLabel;
+            }
+        }
+
         foreach ([...array_map(fn (PlannedLine $line): ?OrderItem => $line->item, $plan->lines), ...$plan->removed] as $item) {
             if ($item !== null && $item->variant_id !== null && $item->variant_label !== null) {
                 $labels[(int) $item->variant_id] = $item->variant_label;
@@ -1143,7 +1149,8 @@ final class OrderEditor
         $variant = $unit instanceof ProductVariant ? $unit : null;
         $qty = $request['qty'];
         $name = $item !== null ? $item->name : ($product->name ?? '');
-        $label = $item !== null ? $item->displayName() : $this->snapshotName($product, $variant);
+        $variantLabel = null;
+        $label = $item !== null ? $item->displayName() : $this->snapshotName($product, $variant, $variantLabel);
 
         if ($qty < 1 || $qty > QtyLimit::MAX) {
             throw new SalesException(__('order_edit.errors.qty_invalid', ['name' => $label, 'max' => QtyLimit::MAX]));
@@ -1168,7 +1175,7 @@ final class OrderEditor
             if ($request['price'] !== null && $request['price'] !== $resolved->unitPrice) {
                 $this->assertMayPrice($canPrices);
 
-                return new PlannedLine(null, $product, $variant, $qty, $request['price'], PriceSource::Manual, null, $resolved->retailPrice, 0, null, $name, $label);
+                return new PlannedLine(null, $product, $variant, $qty, $request['price'], PriceSource::Manual, null, $resolved->retailPrice, 0, null, $name, $label, $variantLabel);
             }
 
             if ($product->price_on_request && ($request['price'] === null)) {
@@ -1176,7 +1183,7 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.price_required', ['name' => $label]));
             }
 
-            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label);
+            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label, $variantLabel);
         }
 
         $oldPrice = $item->price === null ? 0 : Money::fromRubles($item->price);
@@ -1202,13 +1209,14 @@ final class OrderEditor
         return new PlannedLine($item, $product, $variant, $qty, $oldPrice, $item->price_source, $item->tier_min_qty, $retail, $item->qty, $oldPrice, $name, $label);
     }
 
-    private function snapshotName(?Product $product, ?ProductVariant $variant): string
+    private function snapshotName(?Product $product, ?ProductVariant $variant, ?string &$variantLabel = null): string
     {
         if ($product === null) {
             return '';
         }
 
         $snapshot = $this->snapshots->for($product, $variant);
+        $variantLabel = $snapshot['variant_label'];
 
         return $snapshot['variant_label'] !== null ? $snapshot['name'].' ('.$snapshot['variant_label'].')' : $snapshot['name'];
     }

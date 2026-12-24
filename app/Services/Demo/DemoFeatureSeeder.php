@@ -6,12 +6,15 @@ namespace App\Services\Demo;
 
 use App\Enums\ProductRelationType;
 use App\Enums\SalesMode;
+use App\Enums\StockMovementReason;
 use App\Enums\StockSubscriptionChannel;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\StockSubscription;
 use App\Services\Catalog\ProductRelationService;
 use App\Services\Search\SearchSynonymService;
+use App\Services\Stock\StockContext;
+use App\Services\Stock\StockService;
 use App\Settings\CatalogSettings;
 
 /**
@@ -78,7 +81,7 @@ final class DemoFeatureSeeder
             return;
         }
 
-        Product::withTrashed()->firstOrCreate(
+        $product = Product::withTrashed()->firstOrCreate(
             ['sku' => self::NO_PHOTO_SKU],
             [
                 'category_id' => $category->id,
@@ -86,13 +89,16 @@ final class DemoFeatureSeeder
                 'brand' => 'Вектор',
                 'short_description' => 'Демонстрационный товар без фотографии.',
                 'base_price' => '590.00',
-                'stock_qty' => 15,
                 'unit' => 'шт',
                 'sales_mode' => SalesMode::Cart,
                 'is_active' => true,
                 'sort_order' => 220,
             ],
         );
+
+        if ($product->wasRecentlyCreated) {
+            app(StockService::class)->setStock($product, 15, StockContext::because(StockMovementReason::Initial));
+        }
     }
 
     private function seedSubscriptions(): void

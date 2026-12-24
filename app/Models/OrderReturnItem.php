@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * RT-04: a returned position of an order: quantity, what happens to it, the amount to pay back and the cost snapshot.
+ * RT-04: a returned position of an order: quantity, what happens to it, the amount to pay back and the cost snapshot (the last two
+ * are written by the return service with `forceFill`).
  *
  * @property int $id
  * @property int $return_id
@@ -33,7 +34,7 @@ class OrderReturnItem extends Model
 
     protected $attributes = ['amount' => '0.00', 'restocked_qty' => 0];
 
-    protected $fillable = ['return_id', 'order_item_id', 'product_id', 'variant_id', 'qty', 'disposition', 'amount', 'cost_price'];
+    protected $fillable = ['return_id', 'order_item_id', 'product_id', 'variant_id', 'qty', 'disposition'];
 
     /**
      * @return array<string, string>
