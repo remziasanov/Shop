@@ -82,6 +82,10 @@ use Illuminate\Support\Str;
  * @property string|null $shipping_carrier_name snapshot of its name
  * @property string|null $tracking_number TR-04
  * @property string|null $tracking_url address typed in for a service without a template
+ * @property string $auto_discount DS-18: sum of the automatic discounts (decimal string)
+ * @property CarbonInterface|null $completed_at RV-26: when the order was completed / the reservation bought
+ * @property bool $review_request_allowed RV-27: the buyer ticked «Напомнить оценить покупку»
+ * @property CarbonInterface|null $review_request_sent_at RV-28
  * @property string|null $utm_source AN-16: traffic source of the first visit (snapshot, not mass assignable)
  * @property string|null $utm_medium
  * @property string|null $utm_campaign
@@ -92,6 +96,8 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $source_seen_at
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
+ * @property-read Collection<int, OrderDiscount> $discounts
+ * @property-read Collection<int, Review> $reviews
  * @property-read Collection<int, OrderChange> $editLog
  * @property-read Collection<int, OrderItem> $items
  * @property-read Collection<int, OrderPayment> $payments
@@ -110,6 +116,8 @@ class Order extends Model
         'consent_source' => 'form',
         'payment_status' => 'unpaid',
         'paid_amount' => '0.00',
+        'auto_discount' => '0.00',
+        'review_request_allowed' => false,
     ];
 
     protected $fillable = [
@@ -196,6 +204,10 @@ class Order extends Model
             'payment_status' => PaymentStatus::class,
             'paid_amount' => 'decimal:2',
             'paid_at' => 'datetime',
+            'auto_discount' => 'decimal:2',
+            'completed_at' => 'datetime',
+            'review_request_allowed' => 'boolean',
+            'review_request_sent_at' => 'datetime',
         ];
     }
 
@@ -259,6 +271,26 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class)->orderBy('id');
+    }
+
+    /**
+     * DS-18: the automatic discount rules applied to the order, in display order.
+     *
+     * @return HasMany<OrderDiscount, $this>
+     */
+    public function discounts(): HasMany
+    {
+        return $this->hasMany(OrderDiscount::class)->orderBy('position')->orderBy('id');
+    }
+
+    /**
+     * Reviews written for this order (RV-03).
+     *
+     * @return HasMany<Review, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
     }
 
     /**

@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -49,6 +49,8 @@ final class PermissionRegistry
         'stock_subscriptions.view', 'stock_subscriptions.delete',
         'search_synonyms.view', 'search_synonyms.create', 'search_synonyms.update', 'search_synonyms.delete',
         'search_misses.view', 'search_misses.delete',
+        'reviews.view', 'reviews.moderate', 'reviews.reply',
+        'discount_rules.view',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -87,6 +89,8 @@ final class PermissionRegistry
             'customer_groups' => self::CRUD,
             'promo_codes' => [...self::CRUD, 'generate'],
             'promo_links' => self::CRUD,
+            'reviews' => ['view', 'moderate', 'reply', 'delete', 'export'],
+            'discount_rules' => self::CRUD,
             'home' => ['update'],
             'html_block' => ['edit'],
             'pages' => self::CRUD,

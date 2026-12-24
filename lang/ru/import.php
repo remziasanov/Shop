@@ -51,6 +51,7 @@ return [
         'customer_orders_pdf' => 'История заказов покупателя (PDF)',
         'price_list' => 'Прайс-лист группы',
         'sales_report' => 'Отчёт продаж',
+        'reviews' => 'Отзывы',
     ],
 
     'export_statuses' => [

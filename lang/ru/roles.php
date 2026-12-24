@@ -99,6 +99,8 @@ return [
         'customer_groups' => 'Группы покупателей',
         'promo_codes' => 'Промокоды',
         'promo_links' => 'Промо-ссылки',
+        'reviews' => 'Отзывы',
+        'discount_rules' => 'Автоскидки',
         'home' => 'Главная страница',
         'html_block' => 'Блок HTML главной',
         'pages' => 'Страницы',
@@ -117,6 +119,8 @@ return [
         'settings__phone_verification' => 'Настройки: подтверждение телефона',
         'settings__marketing' => 'Настройки: продвижение',
         'settings__order_desk' => 'Настройки: заказы и отчёты',
+        'settings__reviews' => 'Настройки: отзывы',
+        'settings__discounts' => 'Настройки: автоскидки',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -135,6 +139,11 @@ return [
         ],
         'table_views' => [
             'manage' => 'Общие представления',
+        ],
+        'reviews' => [
+            'moderate' => 'Проверка отзывов',
+            'reply' => 'Ответ магазина',
+            'export' => 'Выгрузка отзывов',
         ],
         'products' => [
             'bulk' => 'Массовые действия (кроме цен)',

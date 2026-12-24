@@ -41,6 +41,7 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $anonymized_at
  * @property CarbonInterface|null $phone_verified_at PV-08: the phone number was verified (call or SMS code, Telegram)
  * @property list<string>|null $telegram_notify_events TN-05: the switched-off Telegram events (null = all on)
+ * @property bool|null $review_requests RV-27: «Напоминать оценить покупку»; null = not chosen
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  */
@@ -77,6 +78,7 @@ class Customer extends Authenticatable
             'deletion_requested_at' => 'datetime',
             'anonymized_at' => 'datetime',
             'phone_verified_at' => 'datetime',
+            'review_requests' => 'boolean',
         ];
     }
 
@@ -160,6 +162,16 @@ class Customer extends Authenticatable
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    /**
+     * RV-31.
+     *
+     * @return HasMany<Review, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
     }
 
     /**

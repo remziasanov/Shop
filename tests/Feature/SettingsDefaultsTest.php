@@ -10,12 +10,14 @@ use App\Enums\RoundingStep;
 use App\Enums\SalesMode;
 use App\Enums\StockDisplay;
 use App\Settings\AppearanceSettings;
+use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\PricingSettings;
+use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
 use App\Settings\SeoSettings;
 use App\Settings\TelegramSettings;
@@ -75,6 +77,10 @@ it('loads defaults of every settings group after migrations', function () {
         ->and([$marketing->metrika_ecommerce, $marketing->metrika_miniapp, $marketing->metrika_require_consent])->each->toBeTrue()
         ->and([$marketing->indexnow_paused_until, $marketing->indexnow_last_response_at, $marketing->indexnow_last_response_code])->each->toBeNull()
         ->and([$marketing->feed_sales_notes, $marketing->feed_company_name, $marketing->indexnow_key, $marketing->llms_intro, $marketing->metrika_counter_id])->each->toBeNull();
+
+    // NF-89: after an update reviews and automatic discounts are off.
+    expect([app(ReviewSettings::class)->enabled, app(ReviewSettings::class)->requests_enabled, app(DiscountSettings::class)->enabled])->each->toBeFalse()
+        ->and([$telegram->notify_review_status, $telegram->notify_review_reply, $telegram->notify_review_request])->each->toBeTrue();
 });
 
 it('mentions visit statistics in the default cookie banner but keeps an edited text (NF-78)', function () {

@@ -22,6 +22,10 @@ enum CustomerNotificationType: string
     case OrderPayment = 'order_payment';
     /** TR-06: a tracking number was entered after shipping. */
     case OrderTracking = 'order_tracking';
+    /** RV-25: a review was published, rejected or hidden, or the shop answered it. */
+    case ReviewPublished = 'review_published';
+    case ReviewRejected = 'review_rejected';
+    case ReviewReply = 'review_reply';
     case TelegramLinked = 'telegram_linked';
     /** TM-04: the Telegram of the customer was linked to another account or disconnected. */
     case TelegramUnlinked = 'telegram_unlinked';

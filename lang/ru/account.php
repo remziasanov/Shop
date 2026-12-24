@@ -10,6 +10,7 @@ return [
         'password_reset' => 'Сброс пароля',
         'change_email' => 'Смена email',
         'delete_account' => 'Удаление аккаунта',
+        'review' => 'Отзыв о товаре',
     ],
 
     'fields' => [
@@ -169,6 +170,7 @@ return [
             'password_reset' => 'Код для смены пароля: :code',
             'change_email' => 'Код для смены email: :code',
             'delete_account' => 'Код для удаления аккаунта: :code',
+            'review' => 'Код подтверждения отзыва: :code',
         ],
         'code_intro' => [
             'register' => 'Ваш код для подтверждения email:',
@@ -176,6 +178,7 @@ return [
             'password_reset' => 'Ваш код для смены пароля:',
             'change_email' => 'Ваш код для подтверждения нового email:',
             'delete_account' => 'Ваш код для подтверждения удаления аккаунта:',
+            'review' => 'Ваш код для подтверждения отзыва о товаре:',
         ],
         'code_valid' => 'Код действует :minutes мин.',
         'guessing_subject' => 'Были попытки угадать код',
@@ -323,6 +326,9 @@ return [
             'order_changed' => 'Состав заказа изменён',
             'order_payment' => 'Оплата заказа',
             'order_tracking' => 'Трек-номер отправления',
+            'review_published' => 'Отзыв опубликован',
+            'review_rejected' => 'Отзыв отклонён',
+            'review_reply' => 'Ответ на отзыв',
             'telegram_linked' => 'Telegram подключён',
             'telegram_unlinked' => 'Telegram отключён',
         ],

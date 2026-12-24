@@ -20,4 +20,6 @@ enum PromoFailure: string
     case MinOrder = 'min_order';
     case NoEligibleItems = 'no_eligible_items';
     case NoDiscount = 'no_discount';
+    /** DS-12: the automatic discounts are better, the code stays in the cart and is not used. */
+    case AutoDiscountBetter = 'auto_discount_better';
 }

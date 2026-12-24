@@ -960,6 +960,8 @@ final class OrderService
             }
 
             $fresh->status = $to;
+            // RV-26: an invisible record written whatever the switches say (NF-89); cleared on leaving the status.
+            $fresh->completed_at = $to === OrderStatus::Completed ? now() : null;
             // OE-08: a status change moves the version, so a form opened before it cannot overwrite it.
             $fresh->version = (int) $fresh->version + 1;
             $fresh->updated_by_user_id = $user?->id;
