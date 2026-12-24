@@ -20,6 +20,7 @@ require_once __DIR__.'/../../Support/order_edit.php';
 
 beforeEach(function (): void {
     $this->committedFixtures = false;
+    warehouse(['receiving_enabled' => true]);
 });
 
 afterEach(function (): void {
@@ -71,4 +72,29 @@ it('posts a receipt while a checkout takes the same product, without losing eith
 
     expect($child->getOutput())->toBe('OK')->and(Product::query()->find($product->id)->stock_qty)->toBe(13);
     assertJournalContinuous($product);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('posts one receipt once when two people press «Провести» together (RC-06)', function (): void {
+    sales(['stock_tracking' => true]);
+    $product = sellable(['stock_qty' => 5]);
+    $user = User::factory()->admin()->create();
+    $receipt = app(ReceivingService::class)->create([], [['product_id' => $product->id, 'qty' => 10]], $user)->fresh();
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    app(ReceivingService::class)->post($receipt->id, $receipt->version, $user);
+
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'post', (string) $receipt->id, (string) $receipt->version, (string) $user->id], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+    expect($child->isRunning())->toBeTrue();
+
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toBe('CONFLICT')->and(Product::query()->find($product->id)->stock_qty)->toBe(15)
+        ->and(movements($product))->toHaveCount(1);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

@@ -84,6 +84,7 @@ class StockMovementResource extends Resource
     public static function table(Table $table): Table
     {
         return StockMovementsTable::configure($table, withProduct: true)
+            ->defaultSort(fn (Builder $query, ListStockMovements $livewire): Builder => StockMovementQuery::newestFirst($query, $livewire->movementParams()))
             ->modifyQueryUsing(function (Builder $query, ListStockMovements $livewire): Builder {
                 /** @var Builder<StockMovement> $query */
                 return StockMovementQuery::apply(StockMovementsTable::eagerLoad($query, true), $livewire->movementParams());

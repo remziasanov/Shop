@@ -73,10 +73,12 @@ class ReceiptItemsRelationManager extends RelationManager
         $this->version = $this->receipt()->version;
     }
 
+    /** The header form saved the document: the version is read, never taken from the browser event. */
     #[On('receipt-changed')]
-    public function documentChanged(int $version): void
+    public function documentChanged(): void
     {
-        $this->version = $version;
+        $this->receipt()->refresh();
+        $this->version = $this->receipt()->version;
     }
 
     public function isReadOnly(): bool
@@ -243,7 +245,7 @@ class ReceiptItemsRelationManager extends RelationManager
             ->link()
             ->visible(fn (): bool => $this->editable())
             ->action(function (): BinaryFileResponse {
-                $path = tempnam(sys_get_temp_dir(), 'receipt').'.xlsx';
+                $path = (string) tempnam(sys_get_temp_dir(), 'receipt');
                 app(ReceiptFileParser::class)->template($path);
 
                 return response()->download($path, 'receipt-template.xlsx')->deleteFileAfterSend();
@@ -283,7 +285,7 @@ class ReceiptItemsRelationManager extends RelationManager
 
     private function errorsFile(): BinaryFileResponse
     {
-        $path = tempnam(sys_get_temp_dir(), 'receipt').'.xlsx';
+        $path = (string) tempnam(sys_get_temp_dir(), 'receipt');
         /** @var list<array{row: int, sku: string, qty_text: string, price_text: string, name: string|null, product_id: int|null, variant_id: int|null, qty: int|null, price: string|null, error: string|null}> $rows */
         $rows = $this->fileRows;
         app(ReceiptFileParser::class)->errors($rows, $path);
@@ -351,7 +353,7 @@ class ReceiptItemsRelationManager extends RelationManager
     private function changed(StockReceipt $receipt): void
     {
         $this->version = $receipt->version;
-        $this->dispatch('receipt-changed', version: $receipt->version);
+        $this->dispatch('receipt-changed');
     }
 
     private function editable(): bool

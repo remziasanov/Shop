@@ -7,7 +7,6 @@ namespace App\Services\Stock;
 use App\Models\StockMovement;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -25,8 +24,6 @@ final class StockMovementQuery
     public const MAX_DAYS = 366;
 
     public const DEFAULT_PRESET = '7d';
-
-    private const ID_MARGIN = 1000;
 
     public const PRESETS = ['today', 'yesterday', '7d', '30d', 'custom'];
 
@@ -97,11 +94,6 @@ final class StockMovementQuery
 
         $search = trim((string) ($params['search'] ?? ''));
 
-        // A card or a search has its own index; otherwise the period is turned into a range of ids (see below).
-        if ($search === '' && blank($params['product_id'] ?? null) && blank($params['variant_id'] ?? null)) {
-            self::boundIds($query, $from, $until);
-        }
-
         if ($search !== '') {
             // Both from the beginning of the string: the article of the snapshot or the number of the document.
             $query->where(fn (Builder $q) => $q
@@ -113,32 +105,33 @@ final class StockMovementQuery
     }
 
     /**
-     * The list is sorted by id and limited, so MySQL walks the primary key from the newest row: for an old period that
-     * is most of the journal. Ids follow the time closely (rows written in parallel differ by little), so the ids at the
-     * edges of the period, one query over the (created_at, id) index, narrow the walk.
+     * Whether rows are read by time: a period alone, without a card or a search, which have their own indexes. Ids do
+     * not always follow the time (a clock set back, a changed time zone), so the period is never turned into ids.
+     *
+     * @param  Params  $params
+     */
+    public static function byTime(array $params): bool
+    {
+        return self::date($params['from'] ?? null) !== null
+            && blank($params['product_id'] ?? null)
+            && blank($params['variant_id'] ?? null)
+            && trim((string) ($params['search'] ?? '')) === '';
+    }
+
+    /**
+     * Newest first (SJ-13): by (created_at, id) over its index for a period alone, else by id.
      *
      * @param  Builder<StockMovement>  $query
+     * @param  Params  $params
+     * @return Builder<StockMovement>
      */
-    private static function boundIds(Builder $query, ?CarbonImmutable $from, ?CarbonImmutable $until): void
+    public static function newestFirst(Builder $query, array $params): Builder
     {
-        if ($from === null || $until === null) {
-            return;
+        if (self::byTime($params)) {
+            $query->orderByDesc('stock_movements.created_at');
         }
 
-        $edges = DB::query()->selectRaw(
-            '(select id from stock_movements where created_at >= ? order by created_at, id limit 1) as first_id,'
-            .' (select id from stock_movements where created_at <= ? order by created_at desc, id desc limit 1) as last_id',
-            [$from->startOfDay()->toDateTimeString(), $until->endOfDay()->toDateTimeString()],
-        )->first();
-
-        if ($edges?->first_id === null || $edges->last_id === null) {
-            return;
-        }
-
-        $query->whereBetween('stock_movements.id', [
-            max((int) $edges->first_id - self::ID_MARGIN, 0),
-            (int) $edges->last_id + self::ID_MARGIN,
-        ]);
+        return $query->orderByDesc('stock_movements.id');
     }
 
     private static function like(string $search): string

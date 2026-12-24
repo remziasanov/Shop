@@ -133,7 +133,7 @@ final class AdjustStockAction
             Textarea::make('comment')
                 ->label(__('stock_journal.adjust.comment'))
                 ->maxLength(StockAdjuster::MAX_COMMENT)
-                ->required(fn (Get $get): bool => StockAdjuster::needsComment($get('reason'))),
+                ->required(fn (Get $get): bool => app(StockAdjuster::class)->needsComment($get('reason'))),
         ];
     }
 }

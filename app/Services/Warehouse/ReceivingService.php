@@ -164,23 +164,38 @@ final class ReceivingService
     }
 
     /**
-     * «Создать копию»: a new draft with the same header and the lines whose units still exist (RC-08).
+     * «Создать копию»: a new draft with the same header and the lines that can still be added (RC-08). A line whose
+     * unit was deleted, or whose product has modifications now, is left out and named.
+     *
+     * @return array{receipt: StockReceipt, skipped: list<string>}
      */
-    public function copy(StockReceipt $source, User $user): StockReceipt
+    public function copy(StockReceipt $source, User $user): array
     {
-        $lines = $source->items()->get()
-            ->filter(fn (StockReceiptItem $item): bool => $this->isReferenced($item))
-            ->map(fn (StockReceiptItem $item): array => ['product_id' => $item->product_id, 'variant_id' => $item->variant_id, 'qty' => $item->qty, 'price' => $item->price])
-            ->values();
-        // A deleted product cannot be added to a draft.
-        $live = Product::query()->whereIn('id', $lines->pluck('product_id')->all())->pluck('id')->all();
+        $items = $source->items()->get();
+        [$products, $variants] = $this->units($items);
+        $lines = [];
+        $skipped = [];
 
-        return $this->create([
+        foreach ($items as $item) {
+            $unit = $this->unit($item, $products, $variants);
+
+            if ($unit === null || $this->isDeleted($unit) || ($unit instanceof ProductVariant && ! $unit->stockProduct()->has_variants)) {
+                $skipped[] = $item->sku.' — '.$item->name.($item->variant_label === null ? '' : ' ('.$item->variant_label.')');
+
+                continue;
+            }
+
+            $lines[] = ['product_id' => $item->product_id, 'variant_id' => $item->variant_id, 'qty' => $item->qty, 'price' => $item->price];
+        }
+
+        $copy = $this->create([
             'supplier' => $source->supplier,
             'comment' => $source->comment,
             'update_costs' => $source->update_costs,
             'start_tracking' => $source->start_tracking,
-        ], $lines->whereIn('product_id', $live)->values()->all(), $user);
+        ], $lines, $user);
+
+        return ['receipt' => $copy, 'skipped' => $skipped];
     }
 
     /**
@@ -224,14 +239,15 @@ final class ReceivingService
             $cost = $this->effectiveCost($unit);
             $price = $item->price === null ? null : Money::fromRubles($item->price);
 
-            if ($price !== null && $cost !== null && $cost > 0 && abs($price - $cost) * 100 > $cost * self::PRICE_JUMP_PERCENT) {
+            if ($price !== null && $price > 0 && $cost !== null && $cost > 0 && abs($price - $cost) * 100 > $cost * self::PRICE_JUMP_PERCENT) {
                 $warnings[] = __('receiving.warnings.price_jump', ['percent' => self::PRICE_JUMP_PERCENT, 'cost' => Money::format($cost)]);
             }
 
             $new = null;
 
             if ($receipt->update_costs && ! $deleted) {
-                if ($price === null) {
+                // A price of 0 is «no price» (a free line of a delivery must not zero the purchase price).
+                if ($price === null || $price === 0) {
                     $warnings[] = __('receiving.warnings.no_price');
                 } else {
                     $new = $this->newCost($cost, $stock, $item->qty, $price);
@@ -689,11 +705,12 @@ final class ReceivingService
             foreach ($lines as $item) {
                 $unit = $this->unit($item, $products, $variants);
 
-                if ($item->price === null || $unit === null || $this->isDeleted($unit)) {
+                $price = $item->price === null ? 0 : Money::fromRubles($item->price);
+
+                if ($price === 0 || $unit === null || $this->isDeleted($unit)) {
                     continue;
                 }
 
-                $price = Money::fromRubles($item->price);
                 $new = Money::toRubles($this->newCost($this->effectiveCost($unit), $before[$item->id] ?? null, $item->qty, $price));
                 $written[$item->id] = [$unit->cost_price, $new];
                 $unit->cost_price = $new;

@@ -113,8 +113,12 @@ final class ReceiptActions
             ->visible(fn (): bool => Gate::allows('create', StockReceipt::class))
             ->requiresConfirmation()
             ->action(function (StockReceipt $record): void {
-                $copy = self::run(fn (ReceivingService $service, User $user): StockReceipt => $service->copy($record, $user));
-                Notification::make()->success()->title(__('receiving.actions.copied', ['number' => $copy->number]))->send();
+                ['receipt' => $copy, 'skipped' => $skipped] = self::run(fn (ReceivingService $service, User $user): array => $service->copy($record, $user));
+                $notification = Notification::make()->title(__('receiving.actions.copied', ['number' => $copy->number]));
+                $skipped === []
+                    ? $notification->success()
+                    : $notification->warning()->persistent()->body(__('receiving.actions.copy_skipped', ['items' => implode('; ', array_slice($skipped, 0, 30))]));
+                $notification->send();
                 redirect(StockReceiptResource::getUrl('edit', ['record' => $copy]));
             });
     }

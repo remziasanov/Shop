@@ -14,6 +14,7 @@ use App\Jobs\SendMailNotification;
 use App\Jobs\SendTelegramNotification;
 use App\Mail\LowStockDigestMail;
 use App\Models\Product;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Admin\TableViewPresets;
 use App\Services\Catalog\ProductPresenter;
@@ -380,4 +381,12 @@ it('finds the units for the queries with a variant of the card’s threshold', f
     expect([(int) $unit->available, (int) $unit->threshold])->toBe([5, 9]);
     app(StockService::class)->setStock($card->variants()->first(), 0);
     expect(app(LowStockQuery::class)->counts())->toBe(['low' => 0, 'out' => 1]);
+});
+
+it('does not take a row of a removed variant for a movement of the card (LS-06)', function (): void {
+    lowOn();
+    $product = sellable(['sku' => 'CARD-NOW-PLAIN', 'stock_qty' => 0]);
+    StockMovement::factory()->create(['product_id' => $product->id, 'variant_id' => null, 'is_variant_row' => true, 'stock_delta' => -1]);
+
+    expect(app(LowStockDigest::class)->build()['out_count'])->toBe(0);
 });

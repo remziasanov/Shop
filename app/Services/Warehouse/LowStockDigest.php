@@ -160,7 +160,7 @@ final class LowStockDigest
             ->chunkById(self::CHUNK, function ($rows) use (&$moved, &$cards): void {
                 foreach ($rows as $row) {
                     // A row of a variant that is gone says nothing about the card (`is_variant_row`, not the empty id).
-                    if (($row->is_variant_row ?? false) && $row->variant_id === null) {
+                    if ($row->is_variant_row && $row->variant_id === null) {
                         continue;
                     }
 

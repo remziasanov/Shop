@@ -31,10 +31,10 @@ class ExportStockMovements implements ShouldQueue
     public int $timeout = 40;
 
     /**
-     * @param  int|null  $cursor  null: the first step
+     * @param  array{at: string, id: int}|null  $cursor  null: the first step
      * @param  bool  $write  true: the rows are collected, write the file
      */
-    public function __construct(public readonly int $exportId, public readonly ?int $cursor = null, public readonly bool $write = false) {}
+    public function __construct(public readonly int $exportId, public readonly ?array $cursor = null, public readonly bool $write = false) {}
 
     public function handle(StockMovementsExporter $exporter, ExportManager $manager): void
     {
@@ -49,16 +49,14 @@ class ExportStockMovements implements ShouldQueue
         $disk->makeDirectory('exports/'.$export->id);
         $lines = $disk->path($this->lines($export->id));
         $params = $export->params ?? [];
-        $cursor = $this->cursor;
 
         if (! $this->write) {
-            if ($cursor === null) {
+            if ($this->cursor === null) {
                 $export->update(['status' => ExportStatus::Processing, 'failure_message' => null]);
                 @unlink($lines);
-                $cursor = $exporter->firstCursor($params);
             }
 
-            $next = $exporter->step($params, $lines, $cursor, $started + self::STEP_SECONDS);
+            $next = $exporter->step($params, $lines, $this->cursor, $started + self::STEP_SECONDS);
 
             if ($next !== null) {
                 self::dispatch($export->id, $next);
@@ -67,7 +65,7 @@ class ExportStockMovements implements ShouldQueue
             }
 
             if (microtime(true) - $started > self::WRITE_HERE_SECONDS) {
-                self::dispatch($export->id, $cursor, true);
+                self::dispatch($export->id, null, true);
 
                 return;
             }

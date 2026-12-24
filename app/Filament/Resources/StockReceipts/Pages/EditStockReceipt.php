@@ -44,12 +44,12 @@ class EditStockReceipt extends EditRecord
         $this->version = $receipt->version;
     }
 
-    /** The lines table changed the document. */
+    /** The lines table changed the document: the version is read, never taken from the browser event. */
     #[On('receipt-changed')]
-    public function linesChanged(int $version): void
+    public function linesChanged(): void
     {
-        $this->version = $version;
         $this->record->refresh();
+        $this->version = $this->receipt()->version;
     }
 
     protected function getHeaderActions(): array
@@ -91,7 +91,7 @@ class EditStockReceipt extends EditRecord
         }
 
         $this->version = $saved->version;
-        $this->dispatch('receipt-changed', version: $saved->version);
+        $this->dispatch('receipt-changed');
 
         return $saved;
     }

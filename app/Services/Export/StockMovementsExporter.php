@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Builder;
  * queue job runs long.
  *
  * @phpstan-import-type Params from StockMovementQuery
+ *
+ * @phpstan-type Cursor array{at: string, id: int}
  */
 final class StockMovementsExporter
 {
@@ -47,7 +49,7 @@ final class StockMovementsExporter
     {
         $lines = $path.'.tmp';
         @unlink($lines);
-        $cursor = $this->firstCursor($params);
+        $cursor = null;
 
         do {
             $cursor = $this->step($params, $lines, $cursor, null);
@@ -61,45 +63,37 @@ final class StockMovementsExporter
     }
 
     /**
-     * The id before the first row of the period, so the scan by id does not start at the beginning of the journal.
-     * Ids follow the time closely; the margin covers the rows written in parallel.
-     *
-     * @param  Params  $params
-     */
-    public function firstCursor(array $params): int
-    {
-        $from = $params['from'] ?? null;
-
-        if (! is_string($from) || $from === '') {
-            return 0;
-        }
-
-        $id = StockMovement::query()->where('created_at', '>=', $from.' 00:00:00')->orderBy('created_at')->orderBy('id')->value('id');
-
-        return $id === null ? 0 : max((int) $id - 10000, 0);
-    }
-
-    /**
      * Appends the rows after `$cursor` to the line file until the deadline; returns the next cursor, null when done.
+     * The oldest row first: by (created_at, id) for a period alone, else by id ({@see StockMovementQuery::byTime()}).
      *
      * @param  Params  $params
+     * @param  Cursor|null  $cursor  null: from the beginning
+     * @return Cursor|null
      */
-    public function step(array $params, string $lines, int $cursor, ?float $deadline): ?int
+    public function step(array $params, string $lines, ?array $cursor, ?float $deadline): ?array
     {
+        $byTime = StockMovementQuery::byTime($params);
         $handle = fopen($lines, 'ab');
 
         try {
             do {
                 $rows = $this->query($params)
-                    ->where('stock_movements.id', '>', $cursor)
-                    ->reorder('stock_movements.id')
+                    ->when($cursor !== null, fn (Builder $query) => $byTime
+                        // The first condition lets the index range start at the cursor.
+                        ? $query->where('stock_movements.created_at', '>=', $cursor['at'])
+                            ->where(fn (Builder $after) => $after
+                                ->where('stock_movements.created_at', '>', $cursor['at'])
+                                ->orWhere('stock_movements.id', '>', $cursor['id']))
+                        : $query->where('stock_movements.id', '>', $cursor['id']))
+                    ->when($byTime, fn (Builder $query) => $query->orderBy('stock_movements.created_at'))
+                    ->orderBy('stock_movements.id')
                     ->limit(self::CHUNK)
                     ->with(['product' => fn ($query) => $query->select('id', 'name'), 'user:id,name'])
                     ->get();
 
                 foreach ($rows as $movement) {
                     fwrite($handle, json_encode($this->row($movement), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n");
-                    $cursor = $movement->id;
+                    $cursor = ['at' => $movement->created_at->format('Y-m-d H:i:s'), 'id' => $movement->id];
                 }
 
                 if ($rows->count() < self::CHUNK) {

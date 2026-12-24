@@ -66,7 +66,7 @@ it('opens the settings page with the tabs of the built parts and journals a save
     $this->get(ManageWarehouseSettings::getUrl())->assertOk()->assertSee('Склад и возвраты');
 
     Livewire::test(ManageWarehouseSettings::class)
-        ->fillForm(['journal_enabled' => true, 'journal_retention_months' => 36, 'adjustment_reasons' => ['Брак', ' ']])
+        ->fillForm(['journal_enabled' => true, 'journal_retention_months' => 36, 'adjustment_reasons' => ['Брак', ' '], 'adjustment_comment_reason' => null])
         ->call('save')->assertHasNoFormErrors();
     app()->forgetInstance(WarehouseSettings::class);
 

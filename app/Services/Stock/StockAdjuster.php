@@ -23,9 +23,6 @@ final class StockAdjuster
 {
     public const MAX_COMMENT = 255;
 
-    /** The reason that needs a comment (SJ-11). */
-    public const OTHER = 'другое';
-
     public function __construct(
         private readonly StockService $stock,
         private readonly WarehouseSettings $settings,
@@ -33,9 +30,10 @@ final class StockAdjuster
         private readonly VariantLabel $labels,
     ) {}
 
-    public static function needsComment(?string $reason): bool
+    /** Whether the reason is the one marked in the settings as needing a comment (SJ-11). */
+    public function needsComment(?string $reason): bool
     {
-        return mb_strtolower(trim((string) $reason)) === self::OTHER;
+        return $reason !== null && $reason !== '' && $reason === $this->settings->adjustment_comment_reason;
     }
 
     /**
@@ -55,7 +53,7 @@ final class StockAdjuster
 
         if (mb_strlen($comment) > self::MAX_COMMENT) {
             $errors['comment'] = __('stock_journal.adjust.errors.comment_long', ['max' => self::MAX_COMMENT]);
-        } elseif ($comment === '' && self::needsComment($reason)) {
+        } elseif ($comment === '' && $this->needsComment($reason)) {
             $errors['comment'] = __('stock_journal.adjust.errors.comment_required');
         }
 

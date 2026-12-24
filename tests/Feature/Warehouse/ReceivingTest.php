@@ -329,7 +329,7 @@ it('cancels: the stock and the price return, the copy is a new draft (RC-08)', f
         ->and(AdminAuditEntry::query()->where('action', AuditAction::StockReceiptCancelled->value)->count())->toBe(1)
         ->and(fn () => rcPost($posted, $user))->toThrow(ReceivingException::class);
 
-    $copy = app(ReceivingService::class)->copy($posted->fresh(), $user);
+    $copy = app(ReceivingService::class)->copy($posted->fresh(), $user)['receipt'];
     expect($copy->status)->toBe(StockDocumentStatus::Draft)->and($copy->number)->not->toBe($posted->number)
         ->and($copy->items()->first()->qty)->toBe(3)->and($copy->supplier)->toBe('А');
 });
@@ -516,4 +516,108 @@ it('limits the PDF to ten a minute per staff member (NF-111)', function (): void
     }
 
     $page->callAction('pdf')->assertNotified(__('receiving.errors.rate_limit'));
+});
+
+// ------------------------------------------------------------------ review of PR #89
+
+it('copies without the lines that cannot be added any more and names them (RC-08)', function (): void {
+    $user = rcClerk();
+    $color = optionWith('Цвет', ['Красный', 'Синий']);
+    $card = variantCard([], $color);
+    $red = variantOf($card, [$color->values[0]], ['sku' => 'RED-1']);
+    $blue = variantOf($card, [$color->values[1]], ['sku' => 'BLUE-1']);
+    $gone = sellable(['sku' => 'GONE-1']);
+    $became = sellable(['sku' => 'BECAME-1']);
+    $kept = sellable(['sku' => 'KEPT-1']);
+    $source = rcDraft($user, [rcLine($red, 1), rcLine($blue, 1), rcLine($gone, 1), rcLine($became, 1), rcLine($kept, 1)]);
+    $red->delete();
+    $gone->delete();
+    $became->forceFill(['has_variants' => true])->saveQuietly();
+
+    ['receipt' => $copy, 'skipped' => $skipped] = app(ReceivingService::class)->copy($source->fresh(), $user);
+
+    expect($copy->items()->pluck('sku')->all())->toBe(['BLUE-1', 'KEPT-1'])
+        ->and($skipped)->toHaveCount(3)->and(implode(' ', $skipped))->toContain('RED-1', 'GONE-1', 'BECAME-1');
+});
+
+it('treats a price of 0 as no price: the purchase price stays and the preview says so (RC-07)', function (): void {
+    $user = rcClerk();
+    $product = sellable(['stock_qty' => 2, 'cost_price' => '100.00']);
+    $draft = rcDraft($user, [rcLine($product, 1, '0')], ['update_costs' => true]);
+
+    $line = app(ReceivingService::class)->preview($draft)['lines'][0];
+    expect($line['new_cost'])->toBeNull()->and(implode(' ', $line['warnings']))->toContain('Нет цены');
+
+    rcPost($draft, $user);
+    expect($product->fresh()->cost_price)->toBe('100.00')->and($product->fresh()->stock_qty)->toBe(3);
+});
+
+it('averages from the card cost for a variant that inherits it (RC-07)', function (): void {
+    warehouse(['receiving_cost_mode' => ReceivingCostMode::Average]);
+    $user = rcClerk();
+    $color = optionWith('Цвет', ['Красный']);
+    $card = variantCard(['cost_price' => '100.00'], $color);
+    $red = variantOf($card, [$color->values[0]], ['stock_qty' => 3]);
+
+    $posted = rcPost(rcDraft($user, [rcLine($red, 1, '200.00')], ['update_costs' => true]), $user);
+
+    expect($red->fresh()->cost_price)->toBe('125.00')->and($card->fresh()->cost_price)->toBe('100.00')
+        ->and($posted->items->first()->prev_cost_price)->toBeNull();
+    rcCancel($posted, $user);
+    expect($red->fresh()->cost_price)->toBeNull();
+});
+
+it('takes the new price when the stock is zero or below (RC-07)', function (): void {
+    warehouse(['receiving_cost_mode' => ReceivingCostMode::Average]);
+    $service = app(ReceivingService::class);
+
+    expect($service->newCost(10000, -3, 5, 700))->toBe(700)->and($service->newCost(10000, 0, 5, 700))->toBe(700);
+});
+
+it('refuses every action once receiving is switched off, also on an open page (RC-01)', function (): void {
+    $user = rcClerk();
+    $product = sellable(['stock_qty' => 1]);
+    $draft = rcDraft($user, [rcLine($product, 1)]);
+    warehouse(['receiving_enabled' => false]);
+
+    expect(fn () => rcPost($draft, $user))->toThrow(AuthorizationException::class)
+        ->and(fn () => rcDraft($user, []))->toThrow(AuthorizationException::class)
+        ->and($user->can('view', $draft))->toBeFalse()
+        ->and($product->fresh()->stock_qty)->toBe(1);
+});
+
+it('reads the version from the database, not from the browser event (RC-09)', function (): void {
+    $user = rcClerk();
+    $this->actingAs($user);
+    $draft = rcDraft($user, []);
+    app(ReceivingService::class)->saveHeader($draft->id, ['supplier' => 'А'], $draft->version, $user);
+
+    Livewire::test(EditStockReceipt::class, ['record' => $draft->id])
+        ->dispatch('receipt-changed', version: 999)
+        ->assertSet('version', $draft->fresh()->version);
+    Livewire::test(ReceiptItemsRelationManager::class, ['ownerRecord' => $draft->fresh(), 'pageClass' => EditStockReceipt::class])
+        ->dispatch('receipt-changed', version: 999)
+        ->assertSet('version', $draft->fresh()->version);
+});
+
+it('prints 500 lines within the memory of the hosting (RC-11)', function (): void {
+    $user = rcClerk();
+    $category = sellable()->category;
+    $lines = Product::factory()->count(ReceivingService::MAX_LINES)->inCategory($category)
+        ->create(['name' => 'Длинное название товара для проверки переноса строк в накладной'])
+        ->map(fn ($product) => rcLine($product, 100, '99999.99'))->all();
+    $draft = rcDraft($user, $lines);
+    $renderer = app(WarehousePdfRenderer::class);
+    gc_collect_cycles();
+    memory_reset_peak_usage();
+    $before = memory_get_usage(true);
+
+    $pdf = $renderer->receipt($draft);
+
+    // About 70 MB are taken by the application in a request: 40 MB more leaves a margin under 128 MB.
+    expect(memory_get_peak_usage(true) - $before)->toBeLessThan(40 * 1024 * 1024);
+    $text = pdfText($pdf);
+    expect($text)->toContain($draft->number, ' 500 ', $draft->items()->get()->last()->sku)
+        // The head of the table is repeated on every page.
+        ->and(substr_count($text, 'Артикул'))->toBeGreaterThan(5);
 });

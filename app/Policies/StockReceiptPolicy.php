@@ -8,6 +8,7 @@ use App\Enums\StockDocumentStatus;
 use App\Models\StockReceipt;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
+use App\Settings\WarehouseSettings;
 
 /**
  * RC-01: `stock_receipts.view|create|update|delete|post`. Only a draft is edited or deleted; `post` also covers
@@ -19,27 +20,27 @@ class StockReceiptPolicy
 
     public function viewAny(User $user): bool
     {
-        return $this->allows($user, 'stock_receipts.view');
+        return $this->permits($user, 'view');
     }
 
     public function view(User $user, StockReceipt $receipt): bool
     {
-        return $this->allows($user, 'stock_receipts.view');
+        return $this->permits($user, 'view');
     }
 
     public function create(User $user): bool
     {
-        return $this->allows($user, 'stock_receipts.create');
+        return $this->permits($user, 'create');
     }
 
     public function update(User $user, StockReceipt $receipt): bool
     {
-        return $this->allows($user, 'stock_receipts.update');
+        return $this->permits($user, 'update');
     }
 
     public function delete(User $user, StockReceipt $receipt): bool
     {
-        return $this->allows($user, 'stock_receipts.delete') && $receipt->status === StockDocumentStatus::Draft;
+        return $this->permits($user, 'delete') && $receipt->status === StockDocumentStatus::Draft;
     }
 
     public function deleteAny(User $user): bool
@@ -49,6 +50,12 @@ class StockReceiptPolicy
 
     public function post(User $user, StockReceipt $receipt): bool
     {
-        return $this->allows($user, 'stock_receipts.post');
+        return $this->permits($user, 'post');
+    }
+
+    /** RC-01: nothing is allowed while receiving is off, also on a page opened before it was switched off. */
+    private function permits(User $user, string $action): bool
+    {
+        return app(WarehouseSettings::class)->receiving_enabled && $this->allows($user, 'stock_receipts.'.$action);
     }
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | post <receiptId> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
  */
 
 use App\Enums\StockDocumentType;
@@ -12,6 +12,7 @@ use App\Exceptions\CartChangedException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\StaleDocumentException;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
@@ -25,6 +26,7 @@ use App\Services\Orders\PaymentLedger;
 use App\Services\Stock\StockService;
 use App\Services\Variants\VariantService;
 use App\Services\Warehouse\DocumentNumberGenerator;
+use App\Services\Warehouse\ReceivingService;
 use Illuminate\Contracts\Console\Kernel;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -41,6 +43,8 @@ try {
     match ($action) {
         // number: the next number of a receipt.
         'number' => print (app(DocumentNumberGenerator::class)->next(StockDocumentType::Receipt)),
+        // post <receiptId> <expectedVersion> <userId>: «Провести» of a receipt (RC-06).
+        'post' => app(ReceivingService::class)->post((int) $id, (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
         'deduct' => app(StockService::class)->deductForOrder(Order::query()->findOrFail((int) $id)),
         'hide' => app(VariantService::class)->update(ProductVariant::query()->findOrFail((int) $id), ['is_active' => false]),
         'checkout' => app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData()),
@@ -60,7 +64,7 @@ try {
     };
 
     echo 'OK';
-} catch (ConcurrentEditException) {
+} catch (ConcurrentEditException|StaleDocumentException) {
     echo 'CONFLICT';
 } catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';

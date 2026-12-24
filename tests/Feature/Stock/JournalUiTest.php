@@ -6,6 +6,7 @@ use App\Enums\AuditAction;
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
 use App\Enums\StockMovementReason;
+use App\Filament\Pages\Settings\ManageWarehouseSettings;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\RelationManagers\StockMovementsRelationManager;
@@ -25,6 +26,7 @@ use App\Services\Stock\StockContext;
 use App\Services\Stock\StockMovementQuery;
 use App\Services\Stock\StockMovementSummary;
 use App\Services\Stock\StockService;
+use App\Settings\WarehouseSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -330,4 +332,64 @@ it('lets only those with the right download a journal export (SJ-15, SJ-17)', fu
     $this->actingAs(staffWith(['stock_movements.view']));
     expect(fn () => app(ExportManager::class)->request(ExportType::StockMovements, [], staffWith(['stock_movements.view'])))
         ->toThrow(AuthorizationException::class);
+});
+
+// ------------------------------------------------------------------ review of PR #89
+
+it('keeps a row whose id is higher but whose time is earlier, in the list and in the file (SJ-13, SJ-15)', function (): void {
+    journalOn();
+    $user = adminUser();
+    $this->actingAs($user);
+    $product = sellable();
+    StockMovement::factory()->count(StockMovementsExporter::CHUNK + 1)->create(['product_id' => $product->id, 'created_at' => now()]);
+    // A clock set back: the newest id, the oldest time of the day.
+    $late = StockMovement::factory()->create(['product_id' => $product->id, 'created_at' => now()->startOfDay()]);
+    $params = StockMovementQuery::period(['preset' => 'today']);
+
+    expect(StockMovementQuery::apply(StockMovement::query(), $params)->count())->toBe(StockMovementsExporter::CHUNK + 2);
+    Livewire::test(ListStockMovements::class)->filterTable('period', ['preset' => 'today'])
+        ->searchTable('')->assertCanNotSeeTableRecords([$late]);
+
+    $export = app(ExportManager::class)->request(ExportType::StockMovements, $params, $user);
+    expect($export->fresh()->rows)->toBe(StockMovementsExporter::CHUNK + 2)
+        ->and(exportRows($export->fresh()))->toHaveCount(StockMovementsExporter::CHUNK + 3);
+});
+
+it('lists a period by time, newest first (SJ-13)', function (): void {
+    journalOn();
+    $this->actingAs(adminUser());
+    $late = StockMovement::factory()->create(['created_at' => now()->subHours(1)]);
+    $early = StockMovement::factory()->create(['created_at' => now()->subDays(2)]);
+    $newest = StockMovement::factory()->create(['created_at' => now()]);
+
+    Livewire::test(ListStockMovements::class)->assertCanSeeTableRecords([$newest, $late, $early], inOrder: true);
+});
+
+it('does not give out a journal file once the journal is switched off (SJ-10)', function (): void {
+    journalOn();
+    $owner = staffWith(['stock_movements.view', 'stock_movements.export']);
+    $export = Export::factory()->create(['user_id' => $owner->id, 'type' => ExportType::StockMovements]);
+    expect($owner->can('download', $export))->toBeTrue();
+
+    warehouse(['journal_enabled' => false]);
+    expect($owner->can('download', $export))->toBeFalse()->and(adminUser()->can('download', $export))->toBeFalse();
+});
+
+it('keeps the required comment on the chosen reason after a rename (SJ-11)', function (): void {
+    journalOn();
+    $this->actingAs(adminUser());
+    $product = sellable(['stock_qty' => 5]);
+    $adjust = fn (string $reason) => Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+        ->callAction('adjustStock', ['mode' => 'change', 'value' => 1, 'reason' => $reason]);
+
+    // Renaming the marked reason without choosing it again is refused.
+    Livewire::test(ManageWarehouseSettings::class)
+        ->fillForm(['adjustment_reasons' => ['Брак', 'Иное']])->call('save')->assertHasFormErrors(['adjustment_comment_reason']);
+    Livewire::test(ManageWarehouseSettings::class)
+        ->fillForm(['adjustment_reasons' => ['Брак', 'Иное'], 'adjustment_comment_reason' => 'Иное'])->call('save')->assertHasNoFormErrors();
+    app()->forgetInstance(WarehouseSettings::class);
+
+    $adjust('Иное')->assertHasActionErrors(['comment']);
+    $adjust('Брак')->assertHasNoActionErrors();
+    expect($product->fresh()->stock_qty)->toBe(6);
 });
