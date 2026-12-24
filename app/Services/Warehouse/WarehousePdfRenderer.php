@@ -66,6 +66,9 @@ final class WarehousePdfRenderer
 
     private float $y = 0.0;
 
+    /** @var array<string, array<string, float>> width of a character by font and size */
+    private array $charWidths = [];
+
     public function __construct(
         private readonly GeneralSettings $general,
         private readonly LegalSettings $legal,
@@ -198,8 +201,9 @@ final class WarehousePdfRenderer
         ];
         $money = fn (?string $value): string => $value === null ? '—' : Money::format(Money::fromRubles($value));
 
+        $head = $this->wrapCells($columns, $headers, $this->bold);
         $this->ensure(3 * self::LINE);
-        $this->row($columns, $headers, $this->bold, header: true);
+        $this->row($columns, $head, $this->bold, header: true);
         $number = 0;
 
         // Plain rows: the models of 500 lines are not needed.
@@ -213,37 +217,49 @@ final class WarehousePdfRenderer
                 'sum' => $money($item->price === null ? null : (string) $item->total),
             ];
 
-            if (! $this->fits($this->rowHeight($columns, $cells, $this->regular))) {
+            // Wrapped once: the lines give the height and are what is drawn.
+            $lines = $this->wrapCells($columns, $cells, $this->regular);
+
+            if (! $this->fits($this->rowHeight($lines))) {
                 $this->newPage();
-                $this->row($columns, $headers, $this->bold, header: true);
+                $this->row($columns, $head, $this->bold, header: true);
             }
 
-            $this->row($columns, $cells, $this->regular);
+            $this->row($columns, $lines, $this->regular);
         }
     }
 
     /**
      * @param  array<string, array{float, bool}>  $columns
      * @param  array<string, string>  $cells
+     * @return array<string, list<string>> the lines of every cell
      */
-    private function rowHeight(array $columns, array $cells, string $font): float
+    private function wrapCells(array $columns, array $cells, string $font): array
     {
-        $lines = 1;
+        $lines = [];
 
         foreach ($columns as $key => [$width]) {
-            $lines = max($lines, count($this->wrap($cells[$key], $font, self::SIZE, $width - 2 * self::PAD)));
+            $lines[$key] = $this->wrap($cells[$key], $font, self::SIZE, $width - 2 * self::PAD);
         }
 
-        return $lines * self::LINE + 2 * self::PAD;
+        return $lines;
+    }
+
+    /**
+     * @param  array<string, list<string>>  $lines
+     */
+    private function rowHeight(array $lines): float
+    {
+        return max(1, ...array_map(count(...), array_values($lines))) * self::LINE + 2 * self::PAD;
     }
 
     /**
      * @param  array<string, array{float, bool}>  $columns
-     * @param  array<string, string>  $cells
+     * @param  array<string, list<string>>  $cells
      */
     private function row(array $columns, array $cells, string $font, bool $header = false): void
     {
-        $height = $this->rowHeight($columns, $cells, $font);
+        $height = $this->rowHeight($cells);
         $top = $this->y;
         $x = self::LEFT;
 
@@ -256,7 +272,7 @@ final class WarehousePdfRenderer
             $this->canvas->line($x, $top, $x, $top + $height, self::RULE, 0.6);
             $line = $top + self::PAD;
 
-            foreach ($this->wrap($cells[$key], $font, self::SIZE, $width - 2 * self::PAD) as $text) {
+            foreach ($cells[$key] as $text) {
                 $offset = $right ? $width - self::PAD - $this->textWidth($text, $font, self::SIZE) : self::PAD;
                 $this->text($x + $offset, $line, $text, $font, self::SIZE);
                 $line += self::LINE;
@@ -362,28 +378,47 @@ final class WarehousePdfRenderer
         $this->canvas->text($x, $y, $text, $font, $size, $color);
     }
 
+    /**
+     * The sum of the widths of the characters, each asked once: the canvas does no kerning, and measuring whole strings
+     * again and again made long words cost minutes.
+     */
     private function textWidth(string $text, string $font, float $size): float
     {
-        return $this->metrics->getTextWidth($text, $font, $size);
+        $width = 0.0;
+
+        foreach (mb_str_split($text) as $char) {
+            $width += $this->charWidth($char, $font, $size);
+        }
+
+        return $width;
+    }
+
+    private function charWidth(string $char, string $font, float $size): float
+    {
+        return $this->charWidths[$font.'|'.$size][$char] ??= $this->metrics->getTextWidth($char, $font, $size);
     }
 
     /**
-     * The text cut into lines no wider than `$width`: by words, a word longer than a line by characters.
+     * The text cut into lines no wider than `$width`: by words, a word longer than a line by characters. One pass, the
+     * widths are added up.
      *
      * @return list<string>
      */
     private function wrap(string $text, string $font, float $size, float $width): array
     {
         $lines = [];
+        $space = $this->charWidth(' ', $font, $size);
 
         foreach (preg_split('/\R/u', trim($text)) ?: [] as $paragraph) {
             $line = '';
+            $used = 0.0;
 
             foreach (preg_split('/[ \t]+/u', trim($paragraph), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
-                $candidate = $line === '' ? $word : $line.' '.$word;
+                $length = $this->textWidth($word, $font, $size);
 
-                if ($this->textWidth($candidate, $font, $size) <= $width) {
-                    $line = $candidate;
+                if ($line !== '' && $used + $space + $length <= $width) {
+                    $line .= ' '.$word;
+                    $used += $space + $length;
 
                     continue;
                 }
@@ -392,17 +427,27 @@ final class WarehousePdfRenderer
                     $lines[] = $line;
                 }
 
-                $line = $word;
+                if ($length <= $width) {
+                    $line = $word;
+                    $used = $length;
 
-                while (mb_strlen($line) > 1 && $this->textWidth($line, $font, $size) > $width) {
-                    $cut = mb_strlen($line) - 1;
+                    continue;
+                }
 
-                    while ($cut > 1 && $this->textWidth(mb_substr($line, 0, $cut), $font, $size) > $width) {
-                        $cut--;
+                $line = '';
+                $used = 0.0;
+
+                foreach (mb_str_split($word) as $char) {
+                    $wide = $this->charWidth($char, $font, $size);
+
+                    if ($line !== '' && $used + $wide > $width) {
+                        $lines[] = $line;
+                        $line = '';
+                        $used = 0.0;
                     }
 
-                    $lines[] = mb_substr($line, 0, $cut);
-                    $line = mb_substr($line, $cut);
+                    $line .= $char;
+                    $used += $wide;
                 }
             }
 

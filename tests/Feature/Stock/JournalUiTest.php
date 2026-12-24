@@ -393,3 +393,45 @@ it('keeps the required comment on the chosen reason after a rename (SJ-11)', fun
     $adjust('Брак')->assertHasNoActionErrors();
     expect($product->fresh()->stock_qty)->toBe(6);
 });
+
+it('loses no row and repeats none when many share one time (SJ-13, SJ-15)', function (): void {
+    journalOn();
+    $user = adminUser();
+    $this->actingAs($user);
+    $product = sellable();
+    $total = StockMovementsExporter::CHUNK + 30;
+    StockMovement::factory()->count($total)->sequence(fn ($sequence): array => ['comment' => 'r'.$sequence->index])
+        ->create(['product_id' => $product->id, 'created_at' => now()->startOfMinute()]);
+    $params = StockMovementQuery::period(['preset' => 'today']);
+    expect(StockMovementQuery::byTime($params))->toBeTrue();
+
+    $export = app(ExportManager::class)->request(ExportType::StockMovements, $params, $user)->fresh();
+    $comments = array_column(array_slice(exportRows($export), 1), 15);
+    expect($export->rows)->toBe($total)->and($comments)->toHaveCount($total)->and(array_unique($comments))->toHaveCount($total);
+
+    $page = Livewire::test(ListStockMovements::class);
+    $seen = [];
+
+    foreach (range(1, (int) ceil($total / 25)) as $number) {
+        $page->call('gotoPage', $number);
+        array_push($seen, ...collect($page->instance()->getTableRecords()->items())->pluck('id')->all());
+    }
+
+    expect($seen)->toHaveCount($total)->and(array_unique($seen))->toHaveCount($total);
+});
+
+it('takes the shop’s own «Другое» as the reason that needs a comment, else none (SJ-11)', function (array $reasons, ?string $expected): void {
+    $migration = require database_path('settings/2026_12_26_000950_add_adjustment_comment_reason.php');
+    warehouse(['adjustment_reasons' => $reasons]);
+    $migration->down();
+
+    $migration->up();
+    // The stored values: the settings cache of this process still holds the earlier ones.
+    $stored = fn (string $name): mixed => json_decode((string) DB::table('settings')->where('group', 'warehouse')->where('name', $name)->value('payload'), true);
+
+    expect($stored('adjustment_comment_reason'))->toBe($expected)
+        ->and($stored('adjustment_reasons'))->toBe($reasons);
+})->with([
+    'other case' => [['Брак', 'ДРУГОЕ'], 'ДРУГОЕ'],
+    'no such reason' => [['Брак', 'Иное'], null],
+]);

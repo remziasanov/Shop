@@ -11,7 +11,26 @@ return new class extends SettingsMigration
 {
     public function up(): void
     {
-        $this->migrator->add('warehouse.adjustment_comment_reason', 'Другое');
+        $reasons = [];
+        // Read through the migrator; the value is written back as it was.
+        $this->migrator->update('warehouse.adjustment_reasons', function (array $value) use (&$reasons): array {
+            $reasons = $value;
+
+            return $value;
+        });
+
+        // The shop's own spelling of «Другое», or no reason when it is not in the list.
+        $other = null;
+
+        foreach ($reasons as $reason) {
+            if (mb_strtolower(trim((string) $reason)) === 'другое') {
+                $other = (string) $reason;
+
+                break;
+            }
+        }
+
+        $this->migrator->add('warehouse.adjustment_comment_reason', $other);
     }
 
     public function down(): void
