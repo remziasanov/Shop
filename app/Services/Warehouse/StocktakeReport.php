@@ -33,6 +33,23 @@ final class StocktakeReport
     public const CHUNK = 500;
 
     /**
+     * Lines posting never writes: the file had an unreadable fact for them (IV-07), or nobody has counted them and
+     * something is wrong with their rows, so «Считать нулём» must not guess.
+     *
+     * @param  Builder<StocktakeItem>  $query
+     */
+    public static function whereNotBlocked(Builder $query): void
+    {
+        $query->where(fn (Builder $issue) => $issue->whereNull('issue')
+            ->orWhere(fn (Builder $warning) => $warning->where('issue', '!=', StocktakeFileReader::ISSUE_BAD_QTY)->whereNotNull('counted_qty')));
+    }
+
+    private function isBlocked(StocktakeItem $item): bool
+    {
+        return $item->issue === StocktakeFileReader::ISSUE_BAD_QTY || ($item->issue !== null && $item->counted_qty === null);
+    }
+
+    /**
      * @return Builder<StocktakeItem>
      */
     public function query(Stocktake $stocktake, string $tab): Builder
@@ -43,7 +60,7 @@ final class StocktakeReport
             self::TAB_ISSUES => $query->whereNotNull('issue')->where('issue', '!=', StocktakeFileReader::SEEN),
             self::TAB_UNCOUNTED => $query->whereNotNull('book_qty')->whereNull('counted_qty'),
             self::TAB_MATCH => $query->whereNotNull('book_qty')->whereNotNull('counted_qty')->whereRaw('counted_qty = book_qty + in_orders_qty'),
-            default => $query->whereNotNull('book_qty')->where(function (Builder $where) use ($stocktake): void {
+            default => $query->whereNotNull('book_qty')->tap(self::whereNotBlocked(...))->where(function (Builder $where) use ($stocktake): void {
                 $where->where(fn (Builder $counted) => $counted->whereNotNull('counted_qty')->whereRaw('counted_qty <> book_qty + in_orders_qty'));
 
                 if ($stocktake->uncounted === StocktakeUncounted::Zero) {
@@ -65,15 +82,37 @@ final class StocktakeReport
         $expected = $this->expected($item);
         $counted = $item->counted_qty ?? ($stocktake->uncounted === StocktakeUncounted::Zero ? 0 : null);
 
-        return $expected === null || $counted === null ? null : $counted - $expected;
+        return $expected === null || $counted === null || $this->isBlocked($item) ? null : $counted - $expected;
     }
 
-    /** The purchase price of the unit in kopecks; null when unknown. Needs `variant` and `product` loaded. */
+    /**
+     * Adds `unit_cost` to the lines: the purchase price of the variant, else of its card.
+     *
+     * @param  Builder<StocktakeItem>  $query
+     * @return Builder<StocktakeItem>
+     */
+    public function withCost(Builder $query): Builder
+    {
+        return $query->select('stocktake_items.*')->selectRaw(
+            'coalesce((select cost_price from product_variants where product_variants.id = stocktake_items.variant_id), '
+            .'(select cost_price from products where products.id = stocktake_items.product_id)) as unit_cost',
+        );
+    }
+
+    /** The purchase price of the unit in kopecks; null when unknown. Needs a line of {@see withCost()}. */
     public function cost(StocktakeItem $item): ?int
     {
-        $price = $item->variant->cost_price ?? $item->product?->cost_price;
+        return $this->kopecks($item->getAttribute('unit_cost'));
+    }
 
-        return $price === null ? null : Money::fromRubles($price);
+    private function kopecks(mixed $price): ?int
+    {
+        if ($price === null) {
+            return null;
+        }
+
+        // SQLite returns decimals as numbers: two decimals make them exact again.
+        return Money::fromRubles(is_string($price) ? $price : number_format((float) $price, 2, '.', ''));
     }
 
     /**
@@ -178,6 +217,7 @@ final class StocktakeReport
     public function ordersChangedToPost(Stocktake $stocktake): int
     {
         return $this->ordersChanged($stocktake)
+            ->tap(self::whereNotBlocked(...))
             ->when($stocktake->uncounted !== StocktakeUncounted::Zero, fn (Builder $query) => $query->whereNotNull('stocktake_items.counted_qty'))
             ->count('stocktake_items.id');
     }
@@ -185,7 +225,7 @@ final class StocktakeReport
     /**
      * IV-08 totals of the differences.
      *
-     * @return array{surplus_positions: int, surplus_units: int, surplus_sum: int, shortage_positions: int, shortage_units: int, shortage_sum: int, without_cost: int, without_cost_percent: int, uncounted: int}
+     * @return array{surplus_positions: int, surplus_units: int, surplus_sum: int, shortage_positions: int, shortage_units: int, shortage_sum: int, without_cost: int, without_cost_percent: int, uncounted: int, problem: int}
      */
     public function totals(Stocktake $stocktake): array
     {
@@ -206,16 +246,22 @@ final class StocktakeReport
                     if ($row->unit_cost === null) {
                         $totals['without_cost']++;
                     } else {
-                        // SQLite returns decimals as floats: two decimals make them exact again.
-                        $cost = is_string($row->unit_cost) ? $row->unit_cost : number_format((float) $row->unit_cost, 2, '.', '');
-                        $totals[$side.'_sum'] += abs($difference) * Money::fromRubles($cost);
+                        $totals[$side.'_sum'] += abs($difference) * (int) $this->kopecks($row->unit_cost);
                     }
                 }
             }, 'stocktake_items.id', 'id');
 
         $positions = $totals['surplus_positions'] + $totals['shortage_positions'];
         $totals['without_cost_percent'] = $positions === 0 ? 0 : intdiv($totals['without_cost'] * 100 + intdiv($positions, 2), $positions);
-        $totals['uncounted'] = $this->query($stocktake, self::TAB_UNCOUNTED)->count();
+        // One query: uncounted lines, and lines that will not be posted because of the file (see whereNotBlocked()).
+        $counts = DB::table('stocktake_items')->where('stocktake_id', $stocktake->id)->whereNotNull('book_qty')
+            ->selectRaw(
+                'coalesce(sum(case when counted_qty is null and issue is null then 1 else 0 end), 0) as uncounted, '
+                .'coalesce(sum(case when issue is not null and (issue = ? or counted_qty is null) then 1 else 0 end), 0) as problem',
+                [StocktakeFileReader::ISSUE_BAD_QTY],
+            )->first();
+        $totals['uncounted'] = (int) ($counts->uncounted ?? 0);
+        $totals['problem'] = (int) ($counts->problem ?? 0);
 
         return $totals;
     }

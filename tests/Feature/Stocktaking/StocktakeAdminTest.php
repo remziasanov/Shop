@@ -136,7 +136,7 @@ it('shows the discrepancies, their sums and the movement after the snapshot (IV-
     expect($report->totals($stocktake))->toBe([
         'surplus_positions' => 1, 'surplus_units' => 2, 'surplus_sum' => 0,
         'shortage_positions' => 1, 'shortage_units' => 3, 'shortage_sum' => 30030,
-        'without_cost' => 1, 'without_cost_percent' => 50, 'uncounted' => 1,
+        'without_cost' => 1, 'without_cost_percent' => 50, 'uncounted' => 1, 'problem' => 0,
     ]);
 
     $lines = fn (string $tab): array => $report->query($stocktake, $tab)->orderBy('id')->pluck('sku')->all();
@@ -154,7 +154,7 @@ it('shows the discrepancies, their sums and the movement after the snapshot (IV-
 
     $view = Livewire::test(ViewStocktake::class, ['record' => $stocktake->id])->mountAction('post');
 
-    expect($view->instance()->postDescription())->toContain('Излишек: 2 шт.')->toContain('Недостача: 3 шт.')->toContain('Непосчитанных позиций: 1');
+    expect($view->instance()->getMountedAction()->getModalDescription())->toContain('Излишек: 2 шт.')->toContain('Недостача: 3 шт.')->toContain('Непосчитанных позиций: 1');
 });
 
 it('uploads a file from the page and offers the browser fallback when the queue is silent (IV-07)', function (): void {

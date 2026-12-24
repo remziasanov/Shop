@@ -8,6 +8,7 @@ use App\Exceptions\ImportFileException;
 use App\Jobs\Concerns\RunsStocktakeSteps;
 use App\Services\Warehouse\StocktakeException;
 use App\Services\Warehouse\StocktakeFileReader;
+use App\Settings\WarehouseSettings;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Throwable;
@@ -21,6 +22,11 @@ class ProcessStocktakeFile implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
     public function handle(StocktakeFileReader $reader): void
     {
+        // IV-01: nothing is read while the feature is off; the page offers to finish once it is on again.
+        if (! app(WarehouseSettings::class)->stocktaking_enabled) {
+            return;
+        }
+
         try {
             $this->continueWhile($reader->step($this->stocktakeId, microtime(true) + self::STEP_SECONDS));
         } catch (ImportFileException|StocktakeException $e) {

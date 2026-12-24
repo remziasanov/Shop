@@ -18,6 +18,7 @@ use App\Models\Stocktake;
 use App\Models\User;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
+use App\Settings\WarehouseSettings;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -85,6 +86,11 @@ final class ExportManager
         };
 
         if ($user !== null && ! $this->permissions->allows($user, $permission)) {
+            throw new AuthorizationException;
+        }
+
+        // IV-01: no report of a switched-off feature.
+        if ($type === ExportType::Stocktake && ! app(WarehouseSettings::class)->stocktaking_enabled) {
             throw new AuthorizationException;
         }
 

@@ -59,20 +59,15 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
     /**
      * @return array<string, int>
      */
-    public function totals(): array
+    protected function totals(): array
     {
         return app(StocktakeReport::class)->totals($this->stocktake());
-    }
-
-    public function money(int $kopecks): string
-    {
-        return Money::format($kopecks);
     }
 
     /**
      * «Движение после снимка» of the rows of the page, one query.
      */
-    public function movementAfter(StocktakeItem $item): int
+    protected function movementAfter(StocktakeItem $item): int
     {
         if ($this->movements === null) {
             $records = $this->getTableRecords();
@@ -83,7 +78,7 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
         return $this->movements[$item->id] ?? 0;
     }
 
-    public function ordersChanged(StocktakeItem $item): bool
+    protected function ordersChanged(StocktakeItem $item): bool
     {
         if ($this->ordersChanged === null) {
             $records = $this->getTableRecords();
@@ -100,7 +95,7 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
         $isOpen = fn (): bool => ! $isIssues() && $this->stocktake()->status !== StocktakeStatus::Posted;
 
         return $table
-            ->query(fn (): Builder => app(StocktakeReport::class)->query($this->stocktake(), $this->tab)->with(['product:id,cost_price', 'variant:id,cost_price']))
+            ->query(fn (): Builder => $report->withCost($report->query($this->stocktake(), $this->tab)))
             ->columns([
                 TextColumn::make('name')
                     ->label(__('stocktaking.fields.product'))
@@ -118,10 +113,14 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
                 TextColumn::make('counted_qty')->label(__('stocktaking.fields.fact'))->alignEnd()->placeholder('—')->visible(fn (): bool => ! $isIssues()),
                 TextColumn::make('difference')->label(__('stocktaking.fields.difference'))->alignEnd()->placeholder('—')->visible(fn (): bool => ! $isIssues())
                     ->state(fn (StocktakeItem $record): ?string => ($d = $report->difference($this->stocktake(), $record)) === null ? null : sprintf('%+d', $d))
-                    ->color(fn (?string $state): ?string => match (true) {
-                        $state === null || $state === '+0' => null,
-                        str_starts_with($state, '-') => 'danger',
-                        default => 'success',
+                    ->color(function (StocktakeItem $record) use ($report): ?string {
+                        $difference = $report->difference($this->stocktake(), $record);
+
+                        return match (true) {
+                            $difference === null || $difference === 0 => null,
+                            $difference < 0 => 'danger',
+                            default => 'success',
+                        };
                     }),
                 TextColumn::make('movement')->label(__('stocktaking.fields.movement'))->alignEnd()->visible($isOpen)
                     ->state(fn (StocktakeItem $record): int => $this->movementAfter($record))

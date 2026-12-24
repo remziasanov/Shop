@@ -28,6 +28,9 @@ class CountStocktake extends StocktakePage implements HasTable
 {
     use InteractsWithTable;
 
+    /** The columns of a line that say nothing about the book stock. */
+    private const BLIND_COLUMNS = ['id', 'stocktake_id', 'product_id', 'variant_id', 'sku', 'name', 'variant_label', 'counted_qty', 'issue'];
+
     protected string $view = 'filament.resources.stocktakes.count';
 
     public string $code = '';
@@ -80,7 +83,9 @@ class CountStocktake extends StocktakePage implements HasTable
         $withBook = ! $stocktake->hide_book_qty;
 
         return $table
+            // IV-06: table records can be read from the browser, so a blind count does not even load the figures.
             ->query(fn (): Builder => StocktakeItem::query()
+                ->when(! $withBook, fn (Builder $query) => $query->select(self::BLIND_COLUMNS))
                 ->where('stocktake_id', $stocktake->id)
                 ->whereNotNull('book_qty')
                 ->with('variant:id,barcode'))
@@ -113,7 +118,10 @@ class CountStocktake extends StocktakePage implements HasTable
                         $this->attempt(fn () => $this->service()->setCounted($this->stocktake(), $record->id, $qty, $this->user()));
                         $this->forgetStocktake();
 
-                        return $qty;
+                        // The stored figure, so a refused save does not look saved.
+                        $stored = StocktakeItem::query()->whereKey($record->id)->value('counted_qty');
+
+                        return $stored === null ? null : (int) $stored;
                     }),
             ])
             ->defaultSort('id')

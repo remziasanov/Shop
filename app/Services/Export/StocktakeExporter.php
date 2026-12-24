@@ -45,8 +45,7 @@ final class StocktakeExporter
                     ]));
                 }
 
-                $this->report->query($stocktake, $tab)
-                    ->with(['product:id,cost_price', 'variant:id,cost_price'])
+                $this->report->withCost($this->report->query($stocktake, $tab))
                     ->chunkById(StocktakeReport::CHUNK, function ($items) use ($book, $stocktake, $tab, &$written): void {
                         foreach ($items as $item) {
                             /** @var StocktakeItem $item */

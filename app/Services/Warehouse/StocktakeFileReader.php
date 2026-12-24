@@ -102,7 +102,16 @@ final class StocktakeFileReader
 
         $disk = Storage::disk(self::DISK);
         $stored = self::DIRECTORY.'/'.$stocktake->id.'/'.Str::random(32).'.'.$extension;
-        $disk->put($stored, fopen($path, 'rb'));
+        $stream = fopen($path, 'rb') ?: throw StocktakeException::because('file_missing');
+
+        try {
+            $disk->put($stored, $stream);
+        } finally {
+            // The disk may have closed it already.
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
 
         DB::transaction(function () use ($stocktake, $stored, $originalName, $rows): void {
             $locked = Stocktake::query()->lockForUpdate()->findOrFail($stocktake->id);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | post <receiptId> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), or EXHAUSTED (a promo code ran out, 22.8).
  */
 
 use App\Enums\StockDocumentType;
@@ -13,6 +13,7 @@ use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\StaleDocumentException;
+use App\Jobs\PostStocktakeChunk;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
@@ -29,6 +30,7 @@ use App\Services\Variants\VariantService;
 use App\Services\Warehouse\DocumentNumberGenerator;
 use App\Services\Warehouse\ReceivingService;
 use App\Services\Warehouse\StocktakeException;
+use App\Services\Warehouse\StocktakePoster;
 use App\Services\Warehouse\StocktakeService;
 use Illuminate\Contracts\Console\Kernel;
 
@@ -66,6 +68,8 @@ try {
         })(),
         // stocktake-post <stocktakeId> <userId>: posting while another process changes the same stock (IV-09).
         'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
+        // stocktake-chunk <stocktakeId>: one link of the posting chain (IV-10).
+        'stocktake-chunk' => (new PostStocktakeChunk((int) $id))->handle(app(StocktakePoster::class)),
     };
 
     echo 'OK';

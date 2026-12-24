@@ -308,11 +308,11 @@ it('flags a line whose order shipped after the snapshot, and posts the true stoc
     $view = Livewire::test(ViewStocktake::class, ['record' => $stocktake->id])
         ->assertSee('После снимка изменилось количество в неотгруженных заказах у позиций: 1')
         ->assertActionVisible('refresh_changed');
-    expect($view->instance()->postDescription())->toContain('у 1 поз. после снимка изменилось');
+    expect($view->mountAction('post')->instance()->getMountedAction()->getModalDescription())->toContain('у 1 поз. после снимка изменилось');
     Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])->assertSee('заказы изменились');
     Livewire::test(CountStocktake::class, ['record' => $stocktake->id])->assertSee('заказы изменились');
 
-    $view->callAction('refresh_changed');
+    $view->unmountAction()->callAction('refresh_changed');
 
     expect([$line->fresh()->book_qty, $line->fresh()->in_orders_qty, $line->fresh()->counted_qty])->toBe([8, 0, null])
         ->and(stocktakeLine($stocktake, $other)->counted_qty)->toBe(3)

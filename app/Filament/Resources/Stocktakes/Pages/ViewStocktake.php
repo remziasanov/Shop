@@ -8,17 +8,22 @@ use App\Enums\ExportStatus;
 use App\Enums\ExportType;
 use App\Enums\StocktakeScope;
 use App\Enums\StocktakeStatus;
+use App\Enums\StocktakeUncounted;
 use App\Filament\Resources\Stocktakes\StocktakeResource;
 use App\Services\Export\ExportManager;
 use App\Services\Export\StocktakeExporter;
 use App\Services\Warehouse\StocktakeReport;
+use App\Support\AtomicRateLimiter;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Notifications\Notification;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * The overview of a stocktake: state, progress of the background work with the browser fallback (IV-07, IV-10),
@@ -27,6 +32,9 @@ use Symfony\Component\HttpFoundation\Response;
 class ViewStocktake extends StocktakePage
 {
     protected string $view = 'filament.resources.stocktakes.view';
+
+    /** NF-111: files a staff member may upload per minute. */
+    private const FILES_PER_MINUTE = 10;
 
     private ?int $ordersChangedCount = null;
 
@@ -41,25 +49,31 @@ class ViewStocktake extends StocktakePage
         return (bool) $more;
     }
 
-    public function isRunning(): bool
+    protected function isRunning(): bool
     {
         return in_array($this->stocktake()->status, [StocktakeStatus::Loading, StocktakeStatus::Posting], true);
     }
 
-    public function needsFallback(): bool
+    protected function needsFallback(): bool
     {
         return $this->service()->needsFallback($this->stocktake());
     }
 
-    public function mayReadBook(): bool
+    protected function mayReadBook(): bool
     {
         return $this->service()->mayReadBook($this->user(), $this->stocktake());
+    }
+
+    /** IV-10: the browser fallback is offered to those who may do what is left. */
+    protected function mayContinue(): bool
+    {
+        return $this->service()->may($this->user(), $this->stocktake()->status === StocktakeStatus::Posting ? 'post' : 'update');
     }
 
     /**
      * @return array<string, int>
      */
-    public function totals(): array
+    protected function totals(): array
     {
         return app(StocktakeReport::class)->totals($this->stocktake());
     }
@@ -67,7 +81,7 @@ class ViewStocktake extends StocktakePage
     /**
      * @return list<array{sku: string, name: string, variant_label: string|null, stock: int, reserved: int}>
      */
-    public function overReserved(): array
+    protected function overReserved(): array
     {
         return app(StocktakeReport::class)->overReserved($this->stocktake());
     }
@@ -111,9 +125,22 @@ class ViewStocktake extends StocktakePage
                 ->action(function (array $data): void {
                     $file = $data['file'];
 
-                    if ($file instanceof TemporaryUploadedFile) {
+                    if (! $file instanceof TemporaryUploadedFile) {
+                        return;
+                    }
+
+                    try {
+                        // NF-111: the same quota as the files of a receipt.
+                        if (AtomicRateLimiter::hit('warehouse-upload:'.Auth::id(), 60) > self::FILES_PER_MINUTE) {
+                            Notification::make()->warning()->title(__('stocktaking.errors.rate_limit'))->send();
+
+                            throw new Halt;
+                        }
+
                         $this->attempt(fn () => $this->service()->attachFile($this->stocktake(), (string) $file->getRealPath(), $file->getClientOriginalName(), $this->user()));
                         $this->forgetStocktake();
+                    } finally {
+                        $file->delete();
                     }
                 }),
             Action::make('refresh_uncounted')
@@ -185,10 +212,10 @@ class ViewStocktake extends StocktakePage
     /**
      * IV-09: the totals shown before posting.
      */
-    public function postDescription(): string
+    protected function postDescription(): string
     {
         $totals = $this->totals();
-        $zero = $this->stocktake()->uncounted->value === 'zero';
+        $zero = $this->stocktake()->uncounted === StocktakeUncounted::Zero;
 
         $changed = app(StocktakeReport::class)->ordersChangedToPost($this->stocktake());
         $warning = $changed === 0 ? '' : ' '.__('stocktaking.confirm.post_orders_changed', ['count' => $changed]);
@@ -198,16 +225,18 @@ class ViewStocktake extends StocktakePage
             'surplus_positions' => $totals['surplus_positions'],
             'shortage' => $totals['shortage_units'],
             'shortage_positions' => $totals['shortage_positions'],
-        ]).' '.__($zero ? 'stocktaking.confirm.post_zero' : 'stocktaking.confirm.post_skip', ['count' => $totals['uncounted']]).$warning;
+        ]).' '.__($zero ? 'stocktaking.confirm.post_zero' : 'stocktaking.confirm.post_skip', ['count' => $totals['uncounted']])
+            .($totals['problem'] === 0 ? '' : ' '.__('stocktaking.confirm.post_problem', ['count' => $totals['problem']]))
+            .$warning;
     }
 
     /** IV-05: lines whose quantity in unshipped orders is not the one of the snapshot. */
-    public function ordersChangedCount(): int
+    protected function ordersChangedCount(): int
     {
         return $this->ordersChangedCount ??= app(StocktakeReport::class)->ordersChanged($this->stocktake())->count('stocktake_items.id');
     }
 
-    public function scopeLabel(): string
+    protected function scopeLabel(): string
     {
         /** @var StocktakeScope $scope */
         $scope = $this->stocktake()->scope;
@@ -220,7 +249,13 @@ class ViewStocktake extends StocktakePage
         $stocktake = $this->stocktake();
         $path = (string) tempnam(sys_get_temp_dir(), 'stocktake');
 
-        app(StocktakeExporter::class)->countList($stocktake, $path, ! $stocktake->hide_book_qty);
+        try {
+            app(StocktakeExporter::class)->countList($stocktake, $path, ! $stocktake->hide_book_qty);
+        } catch (Throwable $e) {
+            @unlink($path);
+
+            throw $e;
+        }
 
         return response()->download($path, $stocktake->number.'.xlsx')->deleteFileAfterSend();
     }

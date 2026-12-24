@@ -340,7 +340,8 @@ final class StocktakeService
     {
         $change = (int) ($qty !== null) - (int) ($item->counted_qty !== null);
 
-        DB::table('stocktake_items')->where('id', $item->id)->update(['counted_qty' => $qty]);
+        // A count entered by hand answers whatever the file had wrong with the line.
+        DB::table('stocktake_items')->where('id', $item->id)->update(['counted_qty' => $qty, 'issue' => null]);
         $item->counted_qty = $qty;
 
         if ($change !== 0) {

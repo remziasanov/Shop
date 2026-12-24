@@ -32,12 +32,42 @@ beforeEach(function (): void {
     stocktaking();
 });
 
+afterEach(function (): void {
+    foreach (tempFiles() as $file) {
+        @unlink($file);
+    }
+});
+
+/**
+ * A temporary file of this test; without a path, everything created so far.
+ *
+ * @return ($suffix is null ? list<string> : string)
+ */
+function tempFiles(?string $suffix = null): array|string
+{
+    static $files = [];
+
+    if ($suffix === null) {
+        [$created, $files] = [$files, []];
+
+        return $created;
+    }
+
+    $path = (string) tempnam(sys_get_temp_dir(), 'stocktake-test');
+
+    if ($suffix !== '') {
+        rename($path, $path .= $suffix);
+    }
+
+    return $files[] = $path;
+}
+
 /**
  * @param  list<list<string|int|null>>  $rows
  */
 function factFile(array $rows, string $extension = 'xlsx'): string
 {
-    $path = tempnam(sys_get_temp_dir(), 'fact').'.'.$extension;
+    $path = tempFiles('.'.$extension);
 
     if ($extension === 'csv') {
         $handle = fopen($path, 'wb');
@@ -174,11 +204,11 @@ it('refuses files that are not what they claim or lack the columns (IV-07, NF-11
     sellable();
     $stocktake = startStocktake($this->admin);
     $service = app(StocktakeService::class);
-    $binary = tempnam(sys_get_temp_dir(), 'bin');
+    $binary = tempFiles('');
     file_put_contents($binary, "\x89PNG\0\0\0garbage");
-    $text = tempnam(sys_get_temp_dir(), 'txt');
+    $text = tempFiles('');
     file_put_contents($text, "a;b\n1;2\n");
-    $empty = tempnam(sys_get_temp_dir(), 'emp');
+    $empty = tempFiles('');
     file_put_contents($empty, "Артикул;Факт\n");
 
     foreach ([[$binary, 'a.csv'], [$binary, 'a.xlsx'], [$text, 'a.csv'], [$empty, 'a.csv'], [factFile([]), 'a.pdf']] as [$path, $name]) {
@@ -191,7 +221,7 @@ it('refuses files that are not what they claim or lack the columns (IV-07, NF-11
 it('offers a list without book figures for a blind count (IV-07)', function (): void {
     sellable(['sku' => 'A-1', 'stock_qty' => 5]);
     $stocktake = startStocktake($this->admin, ['hide_book_qty' => true]);
-    $path = tempnam(sys_get_temp_dir(), 'list').'.xlsx';
+    $path = tempFiles('.xlsx');
     app(StocktakeExporter::class)->countList($stocktake, $path, false);
     $rows = iterator_to_array(app(ImportReader::class)->open($path), false);
 

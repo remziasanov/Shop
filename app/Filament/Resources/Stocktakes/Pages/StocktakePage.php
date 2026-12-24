@@ -13,6 +13,9 @@ use Illuminate\Contracts\Support\Htmlable;
 
 /**
  * Base of the pages of one stocktake: the record is read again for every request, so its state is current.
+ *
+ * IV-06: the browser can call every public method of a page and receives what it returns, so helpers are protected
+ * (the Blade views of a component reach them) and only real actions are public.
  */
 abstract class StocktakePage extends Page
 {
@@ -21,8 +24,6 @@ abstract class StocktakePage extends Page
 
     protected static string $resource = StocktakeResource::class;
 
-    private ?Stocktake $stocktake = null;
-
     public function mount(int|string $record): void
     {
         $this->record = $this->resolveRecord($record);
@@ -30,17 +31,19 @@ abstract class StocktakePage extends Page
         abort_unless($this->service()->may($this->user(), 'view'), 403);
     }
 
-    public function stocktake(): Stocktake
+    /** Livewire reads the record again for every request. */
+    protected function stocktake(): Stocktake
     {
         /** @var Stocktake $record */
         $record = $this->getRecord();
 
-        return $this->stocktake ??= Stocktake::query()->findOrFail($record->getKey());
+        return $record;
     }
 
+    /** After an operation that changed the document. */
     protected function forgetStocktake(): void
     {
-        $this->stocktake = null;
+        $this->stocktake()->refresh();
     }
 
     public function getTitle(): string|Htmlable

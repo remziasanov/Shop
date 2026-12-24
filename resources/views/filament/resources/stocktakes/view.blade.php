@@ -34,14 +34,14 @@
             </x-filament::section>
         @endif
 
-        @if ($stocktake->status->value === 'draft' && ($changed = $this->ordersChangedCount()) > 0)
+        @if ($stocktake->status === \App\Enums\StocktakeStatus::Draft && ($changed = $this->ordersChangedCount()) > 0)
             <x-filament::section>
                 <x-filament::badge color="warning">{{ __('stocktaking.orders_changed.notice', ['count' => $changed]) }}</x-filament::badge>
             </x-filament::section>
         @endif
 
         @if ($running)
-            <x-filament::section :heading="$stocktake->status->value === 'posting' ? __('stocktaking.progress.posting') : ($stocktake->file_path ? __('stocktaking.progress.file') : __('stocktaking.progress.snapshot'))">
+            <x-filament::section :heading="$stocktake->status === \App\Enums\StocktakeStatus::Posting ? __('stocktaking.progress.posting') : ($stocktake->file_path ? __('stocktaking.progress.file') : __('stocktaking.progress.snapshot'))">
                 <div x-data="{
                         running: false,
                         async run() {
@@ -56,7 +56,7 @@
                     </div>
                     <p style="margin-top: .5rem;">{{ __('stocktaking.progress.rows', ['done' => $stocktake->progress_done, 'total' => $stocktake->progress_total]) }}</p>
                     <p x-show="running" x-cloak>{{ __('stocktaking.progress.dont_close') }}</p>
-                    @if ($this->needsFallback())
+                    @if ($this->needsFallback() && $this->mayContinue())
                         <div x-show="! running" style="margin-top: .75rem;">
                             <p style="margin-bottom: .5rem;">{{ __('stocktaking.progress.stalled') }}</p>
                             <x-filament::button color="warning" x-on:click="run()">{{ __('stocktaking.progress.browser') }}</x-filament::button>
@@ -69,7 +69,7 @@
             @include('filament.resources.stocktakes.totals', ['totals' => $totals])
         @endif
 
-        @if ($stocktake->status->value === 'posted')
+        @if ($stocktake->status === \App\Enums\StocktakeStatus::Posted)
             @php($over = $this->overReserved())
             @if ($over !== [])
                 <x-filament::section :heading="__('stocktaking.over_reserved')">

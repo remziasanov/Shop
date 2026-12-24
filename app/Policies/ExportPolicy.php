@@ -50,7 +50,8 @@ class ExportPolicy
         if ($export->type === ExportType::Stocktake) {
             $stocktake = Stocktake::query()->find((int) ($export->params['stocktake_id'] ?? 0));
 
-            if (! $this->allows($user, 'stocktakes.view')
+            if (! app(WarehouseSettings::class)->stocktaking_enabled
+                || ! $this->allows($user, 'stocktakes.view')
                 || ($stocktake !== null && ! app(StocktakeService::class)->mayReadBook($user, $stocktake))) {
                 return false;
             }

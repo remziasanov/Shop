@@ -50,6 +50,7 @@ final class StocktakePoster
             ->where('stocktake_id', $stocktake->id)
             ->whereNull('posted_at')
             ->whereNotNull('book_qty')
+            ->tap(StocktakeReport::whereNotBlocked(...))
             ->where(function (Builder $query) use ($zero): void {
                 $query->where(fn (Builder $counted) => $counted->whereNotNull('counted_qty')->whereRaw('counted_qty <> book_qty + in_orders_qty'));
 
