@@ -10,6 +10,7 @@ use App\Enums\PriceSource;
 use App\Enums\StockMovementReason;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\SalesException;
+use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Pages\EditOrderContents;
 use App\Models\Cart;
 use App\Models\CartItem;
@@ -20,6 +21,7 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Bundles\BundleEditor;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
@@ -27,6 +29,7 @@ use App\Services\Orders\EditPreviewPresenter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderItemSearch;
 use App\Services\Orders\OrderService;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -231,4 +234,87 @@ it('shows the composition in the editor form and adds a bundle from the search (
         ->callMountedAction();
 
     expect($order->items()->count())->toBe(2);
+});
+
+/** An order of the set and a spoon at today's prices, then a dearer cezve: the calculated price of the set follows. */
+function repricedSetOrder(array $set, Closure $prepare): Order
+{
+    $cart = bundleCartOf($set['bundle'], $set['spoon']);
+    $prepare($cart);
+    $order = app(OrderService::class)->createFromCart($cart, checkoutData());
+
+    $set['turka']->refresh()->update(['base_price' => '1500.00']);
+    app(BundleAggregator::class)->refresh([$set['bundle']->id]);
+    app()->forgetScopedInstances();
+
+    expect((string) $set['bundle']->refresh()->final_price)->toBe('2664.00');
+
+    return $order;
+}
+
+it('keeps a code off a discounted bundle line after a component price changed (BN-21)', function (): void {
+    $set = coffeeSet();
+    PromoCode::factory()->create(['code' => 'SALE5', 'value' => '5', 'applies_to_discounted' => false]);
+    $order = repricedSetOrder($set, fn ($cart) => $cart->forceFill(['promo_code' => 'SALE5'])->save());
+    $line = $order->items->firstWhere('is_bundle', true);
+    $plain = $order->items->firstWhere('is_bundle', false);
+    expect($line->promo_discount)->toBe('0.00');
+
+    editApply($order, [EditItem::fromItem($line), EditItem::fromItem($plain, 3)], $this->admin);
+
+    expect($line->refresh()->price)->toBe('2475.00')
+        ->and($line->promo_discount)->toBe('0.00')
+        ->and($plain->refresh()->promo_discount)->toBe('27.00')
+        ->and($order->refresh()->promo_discount)->toBe('27.00');
+});
+
+it('keeps a rule without the discounted flag off a discounted bundle line after a component price changed (BN-21)', function (): void {
+    $set = coffeeSet();
+    discountsOn();
+    discountRule(['value' => '10.00', 'applies_to_discounted' => false]);
+    $order = repricedSetOrder($set, fn () => null);
+    $line = $order->items->firstWhere('is_bundle', true);
+    $plain = $order->items->firstWhere('is_bundle', false);
+    expect($line->auto_discount)->toBe('0.00')->and($plain->auto_discount)->toBe('18.00');
+
+    editApply($order, [EditItem::fromItem($line), EditItem::fromItem($plain, 3)], $this->admin);
+
+    expect($line->refresh()->auto_discount)->toBe('0.00')
+        ->and($plain->refresh()->auto_discount)->toBe('54.00');
+});
+
+it('splits the shares by the catalog prices again after a price of almost nothing (BN-33)', function (): void {
+    ['bundle' => $bundle] = coffeeSet();
+    $order = app(OrderService::class)->createFromCart(bundleCartOf($bundle), checkoutData());
+    $line = $order->items->first();
+
+    editApply($order, [new EditItem($line->id, null, null, 1, 1)], $this->admin);
+    editApply($order, [new EditItem($line->id, null, null, 1, 275000)], $this->admin);
+
+    expect(amountsOf($order))->toBe(['1290.00', '1280.00', '180.00']);
+});
+
+it('reads the compositions of the order card in one query, whatever their number (NF-141)', function (): void {
+    ['bundle' => $bundle, 'turka' => $turka, 'spoon' => $spoon] = coffeeSet();
+    $more = [makeBundle([[$spoon, 2]]), makeBundle([[$spoon, 3]])];
+    $this->actingAs($this->admin);
+    $card = function (array $products): array {
+        $order = app(OrderService::class)->createFromCart(bundleCartOf(...$products), checkoutData());
+        $load = fn () => $this->get(OrderResource::getUrl('view', ['record' => $order]))->assertOk();
+        $load();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $load();
+        DB::disableQueryLog();
+
+        return array_column(DB::getQueryLog(), 'query');
+    };
+    $reads = fn (array $queries): int => count(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'order_item_components')));
+    $plain = $card([$turka]);
+    $one = $card([$bundle]);
+    $three = $card([$bundle, ...$more]);
+
+    expect($reads($plain))->toBe(0)
+        ->and($reads($one))->toBe(1)
+        ->and($reads($three))->toBe(1);
 });

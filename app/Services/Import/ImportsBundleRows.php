@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Enums\AgeRestriction;
 use App\Enums\BundlePriceMode;
 use App\Enums\ImportField;
 use App\Enums\ImportIssueLevel;
 use App\Enums\ImportMode;
 use App\Enums\PhotoMode;
 use App\Enums\PriceChangeSource;
+use App\Enums\ProductKind;
 use App\Exceptions\AttributeException;
 use App\Exceptions\BundleException;
 use App\Exceptions\CategoryTreeException;
@@ -19,6 +21,7 @@ use App\Models\Import;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleEditor;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CatalogVersion;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -116,6 +119,10 @@ trait ImportsBundleRows
                 DB::beginTransaction();
             }
 
+            // The articles the file brings, read once per step (dry run only).
+            $staged = $options->dryRun ? $this->stagedSkus($import) : [];
+            $processed = 0;
+
             try {
                 $this->prepareAttributes($lines, $products, $columns, $issues, $warnings);
                 $this->groupPrices = app(GroupPriceImporter::class);
@@ -127,7 +134,8 @@ trait ImportsBundleRows
                         break;
                     }
 
-                    $counts = $this->importBundleRow($import, $options, $line, $columns, $resolver, $issues, $counts, $touched, $tasks, $name, $done + $index + 1);
+                    $counts = $this->importBundleRow($import, $options, $line, $columns, $resolver, $issues, $counts, $touched, $tasks, $name, $done + $index + 1, $staged);
+                    $processed++;
                 }
             } finally {
                 if ($options->dryRun) {
@@ -139,7 +147,7 @@ trait ImportsBundleRows
             if ($options->dryRun) {
                 // Nothing was written: the counters and the problems are stored after the rollback.
                 $issues->flush();
-                $this->storeBundleProgress($import, $counts, $name, min(count($all), $done + max(1, count($lines))));
+                $this->storeBundleProgress($import, $counts, $name, min(count($all), $done + $processed));
                 $touched = [];
                 $tasks = [];
             } else {
@@ -185,9 +193,10 @@ trait ImportsBundleRows
      * @param  array{created: int, updated: int, unchanged: int, errors: int, warnings: int}  $counts
      * @param  array<int, int>  $touched
      * @param  list<array<string, mixed>>  $tasks
+     * @param  array<string, bool>  $staged  see {@see stagedSkus()}
      * @return array{created: int, updated: int, unchanged: int, errors: int, warnings: int}
      */
-    private function importBundleRow(Import $import, ImportOptions $options, array $line, array $columns, CategoryPathResolver $resolver, IssueBatch $issues, array $counts, array &$touched, array &$tasks, string $file, int $done): array
+    private function importBundleRow(Import $import, ImportOptions $options, array $line, array $columns, CategoryPathResolver $resolver, IssueBatch $issues, array $counts, array &$touched, array &$tasks, string $file, int $done, array $staged): array
     {
         $row = (int) ($line['row'] ?? 0);
         /** @var array<string, mixed> $values */
@@ -206,7 +215,7 @@ trait ImportsBundleRows
 
             unset($values['stock']);
             $isNew = $product === null;
-            $saved = $this->saveBundle($import, $options, $product, $values, array_values((array) ($line['attributes'] ?? [])), $columns, $resolver, $added, $issues, $row);
+            $saved = $this->saveBundle($options, $product, $values, array_values((array) ($line['attributes'] ?? [])), $columns, $resolver, $added, $issues, $row, $staged);
             $task = null;
             $photos = $values['photos'] ?? [];
 
@@ -281,29 +290,24 @@ trait ImportsBundleRows
     }
 
     /**
-     * Creates or updates one bundle through {@see BundleEditor} (BN-04 checks). Null in a dry run, which only looks the
-     * articles up: components created by the file do not exist then.
+     * Creates or updates one bundle through {@see BundleEditor} (BN-04 checks). Null in a dry run, which runs the same
+     * checks without writing. A row that leaves the composition, the mode and the discount as they are is not saved
+     * again, so the composition version stays.
      *
      * @param  array<string, mixed>  $values
      * @param  list<array{name: string, value: string}>  $attributes
      * @param  list<string>  $columns
      * @param  array{created: int, updated: int, unchanged: int, errors: int, warnings: int}  $added
+     * @param  array<string, bool>  $staged
      */
-    private function saveBundle(Import $import, ImportOptions $options, ?Product $product, array $values, array $attributes, array $columns, CategoryPathResolver $resolver, array &$added, IssueBatch $issues, int $row): ?Product
+    private function saveBundle(ImportOptions $options, ?Product $product, array $values, array $attributes, array $columns, CategoryPathResolver $resolver, array &$added, IssueBatch $issues, int $row, array $staged): ?Product
     {
         if ($product !== null && ! $product->isBundle()) {
             throw new ImportRowException(__('bundles.errors.kind_locked'));
         }
 
-        $rows = isset($values['composition'])
-            ? $this->bundleRows((array) $values['composition'], $options->dryRun ? $this->stagedSkus($import) : [])
-            : null;
-
-        if ($options->dryRun) {
-            $added['updated'] = $product === null ? 0 : 1;
-
-            return null;
-        }
+        $complete = true;
+        $rows = isset($values['composition']) ? $this->bundleRows((array) $values['composition'], $staged, $complete) : null;
 
         /** @var array{mode: string, value: string}|null $discount */
         $discount = $values['bundle_discount'] ?? null;
@@ -313,63 +317,87 @@ trait ImportsBundleRows
             isset($values['price']) => BundlePriceMode::Fixed,
             default => $product->bundle_price_mode ?? BundlePriceMode::Percent,
         };
-        $amount = $discount['value'] ?? ($mode === BundlePriceMode::Fixed ? null : ($product->bundle_discount ?? '0'));
+        $amount = $mode === BundlePriceMode::Fixed ? null : ($discount['value'] ?? ($product->bundle_discount ?? '0'));
         $editor = app(BundleEditor::class);
+        $current = $product === null ? [] : array_values($product->bundleItems()->get()->map(fn (BundleItem $item): array => [
+            'unit' => $item->variant_id === null ? 'p:'.$item->product_id : 'v:'.$item->variant_id,
+            'qty' => $item->qty,
+        ])->all());
+        $rows ??= $current;
+
+        if ($options->dryRun) {
+            $card = $product ?? $this->draftBundle($values, $resolver);
+            $editor->check($card, $rows, $complete, $mode, $amount);
+            $added['updated'] = $product === null ? 0 : 1;
+
+            return null;
+        }
 
         if ($product === null) {
-            $path = $this->path($values);
             $product = $this->create($values, $attributes, $options, $resolver, bundle: true);
-            $rows ??= [];
+            $editor->save($product, $rows, $mode, $amount);
         } else {
-            $rows ??= array_values($product->bundleItems()->get()->map(fn (BundleItem $item): array => [
-                'unit' => $item->variant_id === null ? 'p:'.$item->product_id : 'v:'.$item->variant_id,
-                'qty' => $item->qty,
-            ])->all());
             // The first locks of the row's transaction, in the order of the checkout (NF-142).
             $editor->lock($product->id, $rows);
-            $before = [$product->bundle_version, $product->bundle_price_mode, $product->bundle_discount];
+            $same = $rows === $current && $product->bundle_price_mode === $mode
+                && ($amount === null ? $product->bundle_discount === null : $product->bundle_discount !== null && bccomp(str_replace(',', '.', $amount), $product->bundle_discount, 2) === 0);
             $changed = true;
 
-            // The price mode decides whether the price of the file is taken.
-            $product->bundle_price_mode = $mode;
-            $this->update($product, $values, $attributes, $columns, $options, $resolver, $changed);
+            // The price mode of the row decides whether the price of the file is taken.
+            $this->update($product, $values, $attributes, $columns, $options, $resolver, $changed, $mode);
 
-            if ($changed) {
-                $added['updated'] = 1;
+            if ($same) {
+                // Nothing of the composition to write; a change of the card is still checked against it (BN-08).
+                $editor->check($product, $rows, true, $mode, $amount);
+            } else {
+                $editor->save($product, $rows, $mode, $amount);
             }
+
+            $added['updated'] = $changed || ! $same ? 1 : 0;
         }
 
-        $previous = isset($before) ? $this->compositionKey($product) : null;
-        $editor->save($product, $rows, $mode, $amount);
+        $groups = false;
 
-        if (isset($before) && ($previous !== $this->compositionKey($product) || $before[1] !== $product->bundle_price_mode || (string) $before[2] !== (string) $product->bundle_discount)) {
-            $added['updated'] = 1;
-        }
-
-        $ignored = false;
-
-        foreach ($this->writeGroupPrices($product, $values, $options, $ignored) as $message) {
+        foreach ($this->writeGroupPrices($product, $values, $options, $groups) as $message) {
             $issues->add($row, ImportIssueLevel::Warning, null, $message, (string) $product->sku);
             $added['warnings']++;
+        }
+
+        if ($groups && $added['created'] === 0) {
+            $added['updated'] = 1;
         }
 
         return $product;
     }
 
-    private function compositionKey(Product $bundle): string
+    /**
+     * The card a dry run would create, for the checks only: its age restriction and category count (BN-08). No
+     * category is created.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function draftBundle(array $values, CategoryPathResolver $resolver): Product
     {
-        return $bundle->bundleItems()->get()->map(fn (BundleItem $item): string => $item->product_id.':'.$item->variant_key.':'.$item->qty)->implode(',');
+        $card = new Product;
+        $card->id = 0;
+        $card->kind = ProductKind::Bundle;
+        $card->has_variants = false;
+        $card->category_id = (int) $resolver->resolve($this->path($values), false);
+        $card->age_restriction = isset($values['age']) && is_int($values['age']) && $values['age'] > 0 ? AgeRestriction::fromAge($values['age']) : null;
+
+        return $card;
     }
 
     /**
-     * «АРТИКУЛ×2» entries as composition rows: an article of a variant or of a product, then an optional ×, x or * and
-     * the count.
+     * «АРТИКУЛ×2» entries as composition rows: an article of a variant or of a product, then an optional count after ×
+     * or *, or after a separate «x» (a glued one belongs to the article: «FLEX10»).
      *
      * @param  array<int|string, mixed>  $entries
-     * @param  array<string, true>  $staged  dry run: articles the file itself brings, accepted as found
+     * @param  array<string, bool>  $staged  dry run: see {@see stagedSkus()}; those articles are left out of the rows
+     * @param  bool  $complete  set to false when an article of the file was left out
      * @return list<array{unit: string, qty: int}>
      */
-    private function bundleRows(array $entries, array $staged): array
+    private function bundleRows(array $entries, array $staged, bool &$complete): array
     {
         $rows = [];
 
@@ -378,13 +406,26 @@ trait ImportsBundleRows
             [$sku, $qty] = [$entry, 1];
             $unit = $this->unitOf($sku);
 
-            if ($unit === null && preg_match('/^(.+?)\s*(?:×|\*|x|х)\s*(\d{1,3})$/iu', $entry, $match) === 1) {
+            if ($unit === null && preg_match('/^(.+?)(?:\s*[×*]\s*|\s+[xх]\s*)(\d{1,3})$/iu', $entry, $match) === 1) {
                 [$sku, $qty] = [$match[1], (int) $match[2]];
                 $unit = $this->unitOf($sku);
             }
 
             if ($unit === null) {
-                if (isset($staged[mb_strtolower($sku, 'UTF-8')])) {
+                $inFile = $staged[mb_strtolower($sku, 'UTF-8')] ?? null;
+
+                if ($inFile !== null) {
+                    // What the real run would say of this entry (BN-04), before the component exists.
+                    if ($inFile) {
+                        throw new ImportRowException(__('bundles.errors.nested', ['name' => $sku]));
+                    }
+
+                    if ($qty < 1 || $qty > BundleFeatures::MAX_PART_QTY) {
+                        throw new ImportRowException(__('bundles.errors.qty', ['max' => BundleFeatures::MAX_PART_QTY]));
+                    }
+
+                    $complete = false;
+
                     continue;
                 }
 
@@ -411,7 +452,7 @@ trait ImportsBundleRows
     }
 
     /**
-     * @return array<string, true> lower-cased articles of the file
+     * @return array<string, bool> lower-cased articles of the file => the row is a bundle
      */
     private function stagedSkus(Import $import): array
     {
@@ -423,10 +464,11 @@ trait ImportsBundleRows
         }
 
         while (($line = fgets($handle)) !== false) {
-            $sku = json_decode($line, true)['values']['sku'] ?? null;
+            $values = json_decode($line, true)['values'] ?? [];
+            $sku = $values['sku'] ?? null;
 
             if (is_string($sku) && $sku !== '') {
-                $skus[mb_strtolower($sku, 'UTF-8')] = true;
+                $skus[mb_strtolower($sku, 'UTF-8')] = isset($values['composition']);
             }
         }
 

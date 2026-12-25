@@ -171,7 +171,8 @@ final class BundleAggregator
         }
 
         $model->base_price = Money::toRubles($price);
-        $this->context->run(PriceChangeSource::Bundle, null, fn (): bool => $model->save());
+        // The user of an outer context (a bulk action, an import) stays the author.
+        $this->context->run(PriceChangeSource::Bundle, null, fn (): bool => $model->save(), $this->context->userId());
 
         return true;
     }

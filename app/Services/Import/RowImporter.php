@@ -361,6 +361,17 @@ final class RowImporter
             $touched[$saved->id] = $saved->id;
             $products[mb_strtolower($sku, 'UTF-8')] = $saved;
 
+            // BN-52: cells that are not taken are told of, never dropped silently.
+            if ($product?->isBundle() && is_int($values['stock'] ?? null)) {
+                $issues->add($row, ImportIssueLevel::Warning, ImportField::Stock->label(), __('import.warnings.bundle_stock'), $sku);
+                $warnings++;
+            }
+
+            if ($product !== null && ! $product->isBundle() && isset($values['bundle_discount'])) {
+                $issues->add($row, ImportIssueLevel::Warning, ImportField::BundleDiscount->label(), __('import.warnings.bundle_discount_ordinary'), $sku);
+                $warnings++;
+            }
+
             foreach ($groupWarnings as $message) {
                 $issues->add($row, ImportIssueLevel::Warning, null, $message, $sku);
                 $warnings++;
@@ -526,7 +537,7 @@ final class RowImporter
      *
      * @throws ImportRowException
      */
-    private function update(Product $product, array $values, array $fileAttributes, array $attributeColumns, ImportOptions $options, CategoryPathResolver $resolver, bool &$changed = true): Product
+    private function update(Product $product, array $values, array $fileAttributes, array $attributeColumns, ImportOptions $options, CategoryPathResolver $resolver, bool &$changed = true, ?BundlePriceMode $priceMode = null): Product
     {
         $clear = $options->emptyCellPolicy === EmptyCellPolicy::Clear;
         $changes = [];
@@ -534,7 +545,7 @@ final class RowImporter
 
         // Money: price is required (never cleared); cost and old price follow the policy. A calculated price of a
         // bundle is not taken from a file (BN-18).
-        if (! $product->isBundle() || $product->bundle_price_mode === BundlePriceMode::Fixed) {
+        if (! $product->isBundle() || ($priceMode ?? $product->bundle_price_mode) === BundlePriceMode::Fixed) {
             $this->money($product, $values, 'price', 'base_price', false, $clear, $changes);
         }
         $this->money($product, $values, 'cost_price', 'cost_price', true, $clear, $changes);

@@ -12,8 +12,12 @@ use App\Models\OrderReturn;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Bundles\BundleEditor;
+use App\Services\Orders\EditData;
+use App\Services\Orders\EditItem;
+use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Services\Returns\ReturnService;
+use App\Services\Stock\StockService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -200,4 +204,52 @@ it('lets the return of a bundle wait for a checkout that holds its components', 
     expect($child->getOutput())->toStartWith('OK')
         ->and($turka->refresh()->stock_qty)->toBe(1)
         ->and($spoon->refresh()->stock_qty)->toBe(4);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+/** @return array{Product, Product, Order, User} an order of one bundle of turka and spoon, two turkas left */
+function parallelEditorFixtures(): array
+{
+    [$turka, $spoon, $first] = parallelFixtures();
+    app(StockService::class)->setStock($turka->refresh(), 3);
+    $admin = User::factory()->admin()->create(['name' => 'Редактор']);
+    $order = app(OrderService::class)->createFromCart(parallelCart($first), checkoutData());
+
+    return [$turka, $spoon, $order, $admin];
+}
+
+it('lets an editor save of a bundle line wait for a checkout of its components', function (): void {
+    [$turka, $spoon, $order] = parallelEditorFixtures();
+    $cart = parallelCart($turka);
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    app(OrderService::class)->createFromCart($cart, checkoutData());
+    // The bundle line goes from one to two: it needs one of the two turkas left, the checkout takes the other.
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'edit', (string) $order->id, (string) $order->version, '2'], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+
+    expect($child->isRunning())->toBeTrue();
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toBe('OK')
+        ->and(Product::query()->find($turka->id)->stock_qty)->toBe(0)
+        ->and(Product::query()->find($spoon->id)->stock_qty)->toBe(3)
+        ->and(OrderItemComponent::query()->orderBy('position')->pluck('qty')->all())->toBe([2, 2]);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('lets a checkout of a component wait for an editor save that takes the last of it', function (): void {
+    [$turka, , $order, $admin] = parallelEditorFixtures();
+    $cart = parallelCart($turka);
+    $order->load('items');
+    $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), 3)]]);
+
+    $output = raceCheckout($this, fn () => app(OrderEditor::class)->apply($order->id, (int) $order->version, $data, $admin), $cart);
+
+    expect($output)->toBeIn(['CHANGED', 'INSUFFICIENT'])
+        ->and(Product::query()->find($turka->id)->stock_qty)->toBe(0)
+        ->and(Order::query()->count())->toBe(1);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

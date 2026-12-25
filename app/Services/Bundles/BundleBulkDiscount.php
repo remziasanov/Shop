@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\AuditAction;
 use App\Enums\BundlePriceMode;
+use App\Enums\PriceChangeSource;
 use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Home\HomePageRenderer;
+use App\Services\Pricing\PriceChangeContext;
+use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -20,13 +24,15 @@ use InvalidArgumentException;
  */
 final class BundleBulkDiscount
 {
-    /** Bundles of one request: each is repriced at once. */
-    public const LIMIT = 500;
+    /** Bundles of one request: each is repriced at once, about 2 s for this many. */
+    public const LIMIT = 200;
 
     public function __construct(
         private readonly BundleFeatures $features,
         private readonly BundleAggregator $aggregator,
         private readonly PermissionService $permissions,
+        private readonly PriceChangeContext $context,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -50,18 +56,29 @@ final class BundleBulkDiscount
             throw new InvalidArgumentException('Invalid bundle discount request.');
         }
 
-        $changed = DB::transaction(function () use ($ids, $percent): array {
-            $bundles = Product::withTrashed()->whereIn('id', $ids)->where('kind', ProductKind::Bundle->value)
-                ->where('bundle_price_mode', BundlePriceMode::Percent->value)->orderBy('id')->lockForUpdate()->get();
+        // The price history names who did it (BN-18).
+        $changed = $this->context->run(PriceChangeSource::Bundle, null, function () use ($ids, $percent, $actor): array {
+            $changed = DB::transaction(function () use ($ids, $percent, $actor): array {
+                // Bundles in the trash are left alone.
+                $bundles = Product::query()->whereIn('id', $ids)->where('kind', ProductKind::Bundle->value)
+                    ->where('bundle_price_mode', BundlePriceMode::Percent->value)->orderBy('id')->lockForUpdate()->get();
 
-            foreach ($bundles as $bundle) {
-                $bundle->forceFill(['bundle_discount' => bcadd($percent, '0', 2)])->save();
-            }
+                foreach ($bundles as $bundle) {
+                    $bundle->forceFill(['bundle_discount' => bcadd($percent, '0', 2)])->save();
+                }
 
-            return $bundles->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
-        });
+                if ($bundles->isNotEmpty()) {
+                    $this->audit->record(AuditAction::BundleDiscountSet, $actor, data: ['percent' => bcadd($percent, '0', 2), 'count' => $bundles->count()]);
+                }
 
-        $this->aggregator->refresh($changed);
+                return $bundles->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+            });
+
+            $this->aggregator->refresh($changed);
+
+            return $changed;
+        }, (int) $actor->getKey());
+
         HomePageRenderer::forget();
 
         return ['changed' => count($changed), 'skipped' => count($ids) - count($changed)];

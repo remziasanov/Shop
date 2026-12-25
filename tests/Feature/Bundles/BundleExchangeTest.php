@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Enums\BulkPriceOperation;
 use App\Enums\BundlePriceMode;
+use App\Enums\FeedBuildTrigger;
 use App\Enums\ImportField;
+use App\Models\AdminAuditEntry;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Customer;
@@ -19,10 +21,13 @@ use App\Services\Export\CatalogExporter;
 use App\Services\Export\CustomerOrdersExporter;
 use App\Services\Export\ImportTemplateBuilder;
 use App\Services\Export\OrdersExporter;
+use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Import\ColumnMapper;
+use App\Services\Import\ImportRunner;
 use App\Services\Orders\OrderService;
 use App\Services\Pricing\BulkPriceChanger;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\ImportFiles;
@@ -250,4 +255,137 @@ it('writes the composition into the exports of orders only while bundles are on 
 
     expect($cells($orders))->not->toContain('Состав комплекта')
         ->and($cells($history))->not->toContain('Состав комплекта');
+});
+
+it('runs the checks of the real run in a dry run: nesting, a count of zero (IM-08, BN-04)', function (bool $dryRun): void {
+    coffeeSet();
+    $import = importRows([
+        bundleHead(),
+        ['IN', 'Вложенный', 'Посуда', '', '', 'NABOR-KOFE; SPOON', '10%'],
+        ['ZERO', 'Ноль', 'Посуда', '', '', 'TURKA×0', '10%'],
+        ['ZERONEW', 'Ноль нового', 'Посуда', '', '', 'CUP×0', '10%'],
+        ['NEW', 'Новый', 'Посуда', '', '', 'CUP×2', '10%'],
+        ['INNEW', 'Вложенный новый', 'Посуда', '', '', 'NEW; SPOON', '10%'],
+        ['RUB', 'Рубли', 'Посуда', '', '', 'SPOON×2', '1000'],
+        ['CUP', 'Кружка', 'Посуда', '300', '10', '', ''],
+    ], ['dry_run' => $dryRun]);
+
+    expect($import->error_count)->toBe(5)
+        ->and($import->created_count)->toBe(2)
+        ->and(Product::query()->where('sku', 'NEW')->exists())->toBe(! $dryRun);
+})->with([true, false]);
+
+it('advances a dry run by the rows really checked when the time runs out (BN-52)', function (): void {
+    $rows = [bundleHead()];
+
+    for ($i = 1; $i <= 3; $i++) {
+        $rows[] = ['DR'.$i, 'Сухой '.$i, 'Посуда', '', '', 'NOPE'.$i.'×2', '10%'];
+    }
+
+    $import = ImportHarness::analyzed(ImportFiles::csv($rows), ['dry_run' => true]);
+    $runner = app(ImportRunner::class);
+    $runner->start($import);
+
+    for ($i = 0; $i < 30 && $runner->processNext($import->refresh(), 0.0001); $i++);
+
+    expect($import->refresh()->error_count)->toBe(3)->and($import->status->isFinished())->toBeTrue();
+});
+
+it('leaves an unchanged bundle row as it is: the composition version stays (BN-05, BN-52)', function (): void {
+    ['bundle' => $bundle] = coffeeSet();
+    $version = $bundle->bundle_version;
+    $row = ['NABOR-KOFE', 'Набор для кофе', '', '', '', 'TURKA; COFFEE×2; SPOON', '10%'];
+
+    $same = importRows([bundleHead(), $row]);
+
+    expect($bundle->refresh()->bundle_version)->toBe($version)->and($same->error_count)->toBe(0);
+
+    $changed = importRows([bundleHead(), [...array_slice($row, 0, 6), '20%']]);
+
+    expect($bundle->refresh()->bundle_version)->toBe($version + 1)
+        ->and((string) $bundle->final_price)->toBe('2200.00')
+        ->and($changed->updated_count)->toBe(1);
+
+    importRows([bundleHead(), ['NABOR-KOFE', 'Набор для кофе', '', '2000', '', 'TURKA; COFFEE×2; SPOON', '']]);
+
+    expect($bundle->refresh()->bundle_price_mode)->toBe(BundlePriceMode::Fixed)
+        ->and((string) $bundle->final_price)->toBe('2000.00')
+        // The mode change of the file is in the journal (BN-53).
+        ->and(AdminAuditEntry::query()->where('action', 'bundle.price_mode_changed')->latest('id')->first()->data['now'])->toBe('fixed');
+});
+
+it('warns about a stock of a bundle and a discount of an ordinary product (BN-52)', function (string $mode): void {
+    ['bundle' => $bundle] = coffeeSet();
+    $import = importRows([
+        bundleHead(),
+        ['NABOR-KOFE', '', '', '', '7', '', ''],
+        ['SPOON', '', '', '180', '', '', $mode === 'create_update' ? '10%' : ''],
+    ], ['mode' => $mode]);
+
+    $messages = ImportIssue::query()->where('import_id', $import->id)->orderBy('row_number')->pluck('message')->all();
+
+    expect($messages)->toBe($mode === 'create_update'
+        ? [__('import.warnings.bundle_stock'), __('import.warnings.bundle_discount_ordinary')]
+        : [__('import.warnings.bundle_stock')])
+        ->and($import->error_count)->toBe(0);
+})->with(['create_update', 'prices_stock']);
+
+it('takes a glued x as a part of the article and a separate one as a count (BN-52)', function (): void {
+    coffeeSet();
+    $import = importRows([
+        bundleHead(),
+        ['A', 'А', 'Посуда', '', '', 'SPOON x3', '10%'],
+        ['B', 'Б', 'Посуда', '', '', 'SPOON х 2', '10%'],
+        ['C', 'В', 'Посуда', '', '', 'FLEX10', '10%'],
+    ]);
+
+    expect(compositionOf('A'))->toBe([['SPOON', 3]])
+        ->and(compositionOf('B'))->toBe([['SPOON', 2]])
+        ->and(ImportIssue::query()->where('import_id', $import->id)->sole()->message)->toBe(__('import.errors.composition_unknown', ['sku' => 'FLEX10']));
+});
+
+it('records who set the discounts and leaves bundles in the trash alone (BN-51)', function (): void {
+    ['bundle' => $bundle, 'turka' => $turka] = coffeeSet();
+    $trashed = makeBundle([[$turka->refresh(), 2]]);
+    $trashed->delete();
+    $admin = User::factory()->admin()->create();
+
+    expect(app(BundleBulkDiscount::class)->apply([$bundle->id, $trashed->id], '20', $admin))->toBe(['changed' => 1, 'skipped' => 1])
+        ->and((string) Product::withTrashed()->find($trashed->id)->bundle_discount)->toBe('10.00')
+        ->and(PriceHistory::query()->where('product_id', $bundle->id)->latest('id')->first()->user_id)->toBe($admin->id);
+
+    $entry = AdminAuditEntry::query()->where('action', 'bundle.discount_set')->sole();
+
+    expect($entry->user_id)->toBe($admin->id)->and($entry->data)->toEqual(['percent' => '20.00', 'count' => 1]);
+});
+
+it('adds at most three queries to a feed step with bundles, whatever their number (NF-141)', function (): void {
+    feedSettings();
+    ['bundle' => $bundle, 'turka' => $turka, 'spoon' => $spoon] = coffeeSet();
+    bundlesOn(['bundle_feed_enabled' => true]);
+    $step = function (): int {
+        $builder = app(YmlFeedBuilder::class);
+        $build = $builder->start(FeedBuildTrigger::Manual);
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $builder->step($build->run, 0);
+        DB::disableQueryLog();
+        $count = count(DB::getQueryLog());
+        $builder->finish($build->run);
+
+        return $count;
+    };
+    // Warm the settings and category caches.
+    $step();
+    $bundle->update(['is_active' => false]);
+    $plain = $step();
+    $bundle->update(['is_active' => true]);
+    $one = $step();
+    makeBundle([[$spoon, 2]]);
+    makeBundle([[$turka->refresh(), 2], [$spoon, 1]]);
+    $three = $step();
+
+    expect($one - $plain)->toBeLessThanOrEqual(3)
+        ->and($three)->toBe($one);
 });

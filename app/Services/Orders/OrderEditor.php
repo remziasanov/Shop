@@ -1555,6 +1555,8 @@ final class OrderEditor
 
     /**
      * PM-05: the price before the shop's own promotion, when the line is still sold at the price list price of its group.
+     * Of a bundle it is the sum of its parts whatever its list price is now (BN-21): a calculated price follows the
+     * components, and the stored line must not lose its «discounted» mark for that.
      */
     private function promoOldPrice(PlannedLine $line, CustomerGroup $group): ?int
     {
@@ -1562,15 +1564,14 @@ final class OrderEditor
             return null;
         }
 
+        if ($line->bundle !== null) {
+            return $this->bundles->oldPrice($line->bundle, $line->price);
+        }
+
         $unit = $line->variant ?? $line->product;
         $resolved = $this->resolver->resolve($unit, $group, $line->qty);
 
-        if (! $this->isListPrice($line, $resolved)) {
-            return null;
-        }
-
-        // BN-21: of a bundle the «old price» is the sum of its parts.
-        return $line->bundle !== null ? $this->bundles->oldPrice($line->bundle, $line->price) : PromoLine::oldPriceOf($resolved);
+        return $this->isListPrice($line, $resolved) ? PromoLine::oldPriceOf($resolved) : null;
     }
 
     private function isListPrice(PlannedLine $line, ResolvedPrice $resolved): bool
