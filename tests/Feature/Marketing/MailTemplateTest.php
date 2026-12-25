@@ -33,6 +33,7 @@ use App\Services\Notifications\Templates\MailTemplateDemo;
 use App\Services\Notifications\Templates\MailTemplateSaver;
 use App\Services\Notifications\Templates\MailTemplateStore;
 use App\Services\Notifications\Templates\MailTemplateTester;
+use App\Services\Notifications\Templates\TemplateText;
 use App\Settings\OrderDeskSettings;
 use App\Support\MarkdownEscaper;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -387,4 +388,16 @@ it('sends «Отправить себе» of an advertising text as the sample: 
     expect(fn () => app(MailTemplateTester::class)->send($admin, MailTemplateKey::AbandonedCart, []))->toThrow(AuthorizationException::class)
         ->and(fn () => app(MarketingSample::class)->send($admin, MailTemplateKey::AbandonedCart))->toThrow(AuthorizationException::class);
     Mail::assertSent(MarketingMail::class, 5);
+});
+
+it('reports code at save and drops an address of another host at output (ET-05, NF-120)', function (): void {
+    $text = app(TemplateText::class);
+
+    foreach (['`x`', "```\nx\n```", '    x'] as $source) {
+        expect(array_column($text->problems($source, []), 0))->toContain('code_block');
+    }
+
+    $html = $text->render('[a](//evil.example/) [b](/\\evil.example) [c](<//evil.example>) [d](/catalog)');
+
+    expect($html)->not->toContain('href="//')->not->toContain('evil.example')->toContain('/catalog" rel="noopener noreferrer">d</a>');
 });

@@ -214,6 +214,7 @@ final class DemoCatalogSeeder
                 app(DemoReviewSeeder::class)->run();
                 app(DemoDiscountSeeder::class)->run();
                 app(DemoContentSeeder::class)->run($withImages);
+                app(DemoMarketingSeeder::class)->run();
                 // After the requests: returns come from completed ones.
                 array_push($report['warnings'], ...app(DemoWarehouseSeeder::class)->run());
             } catch (Throwable $e) {
@@ -240,6 +241,7 @@ final class DemoCatalogSeeder
         // The rules point at demo categories; the demo reviews go with the demo products (cascade).
         app(DemoDiscountSeeder::class)->fresh();
         app(DemoContentSeeder::class)->fresh();
+        app(DemoMarketingSeeder::class)->fresh();
 
         Product::withTrashed()->where('sku', 'like', self::SKU_PREFIX.'%')->each(function (Product $product) use (&$products): void {
             $product->forceDelete();

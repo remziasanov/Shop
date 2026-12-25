@@ -33,6 +33,9 @@ final class MarketingSender
 {
     public const RETRY_MINUTES = 15;
 
+    /** Refused rows confirmed by one delivery at most; the breaker keeps far fewer waiting. */
+    private const CONFIRM_LIMIT = 50;
+
     public function __construct(
         private readonly MarketingFeatures $features,
         private readonly SendSchedule $schedule,
@@ -43,6 +46,7 @@ final class MarketingSender
         private readonly MarketingMailer $mailer,
         private readonly DeliveryFailures $failures,
         private readonly TelegramMarketingMessage $telegram,
+        private readonly RefusalMemory $refusals,
     ) {}
 
     public function send(int $messageId): void
@@ -150,12 +154,13 @@ final class MarketingSender
         }
 
         $this->sent($message);
-        $this->failures->delivered($customer->id);
-
-        // A delivery shows that the server accepts us, so the refusals before it were about their addresses.
-        if (app(ReengagementSettings::class)->email_refusal_streak > 0) {
-            $this->confirmRefusals($customer->id);
+        // Nothing to reset for almost every address: no query then (NF-118).
+        if ($customer->marketing_email_failures > 0) {
+            $this->failures->delivered($customer->id);
         }
+
+        // A delivery shows that the server accepts us, so refusals before it may be about their addresses.
+        $this->confirmRefusals($customer->id);
 
         $this->pause->delivered();
     }
@@ -184,36 +189,57 @@ final class MarketingSender
 
     /**
      * ML-07, SB-12: a refusal of the recipient is not held against the address at once: the same words may be the
-     * server refusing us. The row waits with `recipient_rejected` and an attempt counted. The next delivery confirms it
-     * ({@see confirmRefusals()}); a run of refusals without one pauses the mail and is forgotten. A row that runs out of
-     * attempts unconfirmed fails without marking the customer.
+     * server refusing us. The row waits with `recipient_rejected` and an attempt counted until deliveries confirm it
+     * ({@see confirmRefusals()}); a run or a high share of refusals pauses the mail and they are forgotten. A row that
+     * runs out of attempts unconfirmed fails without marking the customer. While a pause is active in the database
+     * nothing is held against the address.
      */
     private function rejected(MarketingMessage $message, string $error): void
     {
         $attempts = $message->attempts + 1;
+        // Another worker may have paused the mail meanwhile.
+        app(ReengagementSettings::class)->refresh();
+        $paused = $this->pause->emailPausedUntil();
+        $reason = $paused === null ? MarketingSkipReason::RecipientRejected : null;
 
         if ($attempts >= MarketingDispatcher::MAX_ATTEMPTS) {
             $this->set($message, [
                 'status' => MarketingMessageStatus::Failed->value,
-                'skip_reason' => MarketingSkipReason::RecipientRejected->value,
+                'skip_reason' => $reason?->value,
                 'attempts' => $attempts,
                 'error' => $error,
             ]);
             $this->abandon($message);
         } else {
-            $this->release($message, now()->addMinutes(self::RETRY_MINUTES), $error, $attempts, MarketingSkipReason::RecipientRejected);
+            $this->release($message, ($paused ?? now())->copy()->addMinutes(self::RETRY_MINUTES), $error, $attempts, $reason);
         }
 
-        $this->pause->recipientRefused();
+        if ($paused === null) {
+            $this->refusals->remember($message->id);
+            $this->pause->recipientRefused($attempts === 1);
+        }
     }
 
-    /** Refused rows of other customers fail for good and count against their addresses (SB-12). */
+    /**
+     * Refused rows of other customers fail for good and count against their addresses (SB-12). One delivery confirms
+     * only what this worker run saw refused; a refusal from an earlier run needs two deliveries.
+     */
     private function confirmRefusals(int $deliveredTo): void
     {
+        $deliveries = $this->pause->deliveryAfterRefusal();
+
+        if ($deliveries === null) {
+            return;
+        }
+
         $waiting = MarketingMessage::query()
             ->where('status', MarketingMessageStatus::Queued->value)
             ->where('skip_reason', MarketingSkipReason::RecipientRejected->value)
-            ->orderBy('id')->limit(MarketingPause::REFUSALS_BEFORE_PAUSE * 2)->get();
+            ->orderBy('id')->limit(self::CONFIRM_LIMIT)->get();
+
+        if ($deliveries < 2) {
+            $waiting = $waiting->filter(fn (MarketingMessage $row): bool => $this->refusals->has($row->id));
+        }
 
         foreach ($waiting as $row) {
             // The address of this delivery works: nothing to hold against it.
@@ -226,6 +252,10 @@ final class MarketingSender
             $this->set($row, ['status' => MarketingMessageStatus::Failed->value]);
             $this->abandon($row);
             $this->failures->rejected($row->customer_id);
+        }
+
+        if ($deliveries >= 2) {
+            $this->pause->refusalsSettled();
         }
     }
 
@@ -257,8 +287,8 @@ final class MarketingSender
             return;
         }
 
-        // TN-07: the row of the Telegram log, keyed as the outbox row.
-        $row = TelegramMessage::query()->firstOrCreate(['dedupe_key' => $message->dedupe_key], [
+        // TN-07: the row of the Telegram log, keyed as the outbox row. Inserted first, read only after a repeat (NF-118).
+        $row = TelegramMessage::query()->createOrFirst(['dedupe_key' => $message->dedupe_key], [
             'telegram_account_id' => $account->id,
             'kind' => TelegramMessageKind::Marketing,
             'status' => TelegramMessageStatus::Queued,
@@ -390,6 +420,7 @@ final class MarketingSender
      */
     private function set(MarketingMessage $message, array $values): void
     {
-        MarketingMessage::query()->whereKey($message->id)->update($values);
+        // A row cancelled while its job was running stays cancelled (ML-22).
+        MarketingMessage::query()->whereKey($message->id)->where('status', '!=', MarketingMessageStatus::Cancelled->value)->update($values);
     }
 }

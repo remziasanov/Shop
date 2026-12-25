@@ -146,6 +146,12 @@ class ReengagementSettings extends Settings
     /** ML-07: consecutive refusals of recipients with no delivery in between. */
     public int $email_refusal_streak;
 
+    /** ML-07: the last mail attempts, `1` a refused recipient, `0` anything else; at most ten. */
+    public string $email_recent_outcomes;
+
+    /** ML-07: deliveries seen since the last refusal that waits to be confirmed; -1 when none waits. */
+    public int $email_refusal_deliveries;
+
     public ?string $telegram_paused_until;
 
     /** @var array<string, string> TC-01: chain => ISO time it was switched on. */

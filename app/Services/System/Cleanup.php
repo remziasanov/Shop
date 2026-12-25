@@ -15,6 +15,7 @@ use App\Services\Export\CustomerExportService;
 use App\Services\Export\ExportManager;
 use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Import\ImportWizard;
+use App\Services\Marketing\Mailings\MailingMaintenance;
 use App\Services\Marketing\MarketingRetention;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Reviews\ReviewPhotos;
@@ -53,11 +54,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -99,6 +100,8 @@ final class Cleanup
             'marketing_consents' => fn (): int => app(MarketingRetention::class)->consents($deadline),
             // NF-117: members of former segment builds.
             'segment_members' => fn (): int => app(SegmentBuilder::class)->purgeOldBuilds($deadline),
+            // ML-18: system links of mailings finished long ago.
+            'mailing_links' => fn (): int => app(MailingMaintenance::class)->expireLinks($deadline),
         ];
 
         if ($exportsOnly) {

@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\MailingAudience;
 use App\Enums\MailingPromoMode;
 use App\Enums\MailingStatus;
+use App\Enums\MarketingMessageKind;
 use Carbon\CarbonInterface;
 use Database\Factories\MailingFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -37,7 +38,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $send_days
  * @property MailingStatus $status
  * @property int $recipients_count
- * @property array<string, int>|null $totals
+ * @property array<string, mixed>|null $totals
  * @property array<string, mixed>|null $prepare_state
  * @property CarbonInterface|null $test_sent_at
  * @property int|null $created_by
@@ -101,6 +102,12 @@ class Mailing extends Model
             'finished_at' => 'datetime',
             'version' => 'integer',
         ];
+    }
+
+    /** The kind of its messages (ML-01). */
+    public static function kind(): MarketingMessageKind
+    {
+        return MarketingMessageKind::Mailing;
     }
 
     /**

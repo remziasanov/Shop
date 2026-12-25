@@ -39,6 +39,7 @@ use App\Services\Marketing\MarketingPause;
 use App\Services\Marketing\MarketingRetention;
 use App\Services\Marketing\MessageAttribution;
 use App\Services\Marketing\ReengagementState;
+use App\Services\Marketing\RefusalMemory;
 use App\Services\Marketing\SystemLinks;
 use App\Services\Marketing\TelegramMarketingMessage;
 use App\Services\Promo\PromoLinkSaver;
@@ -51,6 +52,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Symfony\Component\Process\Process;
@@ -615,13 +617,16 @@ it('does not let deferred rows fill every run (ML-02, ML-22)', function (): void
 it('forgets the cache of its own settings group only (R2, N5)', function (): void {
     marketingSettings();
     config(['settings.cache.enabled' => true]);
-    Cache::put('settings.'.ReengagementSettings::cacheKey(), 'old', 60);
-    Cache::put('settings.'.LegalSettings::cacheKey(), 'kept', 60);
+    // The keys are built by the package, not by hand, so a change of their form fails here.
+    $reengagement = app(SettingsCacheFactory::class)->build();
+    $reengagement->put(app(ReengagementSettings::class)->refresh());
+    $reengagement->put(app(LegalSettings::class)->refresh());
+    expect($reengagement->get(ReengagementSettings::class))->not->toBeNull();
 
     app(ReengagementState::class)->write(['mailings_last_run_at' => now()->toIso8601String()]);
 
-    expect(Cache::get('settings.'.ReengagementSettings::cacheKey()))->toBeNull()
-        ->and(Cache::get('settings.'.LegalSettings::cacheKey()))->toBe('kept');
+    expect($reengagement->get(ReengagementSettings::class))->toBeNull()
+        ->and($reengagement->get(LegalSettings::class))->not->toBeNull();
 });
 
 it('pauses advertising mail after five server errors, then for a day (ML-07)', function (): void {
@@ -848,4 +853,105 @@ it('sends no other mail than advertising from this queue (SB-02)', function (): 
     sendOne(queuedMessage(consenting()));
 
     Mail::assertNotSent(OrderPlacedCustomerMail::class);
+});
+
+/** A mailer that refuses the recipient while `$refuse` is true. */
+function refusingMailer(bool &$refuse): void
+{
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnSelf();
+    Mail::shouldReceive('send')->andReturnUsing(function () use (&$refuse): void {
+        if ($refuse) {
+            throw smtpError(550, 'User unknown', '"250/251/252"');
+        }
+    });
+}
+
+it('pauses when half of the last attempts are refusals, in no particular run (ML-07, P1)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    $refuse = false;
+    refusingMailer($refuse);
+    $pause = app(MarketingPause::class);
+
+    foreach (range(1, 4) as $pair) {
+        $refuse = true;
+        sendOne(queuedMessage(consenting()));
+        $refuse = false;
+        sendOne(queuedMessage(consenting()));
+    }
+
+    expect($pause->emailPausedUntil())->toBeNull();
+
+    $refuse = true;
+    $last = sendOne(queuedMessage(consenting()));
+
+    expect($pause->emailPausedUntil())->not->toBeNull()
+        ->and($last->skip_reason)->toBeNull()
+        ->and(MarketingMessage::query()->where('status', 'queued')->whereNotNull('skip_reason')->count())->toBe(0);
+});
+
+it('confirms a refusal of an earlier worker run only by two deliveries (ML-07, P2)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    $refuse = true;
+    refusingMailer($refuse);
+    $customer = consenting();
+    $row = sendOne(queuedMessage($customer));
+
+    app()->forgetInstance(RefusalMemory::class);
+    $refuse = false;
+    sendOne(queuedMessage(consenting()));
+
+    expect($row->fresh()->status)->toBe(MarketingMessageStatus::Queued)
+        ->and($customer->fresh()->marketing_email_failures)->toBe(0);
+
+    sendOne(queuedMessage(consenting()));
+
+    expect($row->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and($customer->fresh()->marketing_email_failures)->toBe(1);
+});
+
+it('counts a row for the breaker once, whatever its retries (ML-07, P3)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    $refuse = true;
+    refusingMailer($refuse);
+    $rows = [queuedMessage(consenting()), queuedMessage(consenting())];
+
+    foreach (range(1, MarketingDispatcher::MAX_ATTEMPTS) as $attempt) {
+        foreach ($rows as $row) {
+            sendOne($row);
+        }
+    }
+
+    $settings = app(ReengagementSettings::class)->refresh();
+    expect($settings->email_refusal_streak)->toBe(2)
+        ->and($settings->email_recent_outcomes)->toBe('11')
+        ->and(app(MarketingPause::class)->emailPausedUntil())->toBeNull();
+});
+
+it('counts on top of what is in the database and holds nothing against an address during a pause (ML-07, P4)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    // Another worker has counted four errors since this one read the settings.
+    app(ReengagementSettings::class)->refresh();
+    DB::table('settings')->where('group', 'reengagement')->where('name', 'email_error_streak')->update(['payload' => '4']);
+    app(MarketingPause::class)->serverError();
+    expect(app(MarketingPause::class)->emailPausedUntil())->not->toBeNull();
+
+    app(ReengagementState::class)->write(['email_paused_until' => null]);
+    // Another worker pauses while this message is on its way to the server.
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnSelf();
+    Mail::shouldReceive('send')->andReturnUsing(function (): void {
+        DB::table('settings')->where('group', 'reengagement')->where('name', 'email_paused_until')
+            ->update(['payload' => json_encode(now()->addHour()->toIso8601String())]);
+
+        throw smtpError(550, 'User unknown', '"250/251/252"');
+    });
+    $row = sendOne(queuedMessage(consenting()));
+
+    expect($row->status)->toBe(MarketingMessageStatus::Queued)
+        ->and($row->skip_reason)->toBeNull();
 });

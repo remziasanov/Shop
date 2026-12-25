@@ -83,7 +83,7 @@ final class AvailablePositions
             $settings = app(SalesSettings::class);
             $labels = app(VariantLabel::class)->forMany($items->pluck('variant')->filter());
             $group = $this->viewer->group();
-            $positions = [];
+            $wanted = [];
 
             foreach ($items as $item) {
                 $product = $item->product;
@@ -103,18 +103,76 @@ final class AvailablePositions
                     continue;
                 }
 
-                $price = $resolver->resolve($unit, $group, $item->qty)->unitPrice;
+                $wanted[] = ['item' => $item, 'product' => $product, 'variant' => $variant, 'unit' => $unit, 'showPrice' => $actions->showPrice];
+            }
+
+            // The prices of all positions in one load (NF-118).
+            $book = $resolver->preload(array_column($wanted, 'unit'), $group);
+            $positions = [];
+
+            foreach ($wanted as ['item' => $item, 'product' => $product, 'variant' => $variant, 'unit' => $unit, 'showPrice' => $showPrice]) {
+                $price = $resolver->resolve($unit, $group, $item->qty, $book)->unitPrice;
                 $positions[] = [
                     'product' => $product,
                     'variant' => $variant,
                     'label' => $variant !== null ? ($labels[$variant->id] ?? null) : null,
                     'qty' => $item->qty,
-                    'price' => $actions->showPrice ? $price : null,
+                    'price' => $showPrice ? $price : null,
                     'total' => $price * $item->qty,
                 ];
             }
 
             return $positions;
+        });
+    }
+
+    /**
+     * The product block of a mailing (ML-15): the chosen products this customer may see, with the price of their group.
+     *
+     * @param  list<int>  $productIds
+     * @return list<array{product: Product, price: string}> in the chosen order
+     */
+    public function ofProducts(array $productIds, Customer $customer): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        return $this->asCustomer($customer, function () use ($productIds): array {
+            $products = Product::query()->whereKey($productIds)->with(['variants', 'mainImage'])->get()->keyBy('id');
+            $resolver = app(PriceResolver::class);
+            $group = $this->viewer->group();
+            $wanted = [];
+
+            foreach ($productIds as $id) {
+                $product = $products->get($id);
+
+                if ($product === null || ! $product->is_active || ! $this->tree->isVisible($product->category_id)
+                    || ! $this->viewer->access()->canSeeProduct($product) || ! $this->allowed($product)) {
+                    continue;
+                }
+
+                $variant = $product->has_variants ? $product->variants->firstWhere('is_active', true) : null;
+
+                if ($product->has_variants && $variant === null) {
+                    continue;
+                }
+
+                $unit = $variant !== null ? $variant->setRelation('product', $product) : $product;
+                $wanted[] = ['product' => $product, 'unit' => $unit, 'showPrice' => $this->availability->actionsFor($unit)->showPrice];
+            }
+
+            // The prices of all products in one load (NF-118).
+            $book = $resolver->preload(array_column($wanted, 'unit'), $group);
+            $rows = [];
+
+            foreach ($wanted as ['product' => $product, 'unit' => $unit, 'showPrice' => $showPrice]) {
+                $rows[] = ['product' => $product, 'price' => $showPrice
+                    ? Money::format($resolver->resolve($unit, $group, 1, $book)->unitPrice)
+                    : __('notifications.mail.price_on_request')];
+            }
+
+            return $rows;
         });
     }
 

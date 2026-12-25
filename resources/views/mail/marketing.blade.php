@@ -1,4 +1,8 @@
 <x-mail::message>
+@if ($preheader !== null)
+<div style="display:none;max-height:0;overflow:hidden;">{{ $preheader }}</div>
+
+@endif
 @if ($adLabel !== '')
 {!! \App\Support\MarkdownEscaper::inline($adLabel) !!}
 

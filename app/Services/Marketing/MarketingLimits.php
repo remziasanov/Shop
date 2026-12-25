@@ -57,7 +57,7 @@ final class MarketingLimits
     {
         $settings = app(ReengagementSettings::class);
         $queued = MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('channel', MarketingChannel::Email->value)->count();
-        $perDay = min($settings->email_per_day, $settings->email_per_hour * $this->windowHours());
+        $perDay = $this->emailsPerDay();
 
         return [
             'hour' => $this->sentSince(MarketingChannel::Email, 60),
@@ -65,6 +65,14 @@ final class MarketingLimits
             'queued' => $queued,
             'hours' => $queued === 0 ? 0 : (int) ceil($queued / max(1, $perDay) * 24),
         ];
+    }
+
+    /** Letters one day can carry within the limits and the sending hours. */
+    public function emailsPerDay(): int
+    {
+        $settings = app(ReengagementSettings::class);
+
+        return max(1, min($settings->email_per_day, $settings->email_per_hour * $this->windowHours()));
     }
 
     /** Claimed rows whose job has not started sending yet (the started ones are counted by their time). */

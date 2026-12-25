@@ -45,7 +45,9 @@ final class TelegramMarketingMessage
         $rows = [];
 
         if ($content->telegramUrl !== null && $content->telegramButtonText !== null && str_starts_with($content->telegramUrl, 'https://')) {
-            $rows[] = [['text' => $content->telegramButtonText, 'web_app' => ['url' => $content->telegramUrl]]];
+            $rows[] = [$content->telegramExternal
+                ? ['text' => $content->telegramButtonText, 'url' => $content->telegramUrl]
+                : ['text' => $content->telegramButtonText, 'web_app' => ['url' => $content->telegramUrl]]];
         }
 
         $rows[] = [['text' => __('consent.telegram.opt_out_button'), 'callback_data' => self::OPT_OUT_CALLBACK]];

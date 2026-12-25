@@ -44,7 +44,14 @@ final class ConsentService
             return 0;
         }
 
-        $channels ??= MarketingChannel::cases();
+        return $this->write($customer, $source, $channels ?? MarketingChannel::cases(), $ip, $userAgent);
+    }
+
+    /**
+     * @param  list<MarketingChannel>  $channels
+     */
+    private function write(Customer $customer, MarketingConsentSource $source, array $channels, ?string $ip, ?string $userAgent): int
+    {
         $textId = $this->texts->currentId();
 
         return DB::transaction(function () use ($customer, $source, $channels, $textId, $ip, $userAgent): int {
@@ -72,6 +79,19 @@ final class ConsentService
 
             return count($rows);
         });
+    }
+
+    /**
+     * The consent of the demonstration customers (NF-125): `shop:demo` switches nothing on, so the switch is not asked;
+     * only addresses of the reserved demonstration domain.
+     */
+    public function grantDemo(Customer $customer): int
+    {
+        if (! str_ends_with((string) $customer->email, '@example.test')) {
+            throw new InvalidArgumentException('Only demonstration customers.');
+        }
+
+        return $this->write($customer, MarketingConsentSource::Registration, MarketingChannel::cases(), null, null);
     }
 
     /**

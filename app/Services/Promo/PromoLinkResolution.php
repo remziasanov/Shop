@@ -15,11 +15,13 @@ final readonly class PromoLinkResolution
         public bool $ok,
         public ?string $url,
         public ?string $reason = null,
+        /** ML-18: an allowed external address of a system mailing link. */
+        public bool $external = false,
     ) {}
 
-    public static function to(string $url): self
+    public static function to(string $url, bool $external = false): self
     {
-        return new self(true, $url);
+        return new self(true, $url, external: $external);
     }
 
     public static function stale(string $reason): self

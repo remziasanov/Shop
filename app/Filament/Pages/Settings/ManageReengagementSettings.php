@@ -55,7 +55,7 @@ class ManageReengagementSettings extends SettingsPage
     private const INTEGERS = [
         'email_per_hour', 'email_per_day', 'telegram_per_minute', 'customer_interval_days', 'attribution_days', 'log_retention_months', 'consent_log_keep_months',
         'abandoned_cart_delay_hours', 'abandoned_cart_interval_days', 'abandoned_cart_promo_days', 'abandoned_cart_promo_interval_days',
-        'welcome_delay_hours', 'winback_days', 'winback_max_days', 'repeat_days', 'chains_per_day',
+        'welcome_delay_hours', 'winback_days', 'winback_max_days', 'repeat_days', 'chains_per_day', 'mailing_min_interval_days',
     ];
 
     private const FLAGS = [
@@ -169,6 +169,10 @@ class ManageReengagementSettings extends SettingsPage
             if (array_key_exists($field, $data)) {
                 $data[$field] = self::decimal($data[$field]);
             }
+        }
+
+        if (array_key_exists('allowed_link_hosts', $data)) {
+            $data['allowed_link_hosts'] = array_values(array_unique(array_map(fn (mixed $host): string => mb_strtolower(trim((string) $host)), (array) $data['allowed_link_hosts'])));
         }
 
         if (array_key_exists('repeat_category_ids', $data)) {

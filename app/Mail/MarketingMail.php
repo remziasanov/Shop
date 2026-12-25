@@ -57,7 +57,8 @@ class MarketingMail extends Mailable
     protected function buildMarkdownText($viewData)
     {
         $text = app(TemplateText::class);
-        $viewData['body'] = $text->markdownToPlain($this->marketing->body);
+        $viewData['body'] = $this->marketing->bodyText ?? $text->markdownToPlain($this->marketing->body);
+        $viewData['preheader'] = null;
         $viewData['outro'] = $this->marketing->outro === null ? null : $text->markdownToPlain($this->marketing->outro);
 
         return parent::buildMarkdownText($viewData);
@@ -69,8 +70,11 @@ class MarketingMail extends Mailable
 
         return new Content(markdown: 'mail.marketing', with: [
             'marketing' => $this->marketing,
-            // The restricted path of the editor (NF-120): no picture, raw HTML or foreign scheme, whatever the values.
-            'body' => new HtmlString($text->render($this->marketing->body)),
+            // NF-120: every Markdown text takes the restricted path of the editor, so no picture, raw HTML or foreign
+            // scheme gets through, whatever the values. A mailing hands over HTML that came out of the same path, with
+            // its links already replaced (ML-18).
+            'body' => new HtmlString($this->marketing->bodyHtml ?? $text->render($this->marketing->body)),
+            'preheader' => trim((string) $this->marketing->preheader) ?: null,
             'outro' => $this->marketing->outro === null ? null : new HtmlString($text->render($this->marketing->outro)),
             'adLabel' => trim($this->adLabel),
             'unsubscribe' => $this->unsubscribeUrl,

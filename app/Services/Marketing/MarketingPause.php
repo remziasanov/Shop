@@ -32,6 +32,9 @@ final class MarketingPause
     /** Refusals of recipients in a row, with nothing delivered in between, that look like a refusal of the sender. */
     public const REFUSALS_BEFORE_PAUSE = 5;
 
+    /** The last attempts among which that many refusals also pause the mail. */
+    public const WINDOW = 10;
+
     public function __construct(
         private readonly ReengagementState $state,
         private readonly PermissionService $permissions,
@@ -50,40 +53,99 @@ final class MarketingPause
 
     public function serverError(): void
     {
-        $streak = app(ReengagementSettings::class)->email_error_streak + 1;
+        $changes = $this->state->modify(['email_error_streak', 'email_recent_outcomes'], function (array $now): array {
+            $write = ['email_error_streak' => (int) ($now['email_error_streak'] ?? 0) + 1];
 
-        if ($streak >= self::ERRORS_BEFORE_PAUSE) {
+            return $write + $this->outcome((string) ($now['email_recent_outcomes'] ?? ''), false);
+        });
+
+        if ($changes['email_error_streak'] >= self::ERRORS_BEFORE_PAUSE) {
             $this->pauseEmail(MarketingPauseReason::Errors);
-
-            return;
         }
-
-        $this->state->write(['email_error_streak' => $streak]);
     }
 
     /**
      * The breaker that does not depend on the wording of the server: called after a refused row went back to the queue.
+     * It trips on refusals in a row and on their share of the last attempts. A row counts once, on its first refusal;
+     * every refusal starts the wait for deliveries anew.
      */
-    public function recipientRefused(): void
+    public function recipientRefused(bool $first): void
     {
-        $streak = app(ReengagementSettings::class)->email_refusal_streak + 1;
+        $changes = $this->state->modify(['email_refusal_streak', 'email_recent_outcomes'], function (array $now) use ($first): array {
+            $write = ['email_refusal_deliveries' => 0];
 
-        if ($streak >= self::REFUSALS_BEFORE_PAUSE) {
+            if (! $first) {
+                return $write;
+            }
+
+            return $write + ['email_refusal_streak' => (int) ($now['email_refusal_streak'] ?? 0) + 1]
+                + $this->outcome((string) ($now['email_recent_outcomes'] ?? ''), true);
+        });
+
+        if (($changes['email_refusal_streak'] ?? 0) >= self::REFUSALS_BEFORE_PAUSE
+            || substr_count($changes['email_recent_outcomes'] ?? '', '1') >= self::REFUSALS_BEFORE_PAUSE) {
             $this->pauseEmail(MarketingPauseReason::Errors);
-
-            return;
         }
-
-        $this->state->write(['email_refusal_streak' => $streak]);
     }
 
     public function delivered(): void
     {
+        // Nothing to reset, as far as this job has read: no query on the usual path (NF-118).
         $settings = app(ReengagementSettings::class);
 
-        if ($settings->email_error_streak > 0 || $settings->email_refusal_streak > 0) {
-            $this->state->write(['email_error_streak' => 0, 'email_refusal_streak' => 0]);
+        if ($settings->email_error_streak === 0 && $settings->email_refusal_streak === 0 && ! str_contains($settings->email_recent_outcomes, '1')) {
+            return;
         }
+
+        $this->state->modify(['email_error_streak', 'email_refusal_streak', 'email_recent_outcomes'], function (array $now): array {
+            $write = [];
+
+            if (($now['email_error_streak'] ?? 0) > 0 || ($now['email_refusal_streak'] ?? 0) > 0) {
+                $write = ['email_error_streak' => 0, 'email_refusal_streak' => 0];
+            }
+
+            return $write + $this->outcome((string) ($now['email_recent_outcomes'] ?? ''), false);
+        });
+    }
+
+    /**
+     * Counts a delivery while refusals wait to be confirmed.
+     *
+     * @return int|null deliveries since the last refusal, null when nothing waits
+     */
+    public function deliveryAfterRefusal(): ?int
+    {
+        // Read with the settings of the job: a refusal another worker adds meanwhile waits for a later delivery.
+        if (app(ReengagementSettings::class)->email_refusal_deliveries < 0) {
+            return null;
+        }
+
+        $changes = $this->state->modify(['email_refusal_deliveries'], function (array $now): array {
+            $count = (int) ($now['email_refusal_deliveries'] ?? -1);
+
+            return $count < 0 ? [] : ['email_refusal_deliveries' => $count + 1];
+        });
+
+        return $changes['email_refusal_deliveries'] ?? null;
+    }
+
+    public function refusalsSettled(): void
+    {
+        $this->state->write(['email_refusal_deliveries' => -1]);
+    }
+
+    /**
+     * The window of the last attempts. Without a refusal in it there is nothing to push out, so nothing is written.
+     *
+     * @return array<string, string>
+     */
+    private function outcome(string $window, bool $refused): array
+    {
+        if (! $refused && ! str_contains($window, '1')) {
+            return [];
+        }
+
+        return ['email_recent_outcomes' => substr($window.($refused ? '1' : '0'), -self::WINDOW)];
     }
 
     /**
@@ -116,6 +178,8 @@ final class MarketingPause
             'email_last_paused_at' => now()->toIso8601String(),
             'email_error_streak' => 0,
             'email_refusal_streak' => 0,
+            'email_recent_outcomes' => '',
+            'email_refusal_deliveries' => -1,
         ]);
 
         $this->notifyStaff($until);
@@ -145,7 +209,10 @@ final class MarketingPause
                 ->update(['not_before' => null]);
         }
 
-        $this->state->write(['email_paused_until' => null, 'email_pause_reason' => null, 'email_error_streak' => 0, 'email_refusal_streak' => 0]);
+        $this->state->write([
+            'email_paused_until' => null, 'email_pause_reason' => null, 'email_error_streak' => 0, 'email_refusal_streak' => 0,
+            'email_recent_outcomes' => '', 'email_refusal_deliveries' => -1,
+        ]);
         $this->audit->record(AuditAction::MarketingPauseResumed, $actor);
     }
 

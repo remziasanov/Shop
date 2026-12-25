@@ -406,3 +406,33 @@ it('counts no statistics on the settings page for switched-off features (NF-118)
 
     expect(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], 'promo_link_stats')))->toBe([]);
 });
+
+it('keeps the send job of «Повторите заказ» with several products within its query budget (NF-118)', function (string $mode, int $budget): void {
+    chainsOn('repeat', ['customer_interval_days' => 0]);
+    $settings = app(ReengagementSettings::class);
+    $settings->chain_options = ['repeat' => ['email' => true, 'telegram' => false, 'promo_mode' => $mode, 'promo_type' => 'percent', 'promo_value' => '5', 'promo_days' => 7]] + $settings->chain_options;
+    $settings->save();
+    $days = app(ReengagementSettings::class)->repeat_days;
+    $send = function () use ($days): int {
+        $order = chainOrder(consenting(), $days);
+
+        foreach (range(1, 4) as $i) {
+            OrderItem::factory()->forProduct(sellable(['stock_qty' => 5]), 1)->create(['order_id' => $order->id]);
+        }
+
+        plan();
+        $message = MarketingMessage::query()->latest('id')->firstOrFail();
+        DB::table('marketing_messages')->where('id', $message->id)->update(['status' => 'sending', 'claimed_at' => now()]);
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(MarketingSender::class)->send($message->id);
+        DB::disableQueryLog();
+        expect($message->fresh()->status)->toBe(MarketingMessageStatus::Sent);
+
+        return count(DB::getQueryLog());
+    };
+    $send();
+
+    expect($send())->toBeLessThanOrEqual($budget);
+})->with(['without a code' => ['none', 15], 'with a personal code' => ['personal', 25]]);

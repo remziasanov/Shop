@@ -24,9 +24,10 @@ final class CustomerStatsCalculator
      * @param  list<int>  $customerIds  at most {@see self::BATCH}
      * @return int rows written
      */
-    public function calculate(array $customerIds): int
+    public function calculate(array $customerIds, bool $evenWhenOff = false): int
     {
-        if ($customerIds === [] || ! $this->features->statsNeeded()) {
+        // `$evenWhenOff` is for the demo data (NF-125), which switches nothing on.
+        if ($customerIds === [] || (! $evenWhenOff && ! $this->features->statsNeeded())) {
             return 0;
         }
 
