@@ -92,8 +92,12 @@ final class MarketingDispatcher
 
         foreach ($kinds as $kind) {
             if ($kind->ttlHours() !== null) {
-                MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('kind', $kind->value)
-                    ->where('created_at', '<', now()->subHours($kind->ttlHours()))->update($skip);
+                $outdated = MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('kind', $kind->value)
+                    ->where('created_at', '<', now()->subHours($kind->ttlHours()));
+                // A retried row may carry a personal code: it is released with the row.
+                $coded = (clone $outdated)->whereNotNull('promo_code_id')->get();
+                $outdated->update($skip);
+                $coded->each(fn (MarketingMessage $message) => app(MarketingComposers::class)->for($kind)?->abandon($message));
             }
         }
 

@@ -28,6 +28,8 @@ use App\Services\Content\MenuService;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
+use App\Services\Marketing\Composers\CartReminderComposer;
+use App\Services\Marketing\Composers\ChainComposer;
 use App\Services\Marketing\ConsentTexts;
 use App\Services\Marketing\MarketingComposers;
 use App\Services\Media\ImageProcessor;
@@ -90,6 +92,10 @@ class AppServiceProvider extends ServiceProvider
     {
         // The message kinds of TZ section 41 register their composers here.
         $this->app->singleton(MarketingComposers::class);
+        $this->app->afterResolving(MarketingComposers::class, function (MarketingComposers $composers, $app): void {
+            $composers->register($app->make(CartReminderComposer::class));
+            $composers->register($app->make(ChainComposer::class));
+        });
 
         $this->app->singleton(CategoryTree::class);
         $this->app->singleton(MailRecipients::class);

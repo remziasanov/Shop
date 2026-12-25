@@ -15,11 +15,13 @@ use App\Services\Export\CustomerOrdersExporter;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewCabinet;
+use App\Services\Segments\CountedOrders;
 use App\Settings\ReviewSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -68,6 +70,18 @@ class OrderHistoryController extends Controller
                 'sort' => $sort,
             ],
         ]);
+    }
+
+    /** TC-04: the page of the last completed order of the signed-in customer, or the list. */
+    public function latest(Request $request): RedirectResponse
+    {
+        // SG-03: what «Повторите заказ» is about.
+        $uuid = CountedOrders::constrain(DB::table('orders'))
+            ->where('orders.customer_id', $this->currentCustomer($request)->id)
+            ->orderByRaw(CountedOrders::DATE.' desc')->orderByDesc('orders.id')
+            ->value('orders.uuid');
+
+        return $uuid === null ? redirect()->route('customer.orders') : redirect()->route('customer.orders.show', $uuid);
     }
 
     public function show(Request $request, string $uuid, CustomerOrderHistory $history): View

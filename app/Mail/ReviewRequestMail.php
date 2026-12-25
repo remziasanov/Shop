@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Services\Reviews\ReviewLinks;
 use Illuminate\Mail\Mailable;
@@ -19,6 +21,7 @@ use Illuminate\Mail\Mailables\Headers;
 class ReviewRequestMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     /**
      * @param  list<array{name: string, url: string, image: string|null}>  $links
@@ -30,7 +33,7 @@ class ReviewRequestMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('reviews.request.title', ['number' => $this->order->number]));
+        return new Envelope(subject: $this->templatedSubject(__('reviews.request.title', ['number' => $this->order->number])));
     }
 
     /** RFC 8058: mail clients offer their own «unsubscribe» and post to the signed address. */
@@ -48,6 +51,22 @@ class ReviewRequestMail extends Mailable
             'order' => $this->order,
             'links' => $this->links,
             'unsubscribe' => ReviewLinks::unsubscribe($this->order),
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::ReviewRequest;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'order_number' => $this->order->number,
+            'customer_name' => $this->order->customer_name,
+        ];
     }
 }

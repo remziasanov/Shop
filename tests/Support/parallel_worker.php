@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\StockDocumentType;
@@ -22,6 +22,7 @@ use App\Models\ProductVariant;
 use App\Models\Stocktake;
 use App\Models\User;
 use App\Services\Marketing\MarketingDispatcher;
+use App\Services\Marketing\Reengagement;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
@@ -51,6 +52,8 @@ try {
     match ($action) {
         // mailings 0: one run of `shop:mailings` (ML-03).
         'mailings' => app(MarketingDispatcher::class)->run(),
+        // reengage 0: one run of `shop:reengage` (AC-04, TC-05).
+        'reengage' => app(Reengagement::class)->run(),
         // number: the next number of a receipt.
         'number' => print (app(DocumentNumberGenerator::class)->next(StockDocumentType::Receipt)),
         // post <receiptId> <expectedVersion> <userId>: «Провести» of a receipt (RC-06).

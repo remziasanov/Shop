@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -21,6 +23,7 @@ class CustomerExportReadyMail extends Mailable implements ShouldQueue
     use Queueable;
     use SerializesModels;
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public int $tries = 3;
 
@@ -36,7 +39,7 @@ class CustomerExportReadyMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('customer_export.mail.subject'));
+        return new Envelope(subject: $this->templatedSubject(__('customer_export.mail.subject')));
     }
 
     public function content(): Content
@@ -48,6 +51,23 @@ class CustomerExportReadyMail extends Mailable implements ShouldQueue
             'format' => $this->format,
             'url' => $this->url,
             'until' => $this->until,
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::ExportReady;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'customer_name' => $this->name,
+            'format' => $this->format,
+            'until' => $this->until,
+        ];
     }
 }

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -21,6 +23,7 @@ class WholesaleDecisionMail extends Mailable implements ShouldQueue
     use Queueable;
     use SerializesModels;
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public int $tries = 3;
 
@@ -41,7 +44,7 @@ class WholesaleDecisionMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: $this->approved ? __('wholesale.mail.approved_subject') : __('wholesale.mail.rejected_subject'));
+        return new Envelope(subject: $this->templatedSubject($this->approved ? __('wholesale.mail.approved_subject') : __('wholesale.mail.rejected_subject')));
     }
 
     public function content(): Content
@@ -55,6 +58,23 @@ class WholesaleDecisionMail extends Mailable implements ShouldQueue
             'available' => $this->available,
             'reason' => $this->reason,
             'url' => $this->url,
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return $this->approved ? MailTemplateKey::WholesaleApproved : MailTemplateKey::WholesaleRejected;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'customer_name' => $this->name,
+            'group_name' => (string) $this->groupName,
+            'reason' => (string) $this->reason,
+        ];
     }
 }

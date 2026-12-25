@@ -23,8 +23,13 @@ class CartController extends Controller
     /**
      * SF-42: the page itself is the Livewire component `storefront.cart-page`.
      */
-    public function show(): View
+    public function show(Request $request, ViewerContext $viewer): View|RedirectResponse
     {
+        // AC-06: the link of the reminder; a visitor who is not signed in comes back to the cart after signing in.
+        if ($request->query('from') === 'reminder' && $viewer->customer() === null) {
+            return redirect()->guest(route('customer.login'));
+        }
+
         return view('storefront.cart');
     }
 

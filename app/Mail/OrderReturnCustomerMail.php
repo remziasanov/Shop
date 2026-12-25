@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Support\MarkdownEscaper;
@@ -20,6 +22,7 @@ use Illuminate\Mail\Mailables\Envelope;
 class OrderReturnCustomerMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public function __construct(
         public readonly Order $order,
@@ -31,7 +34,7 @@ class OrderReturnCustomerMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('returns.mail.subject', ['number' => $this->order->number]));
+        return new Envelope(subject: $this->templatedSubject(__('returns.mail.subject', ['number' => $this->order->number])));
     }
 
     public function content(): Content
@@ -52,6 +55,24 @@ class OrderReturnCustomerMail extends Mailable
             'lines' => $lines,
             'amount' => Money::format(Money::fromRubles($this->orderReturn->refund_amount)),
             'moneyText' => $this->moneyText,
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::OrderReturn;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'order_number' => $this->order->number,
+            'customer_name' => $this->order->customer_name,
+            'return_number' => $this->orderReturn->number,
+            'amount' => Money::format(Money::fromRubles($this->orderReturn->refund_amount)),
+        ];
     }
 }
