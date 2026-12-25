@@ -291,7 +291,7 @@ trait ImportsBundleRows
 
     /**
      * Creates or updates one bundle through {@see BundleEditor} (BN-04 checks). Null in a dry run, which runs the same
-     * checks without writing. A row that leaves the composition, the mode and the discount as they are is not saved
+     * checks without saving a composition. A row that leaves the composition, the mode and the discount as they are is not saved
      * again, so the composition version stays.
      *
      * @param  array<string, mixed>  $values
@@ -307,7 +307,9 @@ trait ImportsBundleRows
         }
 
         $complete = true;
-        $rows = isset($values['composition']) ? $this->bundleRows((array) $values['composition'], $staged, $complete) : null;
+        $rows = isset($values['composition'])
+            ? $this->bundleRows((array) $values['composition'], (string) ($values['sku'] ?? ''), $staged, $complete)
+            : null;
 
         /** @var array{mode: string, value: string}|null $discount */
         $discount = $values['bundle_discount'] ?? null;
@@ -325,30 +327,30 @@ trait ImportsBundleRows
         ])->all());
         $rows ??= $current;
 
-        if ($options->dryRun) {
-            $card = $product ?? $this->draftBundle($values, $resolver);
-            $editor->check($card, $rows, $complete, $mode, $amount);
-            $added['updated'] = $product === null ? 0 : 1;
-
-            return null;
-        }
-
         if ($product === null) {
+            if ($options->dryRun) {
+                $editor->check($this->draftBundle($values, $resolver), $rows, $complete, $mode, $amount);
+
+                return null;
+            }
+
             $product = $this->create($values, $attributes, $options, $resolver, bundle: true);
             $editor->save($product, $rows, $mode, $amount);
         } else {
             // The first locks of the row's transaction, in the order of the checkout (NF-142).
             $editor->lock($product->id, $rows);
-            $same = $rows === $current && $product->bundle_price_mode === $mode
+            // With an article of the file left out the rows are not the whole composition: it changes.
+            $same = $complete && $rows === $current && $product->bundle_price_mode === $mode
                 && ($amount === null ? $product->bundle_discount === null : $product->bundle_discount !== null && bccomp(str_replace(',', '.', $amount), $product->bundle_discount, 2) === 0);
             $changed = true;
 
-            // The price mode of the row decides whether the price of the file is taken.
+            // The price mode of the row decides whether the price of the file is taken. A dry run writes the card like
+            // the chunks do, inside its rolled back transaction, so that the counters are those of the real run.
             $this->update($product, $values, $attributes, $columns, $options, $resolver, $changed, $mode);
 
-            if ($same) {
+            if ($same || $options->dryRun) {
                 // Nothing of the composition to write; a change of the card is still checked against it (BN-08).
-                $editor->check($product, $rows, true, $mode, $amount);
+                $editor->check($product, $rows, $complete, $mode, $amount);
             } else {
                 $editor->save($product, $rows, $mode, $amount);
             }
@@ -367,7 +369,7 @@ trait ImportsBundleRows
             $added['updated'] = 1;
         }
 
-        return $product;
+        return $options->dryRun ? null : $product;
     }
 
     /**
@@ -393,13 +395,15 @@ trait ImportsBundleRows
      * or *, or after a separate «x» (a glued one belongs to the article: «FLEX10»).
      *
      * @param  array<int|string, mixed>  $entries
+     * @param  string  $own  the article of the bundle itself
      * @param  array<string, bool>  $staged  dry run: see {@see stagedSkus()}; those articles are left out of the rows
      * @param  bool  $complete  set to false when an article of the file was left out
      * @return list<array{unit: string, qty: int}>
      */
-    private function bundleRows(array $entries, array $staged, bool &$complete): array
+    private function bundleRows(array $entries, string $own, array $staged, bool &$complete): array
     {
         $rows = [];
+        $left = [];
 
         foreach ($entries as $entry) {
             $entry = (string) $entry;
@@ -409,6 +413,11 @@ trait ImportsBundleRows
             if ($unit === null && preg_match('/^(.+?)(?:\s*[×*]\s*|\s+[xх]\s*)(\d{1,3})$/iu', $entry, $match) === 1) {
                 [$sku, $qty] = [$match[1], (int) $match[2]];
                 $unit = $this->unitOf($sku);
+            }
+
+            // Told the same way whether the card exists yet or not.
+            if (mb_strtolower($sku, 'UTF-8') === mb_strtolower($own, 'UTF-8')) {
+                throw new ImportRowException(__('bundles.errors.self'));
             }
 
             if ($unit === null) {
@@ -424,6 +433,11 @@ trait ImportsBundleRows
                         throw new ImportRowException(__('bundles.errors.qty', ['max' => BundleFeatures::MAX_PART_QTY]));
                     }
 
+                    if (isset($left[mb_strtolower($sku, 'UTF-8')])) {
+                        throw new ImportRowException(__('bundles.errors.duplicate'));
+                    }
+
+                    $left[mb_strtolower($sku, 'UTF-8')] = true;
                     $complete = false;
 
                     continue;
@@ -452,7 +466,7 @@ trait ImportsBundleRows
     }
 
     /**
-     * @return array<string, bool> lower-cased articles of the file => the row is a bundle
+     * @return array<string, bool> lower-cased articles of the valid rows of the file => the row is a bundle
      */
     private function stagedSkus(Import $import): array
     {
@@ -464,10 +478,12 @@ trait ImportsBundleRows
         }
 
         while (($line = fgets($handle)) !== false) {
-            $values = json_decode($line, true)['values'] ?? [];
+            $staged = json_decode($line, true);
+            $values = $staged['values'] ?? [];
             $sku = $values['sku'] ?? null;
 
-            if (is_string($sku) && $sku !== '') {
+            // A row with errors creates nothing: its article will not be there.
+            if (is_string($sku) && $sku !== '' && ($staged['errors'] ?? []) === []) {
                 $skus[mb_strtolower($sku, 'UTF-8')] = isset($values['composition']);
             }
         }

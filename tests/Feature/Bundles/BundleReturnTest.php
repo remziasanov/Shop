@@ -16,6 +16,9 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Orders\EditData;
+use App\Services\Orders\EditItem;
+use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportBuilder;
@@ -184,4 +187,35 @@ it('reports returned pieces under the bundle, marked and without a return rate (
         ->and($rows[0]['bundle'])->toBeTrue()
         ->and($rows[0]['name'])->toBe(__('reports.returns.in_bundles', ['name' => 'Набор для кофе']))
         ->and($rows[0]['returned'])->toBe(2);
+});
+
+it('splits a line priced back from one ruble by the catalog, so every component returns its share (BN-33, BN-43)', function (): void {
+    ['bundle' => $bundle] = coffeeSet();
+    $cart = Cart::factory()->create();
+    CartItem::factory()->forProduct($bundle->refresh())->create(['cart_id' => $cart->id]);
+    $order = app(OrderService::class)->createFromCart($cart, checkoutData());
+    $line = $order->items->first();
+    $price = function (int $kopecks) use ($order, $line): void {
+        $order->refresh()->load('items');
+        app(OrderEditor::class)->apply($order->id, (int) $order->version, EditData::fromOrder($order)->with(['items' => [new EditItem($line->id, null, null, 1, $kopecks)]]), $this->admin);
+    };
+
+    $price(100);
+    $price(247500);
+
+    expect($line->components()->pluck('amount')->all())->toBe(['1161.00', '1152.00', '162.00']);
+
+    $orders = app(OrderService::class);
+
+    foreach ([OrderStatus::Confirmed, OrderStatus::Ready, OrderStatus::Completed] as $status) {
+        $orders->changeStatus($order->refresh(), $status);
+    }
+
+    $refunds = [];
+
+    foreach ([0 => 1, 1 => 2, 2 => 1] as $position => $qty) {
+        $refunds[] = postReturn(returnParts($order->refresh(), [$position => $qty], $this->admin), $this->admin)->goods_amount;
+    }
+
+    expect($refunds)->toBe(['1161.00', '1152.00', '162.00']);
 });

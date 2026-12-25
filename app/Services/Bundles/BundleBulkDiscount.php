@@ -37,7 +37,8 @@ final class BundleBulkDiscount
 
     /**
      * @param  list<int>  $ids  the selected products, whatever their kind
-     * @return array{changed: int, skipped: int} skipped: selected rows that are not bundles of the «percent» mode
+     * @return array{changed: int, skipped: int} skipped: selected rows that are not bundles of the «percent» mode or
+     *                                           already have this discount
      *
      * @throws AuthorizationException when the actor lacks `prices.bulk`
      * @throws InvalidArgumentException a percent outside 0…99.99, or too many rows
@@ -63,15 +64,22 @@ final class BundleBulkDiscount
                 $bundles = Product::query()->whereIn('id', $ids)->where('kind', ProductKind::Bundle->value)
                     ->where('bundle_price_mode', BundlePriceMode::Percent->value)->orderBy('id')->lockForUpdate()->get();
 
+                $value = bcadd($percent, '0', 2);
+                // Only the bundles whose discount really changes are written and counted.
+                $bundles = $bundles->filter(fn (Product $bundle): bool => $bundle->bundle_discount === null || bccomp($bundle->bundle_discount, $value, 2) !== 0);
+
                 foreach ($bundles as $bundle) {
-                    $bundle->forceFill(['bundle_discount' => bcadd($percent, '0', 2)])->save();
+                    $bundle->forceFill(['bundle_discount' => $value])->save();
                 }
 
-                if ($bundles->isNotEmpty()) {
-                    $this->audit->record(AuditAction::BundleDiscountSet, $actor, data: ['percent' => bcadd($percent, '0', 2), 'count' => $bundles->count()]);
+                $changed = array_values($bundles->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+
+                if ($changed !== []) {
+                    // At most LIMIT ids, so the record stays small.
+                    $this->audit->record(AuditAction::BundleDiscountSet, $actor, data: ['percent' => $value, 'count' => count($changed), 'ids' => $changed]);
                 }
 
-                return $bundles->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+                return $changed;
             });
 
             $this->aggregator->refresh($changed);

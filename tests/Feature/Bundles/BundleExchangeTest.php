@@ -356,7 +356,11 @@ it('records who set the discounts and leaves bundles in the trash alone (BN-51)'
 
     $entry = AdminAuditEntry::query()->where('action', 'bundle.discount_set')->sole();
 
-    expect($entry->user_id)->toBe($admin->id)->and($entry->data)->toEqual(['percent' => '20.00', 'count' => 1]);
+    expect($entry->user_id)->toBe($admin->id)->and($entry->data)->toEqual(['percent' => '20.00', 'count' => 1, 'ids' => [$bundle->id]]);
+
+    // The same discount again changes nothing and writes no record.
+    expect(app(BundleBulkDiscount::class)->apply([$bundle->id], '20,0', $admin))->toBe(['changed' => 0, 'skipped' => 1])
+        ->and(AdminAuditEntry::query()->where('action', 'bundle.discount_set')->count())->toBe(1);
 });
 
 it('adds at most three queries to a feed step with bundles, whatever their number (NF-141)', function (): void {
@@ -389,3 +393,34 @@ it('adds at most three queries to a feed step with bundles, whatever their numbe
     expect($one - $plain)->toBeLessThanOrEqual(3)
         ->and($three)->toBe($one);
 });
+
+it('reports in a dry run what the real run would of the components the file brings (IM-08)', function (bool $dryRun): void {
+    coffeeSet();
+    $import = importRows([
+        bundleHead(),
+        ['TWICE', 'Дважды', 'Посуда', '', '', 'NEWC; NEWC', '10%'],
+        ['BROKEN', 'С плохой', 'Посуда', '', '', 'BADROW; SPOON', '10%'],
+        ['SELF', 'Сам в себе', 'Посуда', '', '', 'SELF; SPOON', '10%'],
+        ['NEWC', 'Новая', 'Посуда', '5', '1', '', ''],
+        ['BADROW', 'Плохая', 'Посуда', 'abc', '1', '', ''],
+    ], ['dry_run' => $dryRun]);
+
+    $messages = ImportIssue::query()->where('import_id', $import->id)->where('level', 'error')->orderBy('row_number')->pluck('message')->all();
+
+    expect($messages)->toContain(
+        __('bundles.errors.duplicate'),
+        __('import.errors.composition_unknown', ['sku' => 'BADROW']),
+        __('bundles.errors.self'),
+    )->and($import->error_count)->toBe(4)->and($import->created_count)->toBe(1);
+})->with([true, false]);
+
+it('counts an unchanged bundle as unchanged in a dry run too (IM-08)', function (bool $dryRun): void {
+    coffeeSet();
+    $row = ['NABOR-KOFE', 'Набор для кофе', '', '', '', 'TURKA; COFFEE×2; SPOON', '10%'];
+    $same = importRows([bundleHead(), $row], ['dry_run' => $dryRun]);
+    $renamed = importRows([bundleHead(), [$row[0], 'Новое имя', ...array_slice($row, 2)]], ['dry_run' => $dryRun]);
+
+    expect([$same->unchanged_count, $same->updated_count])->toBe([1, 0])
+        ->and([$renamed->unchanged_count, $renamed->updated_count])->toBe([0, 1])
+        ->and(Product::query()->where('sku', 'NABOR-KOFE')->value('name'))->toBe($dryRun ? 'Набор для кофе' : 'Новое имя');
+})->with([true, false]);

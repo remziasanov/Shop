@@ -261,8 +261,9 @@ final class EditorBundles
 
     /**
      * BN-33: the shares of every bundle line in its total. A line whose quantity and total stay keeps them; a changed
-     * one is split again in proportion to what each component had (of an added one: price of a piece × pieces). Old
-     * shares of less than a kopeck per component hold no proportion (the price was about zero): the catalog prices do.
+     * or added one is split again by the catalog price of a piece × pieces, never by the old shares: after a tiny price
+     * those have lost their proportions. Only when a component is gone from the database, so that its price is unknown,
+     * the shares the line had are the bases.
      */
     public function allocate(EditPlan $plan): void
     {
@@ -279,11 +280,10 @@ final class EditorBundles
                 continue;
             }
 
-            $held = array_sum(array_map(fn (PlannedComponent $part): int => $part->row === null ? 0 : Money::fromRubles($part->row->amount), $bundle->components));
-            $useHeld = $held >= count($bundle->components);
+            $priced = array_filter($bundle->components, fn (PlannedComponent $part): bool => $part->price === null) === [];
 
             $bundle->amounts = $this->allocator->allocate($line->total(), array_map(fn (PlannedComponent $part): array => [
-                'base' => $useHeld && $part->row !== null ? Money::fromRubles($part->row->amount) : (int) $part->price * $part->unitQty,
+                'base' => $priced || $part->row === null ? (int) $part->price * $part->unitQty : Money::fromRubles($part->row->amount),
                 'units' => $part->unitQty,
             ], $bundle->components));
         }
