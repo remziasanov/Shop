@@ -10,6 +10,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
+use App\Enums\ShipmentProblem;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\User;
@@ -116,6 +117,13 @@ final class OrdersTable
                     ->color('danger')
                     ->state(fn (Order $record): ?string => $record->delivery?->pickup_point_gone_at !== null ? __('delivery.pickup.gone') : null)
                     ->visible(fn (): bool => app(DeliveryFeatures::class)->pickup()),
+                TextColumn::make('problemShipment.problem')
+                    ->label(__('shipments.fields.problem'))
+                    ->badge()
+                    ->color('danger')
+                    ->formatStateUsing(fn (ShipmentProblem $state): string => $state->label())
+                    ->placeholder('—')
+                    ->visible(fn (): bool => self::followsShipments()),
                 TextColumn::make('total')
                     ->label(__('admin_orders.table.total'))
                     ->sortable()
@@ -263,6 +271,12 @@ final class OrdersTable
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->whereHas('delivery', fn (Builder $delivery): Builder => $delivery->whereNotNull('pickup_point_gone_at')))
                     ->visible(fn (): bool => app(DeliveryFeatures::class)->pickup()),
+                // TK-10.
+                Filter::make('delivery_problems')
+                    ->label(__('shipments.problems_filter'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereHas('problemShipment'))
+                    ->visible(fn (): bool => self::followsShipments()),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()
@@ -360,5 +374,12 @@ final class OrdersTable
         return $order->reserved_until !== null
             && in_array($order->status, [OrderStatus::New, OrderStatus::Reserved], true)
             && $order->reserved_until->lt(now()->addHours(self::URGENT_HOURS));
+    }
+
+    private static function followsShipments(): bool
+    {
+        $features = app(DeliveryFeatures::class);
+
+        return $features->shipments() || $features->tracking();
     }
 }

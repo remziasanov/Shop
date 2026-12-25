@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
+use App\Enums\StatusChangeSource;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderStatusHistory;
@@ -34,7 +35,7 @@ final class OrderTimeline
                 'type' => 'status',
                 'at' => $history->created_at,
                 'sort' => [$history->created_at->getTimestamp(), 0, $history->id],
-                'user' => $history->user->name ?? __('admin_orders.view.actor_system'),
+                'user' => $history->source === StatusChangeSource::Delivery ? $history->source->label() : ($history->user->name ?? __('admin_orders.view.actor_system')),
                 'text' => $this->statusText($history, $order),
                 'comment' => $history->comment,
                 'rows' => [],

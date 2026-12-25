@@ -23,6 +23,10 @@ final class CarrierBreaker
 
     public const OPEN_SECONDS = 600;
 
+    public const HINT_THRESHOLD = 3;
+
+    public const HINT_SECONDS = 300;
+
     public function __construct(private readonly PermissionService $permissions) {}
 
     /** Whether a storefront request may go; after the pause only the first caller gets the trial. */
@@ -81,6 +85,27 @@ final class CarrierBreaker
         if ($opened) {
             $this->notifyStaff($code);
         }
+    }
+
+    /** AH-05: three failures in a row stop the address hints for five minutes. */
+    public function hintsPaused(): bool
+    {
+        return Cache::has('delivery:breaker:hints:until');
+    }
+
+    public function hintsFailed(): void
+    {
+        Cache::add('delivery:breaker:hints:count', 0, 3600);
+
+        if ((int) Cache::increment('delivery:breaker:hints:count') >= self::HINT_THRESHOLD) {
+            Cache::put('delivery:breaker:hints:until', 1, self::HINT_SECONDS);
+            Cache::forget('delivery:breaker:hints:count');
+        }
+    }
+
+    public function hintsSucceeded(): void
+    {
+        Cache::forget('delivery:breaker:hints:count');
     }
 
     private function notifyStaff(CarrierCode $code): void

@@ -33,6 +33,9 @@
             </div>
         @endforeach
 
+<?php if (($history ?? null) !== null): ?>
+@include('storefront.partials.shipment-history')
+<?php endif; ?>
         {{-- TG-08: follow the status of these requests in Telegram. --}}
         @if ($telegramLink)
             <section class="mt-6 rounded-card border border-line p-4" aria-labelledby="thanks-telegram" data-telegram-follow>

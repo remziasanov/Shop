@@ -11,7 +11,6 @@ use App\Services\Delivery\PickupSync;
 use App\Services\Delivery\SyncReport;
 use App\Settings\DeliverySettings;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Actions;
@@ -53,10 +52,6 @@ final class PickupTab
                         default => 'pickup_enabled',
                     }))
                     ->disabled(fn (Get $get): bool => ! $carriers->hasDrivers() || ! $get('carriers_enabled')),
-                // NF-132: the provider of the map sees the visitor, the policy has to say so first.
-                Checkbox::make('policy_updated')
-                    ->label(__('delivery_settings.fields.policy_updated'))
-                    ->live(),
                 Toggle::make('pickup_map_enabled')
                     ->label(__('delivery_settings.fields.pickup_map_enabled'))
                     ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.($get('policy_updated') ? 'pickup_map_enabled' : 'needs_policy')))

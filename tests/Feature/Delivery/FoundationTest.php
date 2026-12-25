@@ -60,8 +60,8 @@ it('shows only the tabs that are live and saves them (NF-126)', function (): voi
         ->assertSee(__('delivery_settings.tabs.zones'))
         ->assertSee(__('delivery_settings.tabs.carriers'))
         ->assertSee(__('delivery_settings.tabs.pickup'))
-        ->assertDontSee(__('delivery_settings.tabs.shipments'))
-        ->assertDontSee(__('delivery_settings.tabs.hints'))
+        ->assertSee(__('delivery_settings.tabs.shipments'))
+        ->assertSee(__('delivery_settings.tabs.hints'))
         ->assertSee(__('delivery_settings.tabs.journal'))
         ->assertSet('data.default_length_mm', '20')
         ->fillForm(['dimensions_enabled' => true, 'zones_enabled' => true, 'default_weight_g' => 300, 'default_length_mm' => '25.5'])
@@ -126,7 +126,7 @@ it('keeps money and state out of mass assignment (NF-134)', function (): void {
 });
 
 it('rolls the stage back and forward (NF-134)', function (): void {
-    $this->artisan('migrate:rollback', ['--step' => 6, '--force' => true])->assertSuccessful();
+    $this->artisan('migrate:rollback', ['--step' => 8, '--force' => true])->assertSuccessful();
     expect(Schema::hasTable('shipments'))->toBeFalse()->and(Schema::hasColumn('products', 'weight_g'))->toBeFalse()
         ->and(Schema::hasColumn('customers', 'last_pickup_point_id'))->toBeFalse();
 

@@ -84,8 +84,15 @@
                 </div>
             @endif
 <?php if (empty($pickup)): ?>
+<?php $streetHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field(\App\Enums\HintPlace::Checkout, \App\Enums\HintKind::Street, 'co', true); if ($streetHints !== null): ?>
+            <div x-data="addressHints(@js($streetHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
+<?php endif; ?>
             <x-storefront.field prefix="co" name="address" type="textarea" :label="__('storefront_sales.fields.address')" :required="$selectedDelivery?->requiresAddress ?? false"
                                 :placeholder="__('storefront_sales.checkout.address_placeholder')" autocomplete="street-address" maxlength="500" />
+<?php if ($streetHints !== null): ?>
+@include('storefront.partials.hints-list', ['config' => $streetHints])
+            </div>
+<?php endif; ?>
 <?php endif; ?>
         </div>
         </x-storefront.collapse>

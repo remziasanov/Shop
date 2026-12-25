@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Delivery;
 
+use App\Enums\CarrierCode;
+use App\Enums\CarrierService;
+use App\Enums\DeliveryKind;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\OrderStatus;
 use App\Models\Order;
@@ -81,6 +84,49 @@ final class OrderDeliveryRecorder
         $order->setRelation('delivery', $row);
 
         return $row;
+    }
+
+    /**
+     * SH-03: an order of a fixed method sent by a delivery service gets the destination the staff member typed, so the
+     * shipment has a place to go. The price of the order is not touched.
+     */
+    public function forShipment(Order $order, Destination $destination, CarrierCode $carrier, CarrierService $service): OrderDelivery
+    {
+        // A row an earlier, refused shipment left is corrected in place.
+        $row = OrderDelivery::query()->where('order_id', $order->id)->first() ?? new OrderDelivery(['order_id' => $order->id]);
+
+        if ($row->city_key !== $destination->cityKey || $row->region_code !== $destination->regionCode) {
+            $row->forceFill(['pickup_point_id' => null, 'pickup_point_code' => null, 'pickup_point' => null, 'pickup_point_gone_at' => null]);
+        }
+
+        $row->forceFill([
+            'order_id' => $order->id,
+            'kind' => DeliveryKind::Carrier,
+            'method_code' => '',
+            'carrier' => $carrier,
+            'service' => $service,
+            'region_code' => $destination->regionCode,
+            'city' => $destination->city,
+            'city_key' => $destination->cityKey,
+            'postal_code' => $destination->postalCode,
+            'price_source' => DeliveryPriceSource::Manager,
+            'price_confirmed' => true,
+        ])->save();
+        $order->setRelation('delivery', $row);
+
+        return $row;
+    }
+
+    /** SH-03: another pickup point chosen in the shipment form. */
+    public function replacePoint(Order $order, PickupPoint $point): void
+    {
+        OrderDelivery::query()->where('order_id', $order->id)->firstOrFail()->forceFill([
+            'pickup_point_id' => $point->id,
+            'pickup_point_code' => $point->code,
+            'pickup_point' => $this->points->snapshot($point),
+            'pickup_point_gone_at' => null,
+        ])->save();
+        $order->unsetRelation('delivery');
     }
 
     /** DL-13: a staff member confirms the price as it stands; only the mark changes. */

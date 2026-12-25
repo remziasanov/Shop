@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AuditAction;
+use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Enums\CheckoutChoice;
 use App\Enums\DeliveryKind;
@@ -818,6 +819,75 @@ final class OrderService
     }
 
     /**
+     * SH-06, SH-09: the number of a shipment goes to the order (or is erased) the way a typed one does: lock, change log,
+     * version + 1. Not the rules of the manual form: the service of a shipment may not be in the list of TR-02.
+     *
+     * @param  string|null  $number  null erases, only while the order still has `$erasing`
+     * @return bool whether the order changed
+     */
+    public function setShipmentTracking(int $orderId, CarrierCode $carrier, ?string $number, ?User $actor, bool $notify = false, ?string $erasing = null): bool
+    {
+        return DB::transaction(function () use ($orderId, $carrier, $number, $actor, $notify, $erasing): bool {
+            $fresh = Order::query()->whereKey($orderId)->lockForUpdate()->first();
+
+            if ($fresh === null || ! $this->desk->tracking_enabled
+                || ($number !== null && ! self::allowsTracking($fresh))
+                || ($number === null && ($erasing === null || $fresh->tracking_number !== $erasing))) {
+                return false;
+            }
+
+            $before = $fresh->tracking_number;
+            $columns = $number === null
+                ? ['shipping_carrier' => null, 'shipping_carrier_name' => null, 'tracking_number' => null, 'tracking_url' => null]
+                : ['shipping_carrier' => $carrier->value, 'shipping_carrier_name' => $this->carriers->find($carrier->value)['name'] ?? $carrier->label(), 'tracking_number' => mb_substr($number, 0, 64), 'tracking_url' => null];
+
+            if (! $this->writeTracking($fresh, $columns, $actor)) {
+                return false;
+            }
+
+            $fresh->version = (int) $fresh->version + 1;
+            $fresh->updated_by_user_id = $actor?->id;
+            $fresh->save();
+
+            $announce = $notify && $fresh->tracking_number !== null && $fresh->tracking_number !== $before;
+
+            DB::afterCommit(function () use ($fresh, $announce): void {
+                try {
+                    OrderChangedForReports::dispatch($fresh);
+
+                    if ($announce) {
+                        app(TrackingNotifier::class)->announce($fresh);
+                    }
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+
+            return true;
+        });
+    }
+
+    /**
+     * TK-07: a status moved by the tracking of a delivery service: one allowed step forward, only when the order was not
+     * touched since it was read. The same transition a staff member makes, with its notices; no user is put in.
+     *
+     * @return bool false when the order changed meanwhile or the step is not allowed
+     */
+    public function advanceByDelivery(Order $order, OrderStatus $to, string $comment): bool
+    {
+        if (! in_array($to, [OrderStatus::Shipped, OrderStatus::Completed], true)
+            || ! $this->transitions->canTransition($order->type, $order->status, $to)) {
+            return false;
+        }
+
+        try {
+            return $this->transition($order, $to, null, $comment, null, bySystem: false, onlyIfOverdue: false, source: StatusChangeSource::Delivery, expected: [(int) $order->version, $order->status]);
+        } catch (SalesException|InvalidOrderTransitionException) {
+            return false;
+        }
+    }
+
+    /**
      * RP-12: a staff member changes who is responsible; an empty value leaves the request without one (the next staff
      * action assigns it again). The change goes to the change log and the audit journal.
      *
@@ -896,7 +966,14 @@ final class OrderService
      */
     private function applyTracking(Order $order, TrackingData $data, ?User $user): bool
     {
-        $columns = $this->carriers->columns($data, $order);
+        return $this->writeTracking($order, $this->carriers->columns($data, $order), $user);
+    }
+
+    /**
+     * @param  array{shipping_carrier: string|null, shipping_carrier_name: string|null, tracking_number: string|null, tracking_url: string|null}  $columns
+     */
+    private function writeTracking(Order $order, array $columns, ?User $user): bool
+    {
         $batch = (string) Str::uuid();
         $changed = false;
 
@@ -1056,12 +1133,19 @@ final class OrderService
     /**
      * @return bool whether the status was changed
      */
-    private function transition(Order $order, OrderStatus $to, ?User $user, ?string $comment, ?CarbonInterface $newReservedUntil, bool $bySystem, bool $onlyIfOverdue, ?StatusChangeSource $source = null, bool $quiet = false, ?TrackingData $tracking = null): bool
+    /**
+     * @param  array{0: int, 1: OrderStatus}|null  $expected  version and status the caller read
+     */
+    private function transition(Order $order, OrderStatus $to, ?User $user, ?string $comment, ?CarbonInterface $newReservedUntil, bool $bySystem, bool $onlyIfOverdue, ?StatusChangeSource $source = null, bool $quiet = false, ?TrackingData $tracking = null, ?array $expected = null): bool
     {
-        $changed = DB::transaction(function () use ($order, $to, $user, $comment, $newReservedUntil, $bySystem, $onlyIfOverdue, $source, $quiet, $tracking): bool {
+        $changed = DB::transaction(function () use ($order, $to, $user, $comment, $newReservedUntil, $bySystem, $onlyIfOverdue, $source, $quiet, $tracking, $expected): bool {
             /** @var Order $fresh */
             $fresh = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
             $from = $fresh->status;
+
+            if ($expected !== null && ((int) $fresh->version !== $expected[0] || $from !== $expected[1])) {
+                return false;
+            }
 
             if ($onlyIfOverdue && ($fresh->reserved_until === null || $fresh->reserved_until->gte(now()))) {
                 return false;

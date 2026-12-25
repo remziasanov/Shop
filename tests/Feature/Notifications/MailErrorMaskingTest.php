@@ -16,6 +16,7 @@ use App\Jobs\SendOrderTrackingMail;
 use App\Jobs\SendPhoneVerificationAlert;
 use App\Jobs\SendReviewNotification;
 use App\Jobs\SendReviewRequest;
+use App\Jobs\SendShipmentMail;
 use App\Jobs\SendWholesaleApplicationNotification;
 use App\Mail\BackInStockMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -118,6 +119,10 @@ $sends = array_map(
     'order changed job' => [fn () => dispatch(new SendOrderChangedMail(newOrder(['customer_email' => SECRET_EMAIL])->id, 100, 200))],
     'order payment job' => [fn () => payments(['payment_notify_partial' => true]) && dispatch(new SendOrderPaymentMail(newOrder(['customer_email' => SECRET_EMAIL])->id, false, 100, 100, 200))],
     'order tracking job' => [fn () => desk(['tracking_enabled' => true]) && dispatch(new SendOrderTrackingMail(newOrder(['customer_email' => SECRET_EMAIL, 'tracking_number' => 'RA123456RU'])->id, 'RA123456RU'))],
+    'shipment job' => [function (): void {
+        shipmentShop();
+        dispatch(new SendShipmentMail(newOrder(['customer_email' => SECRET_EMAIL])->id, true));
+    }],
     'order return job' => [function (): void {
         warehouse(['returns_enabled' => true, 'returns_notify_customer' => true]);
         $return = OrderReturn::factory()->create(['order_id' => newOrder(['customer_email' => SECRET_EMAIL])->id]);
@@ -164,6 +169,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendOrderTrackingMail::class,
         SendPhoneVerificationAlert::class,
         SendReviewNotification::class,
+        SendShipmentMail::class,
         SendWholesaleApplicationNotification::class,
     ]);
 });

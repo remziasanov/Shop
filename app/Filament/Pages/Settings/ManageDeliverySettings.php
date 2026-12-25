@@ -13,6 +13,7 @@ use App\Filament\Pages\Settings\Sections\Delivery\DimensionsTab;
 use App\Filament\Pages\Settings\Sections\Delivery\HintsTab;
 use App\Filament\Pages\Settings\Sections\Delivery\JournalTab;
 use App\Filament\Pages\Settings\Sections\Delivery\PickupTab;
+use App\Filament\Pages\Settings\Sections\Delivery\PolicySection;
 use App\Filament\Pages\Settings\Sections\Delivery\ShipmentsTab;
 use App\Filament\Pages\Settings\Sections\Delivery\ZonesTab;
 use App\Jobs\SyncPickupPoints;
@@ -20,6 +21,7 @@ use App\Models\User;
 use App\Services\Delivery\CarrierConnection;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DimensionSummary;
+use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\PickupSync;
 use App\Services\Users\AuditLogger;
 use App\Settings\DeliverySettings;
@@ -43,9 +45,14 @@ class ManageDeliverySettings extends SettingsPage
     /** The tabs in display order. */
     public const TABS = [DimensionsTab::class, ZonesTab::class, CarriersTab::class, PickupTab::class, ShipmentsTab::class, HintsTab::class, JournalTab::class];
 
-    private const INTEGERS = ['default_weight_g', 'default_length_mm', 'default_width_mm', 'default_height_mm', 'package_weight_g', 'quote_cache_hours', 'handling_days'];
+    private const INTEGERS = ['default_weight_g', 'default_length_mm', 'default_width_mm', 'default_height_mm', 'package_weight_g', 'quote_cache_hours', 'handling_days', 'track_batch', 'track_interval_hours', 'track_max_days', 'auto_complete_delay_hours', 'hints_daily_limit'];
 
-    private const FLAGS = ['dimensions_enabled', 'zones_enabled', 'carriers_enabled', 'pickup_enabled', 'pickup_map_enabled', 'policy_updated'];
+    private const FLAGS = [
+        'dimensions_enabled', 'zones_enabled', 'carriers_enabled', 'pickup_enabled', 'pickup_map_enabled', 'policy_updated',
+        'shipments_enabled', 'tracking_enabled', 'track_manual', 'auto_shipped', 'auto_completed', 'auto_complete_paid_only',
+        'notify_shipment_arrived', 'notify_shipment_courier', 'notify_shipment_problem', 'address_hints_enabled',
+        'hints_in_checkout', 'hints_in_account', 'hints_in_admin',
+    ];
 
     private const CONFIG_INTEGERS = ['max_weight_g', 'max_side_mm', 'requests_per_minute'];
 
@@ -73,6 +80,7 @@ class ManageDeliverySettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
+            PolicySection::make(),
             Tabs::make('delivery')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
@@ -85,7 +93,7 @@ class ManageDeliverySettings extends SettingsPage
      */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        unset($data['pickup_map_key']);
+        unset($data['pickup_map_key'], $data['hints_key'], $data['hints_check'], $data['policy_services'], $data['auto_shipped_since'], $data['auto_completed_since']);
 
         foreach (CarrierCode::cases() as $code) {
             unset($data[$code->setting('secrets')], $data[$code->setting('check')]);
@@ -119,9 +127,52 @@ class ManageDeliverySettings extends SettingsPage
         $settings = app(DeliverySettings::class);
         $secrets = $this->storeKeys($data);
         $data = $this->withParents($data);
+        $data = $this->withMoments($data);
         $this->changedFields = [...$secrets, ...array_values(array_filter(array_keys($data), fn (string $field): bool => $settings->{$field} !== $data[$field]))];
 
         return $data;
+    }
+
+    /** «Проверить ключ» of the address hints (AH-01). */
+    public function checkHints(): void
+    {
+        $user = auth()->user();
+
+        if (! $this->canEdit() || ! $user instanceof User) {
+            return;
+        }
+
+        // A typed key is stored first: the check is of what the form holds.
+        $data = [];
+        $changed = $this->storeHintsKey();
+        $result = app(AddressHints::class)->check((int) $user->getKey());
+
+        if ($changed) {
+            app(AuditLogger::class)->record(AuditAction::DeliverySettingsChanged, data: ['fields' => ['hints_key']]);
+        }
+
+        Notification::make()
+            ->{$result === CarrierCheckResult::Ok ? 'success' : 'warning'}()
+            ->title($result?->label() ?? __('delivery_settings.hints_refused'))
+            ->send();
+    }
+
+    private function storeHintsKey(): bool
+    {
+        $key = trim((string) ($this->data['hints_key_input'] ?? ''));
+        $this->data['hints_key_input'] = null;
+
+        if ($key === '') {
+            return false;
+        }
+
+        $settings = app(DeliverySettings::class);
+        $settings->hints_key = $key;
+        // Another key has not been checked yet.
+        $settings->hints_check = null;
+        $settings->save();
+
+        return true;
     }
 
     /** «Проверить подключение» (DL-05). */
@@ -221,6 +272,10 @@ class ManageDeliverySettings extends SettingsPage
             }
         }
 
+        if ($this->storeHintsKey()) {
+            $changed[] = 'hints_key';
+        }
+
         $key = trim((string) ($this->data['map_key_input'] ?? ''));
         $this->data['map_key_input'] = null;
 
@@ -251,8 +306,17 @@ class ManageDeliverySettings extends SettingsPage
             $this->data['carriers_enabled'] = false;
         }
 
-        if (($data['pickup_map_enabled'] ?? false) && ! $value('policy_updated')) {
-            $data['pickup_map_enabled'] = false;
+        // NF-132: nothing that hands data on is switched on before the policy says so.
+        foreach (['pickup_map_enabled', 'shipments_enabled'] as $switch) {
+            if (($data[$switch] ?? false) && ! $value('policy_updated')) {
+                $data[$switch] = false;
+                $this->data[$switch] = false;
+            }
+        }
+
+        if (($data['address_hints_enabled'] ?? false) && (! $value('policy_updated') || ($settings->hints_check['result'] ?? null) !== CarrierCheckResult::Ok->value)) {
+            $data['address_hints_enabled'] = false;
+            $this->data['address_hints_enabled'] = false;
         }
 
         // A disabled toggle is not submitted: the stored value stays and does not act while the parent is off.
@@ -272,6 +336,29 @@ class ManageDeliverySettings extends SettingsPage
                 $this->data[$switch] = false;
                 Notification::make()->warning()->title(__('delivery_settings.cannot_enable', ['carrier' => $code->label()]))->send();
             }
+        }
+
+        return $data;
+    }
+
+    /**
+     * TK-07: when an automatic status change was switched on; NF-132: which services the policy was supplemented for.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withMoments(array $data): array
+    {
+        $settings = app(DeliverySettings::class);
+
+        foreach (['auto_shipped', 'auto_completed'] as $switch) {
+            if (($data[$switch] ?? false) && (! $settings->{$switch} || $settings->{$switch.'_since'} === null)) {
+                $data[$switch.'_since'] = now()->toIso8601String();
+            }
+        }
+
+        if (($data['policy_updated'] ?? false) && ! $settings->policy_updated) {
+            $data['policy_services'] = array_map(fn (CarrierCode $code): string => $code->value, app(CarrierManager::class)->enabledCodes());
         }
 
         return $data;

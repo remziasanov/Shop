@@ -47,6 +47,7 @@ it('reaches delivery services only from the namespace of the drivers, over all o
     // Who else talks HTTP, and to whom: Telegram, IndexNow, the SMS provider, the photos of an import.
     $known = [
         'Services/Delivery/Carriers/CarrierClient.php',
+        'Services/Delivery/Hints/DadataClient.php',
         'Services/Import/ImageFetcher.php',
         'Services/PhoneVerification/SmsAeroGateway.php',
         'Services/Seo/IndexNowClient.php',
@@ -54,4 +55,29 @@ it('reaches delivery services only from the namespace of the drivers, over all o
     ];
 
     expect(sourcesMatching('/\\bHttp::|\\bcurl_(init|multi_init)\\b|GuzzleHttp\\\\Client\\b|file_get_contents\\(\\s*[\'"]https?:/'))->toBe($known);
+});
+
+it('writes shipments from the shipment services only (NF-137)', function (): void {
+    // Saves through a model variable cannot be told apart by a pattern, so every file that has the model and writes
+    // anything is listed here. A new one needs a look: it must not write a shipment.
+    $writes = '/->(save|saveQuietly|update|delete|forceDelete|forceFill|fill|increment|decrement|touch|insert|insertOrIgnore|upsert|create)\\(/';
+    $withModel = sourcesMatching('/use App\\\\Models\\\\Shipment;|namespace App\\\\Models;(?:(?!\\z).)*Shipment::class/s');
+    $writers = array_values(array_intersect($withModel, sourcesMatching($writes)));
+
+    // The three outside `Shipments` take a shipment as an argument and write other models.
+    expect($writers)->toBe([
+        'Services/Customers/CustomerNotificationService.php',
+        'Services/Delivery/Shipments/ShipmentDemo.php',
+        'Services/Delivery/Shipments/ShipmentFollowUps.php',
+        'Services/Delivery/Shipments/ShipmentLabels.php',
+        'Services/Delivery/Shipments/ShipmentNotifier.php',
+        'Services/Delivery/Shipments/ShipmentService.php',
+        'Services/Delivery/Shipments/ShipmentTracker.php',
+        'Services/Demo/DemoDeliverySeeder.php',
+        'Services/Telegram/CustomerTelegramNotifier.php',
+    ]);
+    // And no file writes through the model class or the table outside them.
+    $static = '/Shipment::query\\(\\)(?:(?!;).)*?->(create|insert|update|upsert|delete)\\b|new\\s+Shipment\\b|Shipment::(create|insert)\\b|table\\(\\s*[\\\'"]shipments|(shipments\\(\\)|cardShipment|problemShipment)(?:(?!;).)*?->(save|update|delete|create|forceFill)\\b/s';
+
+    expect(sourcesMatching($static))->each->toStartWith('Services/Delivery/Shipments/');
 });

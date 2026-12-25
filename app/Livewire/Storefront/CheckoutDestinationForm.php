@@ -15,6 +15,7 @@ use App\Services\Delivery\CityKey;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\Destination;
+use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\Regions;
 use App\Services\Sales\CheckoutMethods;
 use App\Settings\DeliverySettings;
@@ -47,6 +48,8 @@ class CheckoutDestinationForm extends CheckoutForm
         $this->pickupPointId = '';
         $this->pointSearch = '';
         $this->mapOpen = false;
+        // AH-06: a city the hint service named joins the list of cities.
+        app(AddressHints::class)->rememberCity($this->destination['region'] ?? null, $this->destination['city'] ?? null);
     }
 
     /**

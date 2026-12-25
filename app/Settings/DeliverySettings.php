@@ -129,6 +129,52 @@ class DeliverySettings extends Settings
 
     public bool $fake_unverified_accepted;
 
+    /** @phpstan-var list<string> NF-132: services named when «Политика дополнена» was ticked */
+    public array $policy_services;
+
+    /** TK-04: shipments one run of the poll takes, 10–200. */
+    public int $track_batch;
+
+    /** TK-04: 1–24. */
+    public int $track_interval_hours;
+
+    /** TK-05: 14–120. */
+    public int $track_max_days;
+
+    /** TK-01: also follow numbers typed in by hand (TR-05). */
+    public bool $track_manual;
+
+    /** TK-07: when the switch was turned on; only later events move a status. */
+    public ?string $auto_shipped_since;
+
+    public ?string $auto_completed_since;
+
+    /** TK-09: 0–168. */
+    public int $auto_complete_delay_hours;
+
+    public bool $auto_complete_paid_only;
+
+    /** TK-10. */
+    public bool $notify_shipment_arrived;
+
+    public bool $notify_shipment_courier;
+
+    public bool $notify_shipment_problem;
+
+    /** AH-01: the key of DaData, encrypted, never sent to a page. */
+    public ?string $hints_key;
+
+    /** @phpstan-var array<string, string>|null AH-01: result, date and key fingerprint of the last check */
+    public ?array $hints_check;
+
+    public int $hints_daily_limit;
+
+    public bool $hints_in_checkout;
+
+    public bool $hints_in_account;
+
+    public bool $hints_in_admin;
+
     public static function group(): string
     {
         return 'delivery';
@@ -137,6 +183,6 @@ class DeliverySettings extends Settings
     /** @return list<string> */
     public static function encrypted(): array
     {
-        return ['pickup_map_key', 'cdek_secrets', 'pochta_secrets', 'boxberry_secrets', 'yandex_secrets', 'fake_secrets'];
+        return ['pickup_map_key', 'cdek_secrets', 'pochta_secrets', 'boxberry_secrets', 'yandex_secrets', 'fake_secrets', 'hints_key'];
     }
 }

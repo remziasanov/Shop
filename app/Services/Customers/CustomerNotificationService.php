@@ -10,6 +10,8 @@ use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Models\Shipment;
+use App\Services\Delivery\Shipments\ShipmentText;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Support\Money;
@@ -177,6 +179,25 @@ final class CustomerNotificationService
             $text,
             route('customer.orders.show', $order->uuid, false),
             'tracking:'.$order->id.':'.substr(hash('sha256', (string) $order->tracking_number), 0, 16),
+        );
+    }
+
+    /** TK-10: the parcel waits at the point, or went with a courier; one notice per shipment. */
+    public function notifyShipment(Order $order, Shipment $shipment, bool $arrived): ?CustomerNotification
+    {
+        $customer = $this->ownerOf($order);
+
+        if ($customer === null) {
+            return null;
+        }
+
+        return $this->notify(
+            $customer,
+            $arrived ? CustomerNotificationType::ShipmentArrived : CustomerNotificationType::ShipmentCourier,
+            __($arrived ? 'shipments.notify.arrived_title' : 'shipments.notify.courier_title', ['number' => $order->number]),
+            implode(' ', app(ShipmentText::class)->lines($order, $shipment, $arrived)),
+            route('customer.orders.show', $order->uuid, false),
+            'shipment:'.$shipment->id.':'.($arrived ? 'arrived' : 'courier'),
         );
     }
 

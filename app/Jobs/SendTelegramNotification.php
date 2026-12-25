@@ -34,6 +34,9 @@ class SendTelegramNotification implements ShouldBeUnique, ShouldQueue
     /** LS-06: the «low stock» digest; not about an order. */
     public const LOW_STOCK = 'low_stock';
 
+    /** TK-10: a problem of a shipment; the text is built by the caller, `day` is the kind of the problem. */
+    public const SHIPMENT_PROBLEM = 'shipment_problem';
+
     /** Three failed attempts end the job; releases for rate limits do not count (see the trait). */
     public int $maxExceptions = 3;
 
@@ -69,7 +72,7 @@ class SendTelegramNotification implements ShouldBeUnique, ShouldQueue
 
     public function handle(TelegramNotifier $telegram, ?StaffOrderNotifier $staff = null): void
     {
-        if ($this->kind === self::LOW_STOCK) {
+        if ($this->kind === self::LOW_STOCK || $this->kind === self::SHIPMENT_PROBLEM) {
             if ($this->html !== null) {
                 $this->deliverTelegram(fn () => $telegram->send($this->html));
             }

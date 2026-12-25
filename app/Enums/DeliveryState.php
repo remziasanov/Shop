@@ -18,4 +18,22 @@ enum DeliveryState: string
     case Returned = 'returned';
     case Lost = 'lost';
     case Unknown = 'unknown';
+
+    /** TK-03: how far along the normal way; null for the states outside of it. */
+    public function step(): ?int
+    {
+        return match ($this) {
+            self::Created => 0,
+            self::Accepted => 1,
+            self::InTransit => 2,
+            self::Arrived, self::Courier => 3,
+            self::Delivered => 4,
+            default => null,
+        };
+    }
+
+    public function label(): string
+    {
+        return __('shipments.delivery_states.'.$this->value);
+    }
 }

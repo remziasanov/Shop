@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Schemas;
 
+use App\Enums\CarrierCode;
 use App\Enums\ConsentSource;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderChannel;
@@ -12,6 +13,9 @@ use App\Enums\OrderType;
 use App\Enums\PaymentKind;
 use App\Enums\PriceSource;
 use App\Enums\ReturnState;
+use App\Enums\ShipmentEnvironment;
+use App\Enums\ShipmentState;
+use App\Enums\StatusChangeSource;
 use App\Enums\StockDocumentStatus;
 use App\Enums\TelegramMessageKind;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
@@ -27,12 +31,16 @@ use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\OrderStatusHistory;
+use App\Models\Shipment;
+use App\Models\ShipmentEvent;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryTerm;
 use App\Services\Delivery\Measure;
 use App\Services\Delivery\OrderWeight;
 use App\Services\Delivery\Regions;
+use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Returns\ReturnPresenter;
@@ -239,6 +247,8 @@ final class OrderInfolist
                         TextEntry::make('total')->label(__('admin_orders.view.total'))->weight('bold')->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                     ]),
 
+                self::shipmentSection(),
+
                 self::paymentSection(),
 
                 self::returnsSection(),
@@ -329,7 +339,7 @@ final class OrderInfolist
                                 ->schema([
                                     TextEntry::make('created_at')->dateTime('d.m.Y H:i'),
                                     TextEntry::make('change')->state(fn (OrderStatusHistory $record): string => self::change($record)),
-                                    TextEntry::make('actor')->state(fn (OrderStatusHistory $record): string => ($record->user->name ?? __('admin_orders.view.actor_system')).' ('.$record->source->label().')'),
+                                    TextEntry::make('actor')->state(fn (OrderStatusHistory $record): string => $record->source === StatusChangeSource::Delivery ? $record->source->label() : ($record->user->name ?? __('admin_orders.view.actor_system')).' ('.$record->source->label().')'),
                                     TextEntry::make('comment')->placeholder('—'),
                                 ]),
                         ]),
@@ -341,6 +351,71 @@ final class OrderInfolist
                         ]),
                 ])->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * SH-10: the «Отправление» block; hidden while the order has none or the features are off. While the service is being
+     * asked the card refreshes itself every 5 seconds, for two minutes at most (SH-05).
+     */
+    private static function shipmentSection(): Section
+    {
+        $row = function (Order $record): ?Shipment {
+            $features = app(DeliveryFeatures::class);
+
+            return ($features->shipments() || $features->tracking()) && Gate::allows('viewAny', Shipment::class)
+                ? app(ShipmentService::class)->currentFor($record)
+                : null;
+        };
+        $entry = fn (string $name, Closure $state): TextEntry => TextEntry::make('shipment_'.$name)
+            ->label(__('shipments.fields.'.$name))
+            ->state(fn (Order $record): ?string => $row($record) === null ? null : $state($row($record), $record))
+            ->placeholder('—');
+
+        return Section::make(__('shipments.fields.section'))
+            ->columns(['default' => 1, 'md' => 3])
+            ->visible(fn (Order $record): bool => $row($record) !== null)
+            ->extraAttributes(function (Order $record) use ($row): array {
+                $shipment = $row($record);
+
+                return $shipment?->state === ShipmentState::Requested && $shipment->getAttribute('created_at')?->gt(now()->subMinutes(2))
+                    ? ['wire:poll.5s' => '$refresh']
+                    : [];
+            })
+            ->schema([
+                $entry('carrier', fn (Shipment $s): string => $s->carrier->label()),
+                $entry('state', fn (Shipment $s): string => $s->state->label()
+                    .($s->environment === ShipmentEnvironment::Test ? ' ('.__('shipments.fields.test').')' : '')
+                    .($s->is_manual ? ' ('.__('shipments.fields.manual').')' : '')),
+                $entry('number', fn (Shipment $s): ?string => $s->tracking_number),
+                $entry('tariff', fn (Shipment $s): ?string => $s->getAttribute('tariff_name') ?? $s->getAttribute('tariff_code')),
+                $entry('weight', fn (Shipment $s): ?string => $s->weight_g === null ? null : Measure::formatWeight($s->weight_g)),
+                $entry('destination', fn (Shipment $s, Order $o): ?string => $s->pickup_point_code !== null ? ($o->delivery?->pickup_point['address'] ?? $s->pickup_point_code) : $o->delivery_address),
+                $entry('cost', fn (Shipment $s): ?string => $s->carrier_cost === null ? null : self::money($s->carrier_cost, '—')),
+                $entry('cod', fn (Shipment $s): string => self::money($s->cod_amount, '—')),
+                // TK-06: the staff sees the text and the code of the service too.
+                $entry('delivery_state', fn (Shipment $s): ?string => $s->delivery_state?->label()),
+                $entry('carrier_status', fn (Shipment $s): ?string => implode(' — ', array_filter([$s->getAttribute('carrier_status_code'), $s->getAttribute('carrier_status_text')])) ?: null),
+                $entry('checked_at', fn (Shipment $s): ?string => $s->getAttribute('last_checked_at')?->format('d.m.Y H:i')),
+                $entry('problem', fn (Shipment $s): ?string => $s->problem !== null && $s->getAttribute('problem_resolved_at') === null ? $s->problem->label() : null)->color('danger'),
+                $entry('error', fn (Shipment $s): ?string => $s->getAttribute('error_text')),
+                $entry('events', fn (Shipment $s): ?string => $s->events()->reorder('happened_at', 'desc')->limit(10)->get()
+                    ->map(fn (ShipmentEvent $e): string => $e->happened_at->format('d.m H:i').' '.$e->delivery_state->label().($e->place === null ? '' : ', '.$e->place))
+                    ->implode('; ') ?: null)->columnSpanFull(),
+                TextEntry::make('shipment_track')
+                    ->label(__('shipments.actions.track'))
+                    ->html()
+                    ->state(fn (Order $record): string => '<a href="'.e((string) app(TrackingLink::class)->for($record)).'" target="_blank" rel="noopener noreferrer nofollow" class="text-primary-600 underline">'.e(__('shipments.actions.track')).'</a>')
+                    ->visible(fn (Order $record): bool => app(TrackingLink::class)->for($record) !== null),
+            ]);
+    }
+
+    /**
+     * Demo data carries the test service, which a shop does not have: its name is not shown where it cannot exist
+     * (DL-15).
+     */
+    private static function namesCarrier(?OrderDelivery $delivery): bool
+    {
+        return $delivery?->carrier !== null && ($delivery->carrier !== CarrierCode::Fake || app(CarrierManager::class)->implemented(CarrierCode::Fake));
     }
 
     /**
@@ -477,7 +552,7 @@ final class OrderInfolist
 
         return [
             $entry('delivery_data_zone', fn (Order $record): string => $row($record)->zone_name ?? '—')->visible(fn (Order $record): bool => $row($record)?->kind === DeliveryKind::Zones),
-            $entry('delivery_data_carrier', fn (Order $record): string => (string) $row($record)?->carrier?->label())->visible(fn (Order $record): bool => $row($record)?->carrier !== null),
+            $entry('delivery_data_carrier', fn (Order $record): string => (string) $row($record)?->carrier?->label())->visible(fn (Order $record): bool => self::namesCarrier($row($record))),
             $entry('delivery_data_service', fn (Order $record): string => (string) $row($record)?->service?->label())->visible(fn (Order $record): bool => $row($record)?->service !== null),
             $entry('delivery_data_tariff', fn (Order $record): string => (string) $row($record)?->tariff_name)->visible(fn (Order $record): bool => $row($record)?->tariff_name !== null),
             $entry('delivery_data_point', fn (Order $record): string => implode(', ', array_filter([$row($record)?->pickup_point['name'] ?? null, $row($record)?->pickup_point['city'] ?? null, $row($record)?->pickup_point['address'] ?? null, $row($record)?->pickup_point['work_time'] ?? null])))

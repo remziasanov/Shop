@@ -9,10 +9,12 @@ use App\Enums\DeliveryKind;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\OrderChangeKind;
 use App\Enums\QuoteMode;
+use App\Enums\ShipmentState;
 use App\Exceptions\SalesException;
 use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\PickupPoint;
+use App\Models\Shipment;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
@@ -59,6 +61,10 @@ final class OrderDeliveryEditor
     {
         $method = array_key_exists('delivery_method', $plan->orderFields) ? $plan->orderFields['delivery_method'] : $order->delivery_method;
         $methodChanged = $creating || $method !== $order->delivery_method;
+
+        if (! $creating) {
+            $this->guardShipment($order, $data, $plan, $methodChanged);
+        }
 
         if (! $this->features->addressPriced()) {
             // The row of a zones order must not outlive a change to another method.
@@ -140,6 +146,29 @@ final class OrderDeliveryEditor
                 $row === null ? null : $this->describe((string) $row->region_code, (string) $row->city, $row->postal_code),
                 $this->describe($destination->regionCode, $destination->city, $destination->postalCode),
             );
+        }
+    }
+
+    /**
+     * DL-13: while a shipment is under way, the method, the place and the point of the order stay.
+     *
+     * @throws SalesException
+     */
+    private function guardShipment(Order $order, EditData $data, EditPlan $plan, bool $methodChanged): void
+    {
+        if (! $this->features->shipments()) {
+            return;
+        }
+
+        $row = OrderDelivery::query()->where('order_id', $order->id)->first();
+        $to = $data->destination;
+        $moved = $methodChanged
+            || (array_key_exists('delivery_address', $plan->orderFields) && $plan->orderFields['delivery_address'] !== $order->delivery_address)
+            || ($row !== null && $to !== null && ($to->regionCode !== $row->region_code || $to->city !== $row->city || $to->postalCode !== $row->postal_code))
+            || ($row !== null && $data->pickupPointId !== null && $data->pickupPointId !== $row->pickup_point_id);
+
+        if ($moved && Shipment::query()->where('order_id', $order->id)->where('is_manual', false)->whereIn('state', ShipmentState::activeValues())->exists()) {
+            throw new SalesException(__('shipments.errors.locked'));
         }
     }
 

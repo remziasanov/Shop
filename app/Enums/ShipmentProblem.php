@@ -15,4 +15,9 @@ enum ShipmentProblem: string
     case Stale = 'stale';
     case Unreachable = 'unreachable';
     case CancelFailed = 'cancel_failed';
+
+    public function label(): string
+    {
+        return __('shipments.problems.'.$this->value);
+    }
 }

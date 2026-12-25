@@ -14,6 +14,7 @@ use App\Models\Export;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\Review;
+use App\Models\Shipment;
 use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
@@ -141,6 +142,18 @@ class CustomerTelegramNotifier
             null,
             'tracking:'.$order->id.':'.substr(hash('sha256', (string) $order->tracking_number), 0, 16),
             fn (): array => [$this->builder->tracking($order), $this->builder->markup($order, withTracking: true)],
+        );
+    }
+
+    /** TK-10: one message per shipment and event. */
+    public function shipmentMoved(Order $order, Shipment $shipment, bool $arrived): ?TelegramMessage
+    {
+        return $this->send(
+            $arrived ? CustomerTelegramEvent::ShipmentArrived : CustomerTelegramEvent::ShipmentCourier,
+            $order,
+            null,
+            'shipment:'.$shipment->id.':'.($arrived ? 'arrived' : 'courier'),
+            fn (): array => [$this->builder->shipment($order, $shipment, $arrived), $this->builder->markup($order, withTracking: true)],
         );
     }
 

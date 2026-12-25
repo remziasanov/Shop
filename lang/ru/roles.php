@@ -238,6 +238,7 @@ return [
             'delivery.settings_changed' => 'Изменены настройки доставки',
             'delivery_zone.saved' => 'Сохранена зона доставки',
             'delivery_zone.deleted' => 'Удалена зона доставки',
+            'shipment.registered' => 'Отправление зарегистрировано службой доставки',
             'delivery_zones.imported' => 'Зоны доставки загружены из Excel',
             'segment.created' => 'Создан сегмент покупателей',
             'segment.updated' => 'Изменён сегмент покупателей',

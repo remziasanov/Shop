@@ -9,6 +9,7 @@ return [
         'telegram' => 'Telegram',
         'customer' => 'Покупатель',
         'system' => 'Система',
+        'delivery' => 'Служба доставки (автоматически)',
     ],
 
     'message_kind' => [
@@ -22,6 +23,8 @@ return [
         'back_in_stock' => 'Товар снова в наличии',
         'payment_changed' => 'Оплата или возврат',
         'tracking_updated' => 'Трек-номер отправления',
+        'shipment_arrived' => 'Заказ ждёт в пункте выдачи',
+        'shipment_courier' => 'Заказ передан курьеру',
         'review_status' => 'Отзыв проверен',
         'review_reply' => 'Ответ на отзыв',
         'review_request' => 'Напоминание об отзыве',

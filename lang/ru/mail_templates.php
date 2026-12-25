@@ -31,6 +31,8 @@ return [
         'payment_received' => 'Оплата получена',
         'payment_refunded' => 'Возврат денег',
         'tracking' => 'Заказ отправлен, трек-номер',
+        'shipment_arrived' => 'Заказ ждёт в пункте выдачи',
+        'shipment_courier' => 'Заказ передан курьеру',
         'order_return' => 'Оформлен возврат',
         'back_in_stock' => 'Товар снова в наличии',
         'review_request' => 'Оцените покупку',

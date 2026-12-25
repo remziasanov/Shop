@@ -20,6 +20,137 @@ document.addEventListener('alpine:init', () => {
     }));
 
     /**
+     * AH-04, AH-06: address hints of one field through the server of the shop: from 3 characters, 350 ms after the last
+     * key, the previous request dropped. Any failure just leaves a plain text field.
+     */
+    Alpine.data('addressHints', (config) => ({
+        items: [],
+        open: false,
+        active: -1,
+        timer: null,
+        controller: null,
+
+        input() {
+            return document.querySelector(config.input);
+        },
+
+        onInput(event) {
+            const input = this.input();
+
+            if (event.target !== input || this.filling) {
+                return;
+            }
+
+            clearTimeout(this.timer);
+            this.close();
+
+            const q = input.value.trim();
+
+            if (q.length >= 3) {
+                this.timer = setTimeout(() => this.ask(q), 350);
+            }
+        },
+
+        async ask(q) {
+            this.controller?.abort();
+            this.controller = new AbortController();
+            const value = (name) => document.querySelector(config.fields[name].el)?.value || null;
+
+            try {
+                const response = await fetch(config.url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': config.token },
+                    body: JSON.stringify({ kind: config.kind, q: q.slice(0, 100), region: value('region'), city: config.kind === 'street' ? value('city') : null }),
+                    signal: this.controller.signal,
+                });
+                this.items = response.ok ? (await response.json()).suggestions : [];
+            } catch {
+                return;
+            }
+
+            this.open = this.items.length > 0 && document.activeElement === this.input();
+            this.describe();
+        },
+
+        describe() {
+            const input = this.input();
+
+            input?.setAttribute('role', 'combobox');
+            input?.setAttribute('aria-controls', config.list);
+            input?.setAttribute('aria-expanded', this.open ? 'true' : 'false');
+
+            if (this.open && this.active >= 0) {
+                input?.setAttribute('aria-activedescendant', `${config.list}-${this.active}`);
+            } else {
+                input?.removeAttribute('aria-activedescendant');
+            }
+        },
+
+        close() {
+            this.open = false;
+            this.active = -1;
+            this.describe();
+        },
+
+        onKey(event) {
+            if (!this.open || event.target !== this.input()) {
+                return;
+            }
+
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                this.active = (this.active + step + this.items.length) % this.items.length;
+                this.describe();
+            } else if (event.key === 'Enter' && this.active >= 0) {
+                this.pick(this.active);
+            } else if (event.key === 'Escape') {
+                this.close();
+            } else {
+                return;
+            }
+
+            event.preventDefault();
+        },
+
+        pick(index) {
+            const item = this.items[index];
+
+            if (!item) {
+                return;
+            }
+
+            const values =
+                config.kind === 'city'
+                    ? { region: item.region, city: item.city, postal: item.postal }
+                    : { line: item.line ?? item.text, postal: document.querySelector(config.fields.postal.el)?.value ? null : item.postal };
+            let wire = false;
+            this.filling = true;
+
+            for (const [name, value] of Object.entries(values)) {
+                const element = document.querySelector(config.fields[name].el);
+
+                if (value === null || value === undefined || !element) {
+                    continue;
+                }
+
+                element.value = value;
+
+                if (config.fields[name].model && this.$wire) {
+                    this.$wire.set(config.fields[name].model, value, false);
+                    wire = true;
+                }
+            }
+
+            this.filling = false;
+            this.close();
+
+            if (wire) {
+                this.$wire.$commit();
+            }
+        },
+    }));
+
+    /**
      * Age gate overlay (AG-10). CSS already hides it for a visitor whose cookie is enough (html[data-age-ok], set by an
      * inline script before the first paint); this only traps the focus and locks the background scroll while it is
      * open. There is no way to close it without an answer.

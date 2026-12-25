@@ -326,6 +326,8 @@ return [
             'order_changed' => 'Состав заказа изменён',
             'order_payment' => 'Оплата заказа',
             'order_tracking' => 'Трек-номер отправления',
+            'shipment_arrived' => 'Заказ ждёт в пункте выдачи',
+            'shipment_courier' => 'Заказ передан курьеру',
             'review_published' => 'Отзыв опубликован',
             'review_rejected' => 'Отзыв отклонён',
             'review_reply' => 'Ответ на отзыв',
