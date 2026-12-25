@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $return_id
  * @property int $order_item_id
+ * @property int|null $order_item_component_id BN-42: the component of a bundle line that came back, written by the return service
  * @property int|null $product_id
  * @property int|null $variant_id
  * @property int $qty
@@ -45,6 +46,7 @@ class OrderReturnItem extends Model
         return [
             'return_id' => 'integer',
             'order_item_id' => 'integer',
+            'order_item_component_id' => 'integer',
             'product_id' => 'integer',
             'variant_id' => 'integer',
             'qty' => 'integer',
@@ -70,5 +72,31 @@ class OrderReturnItem extends Model
     public function orderItem(): BelongsTo
     {
         return $this->belongsTo(OrderItem::class);
+    }
+
+    /**
+     * BN-42: the snapshot row of a returned bundle component.
+     *
+     * @return BelongsTo<OrderItemComponent, $this>
+     */
+    public function component(): BelongsTo
+    {
+        return $this->belongsTo(OrderItemComponent::class, 'order_item_component_id');
+    }
+
+    /** The article of what came back: of the component, else of the position. */
+    public function articleText(): string
+    {
+        return (string) ($this->order_item_component_id === null ? $this->orderItem?->sku : $this->component?->sku);
+    }
+
+    /** «Набор для кофе → Кофе 250 г» for a bundle component (BN-45), else the name of the position. */
+    public function titleText(): string
+    {
+        $name = (string) $this->orderItem?->displayName();
+
+        return $this->order_item_component_id === null || $this->component === null
+            ? $name
+            : __('returns.bundle_part', ['bundle' => $name, 'name' => $this->component->displayName()]);
     }
 }

@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\FeedBuildTrigger;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Catalog\CatalogVersion;
+use App\Services\Feeds\YmlFeedBuilder;
+use App\Services\Home\HomePageRenderer;
+use App\Services\Seo\SitemapRebuild;
 use App\Settings\CatalogSettings;
 use BackedEnum;
 use Filament\Forms\Components\TextInput;
@@ -25,6 +30,9 @@ use Illuminate\Support\Facades\DB;
 class ManageCatalogSettings extends SettingsPage
 {
     use AdminOnlySettingsPage;
+
+    /** BN-01: whether bundles were on before the save, to drop the caches when that changes. */
+    private bool $bundlesWereOn = false;
 
     /** Marks written by services, never by the form. */
     private const SERVICE_FIELDS = ['attributes_migrated_at', 'bundles_used_at'];
@@ -104,7 +112,6 @@ class ManageCatalogSettings extends SettingsPage
                 Tab::make(__('bundles.settings.tab'))->schema([
                     Toggle::make('bundles_enabled')
                         ->label(__('bundles.settings.enabled'))
-                        ->helperText(BundleFeatures::switchAvailable() ? null : __('bundles.settings.enabled_locked'))
                         ->disabled(! BundleFeatures::switchAvailable()),
                     TextInput::make('bundle_max_items')
                         ->label(__('bundles.settings.max_items'))
@@ -113,6 +120,10 @@ class ManageCatalogSettings extends SettingsPage
                     Toggle::make('bundle_counts_as_discounted')
                         ->label(__('bundles.settings.counts_as_discounted'))
                         ->helperText(__('bundles.settings.counts_as_discounted_hint')),
+                    // BN-30: bundles stay out of the feed unless asked for.
+                    Toggle::make('bundle_feed_enabled')
+                        ->label(__('bundles.settings.feed'))
+                        ->helperText(__('bundles.settings.feed_hint')),
                 ]),
             ]),
         ])->columns(1);
@@ -136,6 +147,25 @@ class ManageCatalogSettings extends SettingsPage
         foreach (self::SERVICE_FIELDS as $name) {
             $settings->{$name} = json_decode((string) $stored->get($name, 'null'), true);
         }
+
+        $this->bundlesWereOn = $settings->bundles_enabled;
+    }
+
+    /**
+     * BN-01: switching bundles changes what the storefront, the sitemap and the feed hold.
+     */
+    protected function afterSave(): void
+    {
+        if (app(CatalogSettings::class)->bundles_enabled === $this->bundlesWereOn) {
+            return;
+        }
+
+        DB::afterCommit(function (): void {
+            HomePageRenderer::forget();
+            CatalogVersion::bump();
+            SitemapRebuild::request();
+            app(YmlFeedBuilder::class)->request(FeedBuildTrigger::Settings);
+        });
     }
 
     /**

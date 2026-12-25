@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Import;
 
+use App\Enums\BundlePriceMode;
 use App\Enums\CategorySheetField;
 use App\Enums\ImportField;
 use App\Enums\ImportMode;
 use App\Enums\SalesMode;
 use App\Models\Category;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Delivery\Measure;
 use App\Support\Money;
 use InvalidArgumentException;
@@ -65,7 +67,12 @@ final class RowValidator
     ): RowValidationResult {
         // VR-16: a row with «Артикул карточки» is a variant of that card; `$productExists` then means the variant exists.
         if ($this->text($row->get('parent_sku')) !== null) {
-            return $this->validateVariant($row, $mode, $productExists, $seenSkus, $rowNumber);
+            $variant = $this->validateVariant($row, $mode, $productExists, $seenSkus, $rowNumber);
+
+            // BN-04: a bundle has no variants.
+            return $this->text($row->get(ImportField::Composition->value)) === null ? $variant : $variant->withIssues([
+                new RowIssue(ImportField::Composition->value, ImportField::Composition->label(), __('import.errors.composition_variant'), $row->get(ImportField::Composition->value)),
+            ]);
         }
 
         $errors = [];
@@ -159,9 +166,18 @@ final class RowValidator
             }
         }
 
-        // Required for a new product.
+        $this->bundle($row, $values, $errors);
+
+        // BN-52: a discount alone changes an existing bundle; a new article needs a composition to be one.
+        if ($isNew && isset($values['bundle_discount']) && $this->text($row->get(ImportField::Composition->value)) === null) {
+            $warnings[] = new RowIssue(ImportField::BundleDiscount->value, ImportField::BundleDiscount->label(), __('import.warnings.bundle_discount_ignored'), $row->get(ImportField::BundleDiscount->value));
+        }
+
+        // Required for a new product; a bundle with a discount takes its price from the composition (BN-52).
         if ($isNew) {
-            foreach ([ImportField::Name, ImportField::Category, ImportField::Price] as $field) {
+            $calculated = ($values['composition'] ?? null) !== null && ($values['bundle_discount'] ?? null) !== null;
+
+            foreach ([ImportField::Name, ImportField::Category, ...($calculated ? [] : [ImportField::Price])] as $field) {
                 $blank = match ($field) {
                     ImportField::Category => array_key_exists('category', $values)
                         ? $values['category'] === []
@@ -195,6 +211,46 @@ final class RowValidator
         }
 
         return new RowValidationResult($errors, $warnings, $values, $attributes, $this->action($errors, $productExists, $mode));
+    }
+
+    /**
+     * BN-52: `composition` = list of «артикул×количество» entries, `bundle_discount` = `['mode' => percent|amount,
+     * 'value' => …]`; a blank cell gives null. The articles are looked up by the import step.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  list<RowIssue>  $errors
+     */
+    private function bundle(MappedRow $row, array &$values, array &$errors): void
+    {
+        $composition = $this->text($row->get(ImportField::Composition->value));
+
+        if ($composition !== null) {
+            $entries = array_values(array_filter(array_map(trim(...), preg_split('/[;\r\n]+/u', $composition) ?: []), fn (string $entry): bool => $entry !== ''));
+
+            if ($entries === [] || count($entries) > BundleFeatures::MAX_ITEMS_LIMIT || max(array_map(mb_strlen(...), $entries)) > self::MAX_SKU + 8) {
+                $errors[] = new RowIssue(ImportField::Composition->value, ImportField::Composition->label(), __('import.errors.composition', ['max' => BundleFeatures::MAX_ITEMS_LIMIT]), $composition);
+            } else {
+                $values['composition'] = $entries;
+            }
+        }
+
+        $discount = $this->text($row->get(ImportField::BundleDiscount->value));
+
+        if ($discount === null) {
+            return;
+        }
+
+        if (preg_match('/^(\d{1,10}(?:[.,]\d{1,2})?)\s*(%?)$/u', preg_replace('/[\s\x{00A0}](?=\d)/u', '', $discount) ?? $discount, $match) !== 1
+            || ($match[2] === '%' && bccomp(str_replace(',', '.', $match[1]), '99.99', 2) > 0)) {
+            $errors[] = new RowIssue(ImportField::BundleDiscount->value, ImportField::BundleDiscount->label(), __('import.errors.bundle_discount'), $discount);
+
+            return;
+        }
+
+        $values['bundle_discount'] = [
+            'mode' => $match[2] === '%' ? BundlePriceMode::Percent->value : BundlePriceMode::Amount->value,
+            'value' => str_replace(',', '.', $match[1]),
+        ];
     }
 
     /**

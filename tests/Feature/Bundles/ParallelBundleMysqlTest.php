@@ -3,13 +3,17 @@
 declare(strict_types=1);
 
 use App\Enums\BundlePriceMode;
+use App\Enums\OrderStatus;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\OrderItemComponent;
+use App\Models\OrderReturn;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Bundles\BundleEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Returns\ReturnService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -142,3 +146,58 @@ it('does not deadlock an editor that has locked and a checkout that arrives befo
         ->and(Product::query()->find($spoon->id)->stock_qty)->toBe(3)
         ->and(Product::query()->find($turka->id)->stock_qty)->toBe(0);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+/** @return array{Product, Product, OrderReturn, User} a completed sale of the only turka, its return drafted */
+function parallelReturnFixtures(): array
+{
+    [$turka, $spoon, $first] = parallelFixtures();
+    returnsOn();
+    $admin = returnAdmin();
+    $orders = app(OrderService::class);
+    $order = $orders->createFromCart(parallelCart($first), checkoutData());
+
+    foreach ([OrderStatus::Confirmed, OrderStatus::Ready, OrderStatus::Completed] as $status) {
+        $orders->changeStatus($order, $status);
+    }
+
+    $line = $order->items()->with('components')->sole();
+    $return = app(ReturnService::class)->create($order->id, ['reason' => 'defect', 'lines' => array_values($line->components->map(
+        fn (OrderItemComponent $part): array => ['order_item_id' => $line->id, 'order_item_component_id' => $part->id, 'qty' => $part->qty, 'disposition' => 'restock'],
+    )->all())], $admin);
+
+    return [$turka, $spoon, $return, $admin];
+}
+
+it('lets a checkout of a component wait for the return of a bundle that restores it', function (): void {
+    [$turka, , $return, $admin] = parallelReturnFixtures();
+    $cart = parallelCart($turka);
+
+    $output = raceCheckout($this, fn () => postReturn($return, $admin), $cart);
+
+    expect($output)->toStartWith('OK')
+        ->and($turka->refresh()->stock_qty)->toBe(0)
+        ->and(OrderItemComponent::query()->orderBy('position')->pluck('returned_qty')->all())->toBe([1, 1]);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('lets the return of a bundle wait for a checkout that holds its components', function (): void {
+    [$turka, $spoon, $return, $admin] = parallelReturnFixtures();
+    $cart = parallelCart($spoon);
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    app(OrderService::class)->createFromCart($cart, checkoutData());
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'return', (string) $return->id,
+        (string) Order::query()->whereKey($return->order_id)->value('version'), (string) $return->version, (string) $admin->id], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+
+    expect($child->isRunning())->toBeTrue();
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toStartWith('OK')
+        ->and($turka->refresh()->stock_qty)->toBe(1)
+        ->and($spoon->refresh()->stock_qty)->toBe(4);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

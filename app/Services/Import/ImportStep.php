@@ -15,6 +15,9 @@ enum ImportStep: string
     /** One chunk of product rows was applied. */
     case Chunk = 'chunk';
 
+    /** Compositions of bundles were applied (BN-52). */
+    case Bundles = 'bundles';
+
     /** A file of pending photo tasks was processed. */
     case Photos = 'photos';
 
@@ -35,6 +38,6 @@ enum ImportStep: string
      */
     public function progressed(): bool
     {
-        return in_array($this, [self::Categories, self::Chunk, self::Photos], true);
+        return in_array($this, [self::Categories, self::Chunk, self::Bundles, self::Photos], true);
     }
 }

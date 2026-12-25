@@ -8,6 +8,7 @@ use App\Enums\ReturnDisposition;
 use App\Enums\ReturnReason;
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Models\OrderReturnItem;
 use App\Models\User;
 use App\Services\Returns\ReturnLineState;
 use App\Services\Returns\ReturnPresenter;
@@ -64,7 +65,7 @@ final class OrderReturnForm
                         $lines = (array) $get('lines');
 
                         foreach ($lines as $key => $line) {
-                            if (! ($states[(int) ($line['order_item_id'] ?? 0)]->gone ?? true)) {
+                            if (! ($states[self::keyOfLine($line)]->gone ?? true)) {
                                 $lines[$key]['disposition'] = $default;
                             }
                         }
@@ -103,13 +104,14 @@ final class OrderReturnForm
     public static function state(Order $order, ?OrderReturn $return = null): array
     {
         $service = app(ReturnService::class);
-        $saved = $return?->items()->get()->keyBy('order_item_id');
+        $saved = $return?->items()->get()->keyBy(fn (OrderReturnItem $line): int|string => ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id));
         $default = $return === null ? null : $service->defaultDisposition($return->reason)->value;
         $states = self::lineStates($order);
         $room = max(0, ReturnService::MAX_LINES - ($saved?->count() ?? 0));
         $lines = [];
 
         foreach ($states as $id => $state) {
+            /** @var ReturnLineState $state */
             $line = $saved?->get($id);
 
             if ($line === null) {
@@ -121,7 +123,8 @@ final class OrderReturnForm
             }
 
             $lines[] = [
-                'order_item_id' => $id,
+                'order_item_id' => $state->item->id,
+                'order_item_component_id' => $state->component?->id,
                 'qty' => $line === null ? 0 : $line->qty,
                 'disposition' => $line !== null ? $line->disposition->value : ($state->gone ? ReturnDisposition::WriteOff->value : ($default ?? ReturnDisposition::Restock->value)),
                 // Only a lowered amount is shown; an empty field means «по расчёту».
@@ -143,20 +146,30 @@ final class OrderReturnForm
      * What the lines view shows next to the inputs, read from the order, never from the form.
      *
      * @param  array<int|string, mixed>  $lines  the form state
-     * @return array{states: array<int, ReturnLineState>, hidden: int, mayReduce: bool}
+     * @return array{states: array<int|string, ReturnLineState>, hidden: int, mayReduce: bool}
      */
     private static function linesData(int $orderId, array $lines): array
     {
         $order = self::order($orderId);
         $states = $order === null ? [] : self::lineStates($order);
-        $shown = array_flip(array_map(fn (mixed $line): int => (int) (is_array($line) ? ($line['order_item_id'] ?? 0) : 0), $lines));
-        $hidden = count(array_filter($states, fn (ReturnLineState $state): bool => $state->available() > 0 && ! isset($shown[$state->item->id])));
+        $shown = array_flip(array_map(self::keyOfLine(...), $lines));
+        $hidden = count(array_filter($states, fn (ReturnLineState $state): bool => $state->available() > 0 && ! isset($shown[$state->key()])));
 
         return ['states' => $states, 'hidden' => $hidden, 'mayReduce' => self::mayReduce()];
     }
 
+    /** The state key of a row of the form; the service checks it again. */
+    private static function keyOfLine(mixed $line): int|string
+    {
+        if (! is_array($line)) {
+            return 0;
+        }
+
+        return ReturnLineState::keyOf((int) ($line['order_item_id'] ?? 0), (int) ($line['order_item_component_id'] ?? 0) ?: null);
+    }
+
     /**
-     * @return array<int, ReturnLineState> once per request
+     * @return array<int|string, ReturnLineState> once per request
      */
     private static function lineStates(Order $order): array
     {

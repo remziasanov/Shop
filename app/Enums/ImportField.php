@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Settings\WarehouseSettings;
 
@@ -45,6 +46,9 @@ enum ImportField: string
     case Height = 'height';
     /** WD-06: «30x20x5» instead of the three columns; import only. */
     case Dimensions = 'dimensions';
+    /** BN-52: «АРТИКУЛ×2; АРТИКУЛ2». Both exist only while bundles are on. */
+    case Composition = 'composition';
+    case BundleDiscount = 'bundle_discount';
 
     /** Prefix of mapping values that denote a characteristic column: "attr:Цвет". */
     public const ATTRIBUTE_PREFIX = 'attr:';
@@ -98,9 +102,13 @@ enum ImportField: string
             self::Width => ['width'],
             self::Height => ['height'],
             self::Dimensions => ['размеры упаковки', 'ДхШхВ', 'dimensions'],
+            // Never a bare «состав» (ingredients) or «комплект» (the contents of the box).
+            self::Composition => ['комплект: состав', 'bundle'],
+            self::BundleDiscount => ['скидка набора', 'bundle discount'],
         };
 
-        return [...$own, $this->label(), $this->value];
+        // The key «composition» is no header either: it reads as «ingredients» too.
+        return [...$own, $this->label(), ...($this === self::Composition ? [] : [$this->value])];
     }
 
     /**
@@ -140,10 +148,17 @@ enum ImportField: string
         return in_array($this, [self::Weight, self::Length, self::Width, self::Height, self::Dimensions], true);
     }
 
-    /** WD-01: weight and size columns exist only while the feature is on; otherwise they are «не используется». */
+    /**
+     * WD-01, BN-52: weight, size and bundle columns exist only while their feature is on; otherwise they are «не
+     * используется».
+     */
     public function isAvailable(): bool
     {
-        return ! $this->isMeasure() || app(DeliveryFeatures::class)->dimensions();
+        return match (true) {
+            $this->isMeasure() => app(DeliveryFeatures::class)->dimensions(),
+            $this === self::Composition, $this === self::BundleDiscount => app(BundleFeatures::class)->enabled(),
+            default => true,
+        };
     }
 
     /**

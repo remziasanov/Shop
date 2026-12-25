@@ -119,6 +119,7 @@ return [
     'export' => [
         'sheet' => 'Обращения',
         'columns' => [
+            'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',
             'status' => 'Статус',

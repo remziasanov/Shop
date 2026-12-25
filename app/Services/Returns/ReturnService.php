@@ -22,11 +22,13 @@ use App\Exceptions\StockOperationException;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Bundles\BundleAllocator;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -58,7 +60,7 @@ use Throwable;
  * MySQL reads a transaction from the snapshot of its first plain read, so every write transaction starts with a locking
  * read of the order; the id of the order of a return is looked up before the transaction.
  *
- * @phpstan-type LineInput array{order_item_id?: mixed, qty?: mixed, disposition?: mixed, amount?: mixed}
+ * @phpstan-type LineInput array{order_item_id?: mixed, order_item_component_id?: mixed, qty?: mixed, disposition?: mixed, amount?: mixed}
  */
 final class ReturnService
 {
@@ -77,6 +79,7 @@ final class ReturnService
         private readonly ReturnNotifier $notifier,
         private readonly WarehouseSettings $settings,
         private readonly AuditLogger $audit,
+        private readonly BundleAllocator $allocator,
     ) {}
 
     /**
@@ -120,20 +123,43 @@ final class ReturnService
     }
 
     /**
-     * RT-05: every position of the order with what is left of it, in the order of the order. `$excluded` is a posted
-     * return left out of the figures.
+     * RT-05: every position of the order with what is left of it, in the order of the order; a bundle line by its
+     * components (BN-42). `$excluded` is a posted return left out of the figures.
      *
-     * @return array<int, ReturnLineState> by order item id
+     * @return array<int|string, ReturnLineState> by {@see ReturnLineState::keyOf()}
      */
     public function lineStates(Order $order, ?int $excluded = null): array
     {
         $items = OrderItem::query()->where('order_id', $order->id)->orderBy('id')->get();
         $posted = $this->postedSums($order->id, $excluded);
         $nets = $this->amounts->nets($order, $items);
+        $components = $this->componentsOf($items);
         $gone = $this->gone($items);
+        $goneParts = $this->gone($components);
         $states = [];
 
         foreach ($items as $item) {
+            if ($item->is_bundle && $item->components->isNotEmpty()) {
+                // BN-43: the net amount of the line, split between its components in proportion to their shares.
+                $shares = $this->allocator->allocate($nets[$item->id], array_values($item->components->map(
+                    fn (OrderItemComponent $part): array => ['base' => Money::fromRubles($part->amount), 'units' => $part->qty],
+                )->all()));
+
+                foreach ($item->components->values() as $position => $part) {
+                    $key = ReturnLineState::keyOf($item->id, $part->id);
+                    $states[$key] = new ReturnLineState(
+                        $item,
+                        $posted[$key]['qty'] ?? 0,
+                        $shares[$position],
+                        $posted[$key]['calculated'] ?? 0,
+                        $goneParts[$part->id],
+                        $part,
+                    );
+                }
+
+                continue;
+            }
+
             $states[$item->id] = new ReturnLineState(
                 $item,
                 $posted[$item->id]['qty'] ?? 0,
@@ -262,16 +288,17 @@ final class ReturnService
         $units = $this->units($return->items()->get());
 
         foreach ($return->items()->get() as $line) {
-            $state = $states[$line->order_item_id] ?? null;
+            $key = ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id);
+            $state = $states[$key] ?? null;
 
             if ($state === null) {
                 continue;
             }
 
-            $calculated = $this->amounts->calculate($state->net, $state->item->qty, $state->returned, $line->qty, $state->calculated);
+            $calculated = $this->amounts->calculate($state->net, $state->sold(), $state->returned, $line->qty, $state->calculated);
             // A line whose amount was not reduced follows the calculation of this moment.
             $amount = $line->amount === $line->calc_amount ? $calculated : Money::fromRubles($line->amount);
-            $unit = $units[$line->order_item_id] ?? null;
+            $unit = $units[$key] ?? null;
             $stock = $unit?->stock_qty;
             $warnings = [];
 
@@ -281,7 +308,7 @@ final class ReturnService
 
             // The refusal of the posting, shown before it.
             if ($amount > $calculated) {
-                $warnings[] = __('returns.errors.amount_over', ['name' => $state->item->displayName(), 'amount' => Money::format($calculated)]);
+                $warnings[] = __('returns.errors.amount_over', ['name' => $state->name(), 'amount' => Money::format($calculated)]);
             }
 
             if ($line->disposition === ReturnDisposition::Restock) {
@@ -293,7 +320,7 @@ final class ReturnService
             }
 
             $lines[] = [
-                'title' => $state->item->sku.' — '.$state->item->displayName(),
+                'title' => $state->sku().' — '.$state->name(),
                 'qty' => $line->qty,
                 'disposition' => $line->disposition,
                 'amount' => $amount,
@@ -344,28 +371,24 @@ final class ReturnService
             $goods = 0;
 
             foreach ($lines as $line) {
-                $state = $states[$line->order_item_id] ?? throw ReturnException::make('unit');
-
-                if ($state->item->is_bundle) {
-                    throw ReturnException::make('bundle', ['name' => $state->item->displayName()]);
-                }
+                $state = $states[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)] ?? throw ReturnException::make('unit');
 
                 if ($line->qty > $state->available()) {
-                    throw ReturnException::make('over', ['name' => $state->item->displayName(), 'available' => $state->available()]);
+                    throw ReturnException::make('over', ['name' => $state->name(), 'available' => $state->available()]);
                 }
 
                 if ($state->gone && $line->disposition === ReturnDisposition::Restock) {
-                    throw ReturnException::make('gone_restock', ['name' => $state->item->displayName()]);
+                    throw ReturnException::make('gone_restock', ['name' => $state->name()]);
                 }
 
-                $calculated = $this->amounts->calculate($state->net, $state->item->qty, $state->returned, $line->qty, $state->calculated);
+                $calculated = $this->amounts->calculate($state->net, $state->sold(), $state->returned, $line->qty, $state->calculated);
                 $amount = $line->amount === $line->calc_amount ? $calculated : Money::fromRubles($line->amount);
 
                 if ($amount > $calculated) {
-                    throw ReturnException::make('amount_over', ['name' => $state->item->displayName(), 'amount' => Money::format($calculated)]);
+                    throw ReturnException::make('amount_over', ['name' => $state->name(), 'amount' => Money::format($calculated)]);
                 }
 
-                $line->forceFill(['amount' => Money::toRubles($amount), 'calc_amount' => Money::toRubles($calculated), 'cost_price' => $state->item->cost_price]);
+                $line->forceFill(['amount' => Money::toRubles($amount), 'calc_amount' => Money::toRubles($calculated), 'cost_price' => $state->costPrice()]);
                 $goods += $amount;
             }
 
@@ -416,7 +439,7 @@ final class ReturnService
                 ['return_posted', null, $return->number, null],
                 ...$lines->map(fn (OrderReturnItem $line): array => [
                     'return_line', null, $line->qty.' × '.$line->amount,
-                    mb_substr($states[$line->order_item_id]->item->displayName(), 0, 255),
+                    mb_substr($states[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)]->name(), 0, 255),
                 ])->all(),
                 ['returned_amount', $previous, $order->returned_amount, null],
             ]);
@@ -478,8 +501,9 @@ final class ReturnService
             $restocked = $lines->filter(fn (OrderReturnItem $line): bool => $line->restocked_qty > 0 && $line->product_id !== null);
 
             if ($restocked->isNotEmpty()) {
+                $skus = $this->bundleSkus($restocked);
                 $this->stock->withdraw(
-                    $restocked->map(fn (OrderReturnItem $line): StockQuantity => new StockQuantity((int) $line->product_id, $line->variant_id, $line->restocked_qty))->values()->all(),
+                    $restocked->map(fn (OrderReturnItem $line): StockQuantity => new StockQuantity((int) $line->product_id, $line->variant_id, $line->restocked_qty, $skus[$line->order_item_id] ?? null))->values()->all(),
                     $this->context($return, $restocked, $user)->withReason(StockMovementReason::ReturnCancelled),
                 );
             }
@@ -594,8 +618,10 @@ final class ReturnService
             throw ReturnException::make('delivery', ['amount' => Money::format($left)]);
         }
 
-        /** @var Collection<int, OrderReturnItem> $old */
-        $old = $return->exists ? $return->items()->get()->keyBy('order_item_id')->toBase() : collect();
+        /** @var Collection<int|string, OrderReturnItem> $old */
+        $old = $return->exists
+            ? $return->items()->get()->keyBy(fn (OrderReturnItem $line): int|string => ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id))->toBase()
+            : collect();
         $states = $this->lineStates($order);
         $canReduce = app(PermissionService::class)->allows($user, 'orders.edit_prices');
         $rows = [];
@@ -609,16 +635,18 @@ final class ReturnService
             }
 
             $itemId = (int) ($line['order_item_id'] ?? 0);
-            // A position of another order is never taken (NF-111).
-            $state = $states[$itemId] ?? throw ReturnException::make('unit');
-            $name = $state->item->displayName();
+            $componentId = (int) ($line['order_item_component_id'] ?? 0) ?: null;
+            $key = ReturnLineState::keyOf($itemId, $componentId);
+            // A position of another order is never taken (NF-111), nor a component of another position.
+            $state = $states[$key] ?? throw ReturnException::make('unit');
 
-            // Part 1 of stage 33: a bundle is returned component by component, which comes with part 2.
-            if ($state->item->is_bundle) {
-                throw ReturnException::make('bundle', ['name' => $name]);
+            if ($state->item->id !== $itemId) {
+                throw ReturnException::make('unit');
             }
 
-            if (isset($rows[$itemId])) {
+            $name = $state->name();
+
+            if (isset($rows[$key])) {
                 throw ReturnException::make('duplicate', ['name' => $name]);
             }
 
@@ -633,8 +661,8 @@ final class ReturnService
                 throw ReturnException::make('gone_restock', ['name' => $name]);
             }
 
-            $calculated = $this->amounts->calculate($state->net, $state->item->qty, $state->returned, $qty, $state->calculated);
-            $before = $old->get($itemId);
+            $calculated = $this->amounts->calculate($state->net, $state->sold(), $state->returned, $qty, $state->calculated);
+            $before = $old->get($key);
             $reduced = $before !== null && $before->qty === $qty && $before->amount !== $before->calc_amount
                 ? Money::fromRubles($before->amount) : null;
             $amount = $this->kopecks($line['amount'] ?? null) ?? $calculated;
@@ -648,8 +676,8 @@ final class ReturnService
                 throw new AuthorizationException(__('returns.errors.reduce_forbidden'));
             }
 
-            $rows[$itemId] = [
-                'item' => $state->item, 'qty' => $qty, 'disposition' => $disposition, 'amount' => $amount, 'calculated' => $calculated,
+            $rows[$key] = [
+                'state' => $state, 'qty' => $qty, 'disposition' => $disposition, 'amount' => $amount, 'calculated' => $calculated,
             ];
             $goods += $amount;
         }
@@ -676,18 +704,20 @@ final class ReturnService
         OrderReturnItem::query()->where('return_id', $return->id)->delete();
 
         foreach ($rows as $row) {
-            $item = $row['item'];
+            $state = $row['state'];
+            $unit = $state->component ?? $state->item;
             (new OrderReturnItem([
                 'return_id' => $return->id,
-                'order_item_id' => $item->id,
-                'product_id' => $item->product_id,
-                'variant_id' => $item->variant_id,
+                'order_item_id' => $state->item->id,
+                'product_id' => $unit->product_id,
+                'variant_id' => $unit->variant_id,
                 'qty' => $row['qty'],
                 'disposition' => $row['disposition'],
             ]))->forceFill([
+                'order_item_component_id' => $state->component?->id,
                 'amount' => Money::toRubles($row['amount']),
                 'calc_amount' => Money::toRubles($row['calculated']),
-                'cost_price' => $item->cost_price,
+                'cost_price' => $state->costPrice(),
             ])->save();
         }
     }
@@ -697,17 +727,18 @@ final class ReturnService
      * get nothing (`restocked_qty` 0). `order_items.stock_applied_qty` describes the sale and stays.
      *
      * @param  \Illuminate\Database\Eloquent\Collection<int, OrderReturnItem>  $lines
-     * @param  array<int, ReturnLineState>  $states
+     * @param  array<int|string, ReturnLineState>  $states
      */
     private function restock(OrderReturn $return, Order $order, $lines, array $states, User $user): void
     {
         $wanted = $lines->filter(fn (OrderReturnItem $line): bool => $line->disposition === ReturnDisposition::Restock
-            && $line->product_id !== null && ! $states[$line->order_item_id]->gone)->values();
+            && $line->product_id !== null && ! $states[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)]->gone)->values();
         $applied = [];
 
         if ($wanted->isNotEmpty()) {
+            $skus = $this->bundleSkus($wanted);
             $results = $this->stock->receive(
-                $wanted->map(fn (OrderReturnItem $line): StockQuantity => new StockQuantity((int) $line->product_id, $line->variant_id, $line->qty))->values()->all(),
+                $wanted->map(fn (OrderReturnItem $line): StockQuantity => new StockQuantity((int) $line->product_id, $line->variant_id, $line->qty, $skus[$line->order_item_id] ?? null))->values()->all(),
                 $this->context($return, $wanted, $user)->withReason(StockMovementReason::CustomerReturn),
             );
 
@@ -722,12 +753,31 @@ final class ReturnService
     }
 
     /**
+     * BN-44: the article of the bundle of every component line, for the journal; no query without one.
+     *
+     * @param  Collection<int, OrderReturnItem>  $lines
+     * @return array<int, string> by order item id
+     */
+    private function bundleSkus(Collection $lines): array
+    {
+        $ids = $lines->filter(fn (OrderReturnItem $line): bool => $line->order_item_component_id !== null)->pluck('order_item_id')->unique()->values()->all();
+
+        return $ids === [] ? [] : OrderItem::query()->whereKey($ids)->pluck('sku', 'id')->map(fn (mixed $sku): string => (string) $sku)->all();
+    }
+
+    /**
      * @param  Collection<int, OrderReturnItem>  $lines
      */
     private function context(OrderReturn $return, Collection $lines, User $user): StockContext
     {
         $labels = OrderItem::query()->whereKey($lines->pluck('order_item_id')->all())
             ->whereNotNull('variant_id')->whereNotNull('variant_label')->pluck('variant_label', 'variant_id');
+        $componentIds = $lines->pluck('order_item_component_id')->filter()->values()->all();
+
+        if ($componentIds !== []) {
+            $labels = $labels->union(OrderItemComponent::query()->whereKey($componentIds)
+                ->whereNotNull('variant_id')->whereNotNull('variant_label')->pluck('variant_label', 'variant_id'));
+        }
 
         return StockContext::by($user)
             ->withDocument(StockDocumentType::CustomerReturn, $return->id, $return->number)
@@ -741,15 +791,35 @@ final class ReturnService
     private function summarise(Order $order): void
     {
         $sums = $this->postedSums($order->id);
-        $items = OrderItem::query()->where('order_id', $order->id)->get(['id', 'qty', 'returned_qty']);
+        $items = OrderItem::query()->where('order_id', $order->id)->get(['id', 'qty', 'returned_qty', 'is_bundle']);
+        $this->componentsOf($items);
         $changes = [];
+        $partChanges = [];
         $full = true;
         $any = false;
 
         foreach ($items as $item) {
-            $returned = $sums[$item->id]['qty'] ?? 0;
-            $any = $any || $returned > 0;
-            $full = $full && $returned >= $item->qty;
+            if ($item->is_bundle && $item->components->isNotEmpty()) {
+                $complete = [];
+
+                foreach ($item->components as $part) {
+                    $returned = $sums[ReturnLineState::keyOf($item->id, $part->id)]['qty'] ?? 0;
+                    $any = $any || $returned > 0;
+                    $full = $full && $returned >= $part->qty;
+                    $complete[] = intdiv($returned, max($part->unit_qty, 1));
+
+                    if ($returned !== $part->returned_qty) {
+                        $partChanges[$returned][] = $part->id;
+                    }
+                }
+
+                // BN-44: the line counts the complete bundles that came back.
+                $returned = min($complete);
+            } else {
+                $returned = $sums[$item->id]['qty'] ?? 0;
+                $any = $any || $returned > 0;
+                $full = $full && $returned >= $item->qty;
+            }
 
             if ($returned !== $item->returned_qty) {
                 $changes[$returned][] = $item->id;
@@ -758,6 +828,10 @@ final class ReturnService
 
         foreach ($changes as $qty => $ids) {
             OrderItem::query()->whereKey($ids)->toBase()->update(['returned_qty' => $qty]);
+        }
+
+        foreach ($partChanges as $qty => $ids) {
+            OrderItemComponent::query()->whereKey($ids)->toBase()->update(['returned_qty' => $qty]);
         }
 
         $amount = 0;
@@ -781,7 +855,8 @@ final class ReturnService
     }
 
     /**
-     * @return array<int, array{qty: int, calculated: int}> by order item id, over the posted returns of the order
+     * @return array<int|string, array{qty: int, calculated: int}> by {@see ReturnLineState::keyOf()}, over the posted
+     *                                                             returns of the order
      */
     private function postedSums(int $orderId, ?int $excluded = null): array
     {
@@ -796,8 +871,8 @@ final class ReturnService
 
         $sums = [];
 
-        foreach ($query->toBase()->get(['order_return_items.order_item_id as item', 'order_return_items.qty', 'order_return_items.calc_amount']) as $row) {
-            $id = (int) $row->item;
+        foreach ($query->toBase()->get(['order_return_items.order_item_id as item', 'order_return_items.order_item_component_id as part', 'order_return_items.qty', 'order_return_items.calc_amount']) as $row) {
+            $id = ReturnLineState::keyOf((int) $row->item, $row->part === null ? null : (int) $row->part);
             $sums[$id] ??= ['qty' => 0, 'calculated' => 0];
             $sums[$id]['qty'] += (int) $row->qty;
             $sums[$id]['calculated'] += Money::fromRubles((string) $row->calc_amount);
@@ -807,13 +882,37 @@ final class ReturnService
     }
 
     /**
+     * BN-32: loads the snapshots of the bundle lines (one query, none without a bundle) and returns their rows.
+     *
+     * @param  \Illuminate\Database\Eloquent\Collection<int, OrderItem>  $items
+     * @return Collection<int, OrderItemComponent>
+     */
+    private function componentsOf(\Illuminate\Database\Eloquent\Collection $items): Collection
+    {
+        $bundles = $items->filter(fn (OrderItem $item): bool => $item->is_bundle);
+
+        if ($bundles->isNotEmpty()) {
+            $bundles->load('components');
+        }
+
+        /** @var Collection<int, OrderItemComponent> $rows */
+        $rows = new Collection($bundles->flatMap(fn (OrderItem $item): array => $item->components->all())->values()->all());
+
+        return $rows;
+    }
+
+    /**
      * RT-05: whether the unit of a position is gone from the catalogue (deleted product or variant).
      *
-     * @param  Collection<int, OrderItem>|\Illuminate\Database\Eloquent\Collection<int, OrderItem>  $items
-     * @return array<int, bool> by item id
+     * @param  Collection<int, OrderItem>|Collection<int, OrderItemComponent>|\Illuminate\Database\Eloquent\Collection<int, OrderItem>  $items  positions or components
+     * @return array<int, bool> by their id
      */
     private function gone(Collection $items): array
     {
+        if ($items->isEmpty()) {
+            return [];
+        }
+
         $products = Product::query()->whereIn('id', $items->pluck('product_id')->filter()->unique()->all())->pluck('id')->flip();
         $variants = ProductVariant::query()->whereIn('id', $items->pluck('variant_id')->filter()->unique()->all())->pluck('id')->flip();
         $gone = [];
@@ -830,7 +929,7 @@ final class ReturnService
      * The catalogue units of the lines (with stock figures), for the preview.
      *
      * @param  \Illuminate\Database\Eloquent\Collection<int, OrderReturnItem>  $lines
-     * @return array<int, Product|ProductVariant> by order item id
+     * @return array<int|string, Product|ProductVariant> by {@see ReturnLineState::keyOf()}
      */
     private function units($lines): array
     {
@@ -842,7 +941,7 @@ final class ReturnService
             $unit = $line->variant_id !== null ? $variants->get($line->variant_id) : $products->get((int) $line->product_id);
 
             if ($unit !== null && ! ($unit instanceof Product && $unit->has_variants)) {
-                $units[$line->order_item_id] = $unit;
+                $units[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)] = $unit;
             }
         }
 

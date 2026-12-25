@@ -221,6 +221,10 @@
                                 <div class="imp-stat imp-stat-warning"><div class="imp-stat-value">{{ $summary['warnings'] ?? 0 }}</div><div class="imp-stat-label">{{ __('import_ui.check.summary_warnings') }}</div></div>
                             </div>
 
+                            @if (($summary['bundles'] ?? 0) > 0)
+                                <div class="imp-muted">{{ __('import_ui.check.bundles', ['rows' => $summary['bundles']]) }}</div>
+                            @endif
+
                             @if (($summary['categories_rows'] ?? 0) > 0)
                                 <div class="imp-muted">{{ __('import_ui.check.categories', ['rows' => $summary['categories_rows'], 'errors' => $summary['categories_errors'] ?? 0]) }}</div>
                             @endif

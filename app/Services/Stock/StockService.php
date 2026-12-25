@@ -552,6 +552,29 @@ final class StockService
     }
 
     /**
+     * BN-36: the quantities moved in bundles, per unit of stock, with the articles of the bundles.
+     *
+     * @param  list<array{int, int|null, int, string}>  $moved  product id, variant id, quantity, article of the bundle
+     * @return array<string, array{qty: int, skus: list<string>}>
+     */
+    private function unitMovements(array $moved): array
+    {
+        $movements = [];
+
+        foreach ($moved as [$productId, $variantId, $qty, $sku]) {
+            if ($qty === 0) {
+                continue;
+            }
+
+            $key = $variantId !== null ? 'v:'.$variantId : 'p:'.$productId;
+            $movements[$key]['qty'] = ($movements[$key]['qty'] ?? 0) + $qty;
+            $movements[$key]['skus'][$sku] = true;
+        }
+
+        return array_map(fn (array $movement): array => ['qty' => $movement['qty'], 'skus' => array_map(strval(...), array_keys($movement['skus']))], $movements);
+    }
+
+    /**
      * Stock part of an order edit (OE-04, 24.5): the only write of stock when the items of an order are edited. Locks
      * the order, the products and the variants (ascending ids) and counts the change per line from its old quantity:
      * no change in quantity touches nothing; an increase deducts (order) / holds (reservation) what is available - all of
@@ -604,12 +627,29 @@ final class StockService
                 $this->aggregator->rollupStock((int) $productId);
             }
 
+            // BN-35: the applied quantity of the component rows of bundle lines, saved together.
+            $components = new Collection;
+            $moved = [];
+
+            foreach ($changes as $index => $change) {
+                if ($change->component !== null) {
+                    $change->component->markStockApplied($effects[$index]->appliedQty);
+                    $components->push($change->component);
+                }
+
+                if ($change->bundleSku !== null && $effects[$index]->tracked) {
+                    $moved[] = [$change->productId, $change->variantId, abs($effects[$index]->appliedQty - $change->appliedQty), $change->bundleSku];
+                }
+            }
+
+            $this->saveComponents($components);
+
             if ($beforeJournal !== null) {
                 $beforeJournal($effects);
             }
 
             $this->journal->record($watch, ($context ?? new StockContext)
-                ->withDefaults(StockMovementReason::OrderEdited, StockDocumentType::Order, $fresh->id, $order->number ?? $fresh->number));
+                ->withDefaults(StockMovementReason::OrderEdited, StockDocumentType::Order, $fresh->id, $order->number ?? $fresh->number), bundles: $this->unitMovements($moved));
 
             $this->touchBundles(array_map(fn (StockChange $change): int => $change->productId, $changes));
             $this->forgetHomePage();
@@ -844,7 +884,16 @@ final class StockService
                 $this->aggregator->rollupStock($productId);
             }
 
-            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason), $countStartedTracking);
+            // BN-36, BN-44: the lines of a document that returned from or go back to a bundle.
+            $moved = [];
+
+            foreach ($lines as $index => $line) {
+                if ($line instanceof StockQuantity && $line->bundleSku !== null) {
+                    $moved[] = [$line->productId, $line->variantId, abs($results[$index]->applied), $line->bundleSku];
+                }
+            }
+
+            $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason), $countStartedTracking, $this->unitMovements($moved));
             $this->touchBundles(array_map(fn (StockQuantity|StockDelta $line): int => $line->productId, $lines));
             $this->forgetHomePage();
 

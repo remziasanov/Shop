@@ -43,7 +43,7 @@ final class OrderReturnInfolist
                 ViewEntry::make('lines')
                     ->hiddenLabel()
                     ->view('filament.returns.items')
-                    ->viewData(fn (OrderReturn $record): array => ['items' => $record->items()->with('orderItem')->get()]),
+                    ->viewData(fn (OrderReturn $record): array => ['items' => $record->items()->with(['orderItem', 'component'])->get()]),
             ]),
             Section::make(__('returns.form.section_money'))->columns(['default' => 1, 'md' => 3])->schema([
                 TextEntry::make('goods_amount')->label(__('returns.fields.goods_amount'))->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->goods_amount)),

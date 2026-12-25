@@ -12,9 +12,11 @@ use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\DestinationFields;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Bundles\BundleAvailability;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPricing;
@@ -53,6 +55,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -153,8 +156,14 @@ class EditOrderContents extends Page
         $order = $this->order();
         $editor = app(OrderEditor::class);
         $rows = [];
+        $items = $order->items()->get();
+        $bundles = $items->filter(fn (OrderItem $item): bool => $item->is_bundle);
 
-        foreach ($order->items()->get() as $item) {
+        if ($bundles->isNotEmpty()) {
+            EloquentCollection::make($bundles->values()->all())->load('components');
+        }
+
+        foreach ($items as $item) {
             $price = $item->price;
 
             if ($this->isInquiry() && $item->product_id !== null) {
@@ -170,6 +179,12 @@ class EditOrderContents extends Page
                 'name' => $item->displayName(),
                 'sku' => $item->sku,
                 'unit' => $item->unit,
+                // BN-37: the composition of a bundle line from its snapshot; an inquiry takes the current one.
+                'parts' => match (true) {
+                    $item->is_bundle => implode(', ', $order->partLines($item)),
+                    $this->isInquiry() && $item->product_id !== null => $editor->describeUnit($item->product_id, $item->variant_id)['parts'] ?? null,
+                    default => null,
+                },
                 'qty' => $item->qty,
                 'price' => $price ?? '0.00',
                 'stored_price' => $this->isInquiry() ? null : $price,
@@ -246,12 +261,14 @@ class EditOrderContents extends Page
                                 Hidden::make('name'),
                                 Hidden::make('sku'),
                                 Hidden::make('unit'),
+                                Hidden::make('parts'),
                                 Hidden::make('stored_price'),
                                 Hidden::make('list_price'),
                                 Hidden::make('price_touched'),
                                 Hidden::make('recalc'),
                                 Hidden::make('recalc_price'),
-                                Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')),
+                                Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')
+                                    .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '')),
                                 TextInput::make('qty')
                                     ->hiddenLabel()
                                     ->numeric()
@@ -395,6 +412,8 @@ class EditOrderContents extends Page
 
                 $lines = [];
                 $products = Product::withTrashed()->findMany(array_filter(array_column((array) ($this->data['items'] ?? []), 'product_id')))->keyBy('id');
+                // BN-38: a bundle without its own weight weighs what its parts weigh.
+                app(BundleAvailability::class)->hydrateAll($products);
                 $variants = ProductVariant::withTrashed()->findMany(array_filter(array_column((array) ($this->data['items'] ?? []), 'variant_id')))->keyBy('id');
 
                 foreach ((array) ($this->data['items'] ?? []) as $row) {
@@ -573,6 +592,7 @@ class EditOrderContents extends Page
             'name' => $info['name'],
             'sku' => $info['sku'],
             'unit' => $info['unit'],
+            'parts' => $info['parts'],
             'qty' => 1,
             'price' => Money::toRubles($price ?? 0),
             'stored_price' => null,

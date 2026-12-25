@@ -69,6 +69,7 @@ use App\Support\PhoneNormalizer;
 use App\Support\QtyLimit;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -108,6 +109,7 @@ final class OrderEditor
         private readonly AgeGate $age,
         private readonly OrderDeskSettings $desk,
         private readonly OrderDeliveryEditor $deliveryEditor,
+        private readonly EditorBundles $bundles,
     ) {}
 
     /**
@@ -220,9 +222,9 @@ final class OrderEditor
     }
 
     /**
-     * Name, article and unit of a product or variant for a new row of the form.
+     * Name, article and unit of a product or variant for a new row of the form; `parts` is the composition of a bundle.
      *
-     * @return array{name: string, sku: string, unit: string}|null
+     * @return array{name: string, sku: string, unit: string, parts: string|null}|null
      */
     public function describeUnit(int $productId, ?int $variantId): ?array
     {
@@ -239,6 +241,7 @@ final class OrderEditor
             'name' => $snapshot['variant_label'] !== null ? $snapshot['name'].' ('.$snapshot['variant_label'].')' : $snapshot['name'],
             'sku' => $snapshot['sku'],
             'unit' => $snapshot['unit'],
+            'parts' => $product->isBundle() ? $this->bundles->describe($product) : null,
         ];
     }
 
@@ -268,6 +271,7 @@ final class OrderEditor
                 return new EditResult($order, false, null, $plan->oldTotal, $plan->oldTotal);
             }
 
+            $this->bundles->lock($plan);
             $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges, $this->stockContext($actor, $plan));
             $this->finish($order, $plan);
 
@@ -701,6 +705,11 @@ final class OrderEditor
 
     private function costOf(PlannedLine $line): ?int
     {
+        // BN-22: the purchase price of a bundle is that of its composition.
+        if ($line->bundle !== null) {
+            return $line->bundle->cost;
+        }
+
         $cost = $line->variant->cost_price ?? $line->product?->cost_price;
 
         return $cost === null ? null : Money::fromRubles((string) $cost);
@@ -928,6 +937,7 @@ final class OrderEditor
 
         $plan = $this->build($order, $data, $actor, true, $pricing);
         $adjust($plan);
+        $this->bundles->lock($plan);
         // SJ-04: the items of a new order are a creation, not an edit. The promo code is locked and the number taken
         // after the products (19.5) and before the journal row, which carries the number.
         $plan->effects = $this->stock->applyItemChanges(
@@ -1020,8 +1030,6 @@ final class OrderEditor
             throw new SalesException(__('order_edit.errors.empty'));
         }
 
-        $this->assertBundleLinesUntouched($requests, $stored);
-
         $products = Product::withTrashed()->whereIn('id', array_values(array_filter(array_unique(array_map(fn (array $r): ?int => $r['productId'], $requests)))))->get()->keyBy('id');
         $variantIds = array_values(array_filter(array_unique(array_map(fn (array $r): ?int => $r['variantId'], $requests))));
         $variants = $variantIds === [] ? new Collection : ProductVariant::withTrashed()->whereIn('id', $variantIds)->get()->keyBy('id');
@@ -1041,21 +1049,50 @@ final class OrderEditor
             $units[$key] = $this->unit($request, $products, $variants);
         }
 
-        foreach ($requests as $request) {
-            if ($request['item'] === null && $products->get($request['productId'] ?? 0)?->isBundle()) {
-                throw new SalesException(__('bundles.errors.editor'));
+        // BN-40: an added bundle is checked on the live composition before it is priced.
+        $quotes = [];
+
+        foreach ($requests as $key => $request) {
+            $product = $products->get($request['productId'] ?? 0);
+
+            if ($request['item'] === null && $product?->isBundle()) {
+                $quotes[$key] = $this->bundles->quoteNew($product);
             }
         }
 
+        $snapshots = $this->storedBundles($stored, $group);
         $priceables = array_values(array_filter($units));
         $book = $priceables === [] ? null : $this->resolver->preload($priceables, $group);
 
         foreach ($requests as $key => $request) {
-            $plan->lines[] = $this->line($request, $units[$key], $products->get($request['productId'] ?? 0), $group, $book, $canPrices);
+            $product = $products->get($request['productId'] ?? 0);
+            $line = $this->line($request, $units[$key], $product, $group, $book, $canPrices);
+
+            if (isset($quotes[$key])) {
+                $line->bundle = $this->bundles->fromQuote($quotes[$key], $group);
+            } elseif ($line->item?->is_bundle) {
+                $line->bundle = $snapshots[$line->item->id] ?? null;
+                $this->keepWeight($product, $line->item);
+
+                if ($line->bundle !== null && $line->qty > $line->oldQty) {
+                    $this->bundles->assertMayGrow($line->bundle, $line->label);
+                }
+            } elseif ($product?->isBundle() && $line->qty > $line->oldQty) {
+                // A bundle never sells as an ordinary product: a row without a snapshot cannot grow.
+                throw new SalesException(__('bundles.errors.editor_unavailable', ['name' => $product->name]));
+            }
+
+            $plan->lines[] = $line;
         }
 
         $keptIds = array_filter(array_map(fn (PlannedLine $line): ?int => $line->item?->id, $plan->lines));
         $plan->removed = array_values($stored->filter(fn (OrderItem $item): bool => ! in_array($item->id, $keptIds, true))->all());
+
+        foreach ($plan->removed as $item) {
+            if (isset($snapshots[$item->id])) {
+                $plan->removedBundles[$item->id] = $snapshots[$item->id];
+            }
+        }
 
         $this->planStock($plan);
         $this->planTotals($order, $data, $plan, $group, $canPrices, $pricing);
@@ -1070,37 +1107,33 @@ final class OrderEditor
     }
 
     /**
-     * Part 1 of stage 33: the editor does not know the composition snapshot yet, so a bundle line stays as it is.
-     *
-     * @param  array<string, array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool}>  $requests
-     * @param  Collection<int, OrderItem>  $stored
-     *
-     * @throws SalesException
+     * BN-38: the parcel of an edited order weighs a stored bundle as the order recorded it (a bundle card without its
+     * own weight has none). In memory only: the editor never saves a product.
      */
-    private function assertBundleLinesUntouched(array $requests, Collection $stored): void
+    private function keepWeight(?Product $product, OrderItem $item): void
     {
-        $kept = [];
+        if ($product !== null && $product->weight_g === null && $item->weight_g !== null) {
+            $product->setRawAttributes(array_merge($product->getAttributes(), ['weight_g' => $item->weight_g]), true);
+        }
+    }
 
-        foreach ($requests as $request) {
-            $item = $request['item'];
+    /**
+     * The compositions of the stored bundle lines (BN-32); no query for an order without one.
+     *
+     * @param  Collection<int, OrderItem>  $stored
+     * @return array<int, PlannedBundle>
+     */
+    private function storedBundles(Collection $stored, CustomerGroup $group): array
+    {
+        $items = $stored->filter(fn (OrderItem $item): bool => $item->is_bundle);
 
-            if ($item === null || ! $item->is_bundle) {
-                continue;
-            }
-
-            $kept[$item->id] = true;
-
-            if ($request['qty'] !== $item->qty || $request['recalculate']
-                || ($request['price'] !== null && $request['price'] !== Money::fromRubles((string) $item->price))) {
-                throw new SalesException(__('bundles.errors.editor'));
-            }
+        if ($items->isEmpty()) {
+            return [];
         }
 
-        foreach ($stored as $item) {
-            if ($item->is_bundle && ! isset($kept[$item->id])) {
-                throw new SalesException(__('bundles.errors.editor'));
-            }
-        }
+        EloquentCollection::make($items->values()->all())->load('components');
+
+        return $this->bundles->fromSnapshots(array_values($items->all()), $group);
     }
 
     /**
@@ -1300,7 +1333,8 @@ final class OrderEditor
     private function planStock(EditPlan $plan): void
     {
         foreach ($plan->lines as $index => $line) {
-            if ($line->product === null) {
+            // BN-10: a bundle line has no stock of its own; its components follow.
+            if ($line->product === null || $line->bundle !== null) {
                 continue;
             }
 
@@ -1308,12 +1342,14 @@ final class OrderEditor
         }
 
         foreach ($plan->removed as $item) {
-            if ($item->product_id === null) {
+            if ($item->product_id === null || $item->is_bundle) {
                 continue;
             }
 
             $plan->stockChanges[] = new StockChange('r'.$item->id, (int) $item->product_id, $item->variant_id, $item->qty, 0, $item->stock_applied_qty);
         }
+
+        array_push($plan->stockChanges, ...$this->bundles->stockChanges($plan));
     }
 
     /**
@@ -1344,7 +1380,6 @@ final class OrderEditor
             $itemsChanged = $itemsChanged || $line->isNew() || $line->qty !== $line->oldQty || $line->priceChanged();
         }
 
-        $this->assertBundleDiscountsKept($order, $data, $plan, $itemsChanged);
         $this->planAutoDiscounts($order, $data, $plan, $group, $canPrices, $itemsChanged);
         $discountsChanged = $itemsChanged || $plan->autoToggled;
 
@@ -1380,32 +1415,9 @@ final class OrderEditor
             $pricing($plan, $group);
         }
 
+        $this->bundles->allocate($plan);
+
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
-    }
-
-    /**
-     * Part 1 of stage 33: a recalculation does not know the composition of a bundle line (BN-21, BN-22: whether it is
-     * discounted and what it cost), so an order with such a line and a promo code or discount rules is not recalculated.
-     *
-     * @throws SalesException
-     */
-    private function assertBundleDiscountsKept(Order $order, EditData $data, EditPlan $plan, bool $itemsChanged): void
-    {
-        $toggled = $data->autoDiscounts !== null && $data->autoDiscounts === (bool) $order->auto_discount_disabled;
-
-        if (! $itemsChanged && ! $toggled) {
-            return;
-        }
-
-        foreach ($plan->lines as $line) {
-            if ($line->item?->is_bundle) {
-                if ($order->promo_code_id !== null || ($this->mayHaveDiscounts($order) && $order->discounts()->exists())) {
-                    throw new SalesException(__('bundles.errors.editor_discounts'));
-                }
-
-                return;
-            }
-        }
     }
 
     /**
@@ -1553,7 +1565,12 @@ final class OrderEditor
         $unit = $line->variant ?? $line->product;
         $resolved = $this->resolver->resolve($unit, $group, $line->qty);
 
-        return $this->isListPrice($line, $resolved) ? PromoLine::oldPriceOf($resolved) : null;
+        if (! $this->isListPrice($line, $resolved)) {
+            return null;
+        }
+
+        // BN-21: of a bundle the «old price» is the sum of its parts.
+        return $line->bundle !== null ? $this->bundles->oldPrice($line->bundle, $line->price) : PromoLine::oldPriceOf($resolved);
     }
 
     private function isListPrice(PlannedLine $line, ResolvedPrice $resolved): bool
@@ -1644,14 +1661,15 @@ final class OrderEditor
                 OrderChangeKind::ItemRemoved,
                 null,
                 $item->id,
-                $this->itemLabel($item->displayName(), $item->sku),
+                $this->itemLabel($item->displayName().$this->compositionText($plan->removedBundles[$item->id] ?? null), $item->sku),
                 $this->lineText($item->qty, $item->price === null ? 0 : Money::fromRubles($item->price)),
                 null,
             );
         }
 
         foreach ($plan->lines as $line) {
-            $label = $this->itemLabel($line->label, $line->item->sku ?? $line->variant->sku ?? $line->product->sku ?? '');
+            // BN-41: one record for a bundle line, its components named.
+            $label = $this->itemLabel($line->label.$this->compositionText($line->bundle), $line->item->sku ?? $line->variant->sku ?? $line->product->sku ?? '');
 
             if ($line->isNew()) {
                 $plan->changes[] = new PlannedChange(OrderChangeKind::ItemAdded, null, null, $label, null, $this->lineText($line->qty, $line->price));
@@ -1667,6 +1685,11 @@ final class OrderEditor
                 $plan->changes[] = new PlannedChange(OrderChangeKind::ItemPrice, 'price', $line->item?->id, $label, Money::toRubles((int) $line->oldPrice), Money::toRubles($line->price));
             }
         }
+    }
+
+    private function compositionText(?PlannedBundle $bundle): string
+    {
+        return $bundle === null ? '' : ' ['.$bundle->text().']';
     }
 
     private function lineText(int $qty, int $price): string
@@ -1690,10 +1713,27 @@ final class OrderEditor
 
         $column = $order->type === OrderType::Reservation ? 'reserved_qty' : 'stock_qty';
 
+        /** @var array<string, array{itemId: int|null, label: string, parts: list<string>}> $bundles */
+        $bundles = [];
+
         foreach ($plan->effects as $effect) {
             $delta = $order->type === OrderType::Reservation ? $effect->reservedDelta : $effect->stockDelta;
 
             if ($delta === 0) {
+                continue;
+            }
+
+            if (EditorBundles::isBundleKey($effect->key)) {
+                [$kind, $at] = explode(':', (string) $effect->key);
+                $line = $kind === 'b' ? $plan->lines[(int) $at] : null;
+                $removed = $kind === 'x' ? collect($plan->removed)->firstWhere('id', (int) $at) : null;
+                $bundles[$kind.$at] ??= [
+                    'itemId' => $line === null ? $removed?->id : $line->item?->id,
+                    'label' => $this->itemLabel($line === null ? (string) $removed?->displayName() : $line->label, $line === null ? (string) $removed?->sku : ($line->item->sku ?? $line->product->sku ?? '')),
+                    'parts' => [],
+                ];
+                $bundles[$kind.$at]['parts'][] = $effect->name.' '.($delta > 0 ? '+' : '').$delta;
+
                 continue;
             }
 
@@ -1713,6 +1753,10 @@ final class OrderEditor
             $plan->changes[] = new PlannedChange(OrderChangeKind::Stock, $column, $itemId, $label, null, ($delta > 0 ? '+' : '').$delta);
         }
 
+        foreach ($bundles as $row) {
+            $plan->changes[] = new PlannedChange(OrderChangeKind::Stock, $column, $row['itemId'], $row['label'], null, implode('; ', $row['parts']));
+        }
+
         $this->warn($plan, $showCost);
     }
 
@@ -1727,10 +1771,10 @@ final class OrderEditor
                 continue;
             }
 
-            $cost = $line->variant->cost_price ?? $line->product->cost_price;
+            $cost = $this->costOf($line);
 
-            if ($cost !== null && Money::fromRubles($cost) > $line->price) {
-                $plan->warnings[] = __('order_edit.warnings.below_cost', ['name' => $line->label, 'price' => Money::format($line->price), 'cost' => Money::format(Money::fromRubles($cost))]);
+            if ($cost !== null && $cost > $line->price) {
+                $plan->warnings[] = __('order_edit.warnings.below_cost', ['name' => $line->label, 'price' => Money::format($line->price), 'cost' => Money::format($cost)]);
             }
         }
 
@@ -1744,9 +1788,17 @@ final class OrderEditor
         }
 
         foreach ($plan->effects as $effect) {
-            if ($effect->shortage !== null) {
-                $plan->warnings[] = __('sales.errors.insufficient_stock', ['name' => $effect->name, 'available' => $effect->shortage]);
+            if ($effect->shortage === null) {
+                continue;
             }
+
+            if (is_string($effect->key) && str_starts_with($effect->key, 'b:')) {
+                $plan->warnings[] = __('bundles.checkout.short', ['bundle' => $plan->lines[(int) explode(':', $effect->key)[1]]->label, 'name' => $effect->name, 'available' => $effect->shortage]);
+
+                continue;
+            }
+
+            $plan->warnings[] = __('sales.errors.insufficient_stock', ['name' => $effect->name, 'available' => $effect->shortage]);
         }
     }
 
@@ -1759,12 +1811,18 @@ final class OrderEditor
             OrderItem::query()->whereKey(array_map(fn (OrderItem $item): int => $item->id, $plan->removed))->delete();
         }
 
+        $saved = [];
+
         foreach ($plan->lines as $index => $line) {
             $item = $line->item ?? new OrderItem;
 
             if ($line->isNew()) {
                 $product = $line->product ?? throw new SalesException(__('order_edit.errors.product_missing'));
                 $item->forceFill($this->snapshots->for($product, $line->variant) + $this->snapshots->measures($product, $line->variant) + ['order_id' => $order->id]);
+
+                if ($line->bundle !== null) {
+                    $item->forceFill(['is_bundle' => true, 'cost_price' => $line->bundle->cost === null ? null : Money::toRubles($line->bundle->cost)]);
+                }
             }
 
             $item->forceFill([
@@ -1776,9 +1834,14 @@ final class OrderEditor
                 'retail_price' => $line->retailPrice === null ? null : Money::toRubles($line->retailPrice),
                 'auto_discount' => Money::toRubles($line->autoDiscount),
                 'promo_discount' => Money::toRubles($line->promoDiscount),
-                'stock_applied_qty' => $plan->effectFor($index)->appliedQty ?? min($item->stock_applied_qty ?? 0, $line->qty),
+                'stock_applied_qty' => $line->bundle !== null
+                    ? $this->bundles->appliedBundles($plan, $index)
+                    : ($plan->effectFor($index)->appliedQty ?? min($item->stock_applied_qty ?? 0, $line->qty)),
             ])->save();
+            $saved[$index] = $item;
         }
+
+        $this->bundles->persist($plan, $saved);
 
         $order->forceFill($plan->orderFields)->save();
         $this->deliveryEditor->apply($order, $plan);

@@ -5,6 +5,7 @@
     $path = $getStatePath();
     $lines = (array) $getState();
     $dispositions = ReturnDisposition::options();
+    $shownBundle = null;
 @endphp
 <div class="rl" x-data="{
     hint(qty, net, sold, returned, used) {
@@ -35,18 +36,36 @@
 
     @foreach ($lines as $index => $line)
         @continue(! is_int($index))
-        @php $state = $states[(int) ($line['order_item_id'] ?? 0)] ?? null; @endphp
+        @php
+            $componentId = (int) ($line['order_item_component_id'] ?? 0);
+            $state = $states[$componentId > 0 ? 'c'.$componentId : (int) ($line['order_item_id'] ?? 0)] ?? null;
+        @endphp
         @continue($state === null)
-        <div class="rl-line" wire:key="return-line-{{ $state->item->id }}" x-data="{ qty: {{ (int) ($line['qty'] ?? 0) }} }">
+        @if ($state->component !== null && $shownBundle !== $state->item->id)
+            @php $shownBundle = $state->item->id; @endphp
+            {{-- BN-42: a bundle line: the whole number of bundles fills every component. --}}
+            <div class="rl-head rl-line" wire:key="return-bundle-{{ $state->item->id }}" data-return-bundle>
+                <div class="rl-head">
+                    <strong>{{ $state->item->sku }} — {{ $state->item->displayName() }}</strong>
+                    <div class="rl-muted">{{ __('returns.form.bundle_hint') }}</div>
+                </div>
+                <label>{{ __('returns.fields.bundles') }}
+                    <input type="number" inputmode="numeric" min="0" step="1" max="{{ $state->item->qty }}"
+                           x-on:input="$root.querySelectorAll('[data-bundle=&quot;{{ $state->item->id }}&quot;]').forEach(function (input) { input.value = Math.min((parseInt($el.value, 10) || 0) * input.dataset.unit, input.max); input.dispatchEvent(new Event('input', { bubbles: true })); })">
+                </label>
+            </div>
+        @endif
+        <div class="rl-line" wire:key="return-line-{{ $state->key() }}" x-data="{ qty: {{ (int) ($line['qty'] ?? 0) }} }">
             <div class="rl-head">
-                <strong>{{ $state->item->sku }} — {{ $state->item->displayName() }}</strong>
+                <strong>{{ $state->sku() }} — {{ $state->name() }}</strong>
                 <div class="rl-muted">
-                    {{ __('returns.form.line_state', ['sold' => $state->item->qty, 'returned' => $state->returned, 'available' => $state->available()]) }}
+                    {{ __('returns.form.line_state', ['sold' => $state->sold(), 'returned' => $state->returned, 'available' => $state->available()]) }}
                     @if ($state->gone) {{ __('returns.warnings.gone_short') }} @endif
                 </div>
             </div>
             <label>{{ __('returns.fields.qty') }}
                 <input type="number" inputmode="numeric" min="0" step="1" max="{{ $state->available() }}" wire:model="{{ $path }}.{{ $index }}.qty"
+                       @if ($state->component !== null) data-bundle="{{ $state->item->id }}" data-unit="{{ $state->component->unit_qty }}" @endif
                        x-on:input="qty = $el.value; $wire.$set('{{ $path }}.{{ $index }}.amount', null, false)">
             </label>
             <label>{{ __('returns.fields.disposition') }}
@@ -59,7 +78,7 @@
             </label>
             <label>{{ __('returns.fields.amount') }}, ₽
                 <input type="number" inputmode="decimal" min="0" step="0.01" wire:model="{{ $path }}.{{ $index }}.amount" @readonly(! $mayReduce)>
-                <span class="rl-muted">{{ __('returns.form.by_calculation') }} <span x-text="hint(qty, {{ $state->net }}, {{ $state->item->qty }}, {{ $state->returned }}, {{ $state->calculated }})"></span></span>
+                <span class="rl-muted">{{ __('returns.form.by_calculation') }} <span x-text="hint(qty, {{ $state->net }}, {{ $state->sold() }}, {{ $state->returned }}, {{ $state->calculated }})"></span></span>
             </label>
         </div>
     @endforeach

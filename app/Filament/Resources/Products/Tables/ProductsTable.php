@@ -9,6 +9,7 @@ use App\Enums\SalesMode;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\AddToCollectionBulkAction;
 use App\Filament\Resources\Products\Support\BulkPriceChangeAction;
+use App\Filament\Resources\Products\Support\BundleDiscountBulkAction;
 use App\Filament\Resources\Products\Support\BundleTable;
 use App\Filament\Resources\Products\Support\ExportSelectedAction;
 use App\Filament\Resources\Products\Support\GroupPriceBulkAction;
@@ -522,6 +523,7 @@ final class ProductsTable
             SetMeasuresBulkAction::make(),
             RemoveAttributeBulkAction::make(),
             BulkPriceChangeAction::make(),
+            BundleDiscountBulkAction::make(),
             GroupPriceBulkAction::make(),
             ExportSelectedAction::make(),
             DeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)

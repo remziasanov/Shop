@@ -179,14 +179,20 @@ final class WarehousePdfRenderer
 
         // Plain rows: the models of hundreds of lines are not needed.
         $items = DB::table('order_return_items')->join('order_items', 'order_items.id', '=', 'order_return_items.order_item_id')
+            ->leftJoin('order_item_components as parts', 'parts.id', '=', 'order_return_items.order_item_component_id')
             ->where('order_return_items.return_id', $return->id)->orderBy('order_return_items.id')
-            ->get(['order_items.name', 'order_items.variant_label', 'order_items.sku', 'order_items.price', 'order_return_items.qty', 'order_return_items.amount']);
+            ->get(['order_items.name', 'order_items.variant_label', 'order_items.sku', 'order_items.price', 'order_return_items.qty', 'order_return_items.amount',
+                'parts.name as part_name', 'parts.variant_label as part_label', 'parts.sku as part_sku']);
         $money = fn (?string $value): string => $value === null ? '—' : Money::format(Money::fromRubles($value));
+        $labelled = fn (string $name, ?string $label): string => $name.($label ? ' ('.$label.')' : '');
         $rows = $items->map(fn (object $item): array => [
-            'name' => $item->name.($item->variant_label ? ' ('.$item->variant_label.')' : ''),
-            'sku' => (string) $item->sku,
+            // BN-45: «Набор для кофе → Кофе 250 г»; a part of a bundle has no price of its own.
+            'name' => $item->part_name === null
+                ? $labelled($item->name, $item->variant_label)
+                : __('returns.bundle_part', ['bundle' => $labelled($item->name, $item->variant_label), 'name' => $labelled($item->part_name, $item->part_label)]),
+            'sku' => (string) ($item->part_sku ?? $item->sku),
             'qty' => (string) $item->qty,
-            'price' => $money($item->price === null ? null : (string) $item->price),
+            'price' => $money($item->price === null || $item->part_name !== null ? null : (string) $item->price),
             'sum' => $money((string) $item->amount),
         ])->all();
 

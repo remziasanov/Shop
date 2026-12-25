@@ -10,6 +10,7 @@ use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Warehouse\UnitSearch;
 use App\Settings\CatalogSettings;
 use Livewire\Livewire;
@@ -30,14 +31,17 @@ it('offers no bundle anywhere while they are off (NF-138)', function (): void {
     Livewire::withQueryParams(['kind' => 'bundle'])->test(CreateProduct::class)->assertFormFieldIsHidden('bundle_price_mode');
 });
 
-it('keeps the switch locked and does not take it from the request', function (): void {
+it('turns the switch on from the settings page and drops the storefront caches (BN-01)', function (): void {
+    $version = CatalogVersion::current();
+
     Livewire::test(ManageCatalogSettings::class)
-        ->assertFormFieldIsDisabled('bundles_enabled')
+        ->assertFormFieldIsEnabled('bundles_enabled')
         ->set('data.bundles_enabled', true)
         ->call('save')
         ->assertHasNoFormErrors();
 
-    expect(app(CatalogSettings::class)->refresh()->bundles_enabled)->toBeFalse();
+    expect(app(CatalogSettings::class)->refresh()->bundles_enabled)->toBeTrue()
+        ->and(CatalogVersion::current())->not->toBe($version);
 });
 
 it('creates a bundle with its composition and shows what it gives (BN-47, BN-48)', function (): void {

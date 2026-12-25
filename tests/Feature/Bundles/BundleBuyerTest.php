@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 use App\Enums\BundlePriceMode;
 use App\Enums\CategoryAccessMode;
-use App\Exceptions\SalesException;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\CustomerGroup;
-use App\Models\Order;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\User;
@@ -77,7 +75,7 @@ it('tells only the name and quantity of a component closed to the viewer (BN-08,
     expect($first)->toContain('Турка', '× 1')->not->toContain(Money::format(129000), '<img', '<a ');
 });
 
-it('does not recalculate the discounts of an order with a bundle line (BN-21)', function (): void {
+it('recalculates a code around a bundle line and keeps it off the discounted bundle (BN-21, BN-41)', function (): void {
     ['bundle' => $bundle, 'spoon' => $spoon] = coffeeSet();
     PromoCode::factory()->create(['code' => 'SALE5', 'value' => '5', 'applies_to_discounted' => false]);
     $cart = buyerCart($bundle, $spoon);
@@ -88,14 +86,11 @@ it('does not recalculate the discounts of an order with a bundle line (BN-21)', 
     $plain = $order->items->firstWhere('is_bundle', false);
     $data = EditData::fromOrder($order->load('items'));
 
-    expect(fn () => app(OrderEditor::class)->apply($order->id, (int) $order->version, $data->with(['items' => [EditItem::fromItem($line), EditItem::fromItem($plain, 3)]]), $admin))
-        ->toThrow(SalesException::class, __('bundles.errors.editor_discounts'))
-        ->and(Order::query()->find($order->id)->promo_discount)->toBe($order->promo_discount);
+    app(OrderEditor::class)->apply($order->id, (int) $order->version, $data->with(['items' => [EditItem::fromItem($line), EditItem::fromItem($plain, 3)]]), $admin);
 
-    // Nothing is recalculated by an edit of the contacts.
-    app(OrderEditor::class)->apply($order->id, (int) $order->version, $data->with(['customerName' => 'Пётр']), $admin);
-
-    expect($order->refresh()->customer_name)->toBe('Пётр')->and($line->refresh()->promo_discount)->toBe('0.00');
+    expect($line->refresh()->promo_discount)->toBe('0.00')
+        ->and($plain->refresh()->promo_discount)->toBe('27.00')
+        ->and($order->refresh()->promo_discount)->toBe('27.00');
 });
 
 it('explains the price of a bundle by its composition (BN-19)', function (): void {

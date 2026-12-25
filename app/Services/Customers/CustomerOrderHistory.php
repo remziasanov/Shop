@@ -69,6 +69,6 @@ final class CustomerOrderHistory
             return new Collection;
         }
 
-        return $order->returns()->where('status', StockDocumentStatus::Posted->value)->with(['items.orderItem', 'refundPayment'])->get();
+        return $order->returns()->where('status', StockDocumentStatus::Posted->value)->with(['items.orderItem', 'items.component', 'refundPayment'])->get();
     }
 }

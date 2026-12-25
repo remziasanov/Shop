@@ -15,6 +15,7 @@ use App\Models\Import;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Bundles\BundleAvailability;
 use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Delivery\DeliveryFeatures;
@@ -23,6 +24,7 @@ use App\Services\Pricing\Priceable;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Sales\AvailabilityService;
+use App\Settings\CatalogSettings;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Support\Money;
@@ -83,6 +85,7 @@ final class YmlFeedBuilder
         private readonly AvailabilityService $availability,
         private readonly AgeRestrictionResolver $ages,
         private readonly CategoryTree $tree,
+        private readonly BundleAvailability $bundles,
     ) {}
 
     /**
@@ -264,6 +267,7 @@ final class YmlFeedBuilder
                     'id', 'category_id', 'sku', 'name', 'slug', 'brand', 'short_description', 'description', 'attributes',
                     'final_price', 'display_old_price', 'price_on_request', 'sales_mode', 'age_restriction', 'stock_qty',
                     'reserved_qty', 'has_variants', 'is_active', 'weight_g', 'length_mm', 'width_mm', 'height_mm',
+                    'kind', 'bundle_issue',
                 ]);
 
             if ($products->isEmpty()) {
@@ -511,7 +515,20 @@ final class YmlFeedBuilder
         $categories = [];
         $count = 0;
 
+        // BN-30: bundles go out only when asked for, with the live figure of one batch (three queries).
+        $bundles = app(CatalogSettings::class)->bundle_feed_enabled;
+
+        if ($bundles) {
+            $this->bundles->hydrateAll($products);
+        }
+
         foreach ($products as $product) {
+            if (! $bundles && $product->isBundle()) {
+                $skipped['bundle'] = ($skipped['bundle'] ?? 0) + 1;
+
+                continue;
+            }
+
             $items = $product->has_variants ? ($byProduct->get($product->id)?->all() ?? []) : [$product];
 
             foreach ($items as $unit) {
@@ -587,6 +604,7 @@ final class YmlFeedBuilder
             'name' => $label === '' ? $product->name : $product->name.', '.$label,
             'vendor' => (string) $product->brand,
             'vendorCode' => (string) $unit->sku,
+            // BN-30: of a bundle only its own barcode; a product card has none.
             'barcode' => $isVariant ? Gtin::valid($unit->barcode) : null,
             'url' => $isVariant ? $url.'?variant='.$unit->id : $url,
             'price' => Money::toRubles($price->unitPrice),

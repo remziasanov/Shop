@@ -25,6 +25,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use LogicException;
 use Throwable;
 
@@ -183,7 +184,7 @@ final class ImportRunner
         $step = $this->runStep($import, $timeBudgetSeconds);
 
         // Any step that did work (queue or browser) ends a streak of browser failures: they must be consecutive.
-        if (in_array($step, [ImportStep::Categories, ImportStep::Chunk, ImportStep::Photos, ImportStep::Finished], true)) {
+        if (in_array($step, [ImportStep::Categories, ImportStep::Chunk, ImportStep::Bundles, ImportStep::Photos, ImportStep::Finished], true)) {
             Cache::forget(self::browserFailuresKey($import));
         }
 
@@ -246,6 +247,13 @@ final class ImportRunner
                 $tasks = $result->photoTasks;
                 $step = ImportStep::Chunk;
                 $label = 'chunk-'.$index;
+            } elseif ($import->chunks_done >= $import->chunks_total && $this->rows->hasPendingBundles($import)) {
+                // BN-52: the compositions, once every row of the file is in.
+                $result = $this->rows->importBundles($import, $deadline);
+                $this->appendTouched($import, $result['touched']);
+                $tasks = $result['tasks'];
+                $step = ImportStep::Bundles;
+                $label = 'bundles-'.Str::random(8);
             }
 
             // Still under the lock: from here on the work is visible on disk to every other caller.
@@ -286,7 +294,7 @@ final class ImportRunner
     {
         $import->refresh();
 
-        return $this->categoriesPending($import) || $import->next_chunk < $import->chunks_total;
+        return $this->categoriesPending($import) || $import->next_chunk < $import->chunks_total || $this->rows->hasPendingBundles($import);
     }
 
     /**
@@ -325,7 +333,7 @@ final class ImportRunner
                 return true;
             }
 
-            if ($import->chunks_done < $import->chunks_total || $this->hasPhotoFiles($import)) {
+            if ($import->chunks_done < $import->chunks_total || $this->rows->hasPendingBundles($import) || $this->hasPhotoFiles($import)) {
                 return false;
             }
 
@@ -713,7 +721,7 @@ final class ImportRunner
 
         $directory = Storage::disk('local')->path($this->importDir($import));
 
-        foreach (['photos-pending-*.json', 'photos-working-*.json'] as $pattern) {
+        foreach (['photos-pending-*.json', 'photos-working-*.json', 'bundles-*.jsonl'] as $pattern) {
             foreach (glob($directory.'/'.$pattern) ?: [] as $file) {
                 @unlink($file);
             }

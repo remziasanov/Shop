@@ -8,8 +8,6 @@ use App\Enums\OrderType;
 use App\Enums\SalesMode;
 use App\Enums\StockMovementReason;
 use App\Exceptions\CartChangedException;
-use App\Exceptions\ReturnException;
-use App\Exceptions\SalesException;
 use App\Filament\Resources\StockMovements\Pages\ListStockMovements;
 use App\Livewire\Storefront\CartPage;
 use App\Livewire\Storefront\CheckoutForm;
@@ -23,12 +21,8 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Bundles\BundleEditor;
 use App\Services\Cart\CartService;
-use App\Services\Orders\EditData;
-use App\Services\Orders\EditItem;
 use App\Services\Orders\InquiryData;
-use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
-use App\Services\Returns\ReturnService;
 use App\Services\Stock\StockMovementQuery;
 use Livewire\Livewire;
 
@@ -195,35 +189,6 @@ it('creates an inquiry about a bundle without a snapshot or stock (BN-15)', func
         ->and($order->items->first()->is_bundle)->toBeFalse()
         ->and(OrderItemComponent::query()->count())->toBe(0)
         ->and($turka->refresh()->stock_qty)->toBe(5);
-});
-
-it('keeps the order editor and returns away from bundle lines', function (): void {
-    ['bundle' => $bundle, 'spoon' => $spoon] = coffeeSet();
-    $order = app(OrderService::class)->createFromCart(bundleCart([[$bundle, 1], [$spoon, 1]]), checkoutData());
-    returnsOn();
-    $admin = returnAdmin();
-    $line = $order->items->firstWhere('is_bundle', true);
-    $plain = $order->items->firstWhere('is_bundle', false);
-    $editor = app(OrderEditor::class);
-    $apply = fn (array $items) => $editor->apply($order->id, (int) $order->refresh()->version, EditData::fromOrder($order->load('items'))->with(['items' => $items]), $admin);
-
-    expect(fn () => $apply([EditItem::fromItem($line, 2), EditItem::fromItem($plain)]))->toThrow(SalesException::class, __('bundles.errors.editor'))
-        ->and(fn () => $apply([EditItem::fromItem($plain)]))->toThrow(SalesException::class, __('bundles.errors.editor'))
-        ->and(fn () => $apply([EditItem::fromItem($line), EditItem::fromItem($plain), new EditItem(null, $bundle->id, null, 1)]))->toThrow(SalesException::class);
-
-    // Another position of the same order can still be edited; the bundle line stays as it was.
-    $apply([EditItem::fromItem($line), EditItem::fromItem($plain, 3)]);
-
-    expect($line->refresh()->stock_applied_qty)->toBe(1)
-        ->and($spoon->refresh()->stock_qty)->toBe(20 - 1 - 3)
-        ->and(OrderItemComponent::query()->count())->toBe(3);
-
-    app(OrderService::class)->changeStatus($order->refresh(), OrderStatus::Confirmed);
-    app(OrderService::class)->changeStatus($order, OrderStatus::Ready);
-    app(OrderService::class)->changeStatus($order, OrderStatus::Completed);
-
-    expect(fn () => app(ReturnService::class)->create($order->id, ['reason' => 'defect', 'lines' => [['order_item_id' => $line->id, 'qty' => 1, 'disposition' => 'restock']]], $admin))
-        ->toThrow(ReturnException::class, __('returns.errors.bundle', ['name' => 'Набор для кофе']));
 });
 
 it('keeps an existing order working with bundles switched off (BN-01)', function (): void {

@@ -8,6 +8,7 @@ use App\Enums\OrderType;
 use App\Enums\ShipmentState;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\OrderQuery;
@@ -75,6 +76,8 @@ final class OrdersExporter
             $shipments = $features->shipments() || $features->tracking();
             // RT-23: only while returns are on.
             $returns = app(WarehouseSettings::class)->returns_enabled;
+            // BN-45: «Состав комплекта» only while bundles are on.
+            $bundles = app(BundleFeatures::class)->enabled();
             $book->header(array_map(
                 fn (string $key): string => __('admin_orders.export.columns.'.$key),
                 ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
@@ -84,22 +87,26 @@ final class OrdersExporter
                     ...($managers ? ['manager'] : []),
                     ...($discounts ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : []),
                     ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : []),
-                    ...($shipments ? ['carrier_cost', 'delivery_state'] : [])],
+                    ...($shipments ? ['carrier_cost', 'delivery_state'] : []),
+                    ...($bundles ? ['bundle_parts'] : [])],
             ));
 
             $this->query($params)
-                ->with(['items', ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments): void {
+                ->with(['items', ...($bundles ? ['items.components'] : []), ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles): void {
                     foreach ($orders as $order) {
                         if ($order->items->isEmpty()) {
-                            $book->row($this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments));
+                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : [])]);
                             $rows++;
 
                             continue;
                         }
 
                         foreach ($order->items as $item) {
-                            $book->row($this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments));
+                            $book->row([
+                                ...$this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments),
+                                ...($bundles ? [$item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
+                            ]);
                             $rows++;
                         }
                     }

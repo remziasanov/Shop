@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderType;
+use App\Models\OrderItem;
 use App\Support\Money;
 
 /**
@@ -16,9 +17,11 @@ final class EditPreviewPresenter
 {
     private const MONEY_FIELDS = ['delivery_price', 'manual_discount'];
 
+    public function __construct(private readonly EditorBundles $bundles) {}
+
     /**
      * @return array{
-     *     rows: list<array{name: string, was: string, will: string, stock: string|null, kind: string}>,
+     *     rows: list<array{name: string, was: string, will: string, stock: string|null, kind: string, parts: list<string>}>,
      *     fields: list<array{title: string, was: string, will: string}>,
      *     totals: list<array{title: string, was: string, will: string, bold: bool}>,
      *     delta: string,
@@ -38,10 +41,11 @@ final class EditPreviewPresenter
                 'will' => __('order_edit.preview.removed'),
                 'stock' => $effect === null ? null : OrderEditor::stockNote($effect, $type, 0),
                 'kind' => 'removed',
+                'parts' => $item->is_bundle ? $this->parts($plan, 0, $item, $type) : [],
             ];
         }
 
-        foreach ($plan->lines as $line) {
+        foreach ($plan->lines as $index => $line) {
             $changed = $line->isNew() || $line->qty !== $line->oldQty || $line->priceChanged();
             $rows[] = [
                 'name' => $line->label,
@@ -49,6 +53,7 @@ final class EditPreviewPresenter
                 'will' => $this->line($line->qty, $line->price),
                 'stock' => $line->effect === null ? null : OrderEditor::stockNote($line->effect, $type, $line->qty),
                 'kind' => $line->isNew() ? 'added' : ($changed ? 'changed' : 'same'),
+                'parts' => $line->bundle === null ? [] : $this->parts($plan, $index, null, $type),
             ];
         }
 
@@ -102,6 +107,20 @@ final class EditPreviewPresenter
             'warnings' => $plan->warnings,
             'changed' => $plan->hasChanges(),
         ];
+    }
+
+    /**
+     * BN-41: under a bundle line, the composition with the effect on the stock of each component.
+     *
+     * @return list<string>
+     */
+    private function parts(EditPlan $plan, int $index, ?OrderItem $removed, OrderType $type): array
+    {
+        return array_map(function (array $part) use ($type): string {
+            $note = $part['effect'] === null ? null : OrderEditor::stockNote($part['effect'], $type, $part['qty']);
+
+            return $note === null ? $part['name'] : $part['name'].': '.$note;
+        }, $this->bundles->effects($plan, $index, $removed));
     }
 
     private function line(int $qty, int $price): string

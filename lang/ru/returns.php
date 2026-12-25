@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 // Returns of completed orders (TZ section 40.6…40.8).
 return [
+    // BN-45: a returned component of a bundle.
+    'bundle_part' => ':bundle → :name',
+
     'title' => 'Возвраты',
     'singular' => 'Возврат',
     'create_title' => 'Новый возврат',
@@ -28,6 +31,7 @@ return [
     ],
 
     'fields' => [
+        'bundles' => 'Вернуть комплектов',
         'number' => 'Номер',
         'order' => 'Заказ',
         'status' => 'Состояние',
@@ -57,6 +61,7 @@ return [
     ],
 
     'form' => [
+        'bundle_hint' => 'Возвращается часть комплекта: скидка комплекта остаётся у покупателя на невозвращённых товарах.',
         'section_header' => 'Возврат',
         'section_lines' => 'Позиции',
         'section_money' => 'Деньги',
@@ -131,7 +136,6 @@ return [
         'order_missing' => 'Заказ не найден.',
         'missing' => 'Возврат не найден.',
         'unit' => 'Эта позиция не из этого заказа.',
-        'bundle' => '«:name» — комплект. Возврат комплектов пока не оформляется в этой форме.',
         'duplicate' => 'Позиция «:name» указана дважды: в одном возврате — одна строка на позицию.',
         'reason' => 'Выберите причину возврата.',
         'comment_required' => 'Для причины «Другое» напишите пояснение.',
@@ -209,6 +213,7 @@ return [
         'sheet' => 'Возвраты',
         'delivery' => 'Доставка',
         'columns' => [
+            'bundle' => 'Комплект',
             'number' => 'Номер возврата',
             'date' => 'Дата',
             'order' => 'Номер заказа',

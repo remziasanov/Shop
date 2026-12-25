@@ -216,7 +216,7 @@ final class SalesReportExporter
 
         foreach ($this->report->returnedProducts($period) as $product) {
             $book->row([$product['name'], $product['variant'], $product['sku'], $product['returned'], $product['sold'],
-                $product['sold'] > 0 ? $book->percent($product['returned'], $product['sold']) : '—', $book->money($product['amount'])]);
+                $product['sold'] > 0 && ! $product['bundle'] ? $book->percent($product['returned'], $product['sold']) : '—', $book->money($product['amount'])]);
         }
     }
 

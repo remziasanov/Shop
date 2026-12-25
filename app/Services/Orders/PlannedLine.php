@@ -24,6 +24,9 @@ final class PlannedLine
     /** This line's share of the promo discount (kopecks). */
     public int $promoDiscount = 0;
 
+    /** BN-40: the composition of a bundle line, null for any other. */
+    public ?PlannedBundle $bundle = null;
+
     public function __construct(
         public readonly ?OrderItem $item,
         public readonly ?Product $product,
