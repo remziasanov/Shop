@@ -26,6 +26,7 @@ use App\Services\Marketing\MarketingComposers;
 use App\Services\Marketing\MarketingSample;
 use App\Services\Marketing\MarketingSender;
 use App\Services\Marketing\MarketingStats;
+use App\Services\Marketing\MessageAttribution;
 use App\Services\Marketing\Reengagement;
 use App\Services\Promo\PromoService;
 use App\Services\Promo\PromoViewer;
@@ -307,4 +308,46 @@ it('sends a sample without a row in the log, five an hour (AC-12)', function ():
     expect(fn () => app(MarketingSample::class)->send($admin, MailTemplateKey::AbandonedCart))->toThrow(AuthorizationException::class)
         ->and(MarketingMessage::query()->count())->toBe(0);
     Mail::assertSentCount(5);
+});
+
+it('puts the code into a cart whose code is an empty string (AC-07)', function (): void {
+    reminderOn(['abandoned_cart_promo_enabled' => true]);
+    $cart = leftCart();
+    DB::table('carts')->where('id', $cart->id)->update(['promo_code' => '']);
+    reengage();
+    sendNow(MarketingMessage::query()->sole());
+
+    expect($cart->fresh()->promo_code)->toBe(PromoCode::query()->sole()->code);
+});
+
+it('sends a reminder with a personal code within 25 queries (NF-118, D-306)', function (): void {
+    reminderOn(['abandoned_cart_promo_enabled' => true, 'customer_interval_days' => 0, 'abandoned_cart_promo_interval_days' => 7]);
+    leftCart();
+    reengage();
+    // The first send of all also creates the system link and the batch of the month.
+    sendNow(MarketingMessage::query()->sole());
+    leftCart();
+    reengage();
+    $message = MarketingMessage::query()->latest('id')->first();
+    $message->forceFill(['status' => MarketingMessageStatus::Sending, 'claimed_at' => now()])->save();
+
+    DB::enableQueryLog();
+    app(MarketingSender::class)->send($message->id);
+
+    expect($message->fresh()->status)->toBe(MarketingMessageStatus::Sent)
+        ->and(count(DB::getQueryLog()))->toBeLessThanOrEqual(25);
+});
+
+it('links orders to messages of both channels past one page of the log (ML-10)', function (): void {
+    reminderOn();
+    $customers = collect(range(1, MessageAttribution::BATCH + 5))->map(fn (): Customer => consenting());
+    $customers->each(function (Customer $customer, int $i): void {
+        queuedMessage($customer, $i % 2 === 0 ? MarketingChannel::Email : MarketingChannel::Telegram)
+            // Rows of one second share `sent_at`: the id completes the order.
+            ->forceFill(['status' => MarketingMessageStatus::Sent, 'sent_at' => now()->subDay()])->save();
+        Order::factory()->create(['customer_id' => $customer->id]);
+    });
+
+    expect(app(MessageAttribution::class)->run())->toBe($customers->count())
+        ->and(app(MessageAttribution::class)->run())->toBe(0);
 });

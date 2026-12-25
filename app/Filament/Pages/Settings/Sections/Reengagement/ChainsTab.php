@@ -13,6 +13,7 @@ use App\Models\Category;
 use App\Models\CustomerSegment;
 use App\Models\PromoCode;
 use App\Services\Marketing\Composers\ChainComposer;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Marketing\MarketingStats;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -111,7 +112,9 @@ final class ChainsTab
                 ->numeric()->visible($personal)->required($personal)->minValue(0)->maxValue(99999999),
             Toggle::make($path.'promo_stackable')->label(__('mail_templates.fields.promo_stackable'))->visible($personal),
             SampleAction::make($key)->columnSpanFull(),
-            Text::make(fn (): HtmlString => new HtmlString(nl2br(e(app(MarketingStats::class)->summary(MarketingMessageKind::from($key->value))))))->columnSpanFull(),
+            Text::make(fn (): HtmlString => new HtmlString(nl2br(e(app(MarketingStats::class)->summary(MarketingMessageKind::from($key->value))))))
+                ->visible(fn (): bool => app(MarketingFeatures::class)->isEnabled(MarketingMessageKind::from($key->value)))
+                ->columnSpanFull(),
         ]);
     }
 

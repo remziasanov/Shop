@@ -21,6 +21,8 @@ use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\User;
+use App\Services\Marketing\FrequencyCap;
+use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\MarketingSender;
 use App\Services\Marketing\Reengagement;
 use App\Settings\ReengagementSettings;
@@ -335,4 +337,72 @@ it('computes the figures for chains while segments are off and starts at once wh
     app()->call([new RecalculateCustomerStats(true), 'handle']);
 
     expect(CustomerStat::query()->find($customer->id)?->last_order_id)->toBe($order->id);
+});
+
+it('issues one personal code for a customer written to on both channels (AC-08, TC-08)', function (string $chain): void {
+    connectTelegramBot();
+    fakeTelegramApi();
+    chainsOn($chain, ['welcome_delay_hours' => 0, 'chain_options' => [$chain => ['telegram' => true, 'promo_mode' => 'personal']]], enabledDaysAgo: 1);
+    $customer = consenting(telegram: true, attributes: ['email_verified_at' => now()->subHours(2)]);
+    $customer->forceFill(['marketing_email_at' => now()->subHours(3), 'marketing_telegram_at' => now()->subHours(3)])->save();
+
+    if ($chain !== 'welcome') {
+        chainOrder($customer, $chain === 'winback' ? 100 : 30);
+    }
+
+    expect(plan())->toBe(1);
+    $sent = MarketingMessage::query()->orderBy('id')->get()->map(fn (MarketingMessage $message): MarketingMessage => deliver($message));
+
+    expect($sent)->toHaveCount(2)
+        ->and($sent->pluck('status')->unique()->values()->all())->toBe([MarketingMessageStatus::Sent])
+        ->and(PromoCode::query()->where('customer_id', $customer->id)->count())->toBe(1)
+        ->and($sent->pluck('promo_code_id')->unique()->all())->toBe([PromoCode::query()->sole()->id]);
+})->with(['welcome', 'winback', 'repeat']);
+
+it('takes no order completed longer ago than the term and a week, however long the chain is on (TC-04, D-299)', function (): void {
+    chainsOn('repeat', enabledDaysAgo: 200);
+    chainOrder(consenting(), 38);
+    chainOrder(consenting(), 100);
+    $due = chainOrder(consenting(), 36);
+
+    expect(plan())->toBe(1)->and(MarketingMessage::query()->sole()->subject_id)->toBe($due->id);
+});
+
+it('does not let a waiting row of a switched-off kind block a customer (ML-05, TC-06)', function (): void {
+    chainsOn('winback');
+    $customer = consenting();
+    chainOrder($customer, 100);
+    $stale = queuedMessage($customer, extra: ['kind' => MarketingMessageKind::ChainWelcome]);
+    $stale->forceFill(['created_at' => now()->subDays(8)])->save();
+    $fresh = queuedMessage($customer, extra: ['kind' => MarketingMessageKind::ChainWelcome]);
+
+    // Past its life it no longer counts; within it, it still does.
+    expect(app(FrequencyCap::class)->blocked([$customer->id]))->toBe([$customer->id]);
+    $fresh->delete();
+    expect(app(FrequencyCap::class)->blocked([$customer->id]))->toBe([]);
+
+    // The planner cancels what is left of the switched-off chain first.
+    queuedMessage($customer, extra: ['kind' => MarketingMessageKind::ChainWelcome]);
+
+    expect(plan())->toBe(1)->and($stale->fresh()->status)->toBe(MarketingMessageStatus::Cancelled)
+        ->and(MarketingMessage::query()->where('kind', MarketingMessageKind::ChainWelcome->value)->where('status', 'queued')->count())->toBe(0);
+});
+
+it('lets the dispatcher drop outdated rows of switched-off kinds (ML-04)', function (): void {
+    marketingSettings(['send_from' => '00:00', 'send_to' => '23:59']);
+    $row = queuedMessage(consenting(), extra: ['kind' => MarketingMessageKind::ChainWinback]);
+    $row->forceFill(['created_at' => now()->subDays(8)])->save();
+
+    app(MarketingDispatcher::class)->run();
+
+    expect($row->fresh()->skip_reason)->toBe(MarketingSkipReason::Expired);
+});
+
+it('counts no statistics on the settings page for switched-off features (NF-118)', function (): void {
+    marketingSettings(['mailings_enabled' => false]);
+    DB::enableQueryLog();
+
+    Livewire::actingAs(User::factory()->admin()->create())->test(ManageReengagementSettings::class)->assertOk();
+
+    expect(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], 'promo_link_stats')))->toBe([]);
 });

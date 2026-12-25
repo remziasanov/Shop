@@ -160,7 +160,7 @@ final class ChainPlanner
         return match ($chain) {
             TriggerChain::Welcome => $this->welcome($options, $enabledAt, $last),
             TriggerChain::Winback => $this->winback($options, $last),
-            TriggerChain::Repeat => $this->repeat($options, $enabledAt, $last),
+            TriggerChain::Repeat => $this->repeat($options, $last),
         };
     }
 
@@ -235,7 +235,7 @@ final class ChainPlanner
      *
      * @return list<Candidate>
      */
-    private function repeat(ChainOptions $options, CarbonImmutable $enabledAt, int $last): array
+    private function repeat(ChainOptions $options, int $last): array
     {
         $settings = app(ReengagementSettings::class);
         $categories = [];
@@ -244,7 +244,9 @@ final class ChainPlanner
             $categories = [...$categories, (int) $id, ...$this->tree->descendantIds((int) $id)];
         }
 
-        $from = $enabledAt->subDays($settings->repeat_days + 7)->toDateTimeString();
+        // D-299: not older than the term plus a week. The bound moves with the clock, so it also leaves out what was
+        // completed longer ago than that before the chain was switched on (TC-04).
+        $from = now()->subDays($settings->repeat_days + 7)->toDateTimeString();
         $to = now()->subDays($settings->repeat_days)->toDateTimeString();
         $query = CountedOrders::constrain(DB::table('orders'))
             ->join('customers', 'customers.id', '=', 'orders.customer_id')

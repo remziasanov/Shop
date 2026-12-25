@@ -102,7 +102,7 @@ class EditMailTemplate extends Page
                         $data = $this->form->getState();
 
                         try {
-                            app(MailTemplateTester::class)->send($actor, $key, $data);
+                            $telegram = app(MailTemplateTester::class)->send($actor, $key, $data);
                         } catch (AuthorizationException|ValidationException $e) {
                             throw $e;
                         } catch (Throwable $e) {
@@ -112,7 +112,7 @@ class EditMailTemplate extends Page
                             return;
                         }
 
-                        Notification::make()->success()->title(__('mail_templates.sample.sent'))->send();
+                        Notification::make()->success()->title(__($telegram ? 'mail_templates.sample.sent_both' : 'mail_templates.sample.sent'))->send();
                     });
                 }),
             Action::make('revert')

@@ -14,6 +14,7 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Mail\Mailables\Headers;
+use Illuminate\Support\HtmlString;
 
 /**
  * An advertising letter (ML-09): the composer's content with the advertising mark, the legal footer, the refusal link
@@ -64,11 +65,13 @@ class MarketingMail extends Mailable
 
     public function content(): Content
     {
+        $text = app(TemplateText::class);
+
         return new Content(markdown: 'mail.marketing', with: [
             'marketing' => $this->marketing,
-            // Belt and braces: composers give no raw HTML; a stray tag is shown as text.
-            'body' => str_replace('<', '&lt;', $this->marketing->body),
-            'outro' => $this->marketing->outro === null ? null : str_replace('<', '&lt;', $this->marketing->outro),
+            // The restricted path of the editor (NF-120): no picture, raw HTML or foreign scheme, whatever the values.
+            'body' => new HtmlString($text->render($this->marketing->body)),
+            'outro' => $this->marketing->outro === null ? null : new HtmlString($text->render($this->marketing->outro)),
             'adLabel' => trim($this->adLabel),
             'unsubscribe' => $this->unsubscribeUrl,
             'shop' => ShopName::get(),

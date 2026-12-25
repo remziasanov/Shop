@@ -22,6 +22,7 @@ final class Reengagement
         private readonly ChainPlanner $chains,
         private readonly MessageAttribution $attribution,
         private readonly ReengagementState $state,
+        private readonly MarketingCancellation $cancellation,
     ) {}
 
     /** @return array{planned: int, attributed: int} */
@@ -35,6 +36,8 @@ final class Reengagement
         }
 
         $deadline = microtime(true) + self::BUDGET_SECONDS;
+        // A row of a switched-off cart reminder or chain must not keep its customer from other messages.
+        $this->cancellation->cancelSwitchedOff();
         $kinds = MarketingMessageKind::cases();
         usort($kinds, fn (MarketingMessageKind $a, MarketingMessageKind $b): int => $a->planOrder() <=> $b->planOrder());
 

@@ -144,7 +144,8 @@ final class CartReminderComposer implements MarketingComposer
         ));
 
         // Query builder: `updated_at` is the version of the cart and stays (AC-03).
-        DB::table('carts')->where('id', $cart->id)->whereNull('promo_code')->where('promo_applied_manually', false)
+        DB::table('carts')->where('id', $cart->id)->where('promo_applied_manually', false)
+            ->where(fn ($query) => $query->whereNull('promo_code')->orWhere('promo_code', ''))
             ->update(['promo_code' => $code->code]);
 
         return $code;

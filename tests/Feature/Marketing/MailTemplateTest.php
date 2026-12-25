@@ -11,6 +11,7 @@ use App\Filament\Pages\MailTemplates;
 use App\Mail\BackInStockMail;
 use App\Mail\CustomerCodeMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\MarketingMail;
 use App\Mail\OrderItemsChangedCustomerMail;
 use App\Mail\OrderPaymentCustomerMail;
 use App\Mail\OrderPlacedCustomerMail;
@@ -25,6 +26,8 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Models\User;
+use App\Services\Marketing\MarketingContent;
+use App\Services\Marketing\MarketingSample;
 use App\Services\Notifications\Templates\MailTemplateCatalog;
 use App\Services\Notifications\Templates\MailTemplateDemo;
 use App\Services\Notifications\Templates\MailTemplateSaver;
@@ -230,6 +233,8 @@ it('refuses unknown variables, pictures, headings and foreign schemes (ET-05, ET
     'http' => '[a](http://example.test)',
     'javascript' => '[a](javascript:alert(1))',
     'protocol relative' => '[a](//evil.example)',
+    'picture through an empty value' => '!{customer_name}[a](https://example.test/x.png)',
+    'link through an empty value' => '[a]{customer_name}(http://example.test/)',
 ]);
 
 it('falls back to the standard text when a template breaks and marks it (ET-08)', function (): void {
@@ -343,4 +348,43 @@ it('does not touch the table for code mails (ET-11)', function (): void {
     sentParts($mail);
 
     expect(array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], 'mail_templates')))->toBe([]);
+});
+
+it('renders advertising Markdown by the restricted path, whatever it holds (ET-06, NF-120)', function (): void {
+    $content = new MarketingContent(
+        subject: 'S',
+        body: '![a](https://example.test/x.png) [b](http://example.test/) [c](javascript:alert(1)) <b>raw</b> **bold**',
+        telegramHtml: 'x',
+        outro: '![d](https://example.test/y.png) [e](https://example.test/ok)',
+    );
+
+    $html = (new MarketingMail($content, 'https://shop.example.test/u'))->render();
+
+    expect($html)->not->toContain('example.test/x.png')->not->toContain('example.test/y.png')->not->toContain('href="http://example.test')
+        ->not->toContain('javascript:')->not->toContain('<b>raw')->toContain('<strong')->toContain('https://example.test/ok');
+});
+
+it('keeps the order number in the review request whatever the introduction says (ET-03)', function (): void {
+    editorOn();
+    MailTemplate::query()->create(['key' => 'review_request', 'intro' => 'Привет']);
+    $order = Order::factory()->withItems()->create();
+
+    $parts = sentParts(new ReviewRequestMail($order, [['name' => 'Кофе', 'url' => 'https://shop.example.test/p', 'image' => null]]));
+
+    expect($parts['html'])->toContain($order->number)->toContain('Привет')->not->toContain(__('reviews.request.intro'))
+        ->and($parts['text'])->toContain($order->number);
+});
+
+it('sends «Отправить себе» of an advertising text as the sample: its mail box and its limit (AC-12)', function (): void {
+    marketingSettings();
+    Mail::fake();
+    $admin = User::factory()->admin()->create();
+
+    foreach (range(1, 5) as $ignored) {
+        app(MailTemplateTester::class)->send($admin, MailTemplateKey::AbandonedCart, ['subject' => 'Проба']);
+    }
+
+    expect(fn () => app(MailTemplateTester::class)->send($admin, MailTemplateKey::AbandonedCart, []))->toThrow(AuthorizationException::class)
+        ->and(fn () => app(MarketingSample::class)->send($admin, MailTemplateKey::AbandonedCart))->toThrow(AuthorizationException::class);
+    Mail::assertSent(MarketingMail::class, 5);
 });

@@ -64,7 +64,16 @@ final class TemplateText
      */
     public function html(string $source, array $values, array $allowed): string
     {
-        $html = $this->restricted()->sanitize($this->convert($this->markdown($source, $values, $allowed)));
+        return $this->render($this->markdown($source, $values, $allowed));
+    }
+
+    /**
+     * The restricted path of every edited or advertising Markdown: whatever the values turned it into, only the allowed
+     * tags and link schemes remain.
+     */
+    public function render(string $markdown): string
+    {
+        $html = $this->restricted()->sanitize($this->convert($markdown));
         $html = $this->sanitizer->sanitize($html);
 
         // Relative links have no meaning in a mail.
@@ -107,37 +116,52 @@ final class TemplateText
         $problems = [];
 
         foreach (array_diff($this->variablesIn($source), $allowed) as $name) {
-            $problems[] = ['unknown_variable', ['name' => '{'.$name.'}']];
+            $problems['unknown_variable:'.$name] = ['unknown_variable', ['name' => '{'.$name.'}']];
         }
 
         if (! $markdown || trim($source) === '') {
-            return $problems;
+            return array_values($problems);
         }
 
+        // Variables are marked, so that they can be found in link addresses; then emptied, because a value that is
+        // absent may join the text around it into a picture or a link.
+        foreach (['zzvar$1zz', ''] as $replacement) {
+            foreach ($this->markupProblems((string) preg_replace(self::VARIABLE, $replacement, $source)) as $code) {
+                $problems[$code] = [$code, []];
+            }
+        }
+
+        return array_values($problems);
+    }
+
+    /**
+     * @return list<string> problem codes of the converted text
+     */
+    private function markupProblems(string $markdown): array
+    {
+        $problems = [];
         $document = new DOMDocument;
-        // Variables are marked so that they can be found in link addresses after the conversion.
-        $marked = (string) preg_replace(self::VARIABLE, 'zzvar$1zz', $source);
-        @$document->loadHTML('<?xml encoding="UTF-8"><div>'.$this->convert($marked).'</div>', LIBXML_NONET);
+        @$document->loadHTML('<?xml encoding="UTF-8"><div>'.$this->convert($markdown).'</div>', LIBXML_NONET);
 
         if ($document->getElementsByTagName('img')->length > 0) {
-            $problems[] = ['image', []];
+            $problems[] = 'image';
         }
 
         if ($document->getElementsByTagName('h1')->length > 0) {
-            $problems[] = ['heading', []];
+            $problems[] = 'heading';
         }
 
         foreach ($document->getElementsByTagName('a') as $link) {
             $href = $link->getAttribute('href');
 
             if (str_contains($href, 'zzvar')) {
-                $problems[] = ['variable_in_link', []];
+                $problems[] = 'variable_in_link';
             } elseif (preg_match('~^(https:|mailto:|tel:|#|/(?![/\\\\]))~i', $href) !== 1) {
-                $problems[] = ['link', []];
+                // An address the converter refuses to link (`javascript:`) leaves an empty one, reported here.
+                $problems[] = 'link';
             }
         }
 
-        // An address the converter refuses to link (`javascript:`) leaves an empty href, reported above.
         return $problems;
     }
 

@@ -1,10 +1,10 @@
 <x-mail::message>
+# {{ __('reviews.request.title', ['number' => $order->number]) }}
+
 @if (isset($templateIntro))
 {!! $templateIntro !!}
 
 @else
-# {{ __('reviews.request.title', ['number' => $order->number]) }}
-
 {{ __('reviews.request.intro') }}
 
 @endif

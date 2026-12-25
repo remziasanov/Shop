@@ -7,6 +7,7 @@ namespace App\Filament\Pages\Settings\Sections\Reengagement;
 use App\Enums\MailTemplateKey;
 use App\Enums\MarketingMessageKind;
 use App\Enums\PromoType;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Marketing\MarketingStats;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -60,7 +61,9 @@ final class AbandonedCartTab
                     Toggle::make('abandoned_cart_promo_stackable')->label(__('mail_templates.fields.promo_stackable')),
                 ]),
                 SampleAction::make(MailTemplateKey::AbandonedCart),
-                Text::make(fn (): HtmlString => new HtmlString(nl2br(e(app(MarketingStats::class)->summary(MarketingMessageKind::AbandonedCart))))),
+                // Counted only for a feature that is on: the page costs nothing otherwise.
+                Text::make(fn (): HtmlString => new HtmlString(nl2br(e(app(MarketingStats::class)->summary(MarketingMessageKind::AbandonedCart)))))
+                    ->visible(fn (): bool => app(MarketingFeatures::class)->isEnabled(MarketingMessageKind::AbandonedCart)),
             ]);
     }
 
