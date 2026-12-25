@@ -14,7 +14,6 @@ use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
 use App\Models\OrderChange;
-use App\Models\OrderDelivery;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\StockSubscription;
@@ -22,6 +21,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
+use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Export\CustomerExportService;
 use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
@@ -58,6 +58,7 @@ final class CustomerAnonymizer
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly OrderLinker $linker,
+        private readonly OrderDeliveryRecorder $deliveries,
     ) {}
 
     /**
@@ -113,8 +114,8 @@ final class CustomerAnonymizer
                     ->whereIn('order_id', $chunk)
                     ->update(['old_value' => null, 'new_value' => null]);
 
-                // NF-133: the index and the pickup point lead to the person; region, city, weight and sums stay.
-                OrderDelivery::query()->whereIn('order_id', $chunk)->update(['postal_code' => null, 'pickup_point' => null]);
+                // NF-133.
+                $this->deliveries->anonymize(array_map(intval(...), $chunk));
 
                 // RT-24: the free text of returns goes; amounts, quantities and reason codes stay.
                 OrderReturn::query()->whereIn('order_id', $chunk)

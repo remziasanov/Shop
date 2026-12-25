@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DeliveryKind;
 use App\Enums\DeliveryPriceSource;
+use App\Enums\PromoType;
 use App\Enums\ZoneMiss;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
@@ -12,12 +13,14 @@ use App\Filament\Resources\Orders\Pages\EditOrderContents;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Livewire\Storefront\CheckoutDestinationForm;
 use App\Livewire\Storefront\CheckoutForm;
+use App\Mail\OrderPlacedCustomerMail;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderDelivery;
 use App\Models\Product;
+use App\Models\PromoCode;
 use App\Models\User;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Delivery\Destination;
@@ -243,8 +246,6 @@ it('prices every method for the address with at most two more queries (NF-129)',
     $zones = destinationCheckout($product);
     $plainQueries = queriesOfCheckout(fn () => $plain->set('delivery', 'samovyvoz'));
     $zoneQueries = queriesOfCheckout(fn () => $zones->set('destination.city', 'Тольятти'));
-    $added = array_diff($zoneQueries, $plainQueries);
-    file_put_contents('/tmp/claude-0/-home-user-Shop/9c6a03cc-8522-5594-bb32-6cf5241e428b/scratchpad/s32p1/q.txt', count($plainQueries).' '.count($zoneQueries)."\n".implode("\n", $added));
 
     expect(count($zoneQueries))->toBeLessThanOrEqual(count($plainQueries) + 2);
 });
@@ -378,7 +379,97 @@ it('adds at most two queries to the order card (NF-129)', function (): void {
     $off = $count();
     deliverySettings(['zones_enabled' => true, 'dimensions_enabled' => true]);
     $on = $count();
-    file_put_contents('/tmp/claude-0/-home-user-Shop/9c6a03cc-8522-5594-bb32-6cf5241e428b/scratchpad/s32p1/q.txt', count($off).' '.count($on)."\n".implode("\n", array_diff($on, $off)));
 
     expect(count($on))->toBeLessThanOrEqual(count($off) + 2);
+});
+
+/** One request that carries the changed fields together with the submit, as Enter in a field or a fast click does. */
+function submitWith(Testable $component, array $updates): Testable
+{
+    resetFormGuard();
+    Carbon::setTestNow(now()->addSeconds(5));
+
+    return $component->update(calls: [['method' => 'submit', 'params' => [], 'path' => '']], updates: $updates);
+}
+
+it('asks to confirm a price the page never showed: the city arrives with the submit (DZ-08)', function (): void {
+    $product = zonesCheckout();
+    $component = fillCheckout(livewireWithCart(CheckoutDestinationForm::class, cartWith($product)), 'zones', ['address' => '']);
+    $component->set('destination.region', '63')->assertDontSee(Money::format(30000));
+
+    submitWith($component, ['destination.city' => 'Самара'])->assertHasErrors(['form'])
+        ->assertSee(__('delivery.errors.price_unseen', ['price' => Money::format(30000)]));
+    expect(Order::query()->count())->toBe(0);
+
+    submitForm($component)->assertHasNoErrors();
+    expect(Order::query()->sole()->delivery_price)->toBe('300.00');
+});
+
+it('asks to confirm when the method changes in the same request as the submit (DZ-08)', function (): void {
+    $product = zonesCheckout();
+    $component = destinationCheckout($product, 'samovyvoz')->assertSet('delivery', 'samovyvoz');
+
+    submitWith($component, ['delivery' => 'zones'])->assertHasErrors(['form']);
+    expect(Order::query()->count())->toBe(0);
+
+    submitForm($component)->assertHasNoErrors();
+    expect(Order::query()->sole()->delivery_price)->toBe('300.00');
+});
+
+it('refuses a method forced for an address it does not serve (DZ-06)', function (): void {
+    $product = zonesCheckout();
+    $component = destinationCheckout($product)->set('destination.region', '16')->set('destination.city', 'Казань')->assertSet('delivery', 'samovyvoz');
+
+    submitWith($component, ['delivery' => 'zones'])->assertHasErrors();
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('takes the delivery off with a free delivery code and keeps the tariff price (DZ-07, DZ-10)', function (): void {
+    $product = zonesCheckout();
+    PromoCode::factory()->create(['code' => 'FREESHIP', 'type' => PromoType::FreeDelivery, 'value' => null]);
+    $cart = cartWith($product);
+    $cart->forceFill(['promo_code' => 'FREESHIP', 'promo_applied_manually' => true])->save();
+    $component = fillCheckout(livewireWithCart(CheckoutDestinationForm::class, $cart), 'zones', ['address' => '']);
+    $component->set('destination.region', '63')->set('destination.city', 'Самара')->assertSee(__('storefront_sales.checkout.free'));
+
+    submitForm($component)->assertHasNoErrors();
+    $order = Order::query()->sole();
+
+    expect($order->delivery_price)->toBe('0.00')->and($order->total)->toBe('1000.00')->and($order->promo_code)->toBe('FREESHIP')
+        ->and($order->delivery->price_source)->toBe(DeliveryPriceSource::Free)->and($order->delivery->calculated_price)->toBe('300.00')
+        ->and($order->delivery->price_confirmed)->toBeTrue();
+});
+
+it('lets the manager confirm a delivery price of 0 (DL-11, DL-13)', function (): void {
+    $product = zonesCheckout(['zone_miss' => ZoneMiss::Manager->value]);
+    submitForm(destinationCheckout($product)->set('destination.region', '16')->set('destination.city', 'Казань'))->assertHasNoErrors();
+    $order = Order::query()->sole();
+    $admin = User::factory()->admin()->create();
+    $data = EditData::fromOrder($order->load('items'));
+
+    expect(app(OrderEditor::class)->preview($order->id, $data, $admin)->hasChanges())->toBeFalse();
+
+    $this->actingAs($admin);
+    Livewire::test(EditOrderContents::class, ['record' => $order->getRouteKey()])
+        ->assertFormFieldIsVisible('delivery_confirm')
+        ->set('data.delivery_confirm', true)
+        ->call('save');
+
+    $order->refresh();
+    $row = OrderDelivery::query()->sole();
+
+    expect($row->price_confirmed)->toBeTrue()->and($row->price_source)->toBe(DeliveryPriceSource::Manager)->and($order->delivery_price)->toBe('0.00')
+        ->and(OrderChange::query()->where('field', 'delivery_confirmed')->count())->toBe(1);
+    Livewire::test(EditOrderContents::class, ['record' => $order->getRouteKey()])->assertFormFieldIsHidden('delivery_confirm');
+});
+
+it('says in the order mail that the manager prices the delivery (DL-11)', function (): void {
+    $product = zonesCheckout(['zone_miss' => ZoneMiss::Manager->value]);
+    submitForm(destinationCheckout($product)->set('destination.region', '16')->set('destination.city', 'Казань'))->assertHasNoErrors();
+    $order = Order::query()->sole()->load('items');
+
+    expect((new OrderPlacedCustomerMail($order))->render())->toContain(__('delivery.checkout.manager_price'));
+
+    OrderDelivery::query()->toBase()->update(['price_confirmed' => true]);
+    expect((new OrderPlacedCustomerMail($order->fresh()->load('items')))->render())->not->toContain(__('delivery.checkout.manager_price'));
 });

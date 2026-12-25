@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\ZonePlaceType;
-use App\Services\Delivery\ZoneCatalog;
 use Database\Factories\DeliveryZonePlaceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -27,13 +26,6 @@ class DeliveryZonePlace extends Model
     use HasFactory;
 
     protected $fillable = ['zone_id', 'type', 'region_code', 'value'];
-
-    protected static function booted(): void
-    {
-        // DZ-04: the cached zones follow every change.
-        static::saved(fn () => app(ZoneCatalog::class)->flush());
-        static::deleted(fn () => app(ZoneCatalog::class)->flush());
-    }
 
     /**
      * @return array<string, string>

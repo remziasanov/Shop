@@ -53,7 +53,7 @@ final readonly class CheckoutData
         public bool $reviewRequest = false,
         /** DZ-08: region and city, needed by a zones method. */
         public ?Destination $destination = null,
-        /** DZ-08: the delivery price the form showed (kopecks); null = not compared. */
+        /** DZ-08: the delivery price the form showed (kopecks); null = none shown, which a method priced by address refuses. */
         public ?int $shownDeliveryPrice = null,
     ) {}
 }

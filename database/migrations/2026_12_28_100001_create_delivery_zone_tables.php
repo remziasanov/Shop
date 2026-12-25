@@ -38,8 +38,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('zone_id')->constrained('delivery_zones')->cascadeOnDelete();
             $table->string('method_code', 191);
-            // NULL = any weight.
-            $table->unsignedInteger('weight_to_g')->nullable();
+            // 0 = any weight (not NULL, so that the unique index covers these rows too); the model reads it as null.
+            $table->unsignedInteger('weight_to_g')->default(0);
             $table->decimal('price', 12, 2);
             $table->unsignedSmallInteger('days_min')->nullable();
             $table->unsignedSmallInteger('days_max')->nullable();

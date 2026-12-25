@@ -75,6 +75,9 @@ final class EditPlan
     /** DL-13: the delivery data to write; null = leave the stored row as it is. */
     public ?DeliveryPlan $delivery = null;
 
+    /** DL-13: the staff member confirmed the unconfirmed delivery price. */
+    public bool $deliveryConfirmed = false;
+
     /** DL-13: the method no longer has delivery data: delete the row. */
     public bool $deliveryForgotten = false;
 

@@ -17,6 +17,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Delivery\OrderWeight;
 use App\Services\Delivery\ZoneCatalog;
+use App\Services\Delivery\ZoneSaver;
 use App\Services\Orders\ManualOrderData;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -132,7 +133,7 @@ it('45. counts the delivery by weight and zones without a single external reques
     expect(app(OrderWeight::class)->of($order->fresh())['parcel']->weightG)->toBe(5700);
 
     // Outside every zone: hidden, or priced by the manager.
-    $rest->update(['is_active' => false]);
+    app(ZoneSaver::class)->save($rest, ['name' => $rest->name, 'is_active' => false, 'rates' => [['method_code' => 'zones', 'weight_to' => '5', 'price' => '700']]], $admin);
     $outside = fn (): Testable => livewireWithCart(CheckoutDestinationForm::class, cartWith($shirt))
         ->set('destination.region', '16')->set('destination.city', 'Казань');
     $outside()->assertDontSee('Курьерская доставка');

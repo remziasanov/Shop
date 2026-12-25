@@ -305,6 +305,11 @@ class EditOrderContents extends Page
                             ->required()
                             ->suffix('₽')
                             ->hintAction($this->calculateDeliveryAction()),
+                        Toggle::make('delivery_confirm')
+                            ->label(__('delivery.editor.confirm'))
+                            ->helperText(__('delivery.editor.confirm_hint'))
+                            ->visible(fn (): bool => $this->unconfirmedDelivery())
+                            ->columnSpanFull(),
                         Textarea::make('delivery_address')
                             ->label(__('admin_orders.view.delivery_address'))
                             ->rows(2)
@@ -357,6 +362,12 @@ class EditOrderContents extends Page
         }
 
         return null;
+    }
+
+    /** DL-11: a price the manager still has to set or confirm. */
+    private function unconfirmedDelivery(): bool
+    {
+        return ! $this->isInquiry() && app(DeliveryFeatures::class)->zones() && $this->order()->delivery?->price_confirmed === false;
     }
 
     private function mayCalculate(): bool
@@ -744,6 +755,7 @@ class EditOrderContents extends Page
                 (bool) ($state['notify'] ?? false),
                 autoDiscounts: $canPrices && array_key_exists('auto_discounts', $state) ? (bool) $state['auto_discounts'] : null,
                 destination: $reservation ? null : DestinationFields::destination($state),
+                confirmDelivery: (bool) ($state['delivery_confirm'] ?? false),
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

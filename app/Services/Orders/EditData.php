@@ -34,6 +34,8 @@ final readonly class EditData
         public ?bool $autoDiscounts = null,
         /** DL-13: region and city of a zones method; null = keep what the order has. */
         public ?Destination $destination = null,
+        /** DL-13: the staff member confirms the delivery price as it is in the form, 0 included. */
+        public bool $confirmDelivery = false,
     ) {}
 
     /**
@@ -77,6 +79,7 @@ final readonly class EditData
             'notifyCustomer' => $this->notifyCustomer,
             'autoDiscounts' => $this->autoDiscounts,
             'destination' => $this->destination,
+            'confirmDelivery' => $this->confirmDelivery,
         ], $changes));
     }
 }

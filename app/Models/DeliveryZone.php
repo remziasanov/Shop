@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Services\Delivery\ZoneCatalog;
 use Database\Factories\DeliveryZoneFactory;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -28,13 +27,6 @@ class DeliveryZone extends Model
     use HasFactory;
 
     protected $fillable = ['name', 'is_active', 'is_default', 'sort_order'];
-
-    protected static function booted(): void
-    {
-        // DZ-04: the cached zones follow every change.
-        static::saved(fn () => app(ZoneCatalog::class)->flush());
-        static::deleted(fn () => app(ZoneCatalog::class)->flush());
-    }
 
     /**
      * @return array<string, string>

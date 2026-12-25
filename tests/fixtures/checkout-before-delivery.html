@@ -1,0 +1,204 @@
+<main id="content" class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 ym-hide-content ym-disable-keys">
+        
+                    <h1 class="mb-6 text-2xl font-bold md:text-3xl">Оформление заказа</h1>
+    <form wire:key="lw" wire:snapshot="" wire:effects="" wire:id="" wire:name="storefront.checkout-form" wire:submit="submit" class="ym-hide-content ym-disable-keys relative grid gap-6 lg:grid-cols-[1fr_22rem]" novalidate  aria-label="Оформление заказа">
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <div class="space-y-6">
+        <div aria-live="assertive" role="alert">
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+
+        <!--[if BLOCK]><![endif]-->            
+            <fieldset class="space-y-2 rounded-card border border-line p-4" data-checkout-choice>
+                <legend class="px-1 text-lg font-semibold">Товары «Корзина и резерв»</legend>
+                <p class="text-sm text-ink-mid">Для этих товаров выберите, что сделать.</p>
+                <!--[if BLOCK]><![endif]-->                    <label class="flex cursor-pointer items-center gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                        <input type="radio" name="choice" value="order" wire:model.live="choice" class="h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="font-medium">Оформить заказ</span>
+                    </label>
+                                    <label class="flex cursor-pointer items-center gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                        <input type="radio" name="choice" value="reservation" wire:model.live="choice" class="h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="font-medium">Зарезервировать</span>
+                    </label>
+                <!--[if ENDBLOCK]><![endif]-->            </fieldset>
+        <!--[if ENDBLOCK]><![endif]-->
+        <fieldset class="space-y-4 rounded-card border border-line p-4">
+            <legend class="px-1 text-lg font-semibold">Контактные данные</legend>
+            <div>
+    <label for="co-name" class="mb-1 block text-sm font-medium">
+        Имя
+        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span>
+        <!--[if ENDBLOCK]><![endif]-->    </label>
+    <!--[if BLOCK]><![endif]-->        <input id="co-name" type="text" wire:model="name"  aria-required="true"                                               class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" autocomplete="name" maxlength="150">
+    <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+            <div>
+    <label for="co-phone" class="mb-1 block text-sm font-medium">
+        Телефон
+        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span>
+        <!--[if ENDBLOCK]><![endif]-->    </label>
+    <!--[if BLOCK]><![endif]-->        <input id="co-phone" type="tel" wire:model="phone"  aria-required="true"                                               class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" autocomplete="tel" inputmode="tel" placeholder="+7 (___) ___-__-__" x-data="phoneMask" x-on:input="format($event)">
+    <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <div>
+    <label for="co-email" class="mb-1 block text-sm font-medium">
+        E-mail
+        <!--[if BLOCK]><![endif]-->            <span class="font-normal text-muted">(необязательно)</span>
+        <!--[if ENDBLOCK]><![endif]-->    </label>
+    <!--[if BLOCK]><![endif]-->        <input id="co-email" type="email" wire:model="email"                                               class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" autocomplete="email" maxlength="190">
+    <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </fieldset>
+
+        <!--[if BLOCK]><![endif]-->        
+        <div class="rounded-card border border-line p-4" x-data="{ addressSheet: false }">
+        <div x-data="collapse(true)" wire:ignore.self data-collapse >
+    <h2 id="co-delivery-title" class="text-lg font-semibold">
+        <button type="button" class="flex w-full items-center justify-between gap-3 text-left md:hidden" :aria-expanded="open.toString()" aria-expanded="true" aria-controls="co-delivery" @click="open = ! open">
+            <span>Способ получения<!--[if BLOCK]><![endif]--> <span class="text-danger" aria-hidden="true">*</span><!--[if ENDBLOCK]><![endif]--></span>
+            <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <span class="max-md:hidden">Способ получения<!--[if BLOCK]><![endif]--> <span class="text-danger" aria-hidden="true">*</span><!--[if ENDBLOCK]><![endif]--></span>
+    </h2>
+    <div id="co-delivery" role="group" aria-labelledby="co-delivery-title" wire:ignore.self class="mt-3 " :class="{ 'max-md:hidden': ! open }">
+        <div class="space-y-3">
+            <!--[if BLOCK]><![endif]-->                                <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                    <input type="radio" name="delivery" value="samovyvoz" wire:model.live="delivery" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <span class="flex-1">
+                        <span class="block font-medium">Самовывоз</span>
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </span>
+                    <span class="flex-none font-medium">Бесплатно</span>
+                </label>
+                                            <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                    <input type="radio" name="delivery" value="kurerskaia-dostavka" wire:model.live="delivery" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <span class="flex-1">
+                        <span class="block font-medium">Курьерская доставка</span>
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        <!--[if BLOCK]><![endif]-->                            <span class="block text-xs text-muted">бесплатно от 5 000 ₽</span>
+                        <!--[if ENDBLOCK]><![endif]-->                    </span>
+                    <span class="flex-none font-medium">300 ₽</span>
+                </label>
+            <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <div>
+    <label for="co-address" class="mb-1 block text-sm font-medium">
+        Адрес
+        <!--[if BLOCK]><![endif]-->            <span class="font-normal text-muted">(необязательно)</span>
+        <!--[if ENDBLOCK]><![endif]-->    </label>
+    <!--[if BLOCK]><![endif]-->        <textarea id="co-address" rows="3" wire:model="address"                                      class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" placeholder="Город, улица, дом, квартира" autocomplete="street-address" maxlength="500"></textarea>
+    <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+        </div>
+    </div>
+</div>
+
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
+
+        <fieldset class="space-y-3 rounded-card border border-line p-4">
+            <legend class="px-1 text-lg font-semibold">Способ оплаты <span class="text-danger" aria-hidden="true">*</span></legend>
+            <!--[if BLOCK]><![endif]-->                <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                    <input type="radio" name="payment" value="nalicnymi-pri-polucenii" wire:model="payment" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <span>
+                        <span class="block font-medium">Наличными при получении</span>
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </span>
+                </label>
+                            <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+                    <input type="radio" name="payment" value="kartoi-pri-polucenii" wire:model="payment" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <span>
+                        <span class="block font-medium">Картой при получении</span>
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </span>
+                </label>
+            <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </fieldset>
+
+        <!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <div class="rounded-card border border-line p-4">
+            <div x-data="collapse(false)" wire:ignore.self data-collapse >
+    <h2 id="co-comment-title" class="text-lg font-semibold">
+        <button type="button" class="flex w-full items-center justify-between gap-3 text-left md:hidden" :aria-expanded="open.toString()" aria-expanded="false" aria-controls="co-comment" @click="open = ! open">
+            <span>Комментарий к заказу<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></span>
+            <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <span class="max-md:hidden">Комментарий к заказу<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></span>
+    </h2>
+    <div id="co-comment" role="group" aria-labelledby="co-comment-title" wire:ignore.self class="mt-3 max-md:hidden" :class="{ 'max-md:hidden': ! open }">
+        <div>
+    <label for="co-comment" class="mb-1 block text-sm font-medium">
+        Комментарий
+        <!--[if BLOCK]><![endif]-->            <span class="font-normal text-muted">(необязательно)</span>
+        <!--[if ENDBLOCK]><![endif]-->    </label>
+    <!--[if BLOCK]><![endif]-->        <textarea id="co-comment" rows="3" wire:model="comment"                                      class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" maxlength="2000"></textarea>
+    <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+    </div>
+</div>
+        </div>
+    </div>
+
+    
+    <aside class="h-fit space-y-4 rounded-card border border-line p-4 lg:sticky lg:top-4" aria-label="Ваш заказ">
+        <h2 class="text-lg font-semibold">Ваш заказ</h2>
+        <!--[if BLOCK]><![endif]-->            <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]-->                    <div data-checkout-block="order">
+                        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        <ul class="space-y-1 text-sm">
+                            <!--[if BLOCK]><![endif]-->                                                                <li class="flex justify-between gap-3"><span>Товар × 1</span>
+                                    <span class="flex-none text-right">
+                                        <!--[if BLOCK]><![endif]-->                                            1 000 ₽
+                                        <!--[if ENDBLOCK]><![endif]-->                                    </span></li>
+                            <!--[if ENDBLOCK]><![endif]-->                        </ul>
+                    </div>
+                <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <!--[if ENDBLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <div class="rounded-btn border border-line p-3 text-sm" data-promo-box>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <details wire:ignore.self class="" >
+        <summary class="cursor-pointer select-none font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Есть промокод?</summary>
+        <div class="mt-2 flex gap-2">
+            <label for="promo-input" class="sr-only">Промокод</label>
+            <input id="promo-input" type="text" wire:model="promoInput" wire:keydown.enter.prevent="applyPromo" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input>
+            <button type="button" wire:click="applyPromo" wire:loading.attr="disabled" wire:target="applyPromo" class="flex-none rounded-btn bg-ink-high px-4 py-2 font-medium text-bg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-high disabled:opacity-60" data-promo-apply>Применить</button>
+        </div>
+        <div aria-live="assertive" role="alert">
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
+    </details>
+</div>
+        <!--[if ENDBLOCK]><![endif]-->        <dl class="space-y-1 border-t border-line pt-3 text-sm" aria-live="polite">
+            <!--[if BLOCK]><![endif]-->                <div class="flex justify-between"><dt>Товары</dt><dd>1 000 ₽</dd></div>
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <div class="flex justify-between"><dt>Доставка</dt><dd data-delivery-price>Бесплатно</dd></div>
+            <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>Итого</dt><dd data-total>1 000 ₽</dd></div>
+        </dl>
+
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <div>
+    <div class="flex min-h-11 items-start gap-3">
+        <input id="co-consent" type="checkbox" wire:model="consent" aria-required="true" class="mt-0.5 h-5 w-5 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+               >
+        <label for="co-consent" class="text-sm">
+            Я согласен(на) на обработку персональных данных <span class="text-danger" aria-hidden="true">*</span>
+            <!--[if BLOCK]><![endif]-->                <a href="/page/soglasie-na-obrabotku-personalnyh-dannyh" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Подробнее</a>
+            <!--[if ENDBLOCK]><![endif]-->        </label>
+    </div>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <div class="absolute -left-[9999px] h-0 w-0 overflow-hidden" aria-hidden="true">
+    <label>Website <input type="text" wire:model="website" tabindex="-1" autocomplete="off"></label>
+</div>
+
+<input type="hidden" name="channel" wire:model="channel" data-channel-field
+       x-data x-init="if (window.shopPwa && window.shopPwa.standalone()) { $wire.channel = 'pwa' }">
+
+        <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="w-full rounded-btn bg-primary px-4 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 max-md:hidden">
+            <span wire:loading.remove wire:target="submit">Подтвердить заказ</span>
+            <span wire:loading wire:target="submit">Отправляем…</span>
+        </button>
+        <a href="https://example.ru/cart" class="flex min-h-11 items-center justify-center text-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Вернуться в корзину</a>
+    </aside>
+
+    
+    <div class="shop-sticky-bar md:hidden" data-sticky-checkout-bar>
+        <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
+            <p class="min-w-0 flex-1">
+                <span class="block text-xs text-muted">Итого</span>
+                <span class="block truncate text-lg font-bold leading-tight" aria-live="polite" data-sticky-total>1 000 ₽</span>
+            </p>
+            <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" data-sticky-submit>
+                <span wire:loading.remove wire:target="submit">Подтвердить заказ</span>
+                <span wire:loading wire:target="submit">Отправляем…</span>
+            </button>
+        </div>
+    </div>
+</form>
+    
+storefront.checkout-form: name,phone,email,delivery,address,payment,comment,consent,ageConfirmed,addressId,choice,desiredDate,shownTargets,shownDiscount,reviewRequest,promoInput,promoError,promoNotice,formToken,website,channel,marketingConsent,pvActive,pvPhone,pvMethod,pvCanSms,pvResendAt,pvCode

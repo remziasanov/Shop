@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Services\Delivery\ZoneCatalog;
 use Database\Factories\DeliveryZoneRateFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -30,13 +30,6 @@ class DeliveryZoneRate extends Model
 
     protected $fillable = ['zone_id', 'method_code', 'weight_to_g', 'days_min', 'days_max'];
 
-    protected static function booted(): void
-    {
-        // DZ-04: the cached zones follow every change.
-        static::saved(fn () => app(ZoneCatalog::class)->flush());
-        static::deleted(fn () => app(ZoneCatalog::class)->flush());
-    }
-
     /**
      * @return array<string, string>
      */
@@ -44,12 +37,24 @@ class DeliveryZoneRate extends Model
     {
         return [
             'zone_id' => 'integer',
-            'weight_to_g' => 'integer',
             'price' => 'decimal:2',
             'days_min' => 'integer',
             'days_max' => 'integer',
             'extra_per_kg' => 'decimal:2',
         ];
+    }
+
+    /**
+     * «Any weight» is null for the code and 0 in the table.
+     *
+     * @return Attribute<int|null, int|null>
+     */
+    protected function weightToG(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value): ?int => (int) $value === 0 ? null : (int) $value,
+            set: fn (?int $value): int => (int) $value,
+        );
     }
 
     /**

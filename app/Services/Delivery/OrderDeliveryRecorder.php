@@ -53,6 +53,23 @@ final class OrderDeliveryRecorder
         return $row;
     }
 
+    /** DL-13: a staff member confirms the price as it stands; only the mark changes. */
+    public function confirm(Order $order): void
+    {
+        OrderDelivery::query()->where('order_id', $order->id)->update(['price_confirmed' => true, 'updated_at' => now()]);
+        $order->unsetRelation('delivery');
+    }
+
+    /**
+     * NF-133: the index and the pickup point lead to the person; region, city, weight and sums stay.
+     *
+     * @param  list<int>  $orderIds
+     */
+    public function anonymize(array $orderIds): void
+    {
+        OrderDelivery::query()->whereIn('order_id', $orderIds)->update(['postal_code' => null, 'pickup_point' => null]);
+    }
+
     /** The method changed to one without delivery data (fixed). */
     public function forget(Order $order): void
     {

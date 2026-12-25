@@ -38,6 +38,7 @@ use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
@@ -114,6 +115,7 @@ final class OrderService
         private readonly DeliveryFeatures $deliveryFeatures,
         private readonly ParcelEstimator $parcels,
         private readonly OrderDeliveryRecorder $deliveries,
+        private readonly CheckoutQuotes $quotes,
     ) {}
 
     /**
@@ -478,9 +480,13 @@ final class OrderService
 
         $deliveryPrice = $quote->price;
 
-        // Thrown inside the transaction, so a counted use of the promo code is rolled back.
-        if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryPrice !== null && $data->shownDeliveryPrice !== $deliveryPrice) {
-            throw new DeliveryPriceChangedException(__('delivery.errors.price_changed', ['price' => Money::format($deliveryPrice)]));
+        // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
+        // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of
+        // the promo code is rolled back.
+        if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryPrice !== $deliveryPrice) {
+            throw new DeliveryPriceChangedException(__($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed', [
+                'price' => $this->quotes->label($quote),
+            ]));
         }
 
         $order = $this->createRecord(OrderType::Order, [

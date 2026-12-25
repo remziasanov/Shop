@@ -137,7 +137,6 @@ final class ZoneActions
                     ->maxSize(2048),
             ])
             ->action(function (array $data): void {
-                abort_unless(self::mayUpdate(), 403);
                 $file = $data['file'] ?? null;
 
                 if (! $file instanceof TemporaryUploadedFile) {
@@ -145,6 +144,8 @@ final class ZoneActions
                 }
 
                 try {
+                    // Inside the try, so the uploaded file is removed on a refusal as well.
+                    abort_unless(self::mayUpdate(), 403);
                     $key = 'delivery-zones-upload:'.self::actor()->id;
 
                     if (RateLimiter::tooManyAttempts($key, 6)) {

@@ -35,6 +35,7 @@ return [
         'delivery_method' => 'Способ получения',
         'delivery_address' => 'Адрес',
         'destination' => 'Регион и город',
+        'delivery_confirmed' => 'Цена доставки подтверждена',
         'delivery_price' => 'Стоимость доставки',
         'manual_discount' => 'Скидка менеджера',
         'auto_discount' => 'Автоматические скидки',

@@ -64,6 +64,12 @@ final class OrderDeliveryEditor
         $row = $creating ? null : OrderDelivery::query()->where('order_id', $order->id)->first();
         $option = $this->option(is_string($method) ? $method : null);
 
+        // Confirming needs no recalculation: it also works for a renamed or removed method.
+        if ($data->confirmDelivery && $row !== null && ! $row->price_confirmed && ! $methodChanged) {
+            $plan->deliveryConfirmed = true;
+            $plan->changes[] = new PlannedChange(OrderChangeKind::Delivery, 'delivery_confirmed', null, null, __('export.no'), __('export.yes'));
+        }
+
         if ($option === null || $option->kind !== DeliveryKind::Zones) {
             $plan->deliveryForgotten = $row !== null && $methodChanged;
 
@@ -127,6 +133,11 @@ final class OrderDeliveryEditor
         } elseif ($plan->delivery !== null) {
             $delivery = $plan->delivery;
             $this->recorder->record($order, $delivery->option, $delivery->destination, $delivery->quote, $delivery->parcel, $delivery->source, $delivery->confirmed);
+        }
+
+        // After the row is written: the confirmation stands whatever else changed in the same save.
+        if ($plan->deliveryConfirmed && ! $plan->deliveryForgotten) {
+            $this->recorder->confirm($order);
         }
     }
 
