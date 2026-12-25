@@ -6,10 +6,13 @@ namespace App\Services\Notifications\Messages;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ReturnState;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderStatusHistory;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
+use App\Support\Money;
 
 /**
  * The work chat message about a new request (NT-02) with the channel, the current status (TS-01) and, once a staff
@@ -19,7 +22,17 @@ final class NewRequestMessage extends OrderMessage
 {
     public function render(Order $order): string
     {
-        return $this->compose($order, 'notifications.telegram.new', withStatus: true, doneLine: $this->doneLine($order), paymentLine: $this->paymentLine($order));
+        return $this->compose($order, 'notifications.telegram.new', withStatus: true, doneLine: $this->doneLine($order), paymentLine: $this->paymentLine($order), returnLine: $this->returnLine($order));
+    }
+
+    /** RT-21: only while returns are on and a return is posted. */
+    private function returnLine(Order $order): ?string
+    {
+        if (! app(WarehouseSettings::class)->returns_enabled || $order->return_state === ReturnState::None) {
+            return null;
+        }
+
+        return __('returns.staff_line.'.$order->return_state->value, ['amount' => Money::format(Money::fromRubles($order->returned_amount))]);
     }
 
     /**

@@ -29,6 +29,11 @@ class DemoCommand extends Command
             return self::FAILURE;
         }
 
+        if (app()->isProduction()) {
+            // NF-114: the demo receipts change the stock of the demo products.
+            $this->components->warn(__('demo.production_receipts'));
+        }
+
         if ($this->option('fresh')) {
             $deleted = $seeder->fresh();
             $this->components->info(__('demo.fresh_done', ['products' => $deleted['products'], 'categories' => $deleted['categories']]));

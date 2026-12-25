@@ -136,6 +136,9 @@
                         <div class="text-right">
                             <p class="font-medium">{{ $order->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) : __('account.orders.price_on_request') }}</p>
                             <p class="mt-1"><span class="inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-xs font-medium text-ink-soft" data-order-status-badge>{{ $order->status->label($order->type) }}</span></p>
+                            @if ($showReturns && $order->return_state !== \App\Enums\ReturnState::None)
+                                <p class="mt-1"><span class="inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-xs font-medium text-ink-soft" data-order-return-badge>{{ $order->return_state->label() }}</span></p>
+                            @endif
                             @if ($showPayment && $order->type !== \App\Enums\OrderType::Inquiry && $order->total !== null && bccomp($order->total, '0', 2) > 0)
                                 <p class="mt-1"><x-account.payment-badge :status="$order->payment_status" /></p>
                             @endif

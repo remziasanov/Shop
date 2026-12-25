@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $qty
  * @property ReturnDisposition $disposition
  * @property string $amount
+ * @property string $calc_amount RT-10: the calculated amount, never reduced by hand
  * @property string|null $cost_price
  * @property int $restocked_qty
  */
@@ -32,7 +33,7 @@ class OrderReturnItem extends Model
 
     public $timestamps = false;
 
-    protected $attributes = ['amount' => '0.00', 'restocked_qty' => 0];
+    protected $attributes = ['amount' => '0.00', 'calc_amount' => '0.00', 'restocked_qty' => 0];
 
     protected $fillable = ['return_id', 'order_item_id', 'product_id', 'variant_id', 'qty', 'disposition'];
 
@@ -49,6 +50,7 @@ class OrderReturnItem extends Model
             'qty' => 'integer',
             'disposition' => ReturnDisposition::class,
             'amount' => 'decimal:2',
+            'calc_amount' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'restocked_qty' => 'integer',
         ];

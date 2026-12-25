@@ -25,6 +25,7 @@ return [
         'review_status' => 'Отзыв проверен',
         'review_reply' => 'Ответ на отзыв',
         'review_request' => 'Напоминание об отзыве',
+        'order_returned' => 'Оформлен возврат',
         'staff_new_order' => 'Новое обращение (сотрудникам)',
         'staff_order_action' => 'Действие сотрудника',
     ],

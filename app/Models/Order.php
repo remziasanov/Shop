@@ -105,6 +105,7 @@ use Illuminate\Support\Str;
  * @property-read Collection<int, OrderChange> $editLog
  * @property-read Collection<int, OrderItem> $items
  * @property-read Collection<int, OrderPayment> $payments
+ * @property-read Collection<int, OrderReturn> $returns
  * @property-read User|null $manager
  * @property-read User|null $createdBy
  * @property-read Collection<int, OrderStatusHistory> $statusHistory
@@ -321,6 +322,16 @@ class Order extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    /**
+     * RT-03: the returns of the request, oldest first.
+     *
+     * @return HasMany<OrderReturn, $this>
+     */
+    public function returns(): HasMany
+    {
+        return $this->hasMany(OrderReturn::class)->orderBy('id');
     }
 
     /**

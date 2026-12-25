@@ -19,6 +19,7 @@ return [
         'review_status' => 'Отзыв проверен',
         'review_reply' => 'Магазин ответил на отзыв',
         'review_request' => 'Напоминание оценить покупку',
+        'order_returned' => 'Оформлен возврат',
     ],
 
     // «Настройки → Telegram → Уведомления покупателю» (TN-02).
@@ -48,6 +49,7 @@ return [
             'review_status' => 'Проверка моего отзыва',
             'review_reply' => 'Ответ магазина на отзыв',
             'review_request' => 'Напоминание оценить покупку',
+            'order_returned' => 'Оформление возврата',
         ],
     ],
 
@@ -58,6 +60,11 @@ return [
         'refund_title' => 'Возврат по обращению :number',
         'paid_amount' => 'Получена оплата: :amount',
         'refund_amount' => 'Возврат: :amount',
+    ],
+    'returned' => [
+        'title' => 'Возврат :return по обращению :number от :date',
+        'item' => ':name × :qty',
+        'amount' => 'Сумма к возврату: :amount',
     ],
     'tracking' => [
         'title' => 'Трек-номер по заказу :number',

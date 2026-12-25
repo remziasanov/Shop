@@ -20,14 +20,19 @@ final readonly class PaymentSummary
         public PaymentStatus $status,
         public int $total,
         public int $paid,
+        public int $returned = 0,
     ) {}
 
     public static function of(Order $order): self
     {
+        $returned = Money::fromRubles($order->returned_amount ?? '0');
+
         return new self(
             $order->payment_status,
-            $order->total === null ? 0 : Money::fromRubles($order->total),
+            // RT-12: what is still due after the posted returns.
+            max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - $returned),
             Money::fromRubles($order->paid_amount),
+            $returned,
         );
     }
 
@@ -45,7 +50,7 @@ final readonly class PaymentSummary
     /** PS-03: «Оплата не требуется». */
     public function notRequired(): bool
     {
-        return $this->total === 0 && $this->paid === 0;
+        return $this->total === 0 && $this->paid === 0 && $this->returned === 0;
     }
 
     /**

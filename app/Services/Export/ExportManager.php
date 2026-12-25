@@ -9,6 +9,7 @@ use App\Enums\ExportType;
 use App\Jobs\ExportCatalog;
 use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
+use App\Jobs\ExportReturns;
 use App\Jobs\ExportReviews;
 use App\Jobs\ExportSalesReport;
 use App\Jobs\ExportStockMovements;
@@ -46,7 +47,14 @@ final class ExportManager
         private readonly StockMovementsExporter $movements,
         private readonly PermissionService $permissions,
         private readonly StocktakeExporter $stocktake,
+        private readonly ReturnsExporter $returns,
     ) {}
+
+    /** RT-23: the switch, `orders.export` and `returns.view`. */
+    public function mayExportReturns(User $user): bool
+    {
+        return app(WarehouseSettings::class)->returns_enabled && $this->permissions->allowsAll($user, ['orders.export', 'returns.view']);
+    }
 
     /**
      * Rows an export with these parameters would have.
@@ -64,6 +72,7 @@ final class ExportManager
             ExportType::Reviews => $this->reviews->count($filters),
             ExportType::StockMovements => $this->movements->count($filters),
             ExportType::Stocktake => $this->stocktake->count($filters),
+            ExportType::Returns => $this->returns->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -82,6 +91,7 @@ final class ExportManager
             ExportType::Reviews => 'reviews.export',
             ExportType::StockMovements => 'stock_movements.export',
             ExportType::Stocktake => 'stocktakes.view',
+            ExportType::Returns => 'orders.export',
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
@@ -97,6 +107,11 @@ final class ExportManager
         // IV-06: a report shows the book stock, which a blind count hides until the stocktake is posted.
         if ($type === ExportType::Stocktake && $user !== null
             && ! app(StocktakeService::class)->mayReadBook($user, Stocktake::query()->findOrFail((int) ($filters['stocktake_id'] ?? 0)))) {
+            throw new AuthorizationException;
+        }
+
+        if ($type === ExportType::Returns
+            && (! app(WarehouseSettings::class)->returns_enabled || ($user !== null && ! $this->mayExportReturns($user)))) {
             throw new AuthorizationException;
         }
 
@@ -142,6 +157,7 @@ final class ExportManager
             ExportType::Reviews => ExportReviews::dispatch($export->id),
             ExportType::StockMovements => ExportStockMovements::dispatch($export->id),
             ExportType::Stocktake => ExportStocktake::dispatch($export->id),
+            ExportType::Returns => ExportReturns::dispatch($export->id),
         };
 
         return $export;
@@ -168,6 +184,7 @@ final class ExportManager
                 ExportType::Reviews => $this->reviews->export($params, $disk->path($relative)),
                 ExportType::StockMovements => $this->movements->export($params, $disk->path($relative)),
                 ExportType::Stocktake => $this->stocktake->export($params, $disk->path($relative)),
+                ExportType::Returns => $this->returns->export($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {

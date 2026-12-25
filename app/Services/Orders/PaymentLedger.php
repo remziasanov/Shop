@@ -16,7 +16,9 @@ use App\Exceptions\SalesException;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderPayment;
+use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\Returns\RefundMark;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -126,6 +128,35 @@ final class PaymentLedger
     }
 
     /**
+     * RT-13: the refund of a return, at most what is paid. The caller holds the lock of the order inside a transaction,
+     * links the row to the return and calls {@see sync()}; the version is the caller's too.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function refundForReturn(Order $order, OrderReturn $return, RefundMark $mark, User $actor, StatusChangeSource $source = StatusChangeSource::Admin): OrderPayment
+    {
+        if (! $this->mayManage($actor)) {
+            throw new AuthorizationException;
+        }
+
+        $amount = min(Money::fromRubles($return->refund_amount), PaymentSummary::of($order)->paid);
+
+        if ($amount <= 0) {
+            throw new SalesException(__('returns.errors.nothing_to_refund'));
+        }
+
+        $payment = $this->write($order, PaymentKind::Refund, $amount, $this->moment($order, $mark->paidAt),
+            $this->text($mark->method, 100), __('returns.refund_comment', ['number' => $return->number]), $actor, $source);
+
+        $this->log($order, $payment, null, $actor);
+        $this->audit->record(AuditAction::OrderPaymentRefunded, $actor, $order,
+            ['number' => $order->number, 'amount' => $payment->amount, 'return' => $return->number], $source);
+
+        return $payment;
+    }
+
+    /**
      * «Отменить запись»: any operation, with a reason. A payment cannot be voided while the refunds would exceed the
      * remaining payments (the refund is voided first), so the paid amount never goes below zero.
      *
@@ -167,7 +198,8 @@ final class PaymentLedger
         $payments = $this->sum($rows, PaymentKind::Payment);
         $refunds = $this->sum($rows, PaymentKind::Refund);
         $paid = max(0, $payments - $refunds);
-        $total = $order->total === null ? 0 : Money::fromRubles($order->total);
+        // RT-12: the amount due is the total less the posted returns.
+        $total = max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - Money::fromRubles($order->returned_amount ?? '0'));
 
         $status = match (true) {
             $paid === 0 => $refunds > 0 ? PaymentStatus::Refunded : PaymentStatus::Unpaid,

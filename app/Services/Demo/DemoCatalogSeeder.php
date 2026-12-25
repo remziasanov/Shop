@@ -214,6 +214,8 @@ final class DemoCatalogSeeder
                 app(DemoReviewSeeder::class)->run();
                 app(DemoDiscountSeeder::class)->run();
                 app(DemoContentSeeder::class)->run($withImages);
+                // After the requests: returns come from completed ones.
+                array_push($report['warnings'], ...app(DemoWarehouseSeeder::class)->run());
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.2: '.$e->getMessage();
             }
@@ -232,7 +234,8 @@ final class DemoCatalogSeeder
         $products = 0;
         $categories = 0;
 
-        // Before the products: the demo requests refer to them.
+        // Before the products: the demo requests refer to them; the returns before the requests (RT-21).
+        app(DemoWarehouseSeeder::class)->fresh();
         app(DemoOrderSeeder::class)->fresh();
         // The rules point at demo categories; the demo reviews go with the demo products (cascade).
         app(DemoDiscountSeeder::class)->fresh();

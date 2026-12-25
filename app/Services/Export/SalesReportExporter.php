@@ -9,6 +9,7 @@ use App\Services\Reports\ReportFormat;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use Illuminate\Support\Facades\DB;
 use OpenSpout\Common\Entity\Cell;
 
@@ -35,7 +36,7 @@ final class SalesReportExporter
         $period = $this->period($params);
 
         return DB::query()->fromSub(
-            DB::table('report_daily_products')->whereBetween('day', [$period->first(), $period->last()])
+            DB::table('report_daily_products')->whereBetween('day', [$period->first(), $period->last()])->where('qty', '>', 0)
                 ->select('product_id', 'variant_id')->groupBy('product_id', 'variant_id'),
             'grouped',
         )->count();
@@ -72,6 +73,10 @@ final class SalesReportExporter
             if (app(OrderDeskSettings::class)->payments_enabled) {
                 $this->breakdown($book, 'payments', $this->report->rows(ReportDimension::Payment, $period), $totals['revenue'], $margin);
             }
+
+            if ($this->returnsUsed()) {
+                $this->returns($book, $period, $margin);
+            }
         } finally {
             $book->close();
         }
@@ -90,6 +95,12 @@ final class SalesReportExporter
 
         if ($compare) {
             $header = [...$header, __('reports.export.previous_orders'), __('reports.export.previous_revenue')];
+        }
+
+        $returns = $this->returnsUsed();
+
+        if ($returns) {
+            $header = [...$header, ...$this->metricHeader(['returns', 'return_qty', 'return_amount', 'revenue_net', ...($margin ? ['margin_net'] : [])])];
         }
 
         $book->header($header);
@@ -112,6 +123,15 @@ final class SalesReportExporter
 
             if ($compare) {
                 $row = [...$row, $previous[$i]['orders'] ?? null, $book->money($previous[$i]['revenue'] ?? null)];
+            }
+
+            if ($returns) {
+                $row = [...$row, $m['returns'], $m['return_qty'], $book->money($m['return_goods'] + $m['return_delivery']),
+                    $book->money($m['revenue'] - $m['return_goods'] - $m['return_delivery'])];
+
+                if ($margin) {
+                    $row[] = $book->money($m['costed'] - $m['cost'] - ($m['return_costed'] - $m['return_cost']));
+                }
             }
 
             $book->row($row);
@@ -159,6 +179,44 @@ final class SalesReportExporter
             }
 
             $book->row($row);
+        }
+    }
+
+    /** RT-16: the returns columns and sheet exist once a return was posted. */
+    private function returnsUsed(): bool
+    {
+        return app(WarehouseSettings::class)->returns_used_at !== null;
+    }
+
+    /** RT-15: by reason, then the most returned products; margin columns only with `reports.margin`. */
+    private function returns(XlsxBook $book, ReportPeriod $period, bool $margin): void
+    {
+        $book->sheet(__('reports.export.sheets.returns'), [1 => 40, 2 => 30, 3 => 18]);
+        $rows = $this->report->rows(ReportDimension::ReturnReason, $period);
+        $total = array_sum(array_map(fn (array $row): int => $row['metrics']['return_goods'] + $row['metrics']['return_delivery'], $rows));
+        $header = [__('reports.returns.reason'), __('reports.metrics.returns'), __('reports.metrics.return_qty'), __('reports.returns.restocked'),
+            __('reports.returns.written_off'), __('reports.metrics.return_amount'), __('reports.columns.share')];
+        $book->header($margin ? [...$header, __('reports.returns.cost_back')] : $header);
+
+        foreach ($rows as $item) {
+            $m = $item['metrics'];
+            $amount = $m['return_goods'] + $m['return_delivery'];
+            $row = [$item['label'], $m['returns'], $m['return_qty'], $m['restock_qty'], $m['return_qty'] - $m['restock_qty'], $book->money($amount), $book->percent($amount, $total)];
+
+            if ($margin) {
+                $row[] = $book->money($m['return_cost']);
+            }
+
+            $book->row($row);
+        }
+
+        $book->row([]);
+        $book->header([__('reports.columns.product'), __('reports.columns.variant'), __('reports.columns.sku'), __('reports.metrics.return_qty'),
+            __('reports.returns.sold'), __('reports.returns.rate'), __('reports.metrics.return_amount')]);
+
+        foreach ($this->report->returnedProducts($period) as $product) {
+            $book->row([$product['name'], $product['variant'], $product['sku'], $product['returned'], $product['sold'],
+                $product['sold'] > 0 ? $book->percent($product['returned'], $product['sold']) : '—', $book->money($product['amount'])]);
         }
     }
 

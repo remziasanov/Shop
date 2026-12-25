@@ -46,6 +46,7 @@ final class TableViewPresets
             'awaiting_payment' => $quick(OrderQuickFilter::AwaitingPayment),
             'paid_not_shipped' => $quick(OrderQuickFilter::PaidNotShipped),
             'shipped_no_tracking' => $quick(OrderQuickFilter::ShippedNoTracking),
+            'returns_unpaid' => $quick(OrderQuickFilter::ReturnsUnpaid),
             'manual' => $orders('channel', OrderChannel::Manual->value, $desk->manual_order_enabled),
             'low_stock' => $products(['stock' => ['value' => 'low']]),
             'out_of_stock' => $products(['stock' => ['value' => 'out']]),

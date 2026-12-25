@@ -172,6 +172,7 @@ class ListOrders extends ListRecords
             'manager_id' => app(OrderDeskSettings::class)->manager_field_enabled
                 ? OrdersTable::managerId($this->getTableFilterState('manager')['value'] ?? null)
                 : null,
+            'return_state' => OrdersTable::returnState($this->getTableFilterState('return_state')['value'] ?? null),
             'quick' => OrdersTable::quick($this->getTableFilterState('quick')['value'] ?? null),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));

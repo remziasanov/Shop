@@ -124,7 +124,8 @@ it('keeps every cut equal to the total of the day (RP-06, RP-11)', function (): 
     $query = app(SalesReportQuery::class);
     $period = ReportPeriod::make('custom', '2026-03-10', '2026-03-10');
 
-    foreach (ReportDimension::cases() as $dimension) {
+    // RT-15: the «по причинам» cut holds returns only.
+    foreach (array_filter(ReportDimension::cases(), fn (ReportDimension $d): bool => $d !== ReportDimension::ReturnReason) as $dimension) {
         $rows = $query->rows($dimension, $period);
 
         foreach (['orders', 'revenue', 'discount', 'goods', 'delivery'] as $metric) {

@@ -155,6 +155,9 @@ final class DemoOrderSeeder
         Event::swap(new NullDispatcher($events));
         $orders = $this->demoOrders()->get();
 
+        // RT-21: a posted demo return would refuse the deletion.
+        app(DemoWarehouseSeeder::class)->removeReturns($orders->modelKeys());
+
         try {
             foreach ($orders as $order) {
                 if (! $order->trashed()) {

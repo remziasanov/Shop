@@ -8,6 +8,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Livewire\Staff\Concerns\RequiresTelegramStaff;
 use App\Models\Order;
+use App\Settings\WarehouseSettings;
 use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -69,6 +70,7 @@ class WorkplaceList extends Component
             'orders' => $rows->take($limit),
             'hasMore' => $rows->count() > $limit,
             'newCount' => Order::query()->new()->count(),
+            'showReturns' => app(WarehouseSettings::class)->returns_enabled,
         ]);
     }
 
@@ -77,7 +79,7 @@ class WorkplaceList extends Component
      */
     private function query(string $tab): Builder
     {
-        $query = Order::query()->select(['id', 'number', 'type', 'status', 'customer_name', 'customer_phone', 'total', 'reserved_until', 'created_at']);
+        $query = Order::query()->select(['id', 'number', 'type', 'status', 'customer_name', 'customer_phone', 'total', 'reserved_until', 'created_at', 'return_state']);
 
         match ($tab) {
             'new' => $query->where('status', OrderStatus::New->value)->orderByDesc('id'),

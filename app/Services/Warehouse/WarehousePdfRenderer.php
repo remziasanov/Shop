@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace App\Services\Warehouse;
 
 use App\Enums\StockDocumentStatus;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Models\StockReceipt;
 use App\Services\Export\NumberToWordsRu;
 use App\Settings\GeneralSettings;
 use App\Settings\LegalSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Dompdf\Canvas;
 use Dompdf\Dompdf;
 use Dompdf\FontMetrics;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Intervention\Image\Drivers\Gd\Driver;
@@ -73,6 +78,160 @@ final class WarehousePdfRenderer
         private readonly GeneralSettings $general,
         private readonly LegalSettings $legal,
     ) {}
+
+    /** Columns of the returned goods of the statement (RT-22). */
+    private const RETURN_COLUMNS = ['n' => [24.0, false], 'name' => [0.0, false], 'sku' => [82.0, false], 'qty' => [48.0, true], 'price' => [82.0, true], 'sum' => [90.0, true]];
+
+    /**
+     * «Заявление на возврат товара» (RT-22), also for a draft. The buyer's name and phone come from the order (none
+     * after the account was anonymized); the passport, the address and the bank details are blank lines to fill in by
+     * hand, the shop stores none of them.
+     */
+    public function returnStatement(OrderReturn $return): string
+    {
+        $dompdf = $this->open();
+        $order = $return->order;
+        $settings = app(WarehouseSettings::class);
+        $title = __('returns.pdf.title');
+        $dompdf->getCanvas()->add_info('Title', $title.' '.$return->number);
+
+        $this->header();
+        $this->space(12);
+        $this->recipient();
+        $this->buyer($order);
+        $this->space(10);
+        $this->paragraph($title, $this->bold, 14.0, 18.0);
+        $this->paragraph(__('returns.pdf.number', ['number' => $return->number, 'date' => ($return->posted_at ?? $return->created_at)?->format('d.m.Y') ?? '']), $this->regular, self::SIZE, self::LINE);
+        $this->space(4);
+        $this->paragraph(__('returns.pdf.basis', ['number' => $order->number, 'date' => $order->created_at?->format('d.m.Y') ?? '']), $this->regular, self::SIZE, self::LINE);
+        $this->space(4);
+        $this->paragraph($settings->returns_statement_intro, $this->regular, self::SIZE, self::LINE);
+        $this->space(6);
+        $this->returnedTable($return);
+        $this->space(8);
+        $this->paragraph(__('returns.pdf.reason', ['reason' => $return->reason->label()]), $this->regular, self::SIZE, self::LINE);
+        $this->blank(__('returns.pdf.reason_words'), 2);
+
+        $amount = Money::fromRubles($return->refund_amount);
+        $this->space(8);
+        $this->paragraph(__('returns.pdf.request', ['amount' => Money::format($amount), 'words' => (new NumberToWordsRu)->rubles($amount)]), $this->bold, self::SIZE, self::LINE);
+        $this->space(8);
+        $this->blank(__('returns.pdf.method'), 1);
+        $this->blank(__('returns.pdf.account'), 3);
+        $this->space(8);
+        $this->paragraph($settings->returns_statement_footer, $this->regular, self::SIZE, self::LINE);
+        $this->statementSignatures();
+        $this->pageNumbers();
+
+        return (string) $this->canvas->output(['compress' => 1]);
+    }
+
+    /** «Кому»: the seller's requisites of the legal settings, right of the middle. */
+    private function recipient(): void
+    {
+        $text = trim((string) $this->legal->seller_details);
+        $lines = $this->wrap($text === '' ? (string) $this->general->shop_name : $text, $this->regular, self::SIZE, $this->width * 0.55);
+        array_unshift($lines, __('returns.pdf.to'));
+
+        foreach ($lines as $line) {
+            $this->ensure(self::LINE);
+            $this->text(self::LEFT + $this->width * 0.45, $this->y, $line, $this->regular, self::SIZE);
+            $this->y += self::LINE;
+        }
+    }
+
+    private function buyer(Order $order): void
+    {
+        // RT-24: no name and phone once the account is anonymized.
+        $erased = $order->customer_id !== null && Customer::query()->whereKey($order->customer_id)->whereNotNull('anonymized_at')->exists();
+        $name = $erased ? '' : $order->customer_name;
+        $phone = $erased ? '' : $order->customer_phone;
+        $x = self::LEFT + $this->width * 0.45;
+        $width = $this->width * 0.55;
+        $this->space(6);
+
+        foreach ([__('returns.pdf.from') => $name, __('returns.pdf.phone') => $phone, __('returns.pdf.passport') => '', __('returns.pdf.address') => ''] as $label => $value) {
+            $this->ensure(2 * self::LINE);
+            $this->text($x, $this->y, (string) $label, $this->regular, self::SIZE, self::MUTED);
+            $offset = $this->textWidth((string) $label, $this->regular, self::SIZE) + 4;
+            $lines = $value === '' ? [''] : $this->wrap($value, $this->regular, self::SIZE, $width - $offset);
+
+            foreach ($lines as $line) {
+                $this->text($x + $offset, $this->y, $line, $this->regular, self::SIZE);
+                $this->canvas->line($x + $offset, $this->y + self::LINE, $x + $width, $this->y + self::LINE, self::RULE, 0.5);
+                $this->y += self::LINE + 3;
+            }
+        }
+    }
+
+    private function returnedTable(OrderReturn $return): void
+    {
+        $columns = self::RETURN_COLUMNS;
+        $columns['name'][0] = $this->width - array_sum(array_column(self::RETURN_COLUMNS, 0));
+        $headers = [
+            'n' => '№', 'name' => __('returns.pdf.name'), 'sku' => __('returns.pdf.sku'),
+            'qty' => __('returns.pdf.qty'), 'price' => __('returns.pdf.price'), 'sum' => __('returns.pdf.sum'),
+        ];
+        $head = $this->wrapCells($columns, $headers, $this->bold);
+        $this->ensure(3 * self::LINE);
+        $this->row($columns, $head, $this->bold, header: true);
+        $number = 0;
+
+        // Plain rows: the models of hundreds of lines are not needed.
+        $items = DB::table('order_return_items')->join('order_items', 'order_items.id', '=', 'order_return_items.order_item_id')
+            ->where('order_return_items.return_id', $return->id)->orderBy('order_return_items.id')
+            ->get(['order_items.name', 'order_items.variant_label', 'order_items.sku', 'order_items.price', 'order_return_items.qty', 'order_return_items.amount']);
+        $money = fn (?string $value): string => $value === null ? '—' : Money::format(Money::fromRubles($value));
+        $rows = $items->map(fn (object $item): array => [
+            'name' => $item->name.($item->variant_label ? ' ('.$item->variant_label.')' : ''),
+            'sku' => (string) $item->sku,
+            'qty' => (string) $item->qty,
+            'price' => $money($item->price === null ? null : (string) $item->price),
+            'sum' => $money((string) $item->amount),
+        ])->all();
+
+        if (Money::fromRubles($return->delivery_refund) > 0) {
+            $rows[] = ['name' => __('returns.pdf.delivery'), 'sku' => '', 'qty' => '', 'price' => '', 'sum' => $money($return->delivery_refund)];
+        }
+
+        foreach ($rows as $cells) {
+            $lines = $this->wrapCells($columns, ['n' => (string) ++$number] + $cells, $this->regular);
+
+            if (! $this->fits($this->rowHeight($lines))) {
+                $this->newPage();
+                $this->row($columns, $head, $this->bold, header: true);
+            }
+
+            $this->row($columns, $lines, $this->regular);
+        }
+    }
+
+    /** A label followed by empty ruled lines to fill in by hand. */
+    private function blank(string $label, int $lines): void
+    {
+        $this->ensure(($lines + 1) * 16);
+        $this->text(self::LEFT, $this->y, $label, $this->regular, self::SIZE, self::MUTED);
+        $this->y += self::LINE;
+
+        for ($i = 0; $i < $lines; $i++) {
+            $this->y += 14;
+            $this->canvas->line(self::LEFT, $this->y, self::LEFT + $this->width, $this->y, self::RULE, 0.5);
+        }
+
+        $this->y += 4;
+    }
+
+    private function statementSignatures(): void
+    {
+        $this->space(20);
+        $this->ensure(90);
+
+        foreach ([__('returns.pdf.date_signature'), __('returns.pdf.accepted')] as $label) {
+            $this->text(self::LEFT, $this->y, $label, $this->regular, self::SIZE);
+            $this->canvas->line(self::LEFT + 190, $this->y + 10, self::LEFT + $this->width, $this->y + 10, self::INK, 0.6);
+            $this->y += 30;
+        }
+    }
 
     /**
      * «Приходная накладная» of a receipt (RC-11).

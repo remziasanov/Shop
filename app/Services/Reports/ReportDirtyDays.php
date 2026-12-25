@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Reports;
 
+use App\Enums\StockDocumentStatus;
 use App\Jobs\RecalculateReportDays;
 use App\Models\Order;
 use App\Models\ReportDay;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -25,12 +27,34 @@ final class ReportDirtyDays
     }
 
     /**
-     * Mark the day the request was created on: one write.
+     * Mark the day the request was created on and, once returns have been used, the days its posted returns belong to
+     * (RT-16): one write, one more read.
      */
     public function markOrder(Order $order): void
     {
+        $zone = (string) config('app.timezone');
+        $days = [];
+
         if ($order->created_at !== null) {
-            $this->mark($order->created_at->copy()->setTimezone((string) config('app.timezone'))->format('Y-m-d'));
+            $days[$order->created_at->copy()->setTimezone($zone)->format('Y-m-d')] = true;
+        }
+
+        if (app(WarehouseSettings::class)->returns_used_at !== null) {
+            $posted = DB::table('order_returns')->where('order_id', $order->getKey())
+                ->where('status', StockDocumentStatus::Posted->value)->pluck('posted_at');
+
+            foreach ($posted as $moment) {
+                $days[substr((string) $moment, 0, 10)] = true;
+            }
+        }
+
+        if ($days !== []) {
+            $now = now();
+            ReportDay::query()->upsert(
+                array_map(fn (string $day): array => ['day' => $day, 'dirty_at' => $now], array_keys($days)),
+                ['day'],
+                ['dirty_at'],
+            );
         }
     }
 

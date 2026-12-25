@@ -9,7 +9,10 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\ReportDimension;
 use App\Enums\ReportSaleMode;
+use App\Enums\ReturnDisposition;
+use App\Enums\StockDocumentStatus;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -19,6 +22,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * RP-06, RP-07: recalculates one whole day of the sales aggregates from the orders (D-236). Orders are read in
  * chunks of 500, figures are summed in integer kopecks, then the rows of the day are replaced in one transaction.
+ *
+ * RT-14: once returns have been posted, the returns posted on the day are read too (in chunks of 500, five queries a
+ * chunk) and added to the same rows of the cuts their orders belong to.
  *
  * Keys of `report_daily_sales.dim_key` (RP-06; every UTM part cut to 100 characters, joined by \x1F): source
  * «source\x1Fmedium», «\x1E{manual source}» or '' (not known); campaign «source\x1Fmedium\x1Fcampaign» or '' (no
@@ -49,9 +55,16 @@ final class SalesReportBuilder
     /** RP-06: the length of each part of a source or campaign key. */
     private const PART_LENGTH = 100;
 
-    private const METRICS = ['orders_count', 'items_qty', 'goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total'];
+    private const METRICS = ['orders_count', 'items_qty', 'goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
+        'returns_count', 'returns_qty', 'returns_restock_qty', 'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total'];
 
-    private const MONEY = ['goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total'];
+    private const MONEY = ['goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
+        'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total'];
+
+    private const PRODUCT_MONEY = ['goods_total', 'costed_goods_total', 'cost_total', 'returns_goods_total', 'returns_costed_total', 'returns_cost_total'];
+
+    private const RETURN_COLUMNS = ['id', 'channel', 'utm_source', 'utm_medium', 'utm_campaign', 'manual_source', 'customer_id', 'customer_phone',
+        'customer_group_id', 'customer_group_name', 'promo_code', 'manager_id', 'payment_status'];
 
     /** @var array<string, array<string, array<string, mixed>>> dimension => key => row */
     private array $sales = [];
@@ -108,7 +121,11 @@ final class SalesReportBuilder
         $settings = app(OrderDeskSettings::class);
         $settings->refresh();
 
-        $this->calculate($day, $settings->report_sale_mode);
+        // RT-16: nothing extra is read by a shop that never posted a return.
+        $warehouse = app(WarehouseSettings::class);
+        $warehouse->refresh();
+
+        $this->calculate($day, $settings->report_sale_mode, $warehouse->returns_used_at !== null);
         $this->replace($day);
 
         $this->sales = [];
@@ -123,7 +140,7 @@ final class SalesReportBuilder
         }
     }
 
-    private function calculate(string $day, ReportSaleMode $mode): void
+    private function calculate(string $day, ReportSaleMode $mode, bool $returns): void
     {
         $this->sales = [];
         $this->products = [];
@@ -145,6 +162,17 @@ final class SalesReportBuilder
         $query->chunkById(self::CHUNK, function (Collection $orders) use ($mode): void {
             $this->chunk($orders, $mode);
         });
+
+        if ($returns) {
+            DB::table('order_returns')
+                ->select(['id', 'order_id', 'reason', 'delivery_refund'])
+                ->where('status', StockDocumentStatus::Posted->value)
+                ->where('posted_at', '>=', $start->format('Y-m-d H:i:s'))
+                ->where('posted_at', '<', $start->addDay()->format('Y-m-d H:i:s'))
+                ->chunkById(self::CHUNK, function (Collection $chunk) use ($mode): void {
+                    $this->returnsChunk($chunk, $mode);
+                });
+        }
 
         $this->labelManagers();
     }
@@ -173,12 +201,105 @@ final class SalesReportBuilder
         $itemsByOrder = $items->groupBy('order_id');
 
         foreach ($orders as $order) {
-            $id = (int) $order->id;
-            $repeat = ($order->customer_id !== null && ($byCustomer[(string) $order->customer_id] ?? $id) < $id)
-                || ((string) $order->customer_phone !== '' && ($byPhone[(string) $order->customer_phone] ?? $id) < $id);
-
-            $this->addOrder($order, $itemsByOrder->get($order->id, collect()), $repeat);
+            $this->addOrder($order, $itemsByOrder->get($order->id, collect()), $this->isRepeat($order, $byCustomer, $byPhone));
         }
+    }
+
+    /**
+     * RT-14, RT-15: the returns of one chunk. A return goes to the rows of its order (the dimensions of the order as
+     * they are now) and, by position, to the product rows; its reason has a cut of its own.
+     *
+     * @param  Collection<int, \stdClass>  $returns
+     */
+    private function returnsChunk(Collection $returns, ReportSaleMode $mode): void
+    {
+        $lines = DB::table('order_return_items')
+            ->join('order_items', 'order_items.id', '=', 'order_return_items.order_item_id')
+            ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+            ->whereIn('order_return_items.return_id', $returns->pluck('id')->all())
+            ->orderBy('order_return_items.id')
+            ->get([
+                'order_return_items.return_id', 'order_return_items.qty', 'order_return_items.disposition', 'order_return_items.amount',
+                'order_return_items.cost_price', 'order_items.product_id', 'order_items.variant_id', 'products.category_id',
+            ])
+            ->groupBy('return_id');
+
+        $orders = DB::table('orders')->whereIn('id', $returns->pluck('order_id')->unique()->values()->all())->get(self::RETURN_COLUMNS)->keyBy('id');
+        $byCustomer = $this->firstSales($orders->values(), 'customer_id', $mode);
+        $byPhone = $this->firstSales($orders->values(), 'customer_phone', $mode);
+
+        foreach ($returns as $return) {
+            $order = $orders->get($return->order_id);
+
+            if ($order === null) {
+                continue;
+            }
+
+            $this->addReturn($return, $order, $lines->get($return->id, collect()), $this->isRepeat($order, $byCustomer, $byPhone));
+        }
+    }
+
+    /**
+     * @param  Collection<int, \stdClass>  $lines
+     */
+    private function addReturn(\stdClass $return, \stdClass $order, Collection $lines, bool $repeat): void
+    {
+        $values = array_fill_keys(self::METRICS, 0);
+        $values['returns_count'] = 1;
+        $values['returns_delivery_total'] = Money::fromRubles($return->delivery_refund);
+
+        foreach ($lines as $line) {
+            $amount = Money::fromRubles($line->amount);
+            $qty = (int) $line->qty;
+            $restock = $line->disposition === ReturnDisposition::Restock->value;
+            // RT-15: a written off unit keeps its cost as a loss: only goods back on stock give the cost back.
+            $cost = $line->cost_price === null || ! $restock ? 0 : Money::fromRubles($line->cost_price) * $qty;
+            $costed = $line->cost_price === null ? 0 : $amount;
+
+            $values['returns_qty'] += $qty;
+            $values['returns_restock_qty'] += $restock ? $qty : 0;
+            $values['returns_goods_total'] += $amount;
+            $values['returns_costed_total'] += $costed;
+            $values['returns_cost_total'] += $cost;
+
+            $product = (int) $line->product_id;
+            $variant = (int) $line->variant_id;
+            $key = $product.':'.$variant;
+            $this->categories[$product] ??= (int) $line->category_id;
+            $row = $this->products[$key] ?? $this->emptyProduct($product, $variant);
+            $row['returns_qty'] += $qty;
+            $row['returns_goods_total'] += $amount;
+            $row['returns_costed_total'] += $costed;
+            $row['returns_cost_total'] += $cost;
+            $this->products[$key] = $row;
+        }
+
+        $this->addToCuts($order, $repeat, $values, $values);
+        $this->add(ReportDimension::ReturnReason, (string) $return->reason, null, $values);
+    }
+
+    /**
+     * @param  array<string, int>  $byCustomer
+     * @param  array<string, int>  $byPhone
+     */
+    private function isRepeat(\stdClass $order, array $byCustomer, array $byPhone): bool
+    {
+        $id = (int) $order->id;
+
+        return ($order->customer_id !== null && ($byCustomer[(string) $order->customer_id] ?? $id) < $id)
+            || ((string) $order->customer_phone !== '' && ($byPhone[(string) $order->customer_phone] ?? $id) < $id);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function emptyProduct(int $product, int $variant): array
+    {
+        return [
+            'product_id' => $product, 'variant_id' => $variant, 'category_id' => $this->categories[$product] ?? 0,
+            'orders_count' => 0, 'qty' => 0, 'goods_total' => 0, 'costed_qty' => 0, 'costed_goods_total' => 0, 'cost_total' => 0,
+            'returns_qty' => 0, 'returns_goods_total' => 0, 'returns_costed_total' => 0, 'returns_cost_total' => 0,
+        ];
     }
 
     /**
@@ -240,10 +361,7 @@ final class SalesReportBuilder
             $variant = (int) $item->variant_id;
             $key = $product.':'.$variant;
 
-            $row = $this->products[$key] ?? [
-                'product_id' => $product, 'variant_id' => $variant, 'category_id' => $this->categories[$product] ?? 0,
-                'orders_count' => 0, 'qty' => 0, 'goods_total' => 0, 'costed_qty' => 0, 'costed_goods_total' => 0, 'cost_total' => 0,
-            ];
+            $row = $this->products[$key] ?? $this->emptyProduct($product, $variant);
 
             $row['orders_count'] += isset($seen[$key]) ? 0 : 1;
             $row['qty'] += $count;
@@ -272,8 +390,25 @@ final class SalesReportBuilder
             'revenue' => Money::fromRubles($order->total),
             'costed_goods_total' => $costed,
             'cost_total' => $cost,
-        ];
+        ] + array_fill_keys(self::METRICS, 0);
 
+        $promoRow = [...$values, 'discount_total' => $promo];
+        $this->addToCuts($order, $repeat, $values, $promoRow);
+
+        // RP-04: the manual and the automatic discounts stay in «без промокода».
+        if ($this->part($order->promo_code) !== '' && $manual + $auto !== 0) {
+            $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual + $auto]));
+        }
+    }
+
+    /**
+     * The rows of every cut an order belongs to. A sale and a return of the same order land in the same ones.
+     *
+     * @param  array<string, int>  $values
+     * @param  array<string, int>  $promoValues  the row of the promo code: the discount of the code only (RP-11)
+     */
+    private function addToCuts(\stdClass $order, bool $repeat, array $values, array $promoValues): void
+    {
         $source = $this->sourceKey($order);
         [$utmSource, $utmMedium, $campaign] = array_map($this->part(...), [$order->utm_source, $order->utm_medium, $order->utm_campaign]);
         $group = $order->customer_group_id !== null ? (string) $order->customer_group_id
@@ -293,12 +428,7 @@ final class SalesReportBuilder
         if ($code === '') {
             $this->add(ReportDimension::Promo, '', null, $values);
         } else {
-            $this->add(ReportDimension::Promo, $code, $code, [...$values, 'discount_total' => $promo]);
-
-            // RP-04: the manual and the automatic discounts stay in «без промокода».
-            if ($manual + $auto !== 0) {
-                $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual + $auto]));
-            }
+            $this->add(ReportDimension::Promo, $code, $code, $promoValues);
         }
     }
 
@@ -378,7 +508,7 @@ final class SalesReportBuilder
         $products = [];
 
         foreach ($this->products as $row) {
-            foreach (['goods_total', 'costed_goods_total', 'cost_total'] as $column) {
+            foreach (self::PRODUCT_MONEY as $column) {
                 $row[$column] = Money::toRubles($row[$column]);
             }
 

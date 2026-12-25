@@ -96,6 +96,7 @@ return [
         'manager' => 'Менеджер',
         'payment' => 'Оплата',
         'customer_kind' => 'Покупатели',
+        'return_reason' => 'Причина возврата',
     ],
 
     'consent_source' => [

@@ -92,6 +92,14 @@ class OrderReturn extends Model
         return $this->belongsTo(OrderPayment::class, 'refund_payment_id');
     }
 
+    /** RT-13: the refund operation that is not voided, or null («не возвращены»). Uses the loaded relation. */
+    public function activeRefund(): ?OrderPayment
+    {
+        $payment = $this->refundPayment;
+
+        return $payment === null || $payment->voided_at !== null ? null : $payment;
+    }
+
     /**
      * @return BelongsTo<User, $this>
      */

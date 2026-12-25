@@ -22,6 +22,7 @@ enum TelegramMessageKind: string
     case ReviewStatus = 'review_status';
     case ReviewReply = 'review_reply';
     case ReviewRequest = 'review_request';
+    case OrderReturned = 'order_returned';
     case StaffNewOrder = 'staff_new_order';
     case StaffOrderAction = 'staff_order_action';
 

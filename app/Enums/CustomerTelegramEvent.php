@@ -6,6 +6,7 @@ namespace App\Enums;
 
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
+use App\Settings\WarehouseSettings;
 
 /**
  * The events the shop reports to a customer in Telegram (TN-02). The values equal the customer kinds of
@@ -26,6 +27,8 @@ enum CustomerTelegramEvent: string
     case ReviewStatus = 'review_status';
     case ReviewReply = 'review_reply';
     case ReviewRequest = 'review_request';
+    /** RT-19. */
+    case OrderReturned = 'order_returned';
 
     /** PS-07, TR-06, RV-25, RV-26: the events of a switched-off feature do not exist (NF-81, NF-89). */
     public function featureEnabled(): bool
@@ -35,6 +38,7 @@ enum CustomerTelegramEvent: string
             self::TrackingUpdated => app(OrderDeskSettings::class)->tracking_enabled,
             self::ReviewStatus, self::ReviewReply => app(ReviewSettings::class)->enabled,
             self::ReviewRequest => app(ReviewSettings::class)->enabled && app(ReviewSettings::class)->requests_enabled,
+            self::OrderReturned => app(WarehouseSettings::class)->returns_enabled && app(WarehouseSettings::class)->returns_notify_customer,
             default => true,
         };
     }

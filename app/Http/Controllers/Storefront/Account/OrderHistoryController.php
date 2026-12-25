@@ -56,6 +56,8 @@ class OrderHistoryController extends Controller
             'orders' => $orders->withQueryString(),
             // PS-08: the status badge of the list.
             'showPayment' => CustomerOrdersExporter::showsPayment(),
+            // RT-20: the «Возврат» badge.
+            'showReturns' => CustomerOrdersExporter::showsReturns(),
             'types' => OrderType::options(),
             'statuses' => OrderStatus::options(),
             'filters' => [
@@ -78,6 +80,9 @@ class OrderHistoryController extends Controller
             // PS-08, TR-07: the «Оплата» and «Доставка» blocks, null while there is nothing to show.
             'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
             'tracking' => app(TrackingLink::class)->block($order),
+            // RT-20: posted returns only, without the reason, the comment or the author; the money state with PS-08.
+            'returns' => CustomerOrdersExporter::showsReturns() ? $history->returns($order) : collect(),
+            'showRefundState' => CustomerOrdersExporter::showsPayment(),
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.
             'canDownloadBlank' => $customer->effectiveGroup()->allow_order_blank === true && $order->total !== null,

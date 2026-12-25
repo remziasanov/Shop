@@ -38,7 +38,7 @@ final class StockReceiptsTable
                     ->label(__('receiving.fields.status'))
                     ->badge()
                     ->formatStateUsing(fn (StockReceipt $record): string => $record->status->label())
-                    ->color(fn (StockReceipt $record): string => ['draft' => 'gray', 'posted' => 'success', 'cancelled' => 'danger'][$record->status->value]),
+                    ->color(fn (StockReceipt $record): string => $record->status->color()),
                 TextColumn::make('items_count')->label(__('receiving.fields.items_count'))->alignEnd(),
                 TextColumn::make('units_count')->label(__('receiving.fields.units_count'))->alignEnd(),
                 TextColumn::make('total')

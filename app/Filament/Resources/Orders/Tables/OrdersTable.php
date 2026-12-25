@@ -9,6 +9,7 @@ use App\Enums\OrderQuickFilter;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
+use App\Enums\ReturnState;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\User;
@@ -19,6 +20,7 @@ use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\StaffOptions;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\Carbon;
 use Filament\Actions\BulkActionGroup;
@@ -79,6 +81,16 @@ final class OrdersTable
                     ->badge()
                     ->color(fn (OrderStatus|string $state): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->color())
                     ->formatStateUsing(fn (OrderStatus|string $state, Order $record): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->label($record->type)),
+                // RT-07: a column of the order, so no query of its own.
+                TextColumn::make('return_state')
+                    ->label(__('returns.fields.return_state'))
+                    ->badge()
+                    ->color('warning')
+                    ->state(fn (Order $record): ?ReturnState => $record->return_state === ReturnState::None ? null : $record->return_state)
+                    ->formatStateUsing(fn (ReturnState $state): string => $state->label())
+                    ->placeholder('—')
+                    ->toggleable()
+                    ->visible(fn (): bool => app(WarehouseSettings::class)->returns_enabled),
                 TextColumn::make('customer_name')
                     ->label(__('admin_orders.table.customer')),
                 TextColumn::make('customer_phone')
@@ -151,6 +163,11 @@ final class OrdersTable
                     ->options(PaymentStatus::options())
                     ->visible(fn (): bool => app(OrderDeskSettings::class)->payments_enabled)
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['payment_status' => $data['values'] ?? null])),
+                SelectFilter::make('return_state')
+                    ->label(__('returns.filters.order'))
+                    ->options(ReturnState::options())
+                    ->visible(fn (): bool => app(WarehouseSettings::class)->returns_enabled)
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['return_state' => self::returnState($data['value'] ?? null)])),
                 SelectFilter::make('has_tracking')
                     ->label(__('order_desk.tracking.filter'))
                     ->options(['yes' => __('order_desk.tracking.filter_yes'), 'no' => __('order_desk.tracking.filter_no')])
@@ -295,6 +312,12 @@ final class OrdersTable
         return $channel === null || ($channel === OrderChannel::Manual && ! app(OrderDeskSettings::class)->manual_order_enabled)
             ? null
             : $channel->value;
+    }
+
+    /** RT-21: applied only while returns are on (RP-20). */
+    public static function returnState(mixed $value): ?string
+    {
+        return is_scalar($value) && app(WarehouseSettings::class)->returns_enabled ? ReturnState::tryFrom((string) $value)?->value : null;
     }
 
     /** A condition of a switched-off feature is not applied (RP-20). */

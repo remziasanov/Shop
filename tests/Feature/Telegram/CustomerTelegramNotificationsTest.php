@@ -265,7 +265,7 @@ describe('every TN-02 event gives exactly one message', function (): void {
         $settings = app(TelegramSettings::class);
 
         foreach (CustomerTelegramEvent::cases() as $event) {
-            expect($settings->{$event->settingName()})->toBe(! in_array($event, [CustomerTelegramEvent::ExportReady, CustomerTelegramEvent::PaymentChanged], true));
+            expect($settings->{$event->settingName()})->toBe(! in_array($event, [CustomerTelegramEvent::ExportReady, CustomerTelegramEvent::PaymentChanged, CustomerTelegramEvent::OrderReturned], true));
         }
     });
 });
@@ -572,15 +572,15 @@ describe('the shop settings (TN-02)', function (): void {
         $migration = require database_path('settings/2026_11_24_000510_add_telegram_customer_events.php');
         $count = fn (): int => DB::table('settings')->where('group', 'telegram')->pluck('name')->filter(fn (string $name): bool => str_starts_with($name, 'notify_'))->count();
 
-        // BS-03, PS-07, TR-06, RV-25, RV-26: «back in stock», payment, tracking and reviews are added by their own migrations.
-        expect($count())->toBe(13);
+        // BS-03, PS-07, TR-06, RV-25, RV-26, RT-19: «back in stock», payment, tracking, reviews and returns have their own migrations.
+        expect($count())->toBe(14);
 
         $migration->down();
-        expect($count())->toBe(6);
+        expect($count())->toBe(7);
 
         $migration->up();
         app()->forgetInstance(TelegramSettings::class);
-        expect($count())->toBe(13)
+        expect($count())->toBe(14)
             ->and(app(TelegramSettings::class)->notify_export_ready)->toBeFalse()
             ->and(app(TelegramSettings::class)->notify_status_changed)->toBeTrue();
     });

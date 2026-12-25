@@ -41,6 +41,8 @@ it('keeps the token, work chat and switch through down() and up() without decryp
     $desk->down();
     $reviews = require database_path('settings/2026_12_24_000920_add_review_telegram_events.php');
     $reviews->down();
+    $returns = require database_path('settings/2026_12_26_000960_add_order_return_telegram_event.php');
+    $returns->down();
     telegramSettingsMigration()->down();
 
     // Back in the notifications group, byte for byte.
@@ -54,6 +56,7 @@ it('keeps the token, work chat and switch through down() and up() without decryp
     $backInStock->up();
     $desk->up();
     $reviews->up();
+    $returns->up();
     app()->forgetInstance(TelegramSettings::class);
 
     $restored = app(TelegramSettings::class);

@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AuditAction;
+use App\Enums\StockDocumentStatus;
+use App\Exceptions\SalesException;
+use App\Models\AdminAuditEntry;
+use App\Services\Reports\SalesReportBuilder;
+use App\Services\Returns\RefundMark;
+use App\Settings\WarehouseSettings;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/reports.php';
+
+/*
+ * RT-16: `returns_used_at` survives a posting that was rolled back. The settings cache has no lifetime, so a value left in
+ * it by a rolled back transaction would hide returns from the reports after the next deploy.
+ */
+
+beforeEach(function (): void {
+    config(['settings.cache.enabled' => true]);
+    reportSettings(['reports_enabled' => true]);
+    returnsOn();
+});
+
+/** What a new request after a deploy reads. */
+function returnsUsedAfterDeploy(): ?string
+{
+    Cache::flush();
+    app()->forgetInstance(WarehouseSettings::class);
+
+    return app(WarehouseSettings::class)->returns_used_at;
+}
+
+function returnsUsedStored(): mixed
+{
+    return json_decode((string) DB::table('settings')->where('group', 'warehouse')->where('name', 'returns_used_at')->value('payload'), true);
+}
+
+it('records the first posting after a refused one, and the day of the report includes it (RT-16)', function (): void {
+    payments();
+    $admin = returnAdmin();
+    $draft = draftReturn(soldOrder([[sellable(), 2, '100.00']]), [0 => 1], user: $admin);
+
+    // Refused after the goods are back and the flag is written: nothing was paid.
+    expect(fn () => postReturn($draft, $admin, new RefundMark))->toThrow(SalesException::class, __('returns.errors.nothing_to_refund'))
+        ->and($draft->fresh()->status)->toBe(StockDocumentStatus::Draft)
+        ->and(returnsUsedStored())->toBeNull()
+        ->and(app(WarehouseSettings::class)->returns_used_at)->toBeNull();
+
+    app()->forgetInstance(WarehouseSettings::class);
+    expect(app(WarehouseSettings::class)->returns_used_at)->toBeNull();
+
+    $posted = postReturn($draft, $admin);
+
+    expect(returnsUsedStored())->not->toBeNull()
+        ->and(app(WarehouseSettings::class)->returns_used_at)->not->toBeNull()
+        ->and(returnsUsedAfterDeploy())->not->toBeNull();
+
+    $day = $posted->posted_at->format('Y-m-d');
+    app(SalesReportBuilder::class)->recalculate($day);
+    expect(dayTotals($day)['returns'])->toBe(1);
+});
+
+it('records the flag when the posting is retried after a deadlock (RT-16, NF-110)', function (): void {
+    $admin = returnAdmin();
+    $product = sellable(['stock_qty' => 0]);
+    $draft = draftReturn(soldOrder([[$product, 2, '100.00']]), [0 => 1], user: $admin);
+
+    // A retry happens only for the outermost transaction: the fixtures are committed and removed afterwards.
+    DB::commit();
+
+    try {
+        $attempts = 0;
+        AdminAuditEntry::creating(function (AdminAuditEntry $entry) use (&$attempts): void {
+            if ($entry->action === AuditAction::OrderReturnPosted->value && ++$attempts === 1) {
+                throw new RuntimeException('Deadlock found when trying to get lock');
+            }
+        });
+
+        postReturn($draft, $admin);
+
+        expect($attempts)->toBe(2)
+            ->and($draft->fresh()->status)->toBe(StockDocumentStatus::Posted)
+            ->and($product->refresh()->stock_qty)->toBe(1)
+            ->and(returnsUsedStored())->not->toBeNull()
+            ->and(returnsUsedAfterDeploy())->not->toBeNull();
+    } finally {
+        AdminAuditEntry::flushEventListeners();
+        Artisan::call('migrate:fresh');
+    }
+});

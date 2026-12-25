@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Customers;
 
+use App\Enums\ReturnState;
+use App\Enums\StockDocumentStatus;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Services\Orders\OrderQuery;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -51,5 +55,20 @@ final class CustomerOrderHistory
             ->where('orders.uuid', $uuid)
             ->with(['items', 'statusHistory'])
             ->first();
+    }
+
+    /**
+     * RT-20: the posted returns of a request of the buyer, with what the cabinet shows of them. No query for a request
+     * without returns.
+     *
+     * @return Collection<int, OrderReturn>
+     */
+    public function returns(Order $order): Collection
+    {
+        if ($order->return_state === ReturnState::None) {
+            return new Collection;
+        }
+
+        return $order->returns()->where('status', StockDocumentStatus::Posted->value)->with(['items.orderItem', 'refundPayment'])->get();
     }
 }

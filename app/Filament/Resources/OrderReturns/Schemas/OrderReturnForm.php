@@ -1,0 +1,223 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Resources\OrderReturns\Schemas;
+
+use App\Enums\ReturnDisposition;
+use App\Enums\ReturnReason;
+use App\Models\Order;
+use App\Models\OrderReturn;
+use App\Models\User;
+use App\Services\Returns\ReturnLineState;
+use App\Services\Returns\ReturnPresenter;
+use App\Services\Returns\ReturnService;
+use App\Services\Users\PermissionService;
+use App\Settings\WarehouseSettings;
+use App\Support\Money;
+use Closure;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Auth;
+
+/**
+ * The draft form (RT-04, RT-05, RT-10, RT-11): one row for every position of the order, a quantity of 0 leaves it out.
+ * The figures shown are a hint; the service calculates and checks everything again.
+ */
+final class OrderReturnForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema->columns(1)->components([
+            Hidden::make('order_id'),
+            Hidden::make('version'),
+            Section::make(__('returns.form.section_header'))->columns(['default' => 1, 'md' => 2])->schema([
+                Text::make(fn (Get $get): string => self::orderTitle((int) $get('order_id')))->columnSpanFull(),
+                Text::make(fn (Get $get): string => (string) self::warning((int) $get('order_id')))
+                    ->color('warning')
+                    ->visible(fn (Get $get): bool => self::warning((int) $get('order_id')) !== null)
+                    ->columnSpanFull(),
+                Select::make('reason')
+                    ->label(__('returns.fields.reason'))
+                    ->options(ReturnReason::options())
+                    ->required()
+                    ->native(false)
+                    ->live()
+                    ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
+                        $reason = ReturnReason::tryFrom((string) $state);
+
+                        if ($reason === null) {
+                            return;
+                        }
+
+                        $default = app(ReturnService::class)->defaultDisposition($reason)->value;
+                        $order = self::order((int) $get('order_id'));
+                        $states = $order === null ? [] : self::lineStates($order);
+                        $lines = (array) $get('lines');
+
+                        foreach ($lines as $key => $line) {
+                            if (! ($states[(int) ($line['order_item_id'] ?? 0)]->gone ?? true)) {
+                                $lines[$key]['disposition'] = $default;
+                            }
+                        }
+
+                        $set('lines', $lines);
+                    }),
+                Textarea::make('reason_comment')
+                    ->label(__('returns.fields.reason_comment'))
+                    ->maxLength(500)
+                    ->required(fn (Get $get): bool => $get('reason') === ReturnReason::Other->value),
+                TextInput::make('delivery_refund')
+                    ->label(__('returns.fields.delivery_refund'))
+                    ->numeric()
+                    ->minValue(0)
+                    ->step('0.01')
+                    ->suffix('₽')
+                    ->helperText(fn (Get $get): string => __('returns.form.delivery_hint', ['amount' => self::deliveryLeft((int) $get('order_id'))])),
+            ]),
+            Section::make(__('returns.form.section_lines'))->schema([
+                // Plain inputs in one view: a component per field would cost seconds and most of the memory of the
+                // hosting on an order of hundreds of positions. The service checks every value.
+                ViewField::make('lines')
+                    ->hiddenLabel()
+                    ->view('filament.returns.lines')
+                    ->viewData(fn (Get $get): array => self::linesData((int) $get('order_id'), (array) $get('lines'))),
+            ]),
+        ]);
+    }
+
+    /**
+     * The form state of a new or saved draft: the positions that can still be returned and those the draft already has,
+     * at most {@see ReturnService::MAX_LINES} of them, in the order of the order. A quantity of 0 leaves one out.
+     *
+     * @return array<string, mixed>
+     */
+    public static function state(Order $order, ?OrderReturn $return = null): array
+    {
+        $service = app(ReturnService::class);
+        $saved = $return?->items()->get()->keyBy('order_item_id');
+        $default = $return === null ? null : $service->defaultDisposition($return->reason)->value;
+        $states = self::lineStates($order);
+        $room = max(0, ReturnService::MAX_LINES - ($saved?->count() ?? 0));
+        $lines = [];
+
+        foreach ($states as $id => $state) {
+            $line = $saved?->get($id);
+
+            if ($line === null) {
+                if ($state->available() === 0 || $room === 0) {
+                    continue;
+                }
+
+                $room--;
+            }
+
+            $lines[] = [
+                'order_item_id' => $id,
+                'qty' => $line === null ? 0 : $line->qty,
+                'disposition' => $line !== null ? $line->disposition->value : ($state->gone ? ReturnDisposition::WriteOff->value : ($default ?? ReturnDisposition::Restock->value)),
+                // Only a lowered amount is shown; an empty field means «по расчёту».
+                'amount' => $line !== null && $line->amount !== $line->calc_amount ? $line->amount : null,
+            ];
+        }
+
+        return [
+            'order_id' => $order->id,
+            'version' => $return === null ? 1 : $return->version,
+            'reason' => $return?->reason->value,
+            'reason_comment' => $return?->reason_comment,
+            'delivery_refund' => $return === null || $return->delivery_refund === '0.00' ? null : $return->delivery_refund,
+            'lines' => $lines,
+        ];
+    }
+
+    /**
+     * What the lines view shows next to the inputs, read from the order, never from the form.
+     *
+     * @param  array<int|string, mixed>  $lines  the form state
+     * @return array{states: array<int, ReturnLineState>, hidden: int, mayReduce: bool}
+     */
+    private static function linesData(int $orderId, array $lines): array
+    {
+        $order = self::order($orderId);
+        $states = $order === null ? [] : self::lineStates($order);
+        $shown = array_flip(array_map(fn (mixed $line): int => (int) (is_array($line) ? ($line['order_item_id'] ?? 0) : 0), $lines));
+        $hidden = count(array_filter($states, fn (ReturnLineState $state): bool => $state->available() > 0 && ! isset($shown[$state->item->id])));
+
+        return ['states' => $states, 'hidden' => $hidden, 'mayReduce' => self::mayReduce()];
+    }
+
+    /**
+     * @return array<int, ReturnLineState> once per request
+     */
+    private static function lineStates(Order $order): array
+    {
+        return self::once('return-lines:'.$order->id, fn (): array => app(ReturnService::class)->lineStates($order));
+    }
+
+    private static function order(int $id): ?Order
+    {
+        return self::once('return-order:'.$id, fn (): ?Order => Order::query()->find($id));
+    }
+
+    /**
+     * Remembers a value for the current request: the form asks for the order several times in one render.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $value
+     * @return T
+     */
+    private static function once(string $key, Closure $value): mixed
+    {
+        $attributes = request()->attributes;
+
+        if (! $attributes->has($key)) {
+            $attributes->set($key, $value());
+        }
+
+        return $attributes->get($key);
+    }
+
+    private static function orderTitle(int $id): string
+    {
+        $order = self::order($id);
+
+        return $order === null ? '' : __('returns.form.order', [
+            'number' => $order->number,
+            'name' => $order->customer_name,
+            'total' => ReturnPresenter::money((string) $order->total),
+        ]);
+    }
+
+    /** RT-02: a warning only, the decision is the staff member's. */
+    private static function warning(int $id): ?string
+    {
+        $order = self::order($id);
+        $days = $order === null ? null : app(ReturnService::class)->lateDays($order);
+
+        return $days === null ? null : __('returns.form.late', ['days' => $days, 'limit' => app(WarehouseSettings::class)->returns_warn_days]);
+    }
+
+    private static function deliveryLeft(int $id): string
+    {
+        $order = self::order($id);
+
+        return Money::format($order === null ? 0 : app(ReturnService::class)->deliveryLeft($order));
+    }
+
+    private static function mayReduce(): bool
+    {
+        $user = Auth::user();
+
+        return $user instanceof User && app(PermissionService::class)->allows($user, 'orders.edit_prices');
+    }
+}

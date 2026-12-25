@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Support\Money;
@@ -133,6 +134,27 @@ final class CustomerNotificationService
             ]),
             route('customer.orders.show', $order->uuid, false),
             'payment:'.$operationId,
+        );
+    }
+
+    /**
+     * RT-19: a posted return, one notice per return; the reason is not shown.
+     */
+    public function notifyReturn(Order $order, OrderReturn $return): ?CustomerNotification
+    {
+        $customer = $this->ownerOf($order);
+
+        if ($customer === null) {
+            return null;
+        }
+
+        return $this->notify(
+            $customer,
+            CustomerNotificationType::OrderReturn,
+            __('returns.cabinet.notification_title', ['number' => $order->number]),
+            __('returns.cabinet.notification_body', ['return' => $return->number, 'amount' => Money::format(Money::fromRubles($return->refund_amount))]),
+            route('customer.orders.show', $order->uuid, false),
+            'return:'.$return->id,
         );
     }
 

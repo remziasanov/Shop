@@ -6,10 +6,12 @@ require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/reviews.php';
 
 use App\Enums\OrderStatus;
+use App\Enums\StockDocumentStatus;
 use App\Enums\VerificationPurpose;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderChangedMail;
 use App\Jobs\SendOrderPaymentMail;
+use App\Jobs\SendOrderReturnMail;
 use App\Jobs\SendOrderTrackingMail;
 use App\Jobs\SendPhoneVerificationAlert;
 use App\Jobs\SendReviewNotification;
@@ -24,6 +26,7 @@ use App\Mail\CustomerExportReadyMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\WholesaleDecisionMail;
+use App\Models\OrderReturn;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\WholesaleApplication;
@@ -115,6 +118,12 @@ $sends = array_map(
     'order changed job' => [fn () => dispatch(new SendOrderChangedMail(newOrder(['customer_email' => SECRET_EMAIL])->id, 100, 200))],
     'order payment job' => [fn () => payments(['payment_notify_partial' => true]) && dispatch(new SendOrderPaymentMail(newOrder(['customer_email' => SECRET_EMAIL])->id, false, 100, 100, 200))],
     'order tracking job' => [fn () => desk(['tracking_enabled' => true]) && dispatch(new SendOrderTrackingMail(newOrder(['customer_email' => SECRET_EMAIL, 'tracking_number' => 'RA123456RU'])->id, 'RA123456RU'))],
+    'order return job' => [function (): void {
+        warehouse(['returns_enabled' => true, 'returns_notify_customer' => true]);
+        $return = OrderReturn::factory()->create(['order_id' => newOrder(['customer_email' => SECRET_EMAIL])->id]);
+        $return->forceFill(['status' => StockDocumentStatus::Posted, 'posted_at' => now()])->save();
+        dispatch(new SendOrderReturnMail($return->id));
+    }],
     'phone alert job' => [fn () => dispatch(new SendPhoneVerificationAlert(SendPhoneVerificationAlert::TOPIC_PROVIDER_FAILURE, SendPhoneVerificationAlert::MAIL, SECRET_EMAIL, ['kind' => 'x']))],
     'wholesale application job' => [fn () => dispatch(new SendWholesaleApplicationNotification(WholesaleApplication::factory()->create()->id, SendWholesaleApplicationNotification::MAIL, SECRET_EMAIL))],
     'review shop job' => [fn () => reviewsOn() && dispatch(new SendReviewNotification(Review::factory()->create()->id, SendReviewNotification::MAIL, SECRET_EMAIL))],
@@ -151,6 +160,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendMailNotification::class,
         SendOrderChangedMail::class,
         SendOrderPaymentMail::class,
+        SendOrderReturnMail::class,
         SendOrderTrackingMail::class,
         SendPhoneVerificationAlert::class,
         SendReviewNotification::class,

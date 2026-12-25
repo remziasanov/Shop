@@ -55,6 +55,29 @@
             </section>
         @endif
 
+        @if ($returns->isNotEmpty())
+            {{-- RT-20: numbers, dates, positions and amounts only. --}}
+            <section class="mt-6 rounded-card border border-line p-4" aria-labelledby="order-returns" data-order-returns>
+                <h2 id="order-returns" class="text-lg font-semibold">{{ __('returns.cabinet.block') }}</h2>
+                <ul class="mt-2 divide-y divide-line text-sm">
+                    @foreach ($returns as $return)
+                        <li class="py-2" data-order-return>
+                            <p class="font-medium">{{ __('returns.cabinet.title', ['number' => $return->number, 'date' => (string) $return->posted_at?->format('d.m.Y')]) }}</p>
+                            <ul class="mt-1">
+                                @foreach ($return->items as $line)
+                                    <li class="break-words">{{ $line->orderItem?->displayName() }} × {{ $line->qty }}</li>
+                                @endforeach
+                            </ul>
+                            <p class="mt-1">{{ __('returns.cabinet.amount', ['amount' => \App\Services\Returns\ReturnPresenter::money($return->refund_amount)]) }}</p>
+                            @if ($showRefundState && $return->activeRefund() !== null)
+                                <p class="text-ink-mid" data-return-refunded>{{ __('returns.cabinet.refunded') }}</p>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
         @if ($tracking !== null)
             <section class="mt-6 rounded-card border border-line p-4" aria-labelledby="order-tracking" data-order-tracking>
                 <h2 id="order-tracking" class="text-lg font-semibold">{{ __('order_desk.tracking.block') }}</h2>
