@@ -86,6 +86,10 @@ class TelegramSettings extends Settings
     /** TR-06: on; acts only while tracking is on. */
     public bool $notify_tracking_updated;
 
+    public bool $notify_shipment_arrived;
+
+    public bool $notify_shipment_courier;
+
     /** Action buttons under work chat messages (TS-03). */
     public bool $work_chat_buttons_enabled;
 

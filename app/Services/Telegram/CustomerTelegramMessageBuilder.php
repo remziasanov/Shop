@@ -13,7 +13,9 @@ use App\Models\OrderItem;
 use App\Models\OrderReturn;
 use App\Models\Page;
 use App\Models\Review;
+use App\Models\Shipment;
 use App\Models\WholesaleApplication;
+use App\Services\Delivery\Shipments\ShipmentText;
 use App\Services\Notifications\HtmlEscaper;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
@@ -136,6 +138,15 @@ class CustomerTelegramMessageBuilder
         return $this->join([
             '<b>'.$this->e(__('telegram_notify.tracking.title', ['number' => $order->number])).'</b>',
             ...$this->trackingLines($order),
+        ]);
+    }
+
+    /** TK-10. */
+    public function shipment(Order $order, Shipment $shipment, bool $arrived): string
+    {
+        return $this->join([
+            '<b>'.$this->e(__($arrived ? 'shipments.notify.arrived_title' : 'shipments.notify.courier_title', ['number' => $order->number])).'</b>',
+            ...array_map($this->e(...), app(ShipmentText::class)->lines($order, $shipment, $arrived)),
         ]);
     }
 

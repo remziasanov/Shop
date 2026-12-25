@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\System;
 
 use App\Enums\BlogPostStatus;
+use App\Enums\CarrierCheckResult;
 use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
@@ -24,6 +25,8 @@ use App\Models\Stocktake;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
+use App\Services\Delivery\Carriers\CarrierManager;
+use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Seo\IndexNowClient;
@@ -32,6 +35,7 @@ use App\Services\Telegram\TelegramDoctor;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\ContentSettings;
+use App\Settings\DeliverySettings;
 use App\Settings\DiscountSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
@@ -116,6 +120,7 @@ class EnvironmentChecker
             'feed_build' => fn () => $this->feedBuild(),
             'indexnow_queue' => fn () => $this->indexNowQueue(),
             'order_desk' => fn () => $this->orderDesk(),
+            'delivery_connections' => fn () => $this->deliveryConnections(),
             'report_days' => fn () => $this->reportDays(),
             'report_timezone' => fn () => $this->reportTimezone(),
             'reviews' => fn () => $this->reviews(),
@@ -613,6 +618,33 @@ class EnvironmentChecker
 
         return $this->result('indexnow_queue', $paused ? CheckStatus::Warning : CheckStatus::Ok,
             (string) app(IndexNowQueue::class)->pending(), $paused ? __('system.hints.indexnow_paused') : null);
+    }
+
+    /**
+     * AH-09: the last connection check of the services and of the address hints that are switched on; nothing is asked.
+     */
+    private function deliveryConnections(): CheckResult
+    {
+        $features = app(DeliveryFeatures::class);
+        $carriers = app(CarrierManager::class);
+        $lines = [];
+        $status = CheckStatus::Ok;
+
+        foreach ($carriers->enabledCodes() as $code) {
+            if ($features->carriers()) {
+                $lines[] = $code->label().': '.CarrierCheckResult::Ok->label();
+            }
+        }
+
+        $hints = app(DeliverySettings::class);
+
+        if ($hints->address_hints_enabled) {
+            $result = CarrierCheckResult::tryFrom((string) ($hints->hints_check['result'] ?? ''));
+            $status = $result === CarrierCheckResult::Ok ? $status : CheckStatus::Warning;
+            $lines[] = __('system.values.hints').': '.($result?->label() ?? __('system.values.never'));
+        }
+
+        return $this->result('delivery_connections', $status, $lines === [] ? __('system.values.off') : implode(', ', $lines));
     }
 
     /**

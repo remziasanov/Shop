@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Enums\OrderType;
+use App\Enums\ShipmentState;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\OrderQuery;
 use App\Settings\OrderDeskSettings;
@@ -68,6 +70,9 @@ final class OrdersExporter
             $managers = $desk->manager_field_enabled;
             // DS-22: the automatic discount columns while the feature is on, or when the export holds such an order.
             $discounts = app(AutoDiscounts::class)->enabled() || $this->query($params)->where('orders.auto_discount', '>', 0)->exists();
+            // SH-10: the figures of the shipment, only while shipments or tracking are on.
+            $features = app(DeliveryFeatures::class);
+            $shipments = $features->shipments() || $features->tracking();
             // RT-23: only while returns are on.
             $returns = app(WarehouseSettings::class)->returns_enabled;
             $book->header(array_map(
@@ -78,22 +83,23 @@ final class OrdersExporter
                     ...($tracking ? ['shipping_carrier', 'tracking_number'] : []),
                     ...($managers ? ['manager'] : []),
                     ...($discounts ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : []),
-                    ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : [])],
+                    ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : []),
+                    ...($shipments ? ['carrier_cost', 'delivery_state'] : [])],
             ));
 
             $this->query($params)
-                ->with(['items', ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns): void {
+                ->with(['items', ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments): void {
                     foreach ($orders as $order) {
                         if ($order->items->isEmpty()) {
-                            $book->row($this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns));
+                            $book->row($this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments));
                             $rows++;
 
                             continue;
                         }
 
                         foreach ($order->items as $item) {
-                            $book->row($this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns));
+                            $book->row($this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments));
                             $rows++;
                         }
                     }
@@ -108,7 +114,7 @@ final class OrdersExporter
     /**
      * @return list<string|int|float|bool|null>
      */
-    private function row(Order $order, ?OrderItem $item, bool $manual, bool $payments, bool $tracking, bool $managers, bool $discounts, bool $returns): array
+    private function row(Order $order, ?OrderItem $item, bool $manual, bool $payments, bool $tracking, bool $managers, bool $discounts, bool $returns, bool $shipments): array
     {
         $marked = $order->type !== OrderType::Inquiry;
 
@@ -149,7 +155,16 @@ final class OrdersExporter
                 $order->discounts->where('amount', '>', 0)->pluck('name')->implode(', '),
             ] : []),
             ...($returns ? [$item?->returned_qty, self::number($order->returned_amount), $order->return_state->label()] : []),
+            ...($shipments ? self::shipmentCells($order) : []),
         ];
+    }
+
+    /** @return array{0: float|null, 1: string|null} */
+    private static function shipmentCells(Order $order): array
+    {
+        $shipment = $order->shipments->where('state', '!=', ShipmentState::Cancelled)->sortByDesc('id')->first();
+
+        return [self::number($shipment?->carrier_cost), $shipment?->delivery_state?->label()];
     }
 
     private static function number(?string $value): ?float

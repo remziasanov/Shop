@@ -11,6 +11,7 @@ use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Order;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerOrderHistory;
+use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Export\CustomerOrdersExporter;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
@@ -94,6 +95,8 @@ class OrderHistoryController extends Controller
             // PS-08, TR-07: the «Оплата» and «Доставка» blocks, null while there is nothing to show.
             'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
             'tracking' => app(TrackingLink::class)->block($order),
+            // TK-06: the delivery history, null while tracking is off.
+            'history' => app(ShipmentHistory::class)->block($order),
             // RT-20: posted returns only, without the reason, the comment or the author; the money state with PS-08.
             'returns' => CustomerOrdersExporter::showsReturns() ? $history->returns($order) : collect(),
             'showRefundState' => CustomerOrdersExporter::showsPayment(),

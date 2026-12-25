@@ -25,6 +25,7 @@ use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\PhoneVerificationAlertMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\ReviewRequestMail;
+use App\Mail\ShipmentStatusMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\TestMail;
 use App\Mail\WholesaleApplicationShopMail;
@@ -66,6 +67,7 @@ final class MailTemplateCatalog
                 MailTemplateKey::ItemsChanged => OrderItemsChangedCustomerMail::class,
                 MailTemplateKey::PaymentReceived, MailTemplateKey::PaymentRefunded => OrderPaymentCustomerMail::class,
                 MailTemplateKey::Tracking => OrderTrackingCustomerMail::class,
+                MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => ShipmentStatusMail::class,
                 MailTemplateKey::OrderReturn => OrderReturnCustomerMail::class,
                 MailTemplateKey::BackInStock => BackInStockMail::class,
                 MailTemplateKey::ReviewRequest => ReviewRequestMail::class,
@@ -91,7 +93,7 @@ final class MailTemplateCatalog
                 MailTemplateKey::ReservationPlaced => [...$order, 'total', 'pickup_or_delivery', 'reserved_until'],
                 MailTemplateKey::ItemsChanged => [...$order, 'total'],
                 MailTemplateKey::PaymentReceived, MailTemplateKey::PaymentRefunded => [...$order, 'amount', 'total'],
-                MailTemplateKey::Tracking => [...$order, 'carrier', 'tracking_number'],
+                MailTemplateKey::Tracking, MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => [...$order, 'carrier', 'tracking_number'],
                 MailTemplateKey::OrderReturn => [...$order, 'return_number', 'amount'],
                 MailTemplateKey::BackInStock => ['product_name', 'variant', 'price'],
                 MailTemplateKey::ReviewRequest => $order,

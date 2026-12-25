@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Delivery;
 
 use App\Enums\SyncRunState;
+use App\Models\DeliveryCounter;
 use App\Models\DeliveryRequest;
 use App\Models\DeliverySyncRun;
 use App\Models\PickupPoint;
+use App\Services\Delivery\Shipments\ShipmentLabels;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -20,6 +22,8 @@ final class DeliveryRetention
     public const DAYS = 30;
 
     public const RUNS_KEPT = 20;
+
+    public const COUNTER_DAYS = 35;
 
     private const CHUNK = 1000;
 
@@ -37,7 +41,10 @@ final class DeliveryRetention
             }
         }
 
-        return $removed;
+        // AH-03: the day counters; SH-08: labels older than 30 days.
+        $removed += DeliveryCounter::query()->where('day', '<', now()->subDays(self::COUNTER_DAYS)->toDateString())->delete();
+
+        return $removed + app(ShipmentLabels::class)->purge($deadline);
     }
 
     /**

@@ -158,6 +158,19 @@ class AppServiceProvider extends ServiceProvider
             RateLimiter::for('tg-'.$name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by(ClientIpKey::of($request->ip())));
         }
 
+        // AH-03: 30 suggestions a minute and 300 an hour per session and per client network.
+        RateLimiter::for('address-hints', function (Request $request): array {
+            $session = $request->hasSession() ? $request->session()->getId() : '';
+            $network = ClientIpKey::of($request->ip());
+
+            return [
+                Limit::perMinute(30)->by('s1:'.$session),
+                Limit::perHour(300)->by('s60:'.$session),
+                Limit::perMinute(30)->by('n1:'.$network),
+                Limit::perHour(300)->by('n60:'.$network),
+            ];
+        });
+
         // WL-09: 30 toggles a minute per client network; in the Mini App also per Telegram user.
         RateLimiter::for('favorites-toggle', function (Request $request): array {
             $respond = fn (Request $request, array $headers) => response()->json(['message' => __('wishlist.errors.throttled')], 429, $headers);

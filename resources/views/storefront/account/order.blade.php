@@ -101,6 +101,9 @@
             </section>
         @endif
 
+<?php if ($history !== null): ?>
+@include('storefront.partials.shipment-history')
+<?php endif; ?>
         <section class="mt-6" aria-labelledby="order-items">
             <h2 id="order-items" class="mb-2 text-lg font-semibold">{{ __('account.orders.items') }}</h2>
             <ul class="divide-y divide-line rounded-card border border-line">

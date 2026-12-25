@@ -1,3 +1,4 @@
+<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('checkout', 'city', 'co', true); ?>
 {{-- DZ-03: region and city before the delivery methods; a change prices the list again (DZ-08). --}}
 <div class="grid gap-3 md:grid-cols-2" data-destination>
     <div>
@@ -13,14 +14,21 @@
         @enderror
     </div>
     <div>
+<?php if ($cityHints !== null): ?>
+        <div x-data="addressHints(@js($cityHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
+<?php endif; ?>
         <label for="co-city" class="mb-1 block text-sm font-medium">{{ __('delivery.checkout.city') }}</label>
         <input id="co-city" type="text" wire:model.live.blur="destination.city" maxlength="100" autocomplete="address-level2" @if ($cities !== null) list="co-city-list" x-on:input.debounce.400ms="$wire.set('cityQuery', $event.target.value)" @endif class="min-h-11 w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($cities !== null): ?>
+<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($cities !== null && $cityHints === null): ?>
         <datalist id="co-city-list">
             @foreach ($cities as $cityName)
                 <option value="{{ $cityName }}"></option>
             @endforeach
         </datalist>
+<?php endif; ?>
+<?php if ($cityHints !== null): ?>
+@include('storefront.partials.hints-list', ['config' => $cityHints])
+        </div>
 <?php endif; ?>
         @error('destination.city')
             <p class="mt-1 text-sm text-danger" data-field-error>{{ $message }}</p>

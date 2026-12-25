@@ -13,6 +13,8 @@ enum StatusChangeSource: string
     case Telegram = 'telegram';
     case Customer = 'customer';
     case System = 'system';
+    /** TK-07: the status was moved by the tracking of a delivery service. */
+    case Delivery = 'delivery';
 
     public function label(): string
     {

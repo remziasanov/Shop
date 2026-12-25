@@ -155,7 +155,8 @@ it('shows the prices of the viewer group only: no other group price in HTML (21.
     gpSignInAs($this, $this->group);
     $html = $this->get(route('product.show', $this->middle->slug))->assertOk()->getContent();
 
-    expect($html)->toContain('55555')->not->toContain('12345')->not->toContain('123,45')
+    // A bare digit run only outside random tokens and asset hashes, which may contain «12345».
+    expect($html)->toContain('55555')->not->toMatch('/(?<![\w-])12345(?![\w-])/')->not->toContain('123,45')
         // Match price forms only: random tokens and asset hashes may contain "350".
         ->not->toContain("350\u{00A0}₽")->not->toContain('35000')->not->toContain('350.00');
 });

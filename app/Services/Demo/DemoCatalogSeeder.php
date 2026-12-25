@@ -217,6 +217,7 @@ final class DemoCatalogSeeder
                 app(DemoMarketingSeeder::class)->run();
                 // After the requests: returns come from completed ones.
                 array_push($report['warnings'], ...app(DemoWarehouseSeeder::class)->run());
+                array_push($report['warnings'], ...app(DemoDeliverySeeder::class)->run());
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.2: '.$e->getMessage();
             }
@@ -242,6 +243,7 @@ final class DemoCatalogSeeder
         app(DemoDiscountSeeder::class)->fresh();
         app(DemoContentSeeder::class)->fresh();
         app(DemoMarketingSeeder::class)->fresh();
+        app(DemoDeliverySeeder::class)->fresh();
 
         Product::withTrashed()->where('sku', 'like', self::SKU_PREFIX.'%')->each(function (Product $product) use (&$products): void {
             $product->forceDelete();

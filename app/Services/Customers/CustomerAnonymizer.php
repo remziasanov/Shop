@@ -22,6 +22,7 @@ use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Delivery\OrderDeliveryRecorder;
+use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Export\CustomerExportService;
 use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
@@ -59,6 +60,7 @@ final class CustomerAnonymizer
         private readonly AuditLogger $audit,
         private readonly OrderLinker $linker,
         private readonly OrderDeliveryRecorder $deliveries,
+        private readonly ShipmentService $shipments,
     ) {}
 
     /**
@@ -118,6 +120,7 @@ final class CustomerAnonymizer
 
                 // NF-133.
                 $this->deliveries->anonymize(array_map(intval(...), $chunk));
+                $this->shipments->anonymize(array_map(intval(...), $chunk));
 
                 // RT-24: the free text of returns goes; amounts, quantities and reason codes stay.
                 OrderReturn::query()->whereIn('order_id', $chunk)

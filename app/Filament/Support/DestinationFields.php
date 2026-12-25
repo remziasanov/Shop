@@ -8,6 +8,7 @@ use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Models\PickupPoint;
 use App\Services\Delivery\Destination;
+use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\PickupPointSearch;
 use App\Services\Delivery\Regions;
 use App\Services\Sales\DeliveryOption;
@@ -33,9 +34,23 @@ final class DestinationFields
                 ->native(false)
                 ->live()
                 ->visible($visible),
-            TextInput::make('delivery_city')->label(__('delivery.checkout.city'))->maxLength(Destination::MAX_CITY)->live(onBlur: true)->visible($visible),
+            self::city($visible),
             TextInput::make('delivery_postal')->label(__('delivery.checkout.postal'))->maxLength(6)->visible($visible),
         ];
+    }
+
+    /** The city field; with hints in the admin on it suggests city names as the staff member types (AH-06). */
+    private static function city(Closure $visible): TextInput
+    {
+        $field = TextInput::make('delivery_city')->label(__('delivery.checkout.city'))->maxLength(Destination::MAX_CITY)->visible($visible);
+
+        if (! app(AddressHints::class)->shownAt('admin')) {
+            return $field->live(onBlur: true);
+        }
+
+        return $field->live(debounce: 600)->datalist(fn (Get $get): array => array_values(array_unique(array_filter(array_column(
+            app(AddressHints::class)->suggest('city', (string) $get('delivery_city'), $get('delivery_region')), 'city',
+        )))));
     }
 
     /**

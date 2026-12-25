@@ -29,6 +29,11 @@ final readonly class CarrierConfig
         public int $requestsPerMinute = 60,
         public bool $loadPoints = true,
         public array $regions = [],
+        /** SH-01, TK-01, SH-07, NF-132. */
+        public bool $createShipments = true,
+        public bool $track = true,
+        public bool $cashOnDelivery = false,
+        public bool $sendEmail = false,
     ) {}
 
     /**
@@ -55,6 +60,10 @@ final readonly class CarrierConfig
             requestsPerMinute: $int('requests_per_minute', 60, 1, 600),
             loadPoints: (bool) ($row['load_points'] ?? true),
             regions: $list('regions'),
+            createShipments: (bool) ($row['create_shipments'] ?? true),
+            track: (bool) ($row['track'] ?? true),
+            cashOnDelivery: (bool) ($row['cod'] ?? false),
+            sendEmail: (bool) ($row['send_email'] ?? false),
         );
     }
 }

@@ -112,6 +112,21 @@ final class CarriersTab
                 ->formatStateUsing(fn (?string $state): string => $state ?? DeclaredValue::Items->value)
                 ->selectablePlaceholder(false),
             TextInput::make($config('requests_per_minute'))->label(__('delivery_settings.fields.requests_per_minute'))->integer()->minValue(1)->maxValue(600)->placeholder('60'),
+            Toggle::make($config('create_shipments'))
+                ->label(__('delivery_settings.fields.create_shipments'))
+                ->formatStateUsing(fn (mixed $state): bool => (bool) ($state ?? true))
+                ->visible($driver->capabilities()->shipments),
+            Toggle::make($config('track'))
+                ->label(__('delivery_settings.fields.track'))
+                ->formatStateUsing(fn (mixed $state): bool => (bool) ($state ?? true))
+                ->visible($driver->capabilities()->tracking),
+            Toggle::make($config('cod'))
+                ->label(__('delivery_settings.fields.cod'))
+                ->helperText(__('delivery_settings.hints.cod'))
+                ->visible($driver->capabilities()->cashOnDelivery),
+            Toggle::make($config('send_email'))
+                ->label(__('delivery_settings.fields.send_email'))
+                ->visible($driver->capabilities()->shipments),
             Toggle::make($config('load_points'))
                 ->label(__('delivery_settings.fields.load_points'))
                 ->formatStateUsing(fn (mixed $state): bool => (bool) ($state ?? true))

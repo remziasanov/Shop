@@ -23,6 +23,9 @@ enum MailTemplateKey: string
     case PaymentReceived = 'payment_received';
     case PaymentRefunded = 'payment_refunded';
     case Tracking = 'tracking';
+    /** TK-10. */
+    case ShipmentArrived = 'shipment_arrived';
+    case ShipmentCourier = 'shipment_courier';
     case OrderReturn = 'order_return';
     case BackInStock = 'back_in_stock';
     case ReviewRequest = 'review_request';
@@ -71,7 +74,7 @@ enum MailTemplateKey: string
             $this->isAdvertising() => 'advertising',
             $this === self::OrderPlaced, $this === self::ReservationPlaced, $this === self::InquiryPlaced,
             $this->isStatus(), $this === self::ItemsChanged => 'orders',
-            $this === self::PaymentReceived, $this === self::PaymentRefunded, $this === self::Tracking, $this === self::OrderReturn => 'payment',
+            $this === self::PaymentReceived, $this === self::PaymentRefunded, $this === self::Tracking, $this === self::ShipmentArrived, $this === self::ShipmentCourier, $this === self::OrderReturn => 'payment',
             default => 'customer',
         };
     }

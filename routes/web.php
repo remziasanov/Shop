@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\OrderPdfController;
 use App\Http\Controllers\Admin\OrderPrintController;
 use App\Http\Controllers\Admin\PromoLinkQrController;
 use App\Http\Controllers\Admin\ReturnStatementController;
+use App\Http\Controllers\Admin\ShipmentLabelController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\Storefront\Account\ReviewsController;
 use App\Http\Controllers\Storefront\Account\SecurityController;
 use App\Http\Controllers\Storefront\Account\TelegramLinkController;
 use App\Http\Controllers\Storefront\Account\WholesaleApplicationController;
+use App\Http\Controllers\Storefront\AddressSuggestController;
 use App\Http\Controllers\Storefront\AgeGateController;
 use App\Http\Controllers\Storefront\BlogController;
 use App\Http\Controllers\Storefront\BlogFeedController;
@@ -63,6 +65,7 @@ use App\Http\Controllers\Storefront\UnsubscribeController;
 use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
+use App\Http\Middleware\EnsureAddressHints;
 use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
@@ -315,6 +318,8 @@ Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->nam
 Route::get('/cart', [CartController::class, 'show'])->name('cart');
 Route::post('/cart/add', [CartController::class, 'add'])->middleware('throttle:60,1')->name('cart.add');
 Route::get('/checkout', CheckoutController::class)->name('checkout');
+// AH-02: address hints, only through the server of the shop; 404 while they are off.
+Route::post('/address/suggest', AddressSuggestController::class)->middleware([EnsureAddressHints::class, 'throttle:address-hints'])->name('address.suggest');
 // PP-08: the points of the pickup map; 404 while the map is off or was not opened.
 Route::get('/checkout/pickup-points', PickupPointsController::class)->name('checkout.pickup-points');
 // AN-10: the address the «Спасибо» page replaces its own with; declared before the UUID route.
@@ -346,6 +351,8 @@ Route::middleware([FilamentAuthenticate::class])
         Route::get('/orders/{order}/print', OrderPrintController::class)->name('admin.orders.print');
         // CX-13: the same document as the cabinet blank (invoice or blank), as a PDF file.
         Route::get('/orders/{order}/pdf', OrderPdfController::class)->name('admin.orders.pdf');
+        // SH-08: the label of a shipment (`shipments.view`).
+        Route::get('/shipments/{shipment}/label', ShipmentLabelController::class)->whereNumber('shipment')->name('admin.shipments.label');
         // RT-22: the statement of a return; 404 while returns are off.
         Route::get('/returns/{return}/statement', ReturnStatementController::class)
             ->whereNumber('return')

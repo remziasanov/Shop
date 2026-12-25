@@ -12,5 +12,12 @@
         @endforeach
     </select>
 </div>
+<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('account', 'city', $prefix); if ($cityHints !== null): ?>
+<div x-data="addressHints(@js($cityHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
+<?php endif; ?>
 <x-account.field :prefix="$prefix" :form="$form" name="city" :label="__('delivery.checkout.city')" :value="$item?->city" autocomplete="address-level2" maxlength="100" />
+<?php if ($cityHints !== null): ?>
+@include('storefront.partials.hints-list', ['config' => $cityHints])
+</div>
+<?php endif; ?>
 <x-account.field :prefix="$prefix" :form="$form" name="postal_code" :label="__('delivery.checkout.postal')" :value="$item?->postal_code" autocomplete="postal-code" inputmode="numeric" maxlength="6" />

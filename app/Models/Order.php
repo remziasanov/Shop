@@ -11,6 +11,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
+use App\Enums\ShipmentState;
 use App\Events\OrderChangedForReports;
 use App\Services\Stock\StockService;
 use App\Support\Money;
@@ -102,6 +103,7 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  * @property-read OrderDelivery|null $delivery
+ * @property-read Shipment|null $cardShipment
  * @property-read Collection<int, OrderDiscount> $discounts
  * @property-read Collection<int, Review> $reviews
  * @property-read Collection<int, OrderChange> $editLog
@@ -276,6 +278,36 @@ class Order extends Model
     public function promoLink(): BelongsTo
     {
         return $this->belongsTo(PromoLink::class);
+    }
+
+    /**
+     * SH-02: the shipments of the order.
+     *
+     * @return HasMany<Shipment, $this>
+     */
+    public function shipments(): HasMany
+    {
+        return $this->hasMany(Shipment::class);
+    }
+
+    /**
+     * SH-10: the shipment the order card shows — the active one, else the last refused one.
+     *
+     * @return HasOne<Shipment, $this>
+     */
+    public function cardShipment(): HasOne
+    {
+        return $this->hasOne(Shipment::class)->where('state', '!=', ShipmentState::Cancelled->value)->orderByDesc('id');
+    }
+
+    /**
+     * TK-10: a shipment with a problem nobody has dealt with yet.
+     *
+     * @return HasOne<Shipment, $this>
+     */
+    public function problemShipment(): HasOne
+    {
+        return $this->hasOne(Shipment::class)->whereNotNull('problem')->whereNull('problem_resolved_at');
     }
 
     /**

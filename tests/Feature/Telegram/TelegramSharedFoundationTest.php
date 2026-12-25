@@ -85,10 +85,10 @@ describe('enums and model', function (): void {
     it('has the TZ cases with Russian labels', function (): void {
         expect(array_map(fn ($c) => $c->value, TelegramMessageKind::cases()))->toBe([
             'order_created', 'status_changed', 'reservation_expiring', 'reservation_expired', 'items_changed',
-            'wholesale_decision', 'export_ready', 'back_in_stock', 'payment_changed', 'tracking_updated', 'review_status', 'review_reply', 'review_request', 'order_returned', 'marketing', 'staff_new_order', 'staff_order_action',
+            'wholesale_decision', 'export_ready', 'back_in_stock', 'payment_changed', 'tracking_updated', 'shipment_arrived', 'shipment_courier', 'review_status', 'review_reply', 'review_request', 'order_returned', 'marketing', 'staff_new_order', 'staff_order_action',
         ])
             ->and(array_map(fn ($c) => $c->value, TelegramMessageStatus::cases()))->toBe(['queued', 'sent', 'failed', 'skipped'])
-            ->and(array_map(fn ($c) => $c->value, StatusChangeSource::cases()))->toBe(['admin', 'telegram', 'customer', 'system']);
+            ->and(array_map(fn ($c) => $c->value, StatusChangeSource::cases()))->toBe(['admin', 'telegram', 'customer', 'system', 'delivery']);
 
         foreach ([...TelegramMessageKind::cases(), ...TelegramMessageStatus::cases(), ...StatusChangeSource::cases()] as $case) {
             expect($case->label())->not->toStartWith('telegram.')->and($case->label())->toMatch('/\p{Cyrillic}|Telegram/u');

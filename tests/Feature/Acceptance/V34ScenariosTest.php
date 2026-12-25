@@ -2,18 +2,26 @@
 
 declare(strict_types=1);
 
+use App\Enums\CarrierCode;
 use App\Enums\DeliveryPriceSource;
+use App\Enums\DeliveryState;
+use App\Enums\OrderStatus;
 use App\Enums\ZoneMiss;
 use App\Exceptions\DeliveryZoneException;
 use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\DeliveryZones\DeliveryZoneResource;
 use App\Filament\Resources\DeliveryZones\Pages\ListDeliveryZones;
+use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Filament\Resources\Products\Pages\EditProduct;
+use App\Filament\Resources\Shipments\ShipmentResource;
 use App\Livewire\Storefront\CheckoutDestinationForm;
+use App\Mail\ShipmentStatusMail;
 use App\Models\Category;
 use App\Models\CustomerGroup;
+use App\Models\DeliveryRequest;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\Shipment;
 use App\Models\User;
 use App\Services\Delivery\OrderWeight;
 use App\Services\Delivery\ZoneCatalog;
@@ -25,6 +33,8 @@ use Filament\Notifications\Notification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportTesting\Testable;
@@ -34,8 +44,8 @@ use Tests\Support\ImportHarness;
 
 /*
  * Acceptance scenario 45 of version 3.4 (TZ section 42): weight and zones, with no external request at all. Scenario 46
- * (delivery services) belongs to the later parts of the stage; what needs a browser is in the manual check list of
- * docs/PROGRESS.md.
+ * (delivery services) runs on the built-in test service only, as no real driver exists without a contract; what needs a
+ * browser is in the manual check list of docs/PROGRESS.md.
  */
 
 beforeEach(function (): void {
@@ -169,3 +179,49 @@ function sendOrder(Testable $checkout): Testable
 
     return $checkout->call('submit');
 }
+
+it('46. carries an order by a delivery service from the price to the hand-over (test service)', function (): void {
+    Carbon::setTestNow('2027-03-01 10:00:00');
+    Mail::fake();
+    Log::spy();
+    $admin = User::factory()->admin()->create();
+
+    // After the update nothing of the services exists and the command is silent.
+    $this->actingAs($admin);
+    $this->get(ShipmentResource::getUrl())->assertForbidden();
+    $this->artisan('shop:delivery')->assertSuccessful();
+    expect(DeliveryRequest::query()->count())->toBe(0);
+
+    shipmentShop(['auto_shipped' => true, 'auto_shipped_since' => now()->toIso8601String()]);
+    $this->get(ShipmentResource::getUrl())->assertOk();
+
+    // A price of the service at the checkout, then the parcel from the order card.
+    $order = courierOrder($admin);
+    expect($order->delivery->carrier)->toBe(CarrierCode::Fake)->and($order->delivery_price)->not->toBe('0.00');
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction('create_shipment', ['declared_value' => '1000', 'cod' => '0'])->assertHasNoActionErrors();
+    $shipment = Shipment::query()->sole();
+    expect($order->refresh()->tracking_number)->toBe($shipment->tracking_number);
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->callAction('shipment_label_get');
+    $this->get(route('admin.shipments.label', $shipment))->assertOk();
+
+    // The service takes the parcel: «Отправлен» by itself; it arrives: one notice.
+    $this->travel(2)->hours();
+    $this->artisan('shop:delivery')->assertSuccessful();
+    expect($order->refresh()->status)->toBe(OrderStatus::Shipped);
+    Carbon::setTestNow('2027-03-04 11:00:00');
+    $this->artisan('shop:delivery')->assertSuccessful();
+    $this->artisan('shop:delivery')->assertSuccessful();
+    Mail::assertSent(ShipmentStatusMail::class, 1);
+
+    // The guest sees the history by the secret link; delivery alone does not complete the order.
+    $this->get(route('order.thanks', $order->uuid))->assertOk()->assertSee(__('shipments.delivery_states.arrived'))->assertDontSee('FAKE_ARRIVED');
+    Carbon::setTestNow('2027-03-07 11:00:00');
+    $this->artisan('shop:delivery')->assertSuccessful();
+    expect($order->refresh()->status)->toBe(OrderStatus::Shipped)->and($shipment->refresh()->delivery_state)->toBe(DeliveryState::Delivered);
+
+    // No name, phone, address or number in the logs (NF-133).
+    Log::shouldNotHaveReceived('info');
+    Log::shouldNotHaveReceived('warning');
+    Log::shouldNotHaveReceived('error');
+});

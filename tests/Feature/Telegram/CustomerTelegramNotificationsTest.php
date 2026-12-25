@@ -573,14 +573,14 @@ describe('the shop settings (TN-02)', function (): void {
         $count = fn (): int => DB::table('settings')->where('group', 'telegram')->pluck('name')->filter(fn (string $name): bool => str_starts_with($name, 'notify_'))->count();
 
         // BS-03, PS-07, TR-06, RV-25, RV-26, RT-19: «back in stock», payment, tracking, reviews and returns have their own migrations.
-        expect($count())->toBe(14);
+        expect($count())->toBe(16);
 
         $migration->down();
-        expect($count())->toBe(7);
+        expect($count())->toBe(9);
 
         $migration->up();
         app()->forgetInstance(TelegramSettings::class);
-        expect($count())->toBe(14)
+        expect($count())->toBe(16)
             ->and(app(TelegramSettings::class)->notify_export_ready)->toBeFalse()
             ->and(app(TelegramSettings::class)->notify_status_changed)->toBeTrue();
     });

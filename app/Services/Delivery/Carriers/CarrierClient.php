@@ -40,6 +40,9 @@ final class CarrierClient
 
     public const BACKGROUND_PAGE_TIMEOUTS = [3, 10];
 
+    /** TK-04. */
+    public const TRACK_TIMEOUTS = [3, 5];
+
     /** DL-09: everything a buyer waits for, token included. */
     public const STOREFRONT_SECONDS = 5;
 
@@ -92,6 +95,7 @@ final class CarrierClient
 
         [$connect, $timeout] = match (true) {
             $operation === DeliveryRequestOperation::Points => self::BACKGROUND_PAGE_TIMEOUTS,
+            $operation === DeliveryRequestOperation::Track => self::TRACK_TIMEOUTS,
             $mode === QuoteMode::Staff => self::STAFF_TIMEOUTS,
             default => self::STOREFRONT_TIMEOUTS,
         };
@@ -112,7 +116,7 @@ final class CarrierClient
 
             if ($this->overLimit($code)) {
                 $this->journal->record($code, $operation, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Limit);
-                $results[$key] = new CarrierFailure(DeliveryFailureKind::Limit, 'rate limit');
+                $results[$key] = new CarrierFailure(DeliveryFailureKind::Limit, 'rate limit', sent: false);
 
                 continue;
             }
@@ -126,7 +130,7 @@ final class CarrierClient
             $token = $this->token($code, $operation, $mode, $connect, $this->remaining($timeout, $deadline));
 
             if ($token instanceof CarrierFailure || $token instanceof CarrierRefusal) {
-                $results[$key] = $token;
+                $results[$key] = $token instanceof CarrierFailure ? new CarrierFailure($token->kind, $token->getMessage(), $token->httpStatus, sent: false) : $token;
 
                 continue;
             }
@@ -142,7 +146,8 @@ final class CarrierClient
             }
 
             if (! $this->allowedUrl($code, $call->request->url ?? '')) {
-                $results[$key] = $this->refuseHost($code, $operation);
+                $refused = $this->refuseHost($code, $operation);
+                $results[$key] = $refused instanceof CarrierFailure ? new CarrierFailure($refused->kind, $refused->getMessage(), sent: false) : $refused;
             } else {
                 $http[$key] = $call;
             }
@@ -234,7 +239,7 @@ final class CarrierClient
             $this->journal->record($code, $operation, DeliveryRequestOutcome::Breaker);
         }
 
-        return new CarrierFailure(DeliveryFailureKind::Limit, 'paused');
+        return new CarrierFailure(DeliveryFailureKind::Limit, 'paused', sent: false);
     }
 
     /**
@@ -381,7 +386,7 @@ final class CarrierClient
                 Cache::forget($this->tokenKey($code));
             }
 
-            return new CarrierFailure($kind, $this->scrub($code, $e->getMessage()), $status);
+            return new CarrierFailure($kind, $this->scrub($code, $e->getMessage()), $status, $e instanceof CarrierFailure ? $e->sent : true);
         }
     }
 

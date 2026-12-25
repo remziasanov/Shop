@@ -14,6 +14,8 @@ class CarrierFailure extends RuntimeException
         public readonly DeliveryFailureKind $kind,
         string $message = '',
         public readonly ?int $httpStatus = null,
+        /** SH-05: false when no request of the operation left the shop (limit, pause, token, host). */
+        public readonly bool $sent = true,
     ) {
         parent::__construct($message);
     }

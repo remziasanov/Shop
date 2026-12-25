@@ -8,11 +8,14 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
+use App\Filament\Resources\Orders\Concerns\ShipmentActions;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
@@ -58,6 +61,8 @@ use InvalidArgumentException;
  */
 class ViewOrder extends ViewRecord
 {
+    use ShipmentActions;
+
     protected static string $resource = OrderResource::class;
 
     protected function resolveRecord(int|string $key): Model
@@ -85,6 +90,7 @@ class ViewOrder extends ViewRecord
             $this->managerCommentAction(),
             $this->paymentActions(),
             $this->trackingAction(),
+            $this->shipmentActions(),
             Action::make('print')
                 ->label(__('admin_orders.actions.print'))
                 ->icon(Heroicon::OutlinedPrinter)
@@ -193,6 +199,13 @@ class ViewOrder extends ViewRecord
                 Text::make(fn (): string => (string) $this->paidWarning())
                     ->color('danger')
                     ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->paidWarning() !== null),
+                // SH-09: the parcel of a cancelled order may be called back; a failure never blocks the cancellation.
+                Text::make(fn (): string => __('shipments.messages.order_warning', ['carrier' => (string) $this->shipment()?->carrier->label()]))
+                    ->color('warning')
+                    ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->cancelsShipment()),
+                Checkbox::make('cancel_shipment')
+                    ->label(__('shipments.actions.cancel_with_order'))
+                    ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->cancelsShipment()),
                 // TR-05: the service and the number at «Отправлен».
                 ...$this->trackingFields(fn (Get $get): bool => $get('status') === OrderStatus::Shipped->value, required: fn (): bool => $this->desk()->tracking_required),
                 Textarea::make('comment')
@@ -217,12 +230,27 @@ class ViewOrder extends ViewRecord
                     return;
                 }
 
+                if ($to === OrderStatus::Cancelled && ($data['cancel_shipment'] ?? false) && $this->actor() !== null && $this->cancelsShipment()
+                    && ! app(ShipmentService::class)->cancelWithOrder($this->record, $this->actor())) {
+                    Notification::make()->warning()->title(__('shipments.problems.cancel_failed'))->persistent()->send();
+                }
+
+                $this->record->unsetRelation('cardShipment');
                 $this->afterChange();
 
                 Notification::make()->success()
                     ->title(__('admin_orders.actions.status_changed', ['status' => $to->label($this->record->type)]))
                     ->send();
             });
+    }
+
+    /** SH-09: the order has a registered shipment this staff member may cancel. */
+    private function cancelsShipment(): bool
+    {
+        $shipment = $this->shipment();
+
+        return $shipment !== null && app(DeliveryFeatures::class)->shipments() && app(ShipmentService::class)->cancellable($shipment)
+            && $this->mayShipment('shipments.create');
     }
 
     private function extendAction(): Action

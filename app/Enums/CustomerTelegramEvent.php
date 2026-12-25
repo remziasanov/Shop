@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Delivery\DeliveryFeatures;
+use App\Settings\DeliverySettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\WarehouseSettings;
@@ -24,6 +26,9 @@ enum CustomerTelegramEvent: string
     case BackInStock = 'back_in_stock';
     case PaymentChanged = 'payment_changed';
     case TrackingUpdated = 'tracking_updated';
+    /** TK-10. */
+    case ShipmentArrived = 'shipment_arrived';
+    case ShipmentCourier = 'shipment_courier';
     case ReviewStatus = 'review_status';
     case ReviewReply = 'review_reply';
     case ReviewRequest = 'review_request';
@@ -36,6 +41,8 @@ enum CustomerTelegramEvent: string
         return match ($this) {
             self::PaymentChanged => app(OrderDeskSettings::class)->payments_enabled,
             self::TrackingUpdated => app(OrderDeskSettings::class)->tracking_enabled,
+            self::ShipmentArrived => app(DeliveryFeatures::class)->tracking() && app(DeliverySettings::class)->notify_shipment_arrived,
+            self::ShipmentCourier => app(DeliveryFeatures::class)->tracking() && app(DeliverySettings::class)->notify_shipment_courier,
             self::ReviewStatus, self::ReviewReply => app(ReviewSettings::class)->enabled,
             self::ReviewRequest => app(ReviewSettings::class)->enabled && app(ReviewSettings::class)->requests_enabled,
             self::OrderReturned => app(WarehouseSettings::class)->returns_enabled && app(WarehouseSettings::class)->returns_notify_customer,

@@ -16,6 +16,7 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Cart\CartService;
+use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\InquiryData;
@@ -154,6 +155,9 @@ final class DemoOrderSeeder
         $events = app('events');
         Event::swap(new NullDispatcher($events));
         $orders = $this->demoOrders()->get();
+
+        // SH-02: a shipment forbids deleting its order; its events go with it.
+        app(ShipmentService::class)->purgeForOrders(array_values(array_map(intval(...), $orders->modelKeys())));
 
         // RT-21: a posted demo return would refuse the deletion.
         app(DemoWarehouseSeeder::class)->removeReturns($orders->modelKeys());

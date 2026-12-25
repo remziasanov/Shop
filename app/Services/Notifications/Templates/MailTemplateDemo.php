@@ -16,6 +16,7 @@ use App\Mail\OrderReturnCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\ReviewRequestMail;
+use App\Mail\ShipmentStatusMail;
 use App\Mail\WholesaleDecisionMail;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -57,6 +58,7 @@ final class MailTemplateDemo
                     $this->order(OrderType::Order, OrderStatus::Confirmed), $key === MailTemplateKey::PaymentRefunded, 99000, 99000, 99000,
                 ),
                 MailTemplateKey::Tracking => new OrderTrackingCustomerMail($this->order(OrderType::Order, OrderStatus::Shipped)),
+                MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => new ShipmentStatusMail($this->order(OrderType::Order, OrderStatus::Shipped), $key === MailTemplateKey::ShipmentArrived),
                 MailTemplateKey::OrderReturn => $this->returnMail(),
                 MailTemplateKey::BackInStock => new BackInStockMail(__('mail_templates.demo.product'), null, $url, '990 ₽'),
                 MailTemplateKey::ReviewRequest => new ReviewRequestMail(

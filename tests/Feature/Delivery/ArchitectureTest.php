@@ -47,6 +47,7 @@ it('reaches delivery services only from the namespace of the drivers, over all o
     // Who else talks HTTP, and to whom: Telegram, IndexNow, the SMS provider, the photos of an import.
     $known = [
         'Services/Delivery/Carriers/CarrierClient.php',
+        'Services/Delivery/Hints/DadataClient.php',
         'Services/Import/ImageFetcher.php',
         'Services/PhoneVerification/SmsAeroGateway.php',
         'Services/Seo/IndexNowClient.php',
@@ -54,4 +55,10 @@ it('reaches delivery services only from the namespace of the drivers, over all o
     ];
 
     expect(sourcesMatching('/\\bHttp::|\\bcurl_(init|multi_init)\\b|GuzzleHttp\\\\Client\\b|file_get_contents\\(\\s*[\'"]https?:/'))->toBe($known);
+});
+
+it('writes shipments from the shipment services only (NF-137)', function (): void {
+    $write = '/Shipment::query\(\)(?:(?!;).)*?->(create|insert|update|upsert|delete)\b|new\s+Shipment\b|Shipment::(create|insert)\b|table\(\s*[\'"]shipments/s';
+
+    expect(sourcesMatching($write))->each->toStartWith('Services/Delivery/Shipments/');
 });

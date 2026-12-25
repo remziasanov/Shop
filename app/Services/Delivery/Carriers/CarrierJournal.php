@@ -16,16 +16,18 @@ use Throwable;
 final class CarrierJournal
 {
     public function record(
-        CarrierCode $carrier,
+        CarrierCode|string $carrier,
         DeliveryRequestOperation $operation,
         DeliveryRequestOutcome $outcome,
         ?DeliveryFailureKind $failure = null,
         ?int $status = null,
         int $durationMs = 0,
     ): void {
+        $carrier = $carrier instanceof CarrierCode ? $carrier->value : $carrier;
+
         try {
             DeliveryRequest::query()->create([
-                'carrier' => $carrier->value,
+                'carrier' => $carrier,
                 'operation' => $operation,
                 'outcome' => $outcome,
                 'failure_kind' => $failure,
@@ -33,7 +35,7 @@ final class CarrierJournal
                 'duration_ms' => max(0, $durationMs),
             ]);
         } catch (Throwable $e) {
-            Log::warning('Delivery request not journalled', ['carrier' => $carrier->value, 'operation' => $operation->value, 'exception' => $e::class]);
+            Log::warning('Delivery request not journalled', ['carrier' => $carrier, 'operation' => $operation->value, 'exception' => $e::class]);
         }
     }
 }

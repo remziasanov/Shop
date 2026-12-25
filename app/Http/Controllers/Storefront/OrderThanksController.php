@@ -12,6 +12,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Analytics\PurchaseFlag;
+use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Seo\SeoMeta;
 use App\Services\Telegram\TelegramLinkService;
@@ -92,6 +93,8 @@ class OrderThanksController extends Controller
             'analytics' => $sendEvents ? $this->analytics($orders) : [],
             'telegramLink' => $telegramLink,
             'order' => $order,
+            // TK-06: a guest sees the history by the secret link too.
+            'history' => app(ShipmentHistory::class)->block($order),
             'orders' => $orders,
             'offerAccount' => $offerAccount,
             'thanksText' => $text !== null && trim($text) !== '' ? $text : __('storefront_sales.thanks.default_'.$order->type->value),
