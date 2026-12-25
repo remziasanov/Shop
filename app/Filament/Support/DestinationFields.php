@@ -6,6 +6,8 @@ namespace App\Filament\Support;
 
 use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
+use App\Enums\HintKind;
+use App\Enums\HintPlace;
 use App\Models\PickupPoint;
 use App\Services\Delivery\Destination;
 use App\Services\Delivery\Hints\AddressHints;
@@ -44,12 +46,12 @@ final class DestinationFields
     {
         $field = TextInput::make('delivery_city')->label(__('delivery.checkout.city'))->maxLength(Destination::MAX_CITY)->visible($visible);
 
-        if (! app(AddressHints::class)->shownAt('admin')) {
+        if (! app(AddressHints::class)->shownAt(HintPlace::Admin)) {
             return $field->live(onBlur: true);
         }
 
         return $field->live(debounce: 600)->datalist(fn (Get $get): array => array_values(array_unique(array_filter(array_column(
-            app(AddressHints::class)->suggest('city', (string) $get('delivery_city'), $get('delivery_region')), 'city',
+            app(AddressHints::class)->suggest(HintKind::City, (string) $get('delivery_city'), $get('delivery_region')), 'city',
         )))));
     }
 

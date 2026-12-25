@@ -49,7 +49,7 @@
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="recipient_name" :label="__('account.addresses.fields.recipient_name')" :value="$item->recipient_name" autocomplete="name" maxlength="150" />
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="phone" type="tel" :label="__('account.addresses.fields.phone')" :value="$item->phone" autocomplete="tel" inputmode="tel"
                                                  x-data="phoneMask" x-on:input="format($event)" />
-<?php $streetHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('account', 'street', 'ae'.$item->id); if ($streetHints !== null): ?>
+<?php $streetHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field(\App\Enums\HintPlace::Account, \App\Enums\HintKind::Street, 'ae'.$item->id); if ($streetHints !== null): ?>
 <div x-data="addressHints(@js($streetHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
 <?php endif; ?>
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="address" :label="__('account.addresses.fields.address')" :value="$item->address" autocomplete="street-address" maxlength="500" />
@@ -82,7 +82,7 @@
                     <x-account.field prefix="an" form="new" name="recipient_name" :label="__('account.addresses.fields.recipient_name')" autocomplete="name" maxlength="150" />
                     <x-account.field prefix="an" form="new" name="phone" type="tel" :label="__('account.addresses.fields.phone')" autocomplete="tel" inputmode="tel"
                                      x-data="phoneMask" x-on:input="format($event)" />
-<?php $streetHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('account', 'street', 'an'); if ($streetHints !== null): ?>
+<?php $streetHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field(\App\Enums\HintPlace::Account, \App\Enums\HintKind::Street, 'an'); if ($streetHints !== null): ?>
 <div x-data="addressHints(@js($streetHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
 <?php endif; ?>
                     <x-account.field prefix="an" form="new" name="address" :label="__('account.addresses.fields.address')" autocomplete="street-address" maxlength="500" />

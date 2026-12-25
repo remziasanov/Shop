@@ -3,15 +3,19 @@
 declare(strict_types=1);
 
 use App\Enums\CarrierCheckResult;
+use App\Enums\HintKind;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Models\DeliveryCity;
 use App\Models\DeliveryCounter;
 use App\Models\DeliveryRequest;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\Hints\DadataClient;
 use App\Settings\DeliverySettings;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -102,11 +106,11 @@ it('stops at the daily limit and starts again the next day (AH-03)', function ()
     DeliveryCounter::query()->insert(['day' => now()->toDateString(), 'name' => 'hints', 'value' => 99]);
     $hints = app(AddressHints::class);
 
-    expect($hints->suggest('city', 'Казань'))->toHaveCount(1)->and($hints->suggest('city', 'Самара'))->toBe([]);
+    expect($hints->suggest(HintKind::City, 'Казань'))->toHaveCount(1)->and($hints->suggest(HintKind::City, 'Самара'))->toBe([]);
     Http::assertSentCount(1);
 
     $this->travel(1)->days();
-    expect($hints->suggest('city', 'Самара'))->toHaveCount(1);
+    expect($hints->suggest(HintKind::City, 'Самара'))->toHaveCount(1);
 });
 
 it('stays quiet through failures and pauses after three (AH-05)', function (): void {
@@ -115,7 +119,7 @@ it('stays quiet through failures and pauses after three (AH-05)', function (): v
     $hints = app(AddressHints::class);
 
     foreach (['Аааа', 'Бббб', 'Вввв', 'Гггг'] as $query) {
-        expect($hints->suggest('city', $query))->toBe([]);
+        expect($hints->suggest(HintKind::City, $query))->toBe([]);
     }
 
     Http::assertSentCount(3);
@@ -128,7 +132,7 @@ it('asks nobody for a city the shop already knows five times over (AH-04)', func
         DeliveryCity::query()->create(['region_code' => '16', 'name' => 'Казань-'.$i, 'city_key' => 'казань '.$i, 'points_count' => $i]);
     }
 
-    expect(app(AddressHints::class)->suggest('city', 'Казань'))->toHaveCount(5);
+    expect(app(AddressHints::class)->suggest(HintKind::City, 'Казань'))->toHaveCount(5);
     Http::assertNothingSent();
 });
 
@@ -139,7 +143,7 @@ it('adds a named city to the list only after the service named it (AH-06)', func
     $hints->rememberCity('16', 'Выдуманск');
     expect(DeliveryCity::query()->count())->toBe(0);
 
-    $hints->suggest('city', 'Каз');
+    $hints->suggest(HintKind::City, 'Каз');
     $hints->rememberCity('16', 'Казань');
     expect(DeliveryCity::query()->sole()->city_key)->toBe('казань');
 });
@@ -176,4 +180,32 @@ it('shows the fields in the address book only where asked, never the key (AH-06)
 it('shows them at the checkout, with the plain form too (AH-06)', function (): void {
     hintsOn();
     Livewire::withCookie('cart', cartWith(sellable())->token)->test(CheckoutForm::class)->assertSee('addressHints', false)->assertDontSee(HINT_KEY);
+});
+
+it('limits a session to three hundred requests an hour (AH-03)', function (): void {
+    hintsOn();
+    Http::fake([DadataClient::URL => Http::response(dadataAnswer())]);
+    $ask = fn () => $this->withSession(['address_hints' => true])->postJson('/address/suggest', ['kind' => 'city', 'q' => 'Каз']);
+
+    for ($minute = 0; $minute < 10; $minute++) {
+        for ($i = 0; $i < 30; $i++) {
+            $ask()->assertOk();
+        }
+        $this->travel(61)->seconds();
+    }
+
+    $ask()->assertStatus(429);
+});
+
+it('does not stand in the way of the checkout when the service times out (AH-05, AH-08)', function (): void {
+    hintsOn();
+    Http::fake(fn () => throw new ConnectionException('cURL error 28: Operation timed out'));
+    expect(app(AddressHints::class)->suggest(HintKind::City, 'Казань'))->toBe([]);
+
+    resetFormGuard();
+    $component = livewireWithCart(CheckoutForm::class, cartWith(sellable()));
+    fillCheckout($component);
+    Carbon::setTestNow(now()->addSeconds(5));
+    $component->call('submit')->assertHasNoErrors();
+    expect(Order::query()->count())->toBe(1);
 });

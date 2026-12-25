@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Delivery\Shipments;
 
 use App\Enums\AuditAction;
+use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Enums\DeliveryFailureKind;
 use App\Enums\DeliveryRequestOperation;
+use App\Enums\DeliveryRequestOutcome;
 use App\Enums\DeliveryState;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderStatus;
@@ -73,6 +75,8 @@ final class ShipmentService
 
     public const COMMENT_LENGTH = 200;
 
+    public const CANCEL_CLAIM_MINUTES = 5;
+
     private const STATUSES = [OrderStatus::Confirmed, OrderStatus::Ready, OrderStatus::Shipped];
 
     public function __construct(
@@ -105,7 +109,25 @@ final class ShipmentService
     public function offers(Order $order): bool
     {
         return $this->features->shipments() && $order->type === OrderType::Order && in_array($order->status, self::STATUSES, true)
-            && $this->creatingCarriers() !== [] && ! ($this->currentFor($order)?->state->isActive() ?? false);
+            && ! $order->isErased() && $this->creatingCarriers() !== [] && ! $this->blocks($this->currentFor($order));
+    }
+
+    /**
+     * Whether a shipment stands in the way of a new one. A row that only follows a number typed by hand does not
+     * (TK-01): creating a shipment replaces that number (SH-06).
+     */
+    private function blocks(?Shipment $shipment): bool
+    {
+        return $shipment !== null && ! $shipment->is_manual && $shipment->state->isActive();
+    }
+
+    /**
+     * SH-03: the destination is typed in the form while the order has none of its own — also for the row an earlier,
+     * refused shipment of a fixed method left behind.
+     */
+    public function typesDestination(?OrderDelivery $row): bool
+    {
+        return $row === null || $row->method_code === '';
     }
 
     /** @return array<string, string> code => name of the services a shipment may be created with */
@@ -156,7 +178,7 @@ final class ShipmentService
             $errors['carrier'] = __('shipments.errors.order_status');
         } elseif (! $this->features->shipmentsWith($data->carrier)) {
             $errors['carrier'] = __('shipments.errors.carrier_off');
-        } elseif ($this->activeFor($order) !== null) {
+        } elseif ($this->blocks($this->activeFor($order))) {
             $errors['carrier'] = __('shipments.errors.exists');
         }
 
@@ -166,7 +188,7 @@ final class ShipmentService
 
         $config = $this->carriers->config($data->carrier);
 
-        if ($order->customer_phone === '' || ($order->customer_id !== null && Customer::query()->whereKey($order->customer_id)->whereNotNull('anonymized_at')->exists())) {
+        if ($order->isErased() || ($order->customer_id !== null && Customer::query()->whereKey($order->customer_id)->whereNotNull('anonymized_at')->exists())) {
             $errors['carrier'] = __('shipments.errors.anonymized');
         } elseif (preg_match('/^\+7\d{10}$/', (string) PhoneNormalizer::normalize($order->customer_phone)) !== 1) {
             $errors['recipient'] = __('shipments.errors.phone');
@@ -240,8 +262,10 @@ final class ShipmentService
                 ?? throw new SalesException(__('order_edit.errors.not_found'));
             $errors = $this->errors($order, $data);
 
-            // SH-07: the sum is the unpaid rest unless the staff member may change money.
-            if ($data->codAmount !== $this->defaultCod($order) && $data->codAmount !== 0 && ! $this->permissions->allows($actor, 'orders.payment')) {
+            // SH-07: the sum is the unpaid rest (nothing where cash on delivery is off) unless the staff member may change money.
+            $expected = $this->carriers->implemented($data->carrier) && $this->takesCod($data->carrier) ? $this->defaultCod($order) : 0;
+
+            if ($data->codAmount !== $expected && ! $this->permissions->allows($actor, 'orders.payment')) {
                 $errors['cod'] = __('shipments.errors.cod_rights');
             }
 
@@ -253,7 +277,14 @@ final class ShipmentService
             $row = $this->delivery($order);
             $destination = $this->destination($row, $data) ?? throw new ShipmentException(['region' => __('delivery.errors.destination_required')]);
             $point = $data->service === CarrierService::Pickup ? $this->point($row, $data, $destination) : null;
-            $row ??= $this->recorder->forShipment($order, $destination, $data->carrier, $data->service);
+
+            if ($row === null || $this->typesDestination($row)) {
+                $row = $this->recorder->forShipment($order, $destination, $data->carrier, $data->service);
+            }
+
+            // SH-06: the number typed by hand gives way; its row is no longer followed.
+            Shipment::query()->where('order_id', $order->id)->where('is_manual', true)->where('state', ShipmentState::Registered->value)
+                ->update(['state' => ShipmentState::Cancelled->value, 'cancelled_at' => now(), 'tracking_stopped_at' => now(), 'next_check_at' => null]);
 
             if ($point !== null && $point->id !== $row->pickup_point_id) {
                 $this->changePoint($order, $row, $point, $actor);
@@ -301,7 +332,7 @@ final class ShipmentService
         $destination = $this->destination($this->delivery($order), $data);
         $parcel = $this->parcelOf($data);
 
-        if (! $this->features->shipmentsWith($data->carrier) || $destination === null || $parcel === null) {
+        if ($order->isErased() || ! $this->features->shipmentsWith($data->carrier) || $destination === null || $parcel === null) {
             throw new SalesException(__('shipments.errors.quote_data'));
         }
 
@@ -361,7 +392,7 @@ final class ShipmentService
             /** @var ShipmentReceipt $receipt */
             $receipt = $this->client->send($shipment->carrier, $call, DeliveryRequestOperation::Create, QuoteMode::Staff);
         } catch (CarrierRefusal $e) {
-            $this->fail($shipment, $e->getMessage(), 'refusal');
+            $this->fail($shipment, $e->getMessage(), DeliveryRequestOutcome::Refusal->value);
 
             return;
         } catch (CarrierFailure $e) {
@@ -398,6 +429,10 @@ final class ShipmentService
     /** SH-05: an asynchronous registration, asked by `shop:delivery`; unknown after two hours. */
     public function followRegistration(Shipment $shipment): void
     {
+        if ($this->erased($shipment)) {
+            return;
+        }
+
         try {
             $info = $this->info($shipment);
         } catch (CarrierFailure|CarrierRefusal) {
@@ -425,6 +460,10 @@ final class ShipmentService
             throw new SalesException(__('shipments.errors.state'));
         }
 
+        if ($this->erased($shipment)) {
+            throw new SalesException(__('shipments.errors.anonymized'));
+        }
+
         try {
             $info = $this->info($shipment);
         } catch (CarrierRefusal $e) {
@@ -435,11 +474,8 @@ final class ShipmentService
 
         if (! $info->found) {
             $this->fail($shipment, __('shipments.errors.not_found_at_carrier'));
-        } elseif ($info->trackingNumber !== null) {
-            $this->accept($shipment, $info->reference, $info->trackingNumber, $info->cost);
         } else {
-            Shipment::query()->whereKey($shipment->id)->where('state', ShipmentState::Unknown->value)
-                ->update(['state' => ShipmentState::Requested->value, 'carrier_ref' => $this->reference($info->reference), 'requested_at' => now(), 'error_text' => null]);
+            $this->accept($shipment, $info->reference, $info->trackingNumber, $info->cost);
         }
 
         return $shipment->refresh()->state;
@@ -448,7 +484,7 @@ final class ShipmentService
     /** Whether «Отменить отправление» is offered (SH-09). */
     public function cancellable(Shipment $shipment): bool
     {
-        return $shipment->state === ShipmentState::Registered && ! $shipment->is_manual
+        return $shipment->state === ShipmentState::Registered && ! $shipment->is_manual && ! $this->erased($shipment)
             && ($shipment->delivery_state === null || $shipment->delivery_state->step() === 0 || $shipment->delivery_state === DeliveryState::Unknown)
             && $this->carriers->implemented($shipment->carrier) && $this->carriers->driver($shipment->carrier)->capabilities()->cancel;
     }
@@ -467,25 +503,54 @@ final class ShipmentService
             throw new SalesException(__('shipments.errors.cancel_state'));
         }
 
+        // Claimed before the service is asked, so a double click sends one cancellation. A claim left by a dead
+        // process runs out.
+        $claimed = Shipment::query()->whereKey($shipment->id)->where('state', ShipmentState::Registered->value)
+            ->where(fn ($query) => $query->whereNull('cancelled_at')->orWhere('cancelled_at', '<', now()->subMinutes(self::CANCEL_CLAIM_MINUTES)))
+            ->update(['cancelled_at' => now()]);
+
+        if ($claimed !== 1) {
+            throw new SalesException(__('shipments.errors.cancel_running'));
+        }
+
+        $release = fn () => Shipment::query()->whereKey($shipment->id)->where('state', ShipmentState::Registered->value)->update(['cancelled_at' => null]);
+
         try {
             $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->cancelCall($this->ref($shipment)), DeliveryRequestOperation::Cancel, QuoteMode::Staff);
         } catch (CarrierRefusal $e) {
+            $release();
+
             throw new SalesException(__('shipments.errors.refused', ['reason' => $e->getMessage()]));
         } catch (CarrierFailure) {
+            $release();
+
             throw new SalesException(__('shipments.errors.no_answer'));
+        } catch (Throwable $e) {
+            $release();
+
+            throw $e;
         }
 
-        DB::transaction(function () use ($shipment, $actor): void {
-            Order::withTrashed()->whereKey($shipment->order_id)->lockForUpdate()->first();
-            $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->first();
+        try {
+            DB::transaction(function () use ($shipment, $actor): void {
+                Order::withTrashed()->whereKey($shipment->order_id)->lockForUpdate()->first();
+                $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->first();
 
-            if ($locked === null || $locked->state !== ShipmentState::Registered) {
-                return;
-            }
+                if ($locked === null || $locked->state !== ShipmentState::Registered) {
+                    return;
+                }
 
-            $locked->forceFill(['state' => ShipmentState::Cancelled, 'cancelled_at' => now(), 'tracking_stopped_at' => now(), 'next_check_at' => null, 'problem' => null, 'problem_at' => null])->save();
-            $this->orders->setShipmentTracking($locked->order_id, $locked->carrier, null, $actor, erasing: $locked->tracking_number);
-        });
+                $locked->forceFill(['state' => ShipmentState::Cancelled, 'cancelled_at' => now(), 'tracking_stopped_at' => now(), 'next_check_at' => null, 'problem' => null, 'problem_at' => null])->save();
+                $this->orders->setShipmentTracking($locked->order_id, $locked->carrier, null, $actor, erasing: $locked->tracking_number);
+            }, 3);
+        } catch (Throwable $e) {
+            // The service has cancelled and the shop could not write it down: the staff has to see that.
+            report($e);
+            $release();
+            $this->notifier->problem($shipment->refresh(), ShipmentProblem::CancelFailed);
+
+            throw new SalesException(__('shipments.errors.cancel_not_saved'));
+        }
 
         $this->labels->delete($shipment->refresh());
     }
@@ -495,7 +560,7 @@ final class ShipmentService
     {
         $shipment = $this->activeFor($order);
 
-        if ($shipment === null) {
+        if ($shipment === null || $order->isErased()) {
             return true;
         }
 
@@ -514,6 +579,10 @@ final class ShipmentService
     public function remove(Shipment $shipment, User $actor): void
     {
         $this->authorize($actor, 'shipments.create');
+
+        if (! $this->features->shipments()) {
+            throw new SalesException(__('shipments.errors.state'));
+        }
 
         Shipment::query()->whereKey($shipment->id)->whereIn('state', [ShipmentState::Draft->value, ShipmentState::Failed->value])->delete();
     }
@@ -542,7 +611,7 @@ final class ShipmentService
             $shipment->events()->delete();
             $this->labels->delete($shipment);
             $shipment->forceFill([
-                'tracking_number' => null, 'carrier_ref' => null, 'error_text' => null, 'carrier_comment' => null,
+                'tracking_number' => null, 'carrier_ref' => null, 'pickup_point_code' => null, 'error_text' => null, 'carrier_comment' => null,
                 'carrier_status_text' => null, 'notify_customer' => false, 'next_check_at' => null,
                 'tracking_stopped_at' => $shipment->tracking_stopped_at ?? now(),
             ])->save();
@@ -615,17 +684,23 @@ final class ShipmentService
         $number = $this->reference($number);
         $extra = array_filter(['carrier_ref' => $reference, 'carrier_cost' => $cost === null ? null : Money::toRubles($cost)], fn (mixed $v): bool => $v !== null);
 
-        if ($number === null) {
-            Shipment::query()->whereKey($shipment->id)->update($extra + ['error_text' => null]);
-
-            return;
-        }
-
         DB::transaction(function () use ($shipment, $number, $extra): void {
             $order = Order::withTrashed()->whereKey($shipment->order_id)->lockForUpdate()->first();
             $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->first();
 
-            if ($order === null || $locked === null || ! in_array($locked->state, [ShipmentState::Requested, ShipmentState::Unknown], true)) {
+            // NF-133: an order anonymized meanwhile gets nothing back.
+            if ($order === null || $order->isErased() || $locked === null || ! in_array($locked->state, [ShipmentState::Requested, ShipmentState::Unknown], true)) {
+                return;
+            }
+
+            if ($number === null) {
+                // The registration still runs at the service (SH-05); an unknown outcome is waited for again.
+                if ($locked->state === ShipmentState::Unknown) {
+                    $locked->forceFill(['state' => ShipmentState::Requested, 'requested_at' => now()]);
+                }
+
+                $locked->forceFill($extra + ['error_text' => null])->save();
+
                 return;
             }
 
@@ -635,10 +710,8 @@ final class ShipmentService
             ])->save();
 
             $actor = $locked->getAttribute('created_by') === null ? null : User::query()->find($locked->getAttribute('created_by'));
-            $erased = $order->customer_phone === '';
-
             // A parcel of the test contour does not exist: the order does not get its number (SH-11).
-            if ($locked->environment === ShipmentEnvironment::Production && ! $erased && app(OrderDeskSettings::class)->tracking_enabled) {
+            if ($locked->environment === ShipmentEnvironment::Production && app(OrderDeskSettings::class)->tracking_enabled) {
                 $this->orders->setShipmentTracking($order->id, $locked->carrier, $number, $actor, (bool) $locked->getAttribute('notify_customer'));
             }
 
@@ -666,13 +739,26 @@ final class ShipmentService
 
     private function setState(Shipment $shipment, ShipmentState $state, string $text, ?string $code = null): void
     {
+        // A text of the service may name the person (NF-133).
+        $text = $this->erased($shipment) ? null : mb_substr(strip_tags($text), 0, 300);
+
         Shipment::query()->whereKey($shipment->id)->whereIn('state', [ShipmentState::Requested->value, ShipmentState::Unknown->value])
-            ->update(['state' => $state->value, 'error_text' => mb_substr(strip_tags($text), 0, 300), 'error_code' => $code]);
+            ->update(['state' => $state->value, 'error_text' => $text, 'error_code' => $code]);
+    }
+
+    public function erased(Shipment $shipment): bool
+    {
+        return Order::withTrashed()->find($shipment->order_id)?->isErased() ?? true;
     }
 
     private function destination(?OrderDelivery $row, ShipmentData $data): ?Destination
     {
-        return $row === null ? $data->destination : Destination::make($row->region_code, $row->city, $row->postal_code);
+        return $row === null || $this->typesDestination($row) ? $data->destination : Destination::make($row->region_code, $row->city, $row->postal_code);
+    }
+
+    private function takesCod(CarrierCode $code): bool
+    {
+        return $this->carriers->driver($code)->capabilities()->cashOnDelivery && $this->carriers->config($code)->cashOnDelivery;
     }
 
     private function point(?OrderDelivery $row, ShipmentData $data, Destination $destination): ?PickupPoint

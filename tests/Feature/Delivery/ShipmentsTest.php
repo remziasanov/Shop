@@ -23,6 +23,7 @@ use App\Models\DeliveryRequest;
 use App\Models\DeliveryZone;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderDelivery;
 use App\Models\PickupPoint;
 use App\Models\Shipment;
 use App\Models\User;
@@ -30,11 +31,15 @@ use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Delivery\CarrierConnection;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryRetention;
+use App\Services\Delivery\Destination;
+use App\Services\Delivery\Shipments\ShipmentLabels;
 use App\Services\Delivery\Shipments\ShipmentService;
+use App\Services\Delivery\Shipments\ShipmentTracker;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Settings\DeliverySettings;
+use App\Support\AtomicRateLimiter;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -258,6 +263,198 @@ it('forgets the parcel of an anonymized customer (NF-133)', function (): void {
     $shipment->refresh();
     expect($shipment->tracking_number)->toBeNull()->and($shipment->carrier_ref)->toBeNull()->and($shipment->tracking_stopped_at)->not->toBeNull();
     Storage::disk('local')->assertMissing($path);
+    expect($shipment->pickup_point_code)->toBeNull();
+
+    // Nothing brings it back: the action is gone, a waiting job stores nothing, the poll skips the order.
+    expect(app(ShipmentLabels::class)->supported($shipment))->toBeFalse();
+    FetchShipmentLabel::dispatchSync($shipment->id);
+    Storage::disk('local')->assertMissing($path);
+    $this->actingAs($admin);
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+        ->assertActionHidden('shipment_label_get')->assertActionHidden('shipment_check')->assertActionHidden('shipment_cancel')
+        ->assertActionHidden('create_shipment');
+    Shipment::query()->whereKey($shipment->id)->update(['tracking_stopped_at' => null, 'next_check_at' => now()]);
+    $this->travel(2)->hours();
+    $this->artisan('shop:delivery')->assertSuccessful();
+    expect($shipment->refresh()->events()->count())->toBe(0)->and($shipment->tracking_number)->toBeNull();
+});
+
+it('writes nothing back for an unknown outcome of an anonymized order, nor in a job already running (NF-133)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $customer = Customer::factory()->create();
+    $order = courierOrder($admin);
+    Order::query()->whereKey($order->id)->update(['customer_id' => $customer->id]);
+    config()->set('shop.fake_carrier', ['create' => 'timeout']);
+    $shipment = createShipment($order->refresh(), $admin);
+    config()->set('shop.fake_carrier', []);
+    app(CustomerAnonymizer::class)->anonymize($customer, $admin, 'admin');
+
+    expect(fn () => app(ShipmentService::class)->resolve($shipment->refresh(), $admin))->toThrow(SalesException::class, __('shipments.errors.anonymized'));
+    Shipment::query()->whereKey($shipment->id)->update(['state' => 'requested', 'requested_at' => null]);
+    RegisterShipment::dispatchSync($shipment->id);
+    app(ShipmentService::class)->followRegistration($shipment->refresh());
+
+    expect($shipment->refresh()->tracking_number)->toBeNull()->and($shipment->carrier_ref)->toBeNull()
+        ->and($order->refresh()->tracking_number)->toBeNull();
+});
+
+it('lets a mistyped destination of a fixed-method order be corrected after a refusal (SH-04)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    // An order of a method without delivery data.
+    OrderDelivery::query()->where('order_id', $order->id)->delete();
+    $this->actingAs($admin);
+    config()->set('shop.fake_carrier', ['create' => 'refusal']);
+    $first = createShipment($order->refresh(), $admin, ['destination' => Destination::make('63', 'Сомара', '443000')]);
+    expect($first->state)->toBe(ShipmentState::Failed);
+    config()->set('shop.fake_carrier', []);
+
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+        ->mountAction('create_shipment')->assertActionDataSet(['city' => 'Сомара'])
+        ->setActionData(['city' => 'Самара', 'declared_value' => '1000', 'cod' => '0'])->callMountedAction()->assertHasNoActionErrors();
+
+    $second = Shipment::query()->latest('id')->first();
+    expect($second->state)->toBe(ShipmentState::Registered)->and(OrderDelivery::query()->where('order_id', $order->id)->sole()->city)->toBe('Самара')
+        ->and(app(ShipmentService::class)->buildRequest($second)->destination->city)->toBe('Самара');
+});
+
+it('replaces a number typed by hand and does not lock the order for it (SH-06, TK-01)', function (): void {
+    shipmentShop(['track_manual' => true]);
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    Order::query()->whereKey($order->id)->update(['shipping_carrier' => 'fake', 'tracking_number' => 'HAND0001']);
+    $this->artisan('shop:delivery');
+    $manual = Shipment::query()->sole();
+    expect($manual->is_manual)->toBeTrue()->and(app(ShipmentService::class)->offers($order->refresh()))->toBeTrue();
+
+    $shipment = createShipment($order->refresh(), $admin);
+    expect($manual->refresh()->state)->toBe(ShipmentState::Cancelled)->and($order->refresh()->tracking_number)->toBe($shipment->tracking_number);
+});
+
+it('needs the switch for the label and for removing a row (SH-01)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $shipment = createShipment($order, $admin);
+    deliverySettings(['shipments_enabled' => false]);
+
+    FetchShipmentLabel::dispatchSync($shipment->id);
+    expect($shipment->refresh()->getAttribute('label_path'))->toBeNull()
+        ->and(fn () => app(ShipmentService::class)->remove($shipment, $admin))->toThrow(SalesException::class);
+});
+
+it('takes no cash on delivery from a changed request without the payment right (SH-07)', function (): void {
+    shipmentShop(config: ['cod' => true]);
+    $order = courierOrder();
+
+    expect(fn () => createShipment($order, staffWith(['orders.view', 'shipments.view', 'shipments.create']), ['codAmount' => 0]))->toThrow(ShipmentException::class);
+});
+
+it('refuses every action without the right (SH-12, NF-127)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    config()->set('shop.fake_carrier', ['create' => 'timeout']);
+    $shipment = createShipment($order, $admin);
+    $nobody = staffWith(['dashboard.view', 'orders.view']);
+    $service = app(ShipmentService::class);
+
+    foreach ([
+        fn () => createShipment($order, $nobody),
+        fn () => $service->quote($order, shipmentData(), $nobody),
+        fn () => $service->resolve($shipment, $nobody),
+        fn () => $service->cancel($shipment, $nobody),
+        fn () => $service->remove($shipment, $nobody),
+        fn () => app(ShipmentTracker::class)->checkNow($shipment, $nobody),
+    ] as $action) {
+        expect($action)->toThrow(AuthorizationException::class);
+    }
+
+    $this->actingAs($nobody);
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertActionHidden('create_shipment')->assertActionHidden('shipment_resolve');
+});
+
+it('keeps only a real PDF of at most 5 MB as a label (SH-08)', function (string $answer): void {
+    shipmentShop();
+    $order = courierOrder();
+    $shipment = createShipment($order);
+    config()->set('shop.fake_carrier', ['label' => $answer]);
+    FetchShipmentLabel::dispatchSync($shipment->id);
+
+    expect($shipment->refresh()->getAttribute('label_path'))->toBeNull()->and($shipment->getAttribute('error_text'))->toBe(__('shipments.errors.label'));
+    Storage::disk('local')->assertMissing('shipments/'.$shipment->uuid.'.pdf');
+})->with(['text', 'huge', 'server']);
+
+it('leaves the shipment registered when the service does not cancel it (SH-09)', function (string $answer): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $shipment = createShipment($order, $admin);
+    config()->set('shop.fake_carrier', ['cancel' => $answer]);
+
+    expect(fn () => app(ShipmentService::class)->cancel($shipment, $admin))->toThrow(SalesException::class)
+        ->and($shipment->refresh()->state)->toBe(ShipmentState::Registered)
+        ->and($shipment->getAttribute('cancelled_at'))->toBeNull()
+        ->and($order->refresh()->tracking_number)->toBe($shipment->tracking_number);
+
+    // A cancellation in progress is not sent twice.
+    Shipment::query()->whereKey($shipment->id)->update(['cancelled_at' => now()]);
+    config()->set('shop.fake_carrier', []);
+    expect(fn () => app(ShipmentService::class)->cancel($shipment->refresh(), $admin))->toThrow(SalesException::class, __('shipments.errors.cancel_running'));
+})->with(['server', 'refusal']);
+
+it('tries a hand-over again that the limit of the service held back (SH-05, DL-10)', function (): void {
+    shipmentShop();
+    $order = courierOrder();
+    deliverySettings(['fake_config' => ['environment' => 'production', 'origin_region' => '77', 'origin_city' => 'Москва', 'requests_per_minute' => 1]]);
+    AtomicRateLimiter::hit('delivery:rate:fake', 60);
+    AtomicRateLimiter::hit('delivery:rate:fake', 60);
+    $shipment = createShipment($order);
+    expect($shipment->state)->toBe(ShipmentState::Requested)->and($shipment->getAttribute('requested_at'))->toBeNull()->and(createRequests())->toBe(1);
+
+    $this->travel(3)->minutes();
+    $this->artisan('shop:delivery')->assertSuccessful();
+    expect($shipment->refresh()->state)->toBe(ShipmentState::Registered);
+});
+
+it('waits for an asynchronous registration, and gives up after two hours (SH-05)', function (bool $answers): void {
+    shipmentShop();
+    $order = courierOrder();
+    config()->set('shop.fake_carrier', ['create' => 'pending', 'info' => 'pending']);
+    $shipment = createShipment($order);
+    expect($shipment->state)->toBe(ShipmentState::Requested)->and($shipment->carrier_ref)->not->toBeNull();
+
+    $this->travel(10)->minutes();
+    $this->artisan('shop:delivery');
+    expect($shipment->refresh()->state)->toBe(ShipmentState::Requested);
+
+    if ($answers) {
+        config()->set('shop.fake_carrier', []);
+    } else {
+        $this->travel(2)->hours();
+    }
+
+    $this->artisan('shop:delivery');
+    expect($shipment->refresh()->state)->toBe($answers ? ShipmentState::Registered : ShipmentState::Unknown);
+})->with([true, false]);
+
+it('hides the test service of demo data where it cannot exist (DL-15)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $this->actingAs($admin);
+    Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertSee(__('delivery.carriers.fake'));
+
+    deliverySettings(['shipments_enabled' => false, 'tracking_enabled' => false]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertDontSee(__('delivery.carriers.fake'));
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
 });
 
 it('reports inconsistencies only (NF-130) and does nothing while everything is off', function (): void {

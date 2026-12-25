@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Schemas;
 
+use App\Enums\CarrierCode;
 use App\Enums\ConsentSource;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderChannel;
@@ -33,6 +34,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
 use App\Models\ShipmentEvent;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryTerm;
 use App\Services\Delivery\Measure;
@@ -408,6 +410,15 @@ final class OrderInfolist
     }
 
     /**
+     * Demo data carries the test service, which a shop does not have: its name is not shown where it cannot exist
+     * (DL-15).
+     */
+    private static function namesCarrier(?OrderDelivery $delivery): bool
+    {
+        return $delivery?->carrier !== null && ($delivery->carrier !== CarrierCode::Fake || app(CarrierManager::class)->implemented(CarrierCode::Fake));
+    }
+
+    /**
      * PS-03, PS-04: status, figures and the journal; only while payment marks are on, never for an inquiry.
      */
     private static function paymentSection(): Section
@@ -541,7 +552,7 @@ final class OrderInfolist
 
         return [
             $entry('delivery_data_zone', fn (Order $record): string => $row($record)->zone_name ?? '—')->visible(fn (Order $record): bool => $row($record)?->kind === DeliveryKind::Zones),
-            $entry('delivery_data_carrier', fn (Order $record): string => (string) $row($record)?->carrier?->label())->visible(fn (Order $record): bool => $row($record)?->carrier !== null),
+            $entry('delivery_data_carrier', fn (Order $record): string => (string) $row($record)?->carrier?->label())->visible(fn (Order $record): bool => self::namesCarrier($row($record))),
             $entry('delivery_data_service', fn (Order $record): string => (string) $row($record)?->service?->label())->visible(fn (Order $record): bool => $row($record)?->service !== null),
             $entry('delivery_data_tariff', fn (Order $record): string => (string) $row($record)?->tariff_name)->visible(fn (Order $record): bool => $row($record)?->tariff_name !== null),
             $entry('delivery_data_point', fn (Order $record): string => implode(', ', array_filter([$row($record)?->pickup_point['name'] ?? null, $row($record)?->pickup_point['city'] ?? null, $row($record)?->pickup_point['address'] ?? null, $row($record)?->pickup_point['work_time'] ?? null])))

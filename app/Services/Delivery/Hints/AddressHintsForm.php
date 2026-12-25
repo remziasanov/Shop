@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Delivery\Hints;
 
+use App\Enums\HintKind;
+use App\Enums\HintPlace;
 use App\Http\Middleware\EnsureAddressHints;
 
 /**
@@ -15,19 +17,17 @@ final class AddressHintsForm
     public function __construct(private readonly AddressHints $hints) {}
 
     /**
-     * @param  'checkout'|'account'  $place
-     * @param  'city'|'street'  $kind
      * @param  string  $prefix  the id prefix of the fields of the form
      * @return array<string, mixed>|null
      */
-    public function field(string $place, string $kind, string $prefix, bool $livewire = false): ?array
+    public function field(HintPlace $place, HintKind $kind, string $prefix, bool $livewire = false): ?array
     {
         if (! $this->hints->shownAt($place)) {
             return null;
         }
 
         session()->put(EnsureAddressHints::SESSION_KEY, true);
-        $account = $place === 'account';
+        $account = $place === HintPlace::Account;
         $names = ['region' => $account ? 'region_code' : 'region', 'city' => 'city', 'postal' => $account ? 'postal_code' : 'postal', 'line' => 'address'];
         $targets = [];
 
@@ -41,10 +41,10 @@ final class AddressHintsForm
         return [
             'url' => route('address.suggest'),
             'token' => csrf_token(),
-            'kind' => $kind,
-            'input' => $targets[$kind === 'city' ? 'city' : 'line']['el'],
+            'kind' => $kind->value,
+            'input' => $targets[$kind === HintKind::City ? 'city' : 'line']['el'],
             'fields' => $targets,
-            'list' => $prefix.'-'.$kind.'-hints',
+            'list' => $prefix.'-'.$kind->value.'-hints',
         ];
     }
 }

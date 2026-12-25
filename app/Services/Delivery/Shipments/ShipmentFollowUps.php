@@ -35,7 +35,7 @@ final class ShipmentFollowUps
                 ->where('requested_at', '<', now()->subMinutes(ShipmentService::LOST_MINUTES))->pluck('id')
                 ->each(fn (mixed $id) => $this->shipments->lost((int) $id));
 
-            foreach (Shipment::query()->where('state', ShipmentState::Requested->value)->whereNotNull('carrier_ref')->orderBy('updated_at')->limit(10)->get() as $shipment) {
+            foreach (Shipment::query()->where('state', ShipmentState::Requested->value)->whereNotNull('carrier_ref')->whereNull('tracking_stopped_at')->orderBy('updated_at')->limit(10)->get() as $shipment) {
                 if (microtime(true) >= $deadline) {
                     break;
                 }

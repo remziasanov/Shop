@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Storefront;
 
+use App\Enums\HintKind;
 use App\Services\Delivery\Destination;
 use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\Regions;
@@ -27,7 +28,7 @@ class AddressSuggestRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'kind' => ['required', 'string', Rule::in(['city', 'street'])],
+            'kind' => ['required', 'string', Rule::enum(HintKind::class)],
             'q' => ['required', 'string', 'min:'.AddressHints::MIN_LENGTH, 'max:'.AddressHints::MAX_LENGTH],
             'region' => ['nullable', 'string', Rule::in(Regions::codes())],
             'city' => ['nullable', 'string', 'max:'.Destination::MAX_CITY],

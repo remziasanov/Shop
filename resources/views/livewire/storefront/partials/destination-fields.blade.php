@@ -1,4 +1,4 @@
-<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('checkout', 'city', 'co', true); ?>
+<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field(\App\Enums\HintPlace::Checkout, \App\Enums\HintKind::City, 'co', true); ?>
 {{-- DZ-03: region and city before the delivery methods; a change prices the list again (DZ-08). --}}
 <div class="grid gap-3 md:grid-cols-2" data-destination>
     <div>

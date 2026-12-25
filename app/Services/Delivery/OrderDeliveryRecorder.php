@@ -92,8 +92,15 @@ final class OrderDeliveryRecorder
      */
     public function forShipment(Order $order, Destination $destination, CarrierCode $carrier, CarrierService $service): OrderDelivery
     {
-        $row = new OrderDelivery(['order_id' => $order->id]);
+        // A row an earlier, refused shipment left is corrected in place.
+        $row = OrderDelivery::query()->where('order_id', $order->id)->first() ?? new OrderDelivery(['order_id' => $order->id]);
+
+        if ($row->city_key !== $destination->cityKey || $row->region_code !== $destination->regionCode) {
+            $row->forceFill(['pickup_point_id' => null, 'pickup_point_code' => null, 'pickup_point' => null, 'pickup_point_gone_at' => null]);
+        }
+
         $row->forceFill([
+            'order_id' => $order->id,
             'kind' => DeliveryKind::Carrier,
             'method_code' => '',
             'carrier' => $carrier,

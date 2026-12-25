@@ -10,7 +10,7 @@
 {!! \App\Support\MarkdownEscaper::inline($line) !!}
 
 @empty
-{{ __('shipments.notify.arrived_plain', ['carrier' => (string) $order->shipping_carrier_name]) }}
+{!! \App\Support\MarkdownEscaper::inline(__('shipments.notify.arrived_plain', ['carrier' => (string) $order->shipping_carrier_name])) !!}
 
 @endforelse
 @if ($tracking !== null)

@@ -30,8 +30,9 @@ use DateTimeImmutable;
 
 /**
  * DL-15: the built-in test service for tests and local demonstration. Deterministic and offline. Failures are switched
- * on with `config('shop.fake_carrier')`: `['quote' => 'timeout']`, where the key is `token`, `check`, `quote`, `points`, `create`
- * and the value `timeout`, `network`, `server`, `auth`, `limit` or `refusal`.
+ * on with `config('shop.fake_carrier')`: `['quote' => 'timeout']`, where the key is `token`, `check`, `quote`, `points`, `create`,
+ * `info`, `label`, `cancel` or `track` and the value `timeout`, `network`, `server`, `auth`, `limit` or `refusal`.
+ * Other answers: `create`/`info` => `pending` (no number yet), `label` => `text` or `huge`, `track` => `unknown_code`.
  */
 final class FakeCarrierDriver implements CarrierDriver
 {
@@ -153,23 +154,39 @@ final class FakeCarrierDriver implements CarrierDriver
         return CarrierCall::local(function () use ($request): ShipmentReceipt {
             $this->fail('create');
 
-            return new ShipmentReceipt('fake-'.$request->uuid, 'FAKE'.sprintf('%010d', crc32($request->uuid)), 30_000);
+            return new ShipmentReceipt('fake-'.$request->uuid, $this->scenario('create') === 'pending' ? null : 'FAKE'.sprintf('%010d', crc32($request->uuid)), 30_000);
         });
     }
 
     public function shipmentCall(ShipmentRef $shipment): CarrierCall
     {
-        return CarrierCall::local(fn (): ShipmentInfo => new ShipmentInfo(true, 'fake-'.$shipment->uuid, 'FAKE'.sprintf('%010d', crc32($shipment->uuid)), 30_000));
+        return CarrierCall::local(function () use ($shipment): ShipmentInfo {
+            $this->fail('info');
+
+            return new ShipmentInfo(true, 'fake-'.$shipment->uuid, $this->scenario('info') === 'pending' ? null : 'FAKE'.sprintf('%010d', crc32($shipment->uuid)), 30_000);
+        });
     }
 
     public function labelCall(ShipmentRef $shipment): CarrierCall
     {
-        return CarrierCall::local(fn (): LabelFile => new LabelFile("%PDF-1.4\n% test label\n%%EOF\n"));
+        return CarrierCall::local(function (): LabelFile {
+            $this->fail('label');
+
+            return new LabelFile(match ($this->scenario('label')) {
+                'text' => '<html>not a label</html>',
+                'huge' => "%PDF-1.4\n".str_repeat('0', 5 * 1024 * 1024),
+                default => "%PDF-1.4\n% test label\n%%EOF\n",
+            });
+        });
     }
 
     public function cancelCall(ShipmentRef $shipment): CarrierCall
     {
-        return CarrierCall::local(fn (): bool => true);
+        return CarrierCall::local(function (): bool {
+            $this->fail('cancel');
+
+            return true;
+        });
     }
 
     /** The scenario of a parcel by the age of the shipment: accepted 1 h, in transit 1 day, arrived 3, delivered 4. */
@@ -189,9 +206,18 @@ final class FakeCarrierDriver implements CarrierDriver
                     }
                 }
 
+                if ($this->scenario('track') === 'unknown_code') {
+                    $events[] = new TrackingEvent('ZZ_99', DeliveryState::Unknown, $start->modify('+'.max(0, $hours).' hours'), 'Неизвестный статус');
+                }
+
                 return new TrackingSnapshot($ref, $events);
             }, $shipments);
         });
+    }
+
+    private function scenario(string $operation): ?string
+    {
+        return config('shop.fake_carrier')[$operation] ?? null;
     }
 
     /**
@@ -201,10 +227,10 @@ final class FakeCarrierDriver implements CarrierDriver
     private function fail(string $operation): void
     {
         $token = app(CarrierManager::class)->secrets(CarrierCode::Fake)['token'] ?? '';
-        $kind = $token === 'wrong' && $operation === 'check' ? 'auth' : (config('shop.fake_carrier')[$operation] ?? null);
+        $kind = $token === 'wrong' && $operation === 'check' ? 'auth' : $this->scenario($operation);
 
         match ($kind) {
-            null => null,
+            null, 'pending', 'text', 'huge', 'unknown_code' => null,
             'refusal' => throw new CarrierRefusal('The test service refuses this request.'),
             'timeout' => throw new CarrierFailure(DeliveryFailureKind::Timeout, 'timed out'),
             'network' => throw new CarrierFailure(DeliveryFailureKind::Network, 'network'),

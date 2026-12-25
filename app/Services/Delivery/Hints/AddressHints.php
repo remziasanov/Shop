@@ -8,6 +8,8 @@ use App\Enums\CarrierCheckResult;
 use App\Enums\DeliveryFailureKind;
 use App\Enums\DeliveryRequestOperation;
 use App\Enums\DeliveryRequestOutcome;
+use App\Enums\HintKind;
+use App\Enums\HintPlace;
 use App\Exceptions\CarrierFailure;
 use App\Models\DeliveryCity;
 use App\Models\DeliveryCounter;
@@ -60,17 +62,15 @@ final class AddressHints
         private readonly PermissionService $permissions,
     ) {}
 
-    /** @param 'checkout'|'account'|'admin' $place */
-    public function shownAt(string $place): bool
+    public function shownAt(HintPlace $place): bool
     {
-        return $this->features->hints() && $this->settings->{'hints_in_'.$place};
+        return $this->features->hints() && $this->settings->{$place->setting()};
     }
 
     /**
-     * @param  'city'|'street'  $kind
      * @return list<array{text: string, region: string|null, city: string|null, line: string|null, postal: string|null, lat: string|null, lon: string|null}>
      */
-    public function suggest(string $kind, string $query, ?string $region = null, ?string $city = null): array
+    public function suggest(HintKind $kind, string $query, ?string $region = null, ?string $city = null): array
     {
         $query = $this->clean($query, self::MAX_LENGTH);
 
@@ -79,9 +79,9 @@ final class AddressHints
         }
 
         $region = Regions::exists($region) ? $region : null;
-        $city = $kind === 'street' ? $this->clean((string) $city, Destination::MAX_CITY) : null;
+        $city = $kind === HintKind::Street ? $this->clean((string) $city, Destination::MAX_CITY) : null;
 
-        if ($kind === 'city') {
+        if ($kind === HintKind::City) {
             $known = $this->knownCities((string) $query, $region);
 
             if (count($known) >= self::ENOUGH_CITIES) {
@@ -89,7 +89,7 @@ final class AddressHints
             }
         }
 
-        $key = 'delivery:hint:'.sha1((string) json_encode([$kind, $region, $city === null ? '' : CityKey::of($city), mb_strtolower((string) $query)]));
+        $key = 'delivery:hint:'.sha1((string) json_encode([$kind->value, $region, $city === null ? '' : CityKey::of($city), mb_strtolower((string) $query)]));
         $cached = Cache::get($key);
 
         if (is_array($cached)) {
@@ -98,7 +98,7 @@ final class AddressHints
 
         $body = ['query' => $query, 'count' => self::MAX_ROWS];
         $location = array_filter(['kladr_id' => $region, 'city' => $city]);
-        $body += $kind === 'city'
+        $body += $kind === HintKind::City
             ? ['from_bound' => ['value' => 'city'], 'to_bound' => ['value' => 'settlement']]
             : ['from_bound' => ['value' => 'street'], 'to_bound' => ['value' => 'house']];
 
@@ -115,7 +115,7 @@ final class AddressHints
         $rows = array_values(array_filter(array_map(fn (array $row): ?array => $this->row($row), array_slice($rows, 0, self::MAX_ROWS))));
         Cache::put($key, $rows, self::CACHE_SECONDS);
 
-        if ($kind === 'city') {
+        if ($kind === HintKind::City) {
             foreach ($rows as $row) {
                 if ($row['region'] !== null && $row['city'] !== null) {
                     Cache::put($this->cityKey($row['region'], $row['city']), [$row['city'], $row['postal']], self::CACHE_SECONDS);
@@ -278,7 +278,7 @@ final class AddressHints
             'text' => $text,
             'region' => Regions::exists($region) ? $region : null,
             'city' => $string('city', Destination::MAX_CITY) ?? $string('settlement', Destination::MAX_CITY),
-            'line' => $street === null ? null : $street.($house === null ? '' : ', д '.$house),
+            'line' => $street === null || $house === null ? $street : __('delivery.hints.line', ['street' => $street, 'house' => $house]),
             'postal' => preg_match('/^\d{6}$/', (string) $postal) === 1 ? $postal : null,
             'lat' => $coordinate('geo_lat'),
             'lon' => $coordinate('geo_lon'),

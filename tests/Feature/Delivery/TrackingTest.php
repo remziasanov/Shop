@@ -8,7 +8,10 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\ShipmentProblem;
 use App\Enums\ShipmentState;
+use App\Enums\TelegramMessageKind;
+use App\Enums\TelegramMessageStatus;
 use App\Jobs\PollShipments;
+use App\Jobs\SendCustomerTelegramMessage;
 use App\Jobs\SendShipmentMail;
 use App\Mail\ShipmentStatusMail;
 use App\Models\Customer;
@@ -17,11 +20,15 @@ use App\Models\DeliveryRequest;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
+use App\Models\ShipmentEvent;
+use App\Models\TelegramAccount;
+use App\Models\TelegramMessage;
 use App\Models\User;
 use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Delivery\Shipments\ShipmentTracker;
 use App\Services\Orders\OrderService;
 use App\Settings\OrderDeskSettings;
+use App\Settings\TelegramSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -198,4 +205,78 @@ it('adds at most two queries to the order card of the cabinet (NF-129)', functio
     $own = array_filter(DB::getQueryLog(), fn (array $q): bool => str_contains($q['query'], 'shipment'));
 
     expect($own)->toHaveCount(2);
+});
+
+it('keeps an unknown code as it is, shows it to nobody and still reads the state (TK-03)', function (): void {
+    [$order, $shipment] = sentOrder();
+    config()->set('shop.fake_carrier', ['track' => 'unknown_code']);
+    $this->travel(2)->hours();
+    poll();
+
+    expect($shipment->refresh()->delivery_state)->toBe(DeliveryState::Accepted)->and($shipment->events()->where('code', 'ZZ_99')->value('delivery_state'))->toBe(DeliveryState::Unknown);
+    $block = app(ShipmentHistory::class)->block($order->refresh());
+    expect(array_column($block['events'], 'label'))->not->toContain(DeliveryState::Unknown->label());
+});
+
+it('keeps following the state when the events are full (TK-02)', function (): void {
+    [, $shipment] = sentOrder();
+    foreach (range(1, ShipmentTracker::MAX_EVENTS) as $i) {
+        ShipmentEvent::query()->create(['shipment_id' => $shipment->id, 'delivery_state' => DeliveryState::Created, 'code' => 'X'.$i, 'happened_at' => now()]);
+    }
+    $this->travel(5)->days();
+    poll();
+
+    expect($shipment->refresh()->delivery_state)->toBe(DeliveryState::Delivered)->and($shipment->events()->count())->toBe(ShipmentTracker::MAX_EVENTS);
+});
+
+it('stops a week after the order was completed or cancelled (TK-05)', function (OrderStatus $to): void {
+    [$order, $shipment] = sentOrder();
+    $admin = User::factory()->admin()->create();
+    $orders = app(OrderService::class);
+
+    if ($to === OrderStatus::Completed) {
+        $orders->changeStatus($order, OrderStatus::Shipped, $admin, quiet: true);
+    }
+
+    $orders->changeStatus($order, $to, $admin, quiet: true);
+    $this->travel(8)->days();
+    poll();
+
+    expect($shipment->refresh()->tracking_stopped_at)->not->toBeNull()->and(trackRequests())->toBe(0);
+})->with([OrderStatus::Completed, OrderStatus::Cancelled]);
+
+it('never moves an order out of another status, nor one touched meanwhile (TK-07, TK-08)', function (OrderStatus $from): void {
+    [$order] = sentOrder(['auto_shipped' => true, 'auto_shipped_since' => '2027-01-01T00:00:00+00:00']);
+    Order::query()->whereKey($order->id)->update(['status' => $from->value]);
+    $this->travel(2)->hours();
+    poll();
+
+    expect($order->refresh()->status)->toBe($from);
+})->with([OrderStatus::New, OrderStatus::Ready, OrderStatus::Cancelled, OrderStatus::Completed]);
+
+it('gives way to a change made while it decided (TK-07)', function (): void {
+    [$order] = sentOrder();
+    $stale = Order::query()->findOrFail($order->id);
+    Order::query()->whereKey($order->id)->update(['version' => $order->version + 1]);
+
+    expect(app(OrderService::class)->advanceByDelivery($stale, OrderStatus::Shipped, 'test'))->toBeFalse()
+        ->and($order->refresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+it('writes no Telegram message after /stop, only the reason (TK-10, TN-05)', function (): void {
+    [$order] = sentOrder();
+    connectTelegramBot();
+    $telegram = app(TelegramSettings::class);
+    $telegram->customer_notifications_enabled = true;
+    $telegram->save();
+    $customer = Customer::factory()->create();
+    $account = TelegramAccount::factory()->chatStarted()->create(['notify_enabled' => false]);
+    $account->forceFill(['customer_id' => $customer->id])->save();
+    Order::query()->whereKey($order->id)->update(['customer_id' => $customer->id, 'telegram_account_id' => $account->id]);
+    Carbon::setTestNow('2027-02-04 11:00:00');
+    Queue::fake([SendCustomerTelegramMessage::class]);
+    poll();
+
+    Queue::assertNothingPushed();
+    expect(TelegramMessage::query()->where('kind', TelegramMessageKind::ShipmentArrived->value)->value('status'))->toBe(TelegramMessageStatus::Skipped);
 });

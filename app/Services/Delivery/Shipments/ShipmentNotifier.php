@@ -60,7 +60,7 @@ final class ShipmentNotifier
 
         $order = Order::query()->find($shipment->order_id);
 
-        if ($order === null || $order->customer_phone === '') {
+        if ($order === null || $order->isErased()) {
             return;
         }
 

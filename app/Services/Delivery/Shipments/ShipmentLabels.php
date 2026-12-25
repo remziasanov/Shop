@@ -10,11 +10,14 @@ use App\Enums\ShipmentState;
 use App\Exceptions\CarrierFailure;
 use App\Exceptions\CarrierRefusal;
 use App\Jobs\FetchShipmentLabel;
+use App\Models\Order;
 use App\Models\Shipment;
 use App\Services\Delivery\Carriers\CarrierClient;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\Carriers\Data\LabelFile;
 use App\Services\Delivery\Carriers\Data\ShipmentRef;
+use App\Services\Delivery\DeliveryFeatures;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -32,12 +35,14 @@ final class ShipmentLabels
     public function __construct(
         private readonly CarrierManager $carriers,
         private readonly CarrierClient $client,
+        private readonly DeliveryFeatures $features,
     ) {}
 
     public function supported(Shipment $shipment): bool
     {
-        return $shipment->state === ShipmentState::Registered && ! $shipment->is_manual && $this->carriers->implemented($shipment->carrier)
-            && $this->carriers->driver($shipment->carrier)->capabilities()->label;
+        return $shipment->state === ShipmentState::Registered && ! $shipment->is_manual && $this->features->shipmentsWith($shipment->carrier)
+            && $this->carriers->driver($shipment->carrier)->capabilities()->label
+            && ! Order::withTrashed()->findOrFail($shipment->order_id)->isErased();
     }
 
     /** «Получить этикетку»: queued, with a fresh count of attempts. */
@@ -67,14 +72,28 @@ final class ShipmentLabels
         }
 
         if ($file instanceof LabelFile && strlen($file->content) <= self::MAX_BYTES && str_starts_with($file->content, '%PDF-')) {
-            $path = 'shipments/'.$shipment->uuid.'.pdf';
-            Storage::disk('local')->put($path, $file->content);
-            Shipment::query()->whereKey($shipment->id)->update(['label_path' => $path, 'error_text' => null]);
+            $this->store($shipment, $file->content);
         } elseif ($attempt < self::MAX_ATTEMPTS) {
             FetchShipmentLabel::dispatch($shipment->id)->delay(now()->addMinute());
         } else {
             Shipment::query()->whereKey($shipment->id)->update(['error_text' => __('shipments.errors.label')]);
         }
+    }
+
+    /** Under the lock of the order: an anonymization that ran while the service answered wins (NF-133). */
+    private function store(Shipment $shipment, string $content): void
+    {
+        DB::transaction(function () use ($shipment, $content): void {
+            $order = Order::withTrashed()->whereKey($shipment->order_id)->lockForUpdate()->first();
+
+            if ($order === null || $order->isErased()) {
+                return;
+            }
+
+            $path = 'shipments/'.$shipment->uuid.'.pdf';
+            Storage::disk('local')->put($path, $content);
+            Shipment::query()->whereKey($shipment->id)->update(['label_path' => $path, 'error_text' => null]);
+        });
     }
 
     public function delete(Shipment $shipment): void

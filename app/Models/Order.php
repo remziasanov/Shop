@@ -159,6 +159,12 @@ class Order extends Model
         'phone_verified',
     ];
 
+    /** NF-133: the order of an anonymized customer; nothing of a parcel may be read or written for it again. */
+    public function isErased(): bool
+    {
+        return $this->customer_phone === '';
+    }
+
     protected static function booted(): void
     {
         static::creating(function (Order $order): void {

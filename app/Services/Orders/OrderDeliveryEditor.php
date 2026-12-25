@@ -167,7 +167,7 @@ final class OrderDeliveryEditor
             || ($row !== null && $to !== null && ($to->regionCode !== $row->region_code || $to->city !== $row->city || $to->postalCode !== $row->postal_code))
             || ($row !== null && $data->pickupPointId !== null && $data->pickupPointId !== $row->pickup_point_id);
 
-        if ($moved && Shipment::query()->where('order_id', $order->id)->whereIn('state', ShipmentState::activeValues())->exists()) {
+        if ($moved && Shipment::query()->where('order_id', $order->id)->where('is_manual', false)->whereIn('state', ShipmentState::activeValues())->exists()) {
             throw new SalesException(__('shipments.errors.locked'));
         }
     }

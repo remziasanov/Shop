@@ -12,7 +12,7 @@
         @endforeach
     </select>
 </div>
-<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field('account', 'city', $prefix); if ($cityHints !== null): ?>
+<?php $cityHints = app(\App\Services\Delivery\Hints\AddressHintsForm::class)->field(\App\Enums\HintPlace::Account, \App\Enums\HintKind::City, $prefix); if ($cityHints !== null): ?>
 <div x-data="addressHints(@js($cityHints))" x-on:input="onInput($event)" x-on:keydown="onKey($event)" x-on:focusout="close()">
 <?php endif; ?>
 <x-account.field :prefix="$prefix" :form="$form" name="city" :label="__('delivery.checkout.city')" :value="$item?->city" autocomplete="address-level2" maxlength="100" />

@@ -95,7 +95,7 @@ trait ShipmentActions
                     return __('shipments.messages.cancelled');
                 })->requiresConfirmation()->color('danger'),
             $this->shipmentStep('shipment_remove', 'remove', 'shipments.create',
-                fn (Shipment $s): bool => in_array($s->state, [ShipmentState::Draft, ShipmentState::Failed], true),
+                fn (Shipment $s): bool => app(DeliveryFeatures::class)->shipments() && in_array($s->state, [ShipmentState::Draft, ShipmentState::Failed], true),
                 function (Shipment $s, User $actor): string {
                     app(ShipmentService::class)->remove($s, $actor);
 
@@ -125,7 +125,8 @@ trait ShipmentActions
      */
     private function shipmentStep(string $name, string $label, string $permission, Closure $visible, Closure $run): Action
     {
-        $shown = fn (): bool => $this->mayShipment($permission) && $visible($this->shipment());
+        // NF-133: nothing but «Удалить» is left for the order of an anonymized customer.
+        $shown = fn (): bool => $this->mayShipment($permission) && ($name === 'shipment_remove' || ! $this->record->isErased()) && $visible($this->shipment());
 
         return Action::make($name)
             ->label(__('shipments.actions.'.$label))
@@ -239,6 +240,8 @@ trait ShipmentActions
     {
         $order = $this->record;
         $row = app(ShipmentService::class)->delivery($order);
+        // R2: typed here while the order has no destination of its own.
+        $types = app(ShipmentService::class)->typesDestination($row);
         $money = 'regex:/^\d{1,10}([.,]\d{1,2})?$/';
         $carrierOf = fn (Get $get): ?CarrierCode => CarrierCode::tryFrom((string) $get('carrier'));
         $pickup = fn (Get $get): bool => $get('service') === CarrierService::Pickup->value;
@@ -247,10 +250,10 @@ trait ShipmentActions
             Select::make('carrier')->label(__('shipments.fields.carrier'))->options(fn (): array => app(ShipmentService::class)->creatingCarriers())->required()->live()->native(false),
             Select::make('service')->label(__('shipments.fields.service'))->options(array_combine(array_column(CarrierService::cases(), 'value'), array_map(fn (CarrierService $s): string => $s->label(), CarrierService::cases())))->required()->live()->native(false),
             TextInput::make('tariff')->label(__('shipments.fields.tariff'))->helperText(__('shipments.fields.tariff_hint'))->maxLength(40),
-            Select::make('region')->label(__('shipments.fields.region'))->options(fn (): array => Regions::options())->searchable()->native(false)->live()->visible($row === null),
-            TextInput::make('city')->label(__('shipments.fields.city'))->maxLength(Destination::MAX_CITY)->live(onBlur: true)->visible($row === null),
-            TextInput::make('postal')->label(__('shipments.fields.postal'))->maxLength(6)->visible($row === null),
-            Text::make(fn (): string => implode(', ', array_filter([Regions::name($row?->region_code), $row?->city, $row?->postal_code, $order->delivery_address])))->visible($row !== null),
+            Select::make('region')->label(__('shipments.fields.region'))->options(fn (): array => Regions::options())->searchable()->native(false)->live()->visible($types),
+            TextInput::make('city')->label(__('shipments.fields.city'))->maxLength(Destination::MAX_CITY)->live(onBlur: true)->visible($types),
+            TextInput::make('postal')->label(__('shipments.fields.postal'))->maxLength(6)->visible($types),
+            Text::make(fn (): string => implode(', ', array_filter([Regions::name($row?->region_code), $row?->city, $row?->postal_code, $order->delivery_address])))->visible(! $types),
             Select::make('pickup_point')
                 ->label(__('shipments.fields.pickup_point'))
                 ->searchable()
@@ -337,7 +340,9 @@ trait ShipmentActions
     {
         $carrier = CarrierCode::tryFrom((string) $get('carrier'));
         $row = app(ShipmentService::class)->delivery($this->record);
-        $destination = $row === null ? Destination::make($get('region'), $get('city'), $get('postal')) : Destination::make($row->region_code, $row->city, $row->postal_code);
+        $destination = app(ShipmentService::class)->typesDestination($row)
+            ? Destination::make($get('region'), $get('city'), $get('postal'))
+            : Destination::make($row?->region_code, $row?->city, $row?->postal_code);
 
         if ($carrier === null || $destination === null || ! app(DeliveryFeatures::class)->pickup()) {
             return [];

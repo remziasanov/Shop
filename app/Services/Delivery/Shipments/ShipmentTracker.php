@@ -139,7 +139,8 @@ final class ShipmentTracker
             throw new AuthorizationException;
         }
 
-        if (! $this->features->trackingOf($shipment->carrier) || $shipment->state !== ShipmentState::Registered || $shipment->tracking_number === null) {
+        if (! $this->features->trackingOf($shipment->carrier) || $shipment->state !== ShipmentState::Registered || $shipment->tracking_number === null
+            || $this->shipments->erased($shipment)) {
             throw new SalesException(__('shipments.errors.state'));
         }
 
@@ -184,7 +185,8 @@ final class ShipmentTracker
             ->where('customer_phone', '!=', '')
             ->where('updated_at', '>', now()->subDays($this->maxDays()))
             ->whereNotIn('id', Shipment::query()->select('order_id')->whereIn('state', ShipmentState::activeValues()))
-            ->orderBy('id')->limit($limit)->get(['id', 'shipping_carrier', 'tracking_number']);
+            // In the order of the index (type, status, updated_at): only the open orders of the last weeks are read.
+            ->orderBy('updated_at')->limit($limit)->get(['id', 'shipping_carrier', 'tracking_number']);
 
         foreach ($orders as $order) {
             DB::transaction(function () use ($order): void {
@@ -248,8 +250,7 @@ final class ShipmentTracker
             'check_failures' => $failures,
             'last_checked_at' => now(),
             'next_check_at' => now()->addMinutes(self::BACKOFF_MINUTES[min($failures, count(self::BACKOFF_MINUTES)) - 1]),
-            'tracking_stopped_at' => $failures >= self::MAX_FAILURES ? now() : null,
-        ])->save();
+        ] + ($failures >= self::MAX_FAILURES ? ['tracking_stopped_at' => now()] : []))->save();
 
         if ($failures >= self::MAX_FAILURES) {
             $this->notifier->problem($shipment, ShipmentProblem::Unreachable);
@@ -259,9 +260,12 @@ final class ShipmentTracker
     private function apply(int $shipmentId, ?TrackingSnapshot $snapshot): void
     {
         $shipment = DB::transaction(function () use ($shipmentId, $snapshot): ?Shipment {
+            // Lock order: order, then shipment. An anonymization that ran while the service answered wins (NF-133).
+            $orderId = Shipment::query()->whereKey($shipmentId)->value('order_id');
+            $order = Order::withTrashed()->whereKey($orderId)->lockForUpdate()->first();
             $shipment = Shipment::query()->whereKey($shipmentId)->lockForUpdate()->first();
 
-            if ($shipment === null || $shipment->state !== ShipmentState::Registered) {
+            if ($order === null || $order->isErased() || $shipment === null || $shipment->state !== ShipmentState::Registered) {
                 return null;
             }
 
@@ -270,24 +274,23 @@ final class ShipmentTracker
             $count = $shipment->events()->count();
 
             foreach ($events as $event) {
-                if ($count >= self::MAX_EVENTS) {
-                    break;
-                }
-
                 if ($event->state === DeliveryState::Unknown) {
                     Log::info('Unknown status code of a delivery service', ['carrier' => $shipment->carrier->value, 'code' => mb_substr($event->code, 0, 64)]);
                 }
 
                 $at = CarbonImmutable::instance($event->happenedAt)->setTimezone((string) config('app.timezone'));
-                $count += ShipmentEvent::query()->insertOrIgnore([
-                    'shipment_id' => $shipment->id,
-                    'delivery_state' => $event->state->value,
-                    'code' => $this->text($event->code, 64) ?? '-',
-                    'text' => $this->text($event->text, 200),
-                    'place' => $this->text($event->place, 100),
-                    'happened_at' => $at->format('Y-m-d H:i:s'),
-                    'created_at' => now()->format('Y-m-d H:i:s'),
-                ]);
+                // At the limit no more events are kept; the state still follows the newest one.
+                if ($count < self::MAX_EVENTS) {
+                    $count += ShipmentEvent::query()->insertOrIgnore([
+                        'shipment_id' => $shipment->id,
+                        'delivery_state' => $event->state->value,
+                        'code' => $this->text($event->code, 64) ?? '-',
+                        'text' => $this->text($event->text, 200),
+                        'place' => $this->text($event->place, 100),
+                        'happened_at' => $at->format('Y-m-d H:i:s'),
+                        'created_at' => now()->format('Y-m-d H:i:s'),
+                    ]);
+                }
 
                 $shipment->forceFill(['carrier_status_code' => $this->text($event->code, 64), 'carrier_status_text' => $this->text($event->text, 200)]);
                 $since = $shipment->getAttribute('delivery_state_at');
@@ -342,7 +345,7 @@ final class ShipmentTracker
         }
 
         $registered = $shipment->getAttribute('registered_at');
-        $gone = $order === null || $order->trashed() || $order->customer_phone === '' || ($closed !== null && $closed->lt(now()->subDays(self::CLOSED_DAYS)));
+        $gone = $order === null || $order->trashed() || $order->isErased() || ($closed !== null && $closed->lt(now()->subDays(self::CLOSED_DAYS)));
         $stale = $registered !== null && $registered->lt(now()->subDays($this->maxDays()));
 
         if (! $gone && ! $stale) {
