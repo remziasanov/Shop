@@ -40,7 +40,8 @@ final class CartPricing
 
             foreach ($summary->lines as $line) {
                 $cost = $line->variant->cost_price ?? $line->product?->cost_price;
-                $costs[$line->item->id] = $cost === null ? null : Money::fromRubles((string) $cost);
+                // BN-22: a bundle costs what its parts cost.
+                $costs[$line->item->id] = $line->bundle !== null ? $line->bundle->cost : ($cost === null ? null : Money::fromRubles((string) $cost));
             }
 
             $discountLines = array_map(fn ($line): DiscountLine => DiscountLine::fromPromoLine($line, $costs[$line->key] ?? null), $lines);

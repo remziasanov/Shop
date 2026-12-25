@@ -240,6 +240,8 @@ return [
             'delivery_zone.deleted' => 'Удалена зона доставки',
             'shipment.registered' => 'Отправление зарегистрировано службой доставки',
             'delivery_zones.imported' => 'Зоны доставки загружены из Excel',
+            'bundle.composition_changed' => 'Изменён состав комплекта',
+            'bundle.price_mode_changed' => 'Изменён способ цены комплекта',
             'segment.created' => 'Создан сегмент покупателей',
             'segment.updated' => 'Изменён сегмент покупателей',
             'segment.deleted' => 'Удалён сегмент покупателей',

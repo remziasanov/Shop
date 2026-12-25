@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Products\Pages;
 
+use App\Enums\ProductKind;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\MapsProductFormData;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Models\Product;
+use App\Services\Bundles\BundleFeatures;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 
 class CreateProduct extends CreateRecord
 {
@@ -23,12 +27,41 @@ class CreateProduct extends CreateRecord
     /** @var array<string, string> */
     protected array $newPhotoNames = [];
 
+    /** «Создать комплект» (BN-47). What it allows is checked again on every use. */
+    #[Locked]
+    public bool $bundle = false;
+
+    public function mount(): void
+    {
+        // Before the form is filled: its fields depend on the type.
+        $this->bundle = request()->query('kind') === ProductKind::Bundle->value;
+
+        parent::mount();
+    }
+
+    public function creatingBundle(): bool
+    {
+        return $this->bundle && app(BundleFeatures::class)->enabled() && Gate::allows('create', Product::class);
+    }
+
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $this->newPhotos = array_values(array_filter((array) ($data['new_photos'] ?? []), 'is_string'));
         $this->newPhotoNames = (array) ($data['file_names'] ?? []);
 
-        return $this->prepareProductData($data);
+        $data = $this->prepareProductData($data);
+
+        // BN-02: the type comes from the action that opened the page, never from the form state.
+        unset($data['kind']);
+
+        if ($this->creatingBundle()) {
+            $data['kind'] = ProductKind::Bundle->value;
+            $data['price_on_request'] = false;
+            // The calculated modes hide the price: start from what the composition gives.
+            $data['base_price'] = $data['base_price'] ?? $this->calculatedBundlePrice($data);
+        }
+
+        return $data;
     }
 
     /**

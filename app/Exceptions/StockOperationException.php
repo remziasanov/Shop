@@ -27,6 +27,11 @@ final class StockOperationException extends SalesException
         return new self(__('warehouse.errors.negative', ['name' => $name, 'stock' => $stock]));
     }
 
+    public static function bundle(): self
+    {
+        return new self(__('bundles.errors.no_stock'));
+    }
+
     public static function card(): self
     {
         return new self(__('warehouse.errors.card'));

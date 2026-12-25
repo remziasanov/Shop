@@ -13,7 +13,7 @@
             <ul class="divide-y divide-line rounded-card border border-line">
                 @foreach ($order->items as $item)
                     <li class="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm">
-                        <span>{{ $item->displayName() }} <span class="text-muted">× {{ $item->qty }} {{ $item->unit }}</span></span>
+                        <span>{{ $item->displayName() }} <span class="text-muted">× {{ $item->qty }} {{ $item->unit }}</span>{{ $item->is_bundle ? view('storefront.partials.bundle-order-lines', ['lines' => $order->partLines($item)]) : '' }}</span>
                         <span class="font-medium">{{ $item->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($item->total)) : __('storefront_sales.thanks.price_on_request') }}</span>
                     </li>
                 @endforeach

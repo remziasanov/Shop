@@ -105,7 +105,7 @@
                 <td class="num">{{ $loop->iteration }}</td>
                 <td>{{ $item->sku }}</td>
                 <td>
-                    {{ $item->name }}
+                    {{ $item->name }}{{ $item->is_bundle ? view('storefront.partials.bundle-order-lines', ['lines' => $order->partLines($item)]) : '' }}
                     @if ($item->variant_label)
                         <br><small>{{ $item->variant_label }}</small>
                     @endif

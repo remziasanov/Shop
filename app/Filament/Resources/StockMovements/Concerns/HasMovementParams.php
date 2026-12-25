@@ -26,6 +26,7 @@ trait HasMovementParams
             'actor' => $value('actor'),
             'change' => $value('change'),
             'direction' => $value('direction'),
+            'bundle' => $value('bundle'),
             'variant_id' => $value('variant_id') ?? ($filters['unit']['variant_id'] ?? null),
             'product_id' => $filters['unit']['product_id'] ?? null,
             'search' => $this->tableSearch ?: null,

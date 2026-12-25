@@ -15,6 +15,7 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
+use App\Services\Bundles\BundleAvailability;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\ReservationData;
 use App\Services\PhoneVerification\PhoneVerificationGate;
@@ -251,6 +252,10 @@ class ReservationForm extends Component
         if (! $this->productLoaded) {
             $this->loadedProduct = Product::query()->storefront()->find($this->productId);
             $this->productLoaded = true;
+
+            if ($this->loadedProduct !== null) {
+                app(BundleAvailability::class)->forView($this->loadedProduct);
+            }
         }
 
         return $this->loadedProduct;

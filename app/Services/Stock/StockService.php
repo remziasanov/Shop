@@ -12,13 +12,16 @@ use App\Exceptions\InsufficientStockException;
 use App\Exceptions\StockOperationException;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\SalesSettings;
 use Closure;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -100,11 +103,16 @@ final class StockService
                 throw new LogicException('The stock of a card with variants is an aggregate of its variants.');
             }
 
+            if ($locked instanceof Product && $locked->isBundle()) {
+                throw new LogicException('A bundle has no stock of its own.');
+            }
+
             if ($locked !== null && $locked->stock_qty !== $qty) {
                 $watch = $this->journal->watch([$locked]);
                 $locked->stock_qty = $qty;
                 $locked->saveQuietly();
                 $this->journal->record($watch, ($context ?? new StockContext)->withDefaults(StockMovementReason::Manual));
+                $this->touchBundles([$productId]);
             }
 
             if ($stockable->stockVariantId() !== null) {
@@ -184,9 +192,9 @@ final class StockService
             return;
         }
 
-        $this->run($order, false, StockMovementReason::OrderCreated, $context, function (Order $fresh, Collection $items, Closure $unit): void {
-            foreach ($items as $item) {
-                $stockable = $unit($item);
+        $this->run($order, false, StockMovementReason::OrderCreated, $context, function (Order $fresh, Collection $rows, Closure $unit): void {
+            foreach ($rows as $row) {
+                $stockable = $unit($row);
 
                 if ($stockable === null || $stockable->stock_qty === null) {
                     continue;
@@ -194,15 +202,15 @@ final class StockService
 
                 $available = max($stockable->stock_qty - $stockable->reserved_qty, 0);
 
-                if ($item->qty > $available && ! $this->settings->allow_backorder) {
+                if ($row->stockRowQty() > $available && ! $this->settings->allow_backorder) {
                     throw new InsufficientStockException($stockable, $available);
                 }
 
-                $applied = $this->settings->allow_backorder ? min($item->qty, $available) : $item->qty;
+                $applied = $this->settings->allow_backorder ? min($row->stockRowQty(), $available) : $row->stockRowQty();
 
                 $stockable->stock_qty -= $applied;
                 $stockable->saveQuietly();
-                $this->markApplied($item, $applied);
+                $row->markStockApplied($applied);
             }
 
             $this->markOrder($fresh, true);
@@ -214,16 +222,16 @@ final class StockService
      */
     public function returnForOrder(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, StockMovementReason::OrderCancelled, $context, function (Order $fresh, Collection $items, Closure $unit): void {
-            foreach ($items as $item) {
-                $stockable = $unit($item);
+        $this->run($order, true, StockMovementReason::OrderCancelled, $context, function (Order $fresh, Collection $rows, Closure $unit): void {
+            foreach ($rows as $row) {
+                $stockable = $unit($row);
 
-                if ($stockable !== null && $stockable->stock_qty !== null && $item->stock_applied_qty > 0) {
-                    $stockable->stock_qty += $item->stock_applied_qty;
+                if ($stockable !== null && $stockable->stock_qty !== null && $row->stockRowApplied() > 0) {
+                    $stockable->stock_qty += $row->stockRowApplied();
                     $stockable->saveQuietly();
                 }
 
-                $this->markApplied($item, 0);
+                $row->markStockApplied(0);
             }
 
             $this->markOrder($fresh, false);
@@ -241,9 +249,9 @@ final class StockService
             return;
         }
 
-        $this->run($order, false, StockMovementReason::ReservationHeld, $context, function (Order $fresh, Collection $items, Closure $unit): void {
-            foreach ($items as $item) {
-                $stockable = $unit($item);
+        $this->run($order, false, StockMovementReason::ReservationHeld, $context, function (Order $fresh, Collection $rows, Closure $unit): void {
+            foreach ($rows as $row) {
+                $stockable = $unit($row);
 
                 if ($stockable === null || $stockable->stock_qty === null) {
                     continue;
@@ -251,13 +259,13 @@ final class StockService
 
                 $available = max($stockable->stock_qty - $stockable->reserved_qty, 0);
 
-                if ($item->qty > $available) {
+                if ($row->stockRowQty() > $available) {
                     throw new InsufficientStockException($stockable, $available);
                 }
 
-                $stockable->reserved_qty += $item->qty;
+                $stockable->reserved_qty += $row->stockRowQty();
                 $stockable->saveQuietly();
-                $this->markApplied($item, $item->qty);
+                $row->markStockApplied($row->stockRowQty());
             }
 
             $this->markOrder($fresh, true);
@@ -270,16 +278,16 @@ final class StockService
      */
     public function releaseReservation(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, StockMovementReason::ReservationReleased, $context, function (Order $fresh, Collection $items, Closure $unit): void {
-            foreach ($items as $item) {
-                $stockable = $unit($item);
+        $this->run($order, true, StockMovementReason::ReservationReleased, $context, function (Order $fresh, Collection $rows, Closure $unit): void {
+            foreach ($rows as $row) {
+                $stockable = $unit($row);
 
-                if ($stockable !== null && $item->stock_applied_qty > 0) {
-                    $stockable->reserved_qty = max($stockable->reserved_qty - $item->stock_applied_qty, 0);
+                if ($stockable !== null && $row->stockRowApplied() > 0) {
+                    $stockable->reserved_qty = max($stockable->reserved_qty - $row->stockRowApplied(), 0);
                     $stockable->saveQuietly();
                 }
 
-                $this->markApplied($item, 0);
+                $row->markStockApplied(0);
             }
 
             $this->markOrder($fresh, false);
@@ -291,21 +299,21 @@ final class StockService
      */
     public function completeReservation(Order $order, ?StockContext $context = null): void
     {
-        $this->run($order, true, StockMovementReason::ReservationCompleted, $context, function (Order $fresh, Collection $items, Closure $unit): void {
-            foreach ($items as $item) {
-                $stockable = $unit($item);
+        $this->run($order, true, StockMovementReason::ReservationCompleted, $context, function (Order $fresh, Collection $rows, Closure $unit): void {
+            foreach ($rows as $row) {
+                $stockable = $unit($row);
 
-                if ($stockable !== null && $item->stock_applied_qty > 0) {
-                    $stockable->reserved_qty = max($stockable->reserved_qty - $item->stock_applied_qty, 0);
+                if ($stockable !== null && $row->stockRowApplied() > 0) {
+                    $stockable->reserved_qty = max($stockable->reserved_qty - $row->stockRowApplied(), 0);
 
                     if ($stockable->stock_qty !== null) {
-                        $stockable->stock_qty = max($stockable->stock_qty - $item->stock_applied_qty, 0);
+                        $stockable->stock_qty = max($stockable->stock_qty - $row->stockRowApplied(), 0);
                     }
 
                     $stockable->saveQuietly();
                 }
 
-                $this->markApplied($item, 0);
+                $row->markStockApplied(0);
             }
 
             $this->markOrder($fresh, false);
@@ -342,11 +350,14 @@ final class StockService
 
     /**
      * Common frame: transaction, order lock, idempotency check, then products and variants locked in id order and the
-     * card aggregates rolled up. `$work` receives the order, its items and a resolver
-     * `fn (OrderItem): Product|ProductVariant|null` that returns the locked stockable of an item (null: nothing to do).
+     * card aggregates rolled up. `$work` receives the order, its accounting rows and a resolver
+     * `fn (StockRow): Product|ProductVariant|null` that returns the locked stockable of a row (null: nothing to do).
+     *
+     * The rows are the ordinary positions and, for bundle lines, the components of their snapshot (BN-35): the line of
+     * a bundle itself takes no part, only the number of complete bundles it stands for is kept on it.
      *
      * @param  bool  $requiresApplied  true: only act on an order whose stock was applied; false: only on one whose was not
-     * @param  callable(Order, Collection<int, OrderItem>, Closure(OrderItem): (Product|ProductVariant|null)): void  $work
+     * @param  callable(Order, Collection<int, StockRow>, Closure(StockRow): (Product|ProductVariant|null)): void  $work
      */
     private function run(Order $order, bool $requiresApplied, StockMovementReason $reason, ?StockContext $context, callable $work): void
     {
@@ -366,12 +377,35 @@ final class StockService
                 return;
             }
 
-            $items = $fresh->items()->get()->filter(fn (OrderItem $item): bool => $item->product_id !== null)->values();
-            $lines = $items->map(fn (OrderItem $item): StockLine => StockLine::fromItem($item));
+            $items = $fresh->items()->get();
+            $bundles = $items->filter(fn (OrderItem $item): bool => $item->is_bundle);
+
+            // One more query only when the request has a bundle line.
+            if ($bundles->isNotEmpty()) {
+                $bundles->load('components');
+            }
+
+            /** @var Collection<int, StockRow> $rows */
+            $rows = new Collection;
+
+            foreach ($items as $item) {
+                if (! $item->is_bundle) {
+                    $rows->push($item);
+
+                    continue;
+                }
+
+                foreach ($item->components as $component) {
+                    $rows->push($component);
+                }
+            }
+
+            $rows = $rows->filter(fn (StockRow $row): bool => $row->stockRowProductId() !== null)->values();
+            $productIds = $rows->map(fn (StockRow $row): int => (int) $row->stockRowProductId())->all();
 
             // 19.5: products first (also the cards of variants), then variants, each ascending by id.
-            $products = $this->lockProducts($lines->pluck('productId')->all());
-            $variants = $this->lockVariants($lines->pluck('variantId')->filter()->all());
+            $products = $this->lockProducts($productIds);
+            $variants = $this->lockVariants($rows->map(fn (StockRow $row): ?int => $row->stockRowVariantId())->filter()->values()->all());
 
             // The cards are locked already: hand them to the variants, so messages need no extra query.
             foreach ($variants as $variant) {
@@ -382,29 +416,44 @@ final class StockService
                 }
             }
 
-            $unit = function (OrderItem $item) use ($products, $variants): Product|ProductVariant|null {
-                if ($item->variant_id !== null) {
-                    return $variants->get((int) $item->variant_id);
+            $unit = function (StockRow $row) use ($products, $variants): Product|ProductVariant|null {
+                if ($row->stockRowVariantId() !== null) {
+                    return $variants->get((int) $row->stockRowVariantId());
                 }
 
-                $product = $products->get((int) $item->product_id);
+                $product = $products->get((int) $row->stockRowProductId());
 
-                // A card with variants has no stock of its own: a line without variant changes nothing.
-                return $product !== null && ! $product->has_variants ? $product : null;
+                // A card with variants and a bundle have no stock of their own: such a row changes nothing.
+                return $product !== null && ! $product->has_variants && ! $product->isBundle() ? $product : null;
             };
 
             $watch = $this->journal->watch([...$products->values()->all(), ...$variants->values()->all()]);
+            $applied = $rows->map(fn (StockRow $row): int => $row->stockRowApplied())->all();
 
-            $work($fresh, $items, $unit);
+            $work($fresh, $rows, $unit);
+            $this->saveComponents($rows);
+
+            $labels = [];
+
+            foreach ($rows as $row) {
+                if ($row->stockRowVariantId() !== null && $row->stockRowVariantLabel() !== null) {
+                    $labels[$row->stockRowVariantId()] = $row->stockRowVariantLabel();
+                }
+            }
 
             $this->journal->record($watch, ($context ?? new StockContext)
                 ->withDefaults($reason, StockDocumentType::Order, $fresh->id, $fresh->number)
-                ->withVariantLabels($items->whereNotNull('variant_id')->whereNotNull('variant_label')->pluck('variant_label', 'variant_id')->all()));
+                ->withVariantLabels($labels), bundles: $this->bundleMovements($bundles, $rows, $applied));
 
-            foreach ($lines->filter(fn (StockLine $line): bool => $line->variantId !== null)->pluck('productId')->unique() as $productId) {
+            foreach ($rows->filter(fn (StockRow $row): bool => $row->stockRowVariantId() !== null)->map(fn (StockRow $row): int => (int) $row->stockRowProductId())->unique() as $productId) {
                 $this->aggregator->rollupStock((int) $productId);
             }
 
+            foreach ($bundles as $item) {
+                $this->countBundles($item);
+            }
+
+            $this->touchBundles($productIds);
             $this->forgetHomePage();
 
             // Keep the caller's instances in sync.
@@ -417,12 +466,89 @@ final class StockService
                     if ($match !== null) {
                         $loaded->stock_applied_qty = $match->stock_applied_qty;
                         $loaded->syncOriginalAttribute('stock_applied_qty');
+
+                        if ($match->is_bundle) {
+                            $loaded->setRelation('components', $match->components);
+                        }
                     }
                 }
             }
 
             $order->syncOriginalAttribute('stock_applied');
         });
+    }
+
+    /**
+     * The changed component rows of an operation, one UPDATE per distinct applied quantity (NF-141).
+     *
+     * @param  Collection<int, StockRow>  $rows
+     */
+    private function saveComponents(Collection $rows): void
+    {
+        /** @var array<int, list<int>> $byQty */
+        $byQty = [];
+
+        foreach ($rows as $row) {
+            if ($row instanceof OrderItemComponent && $row->isDirty('stock_applied_qty')) {
+                $byQty[$row->stock_applied_qty][] = $row->id;
+                $row->syncOriginalAttribute('stock_applied_qty');
+            }
+        }
+
+        foreach ($byQty as $qty => $ids) {
+            OrderItemComponent::query()->whereKey($ids)->update(['stock_applied_qty' => $qty]);
+        }
+    }
+
+    /**
+     * BN-32: the applied quantity of a bundle line is the number of complete bundles among its components.
+     */
+    private function countBundles(OrderItem $item): void
+    {
+        $count = $item->components->map(fn (OrderItemComponent $component): int => intdiv($component->stock_applied_qty, max($component->unit_qty, 1)))->min();
+        $count = (int) ($count ?? 0);
+
+        if ($item->stock_applied_qty !== $count) {
+            $item->stock_applied_qty = $count;
+            $item->save();
+        }
+    }
+
+    /**
+     * BN-36: per unit of stock, how much of the operation went in bundles (the change of the applied quantity of the
+     * component rows) and the articles of those bundles, taken from the lines at hand.
+     *
+     * @param  EloquentCollection<int, OrderItem>  $bundles
+     * @param  Collection<int, StockRow>  $rows
+     * @param  array<int, int>  $before  applied quantity of each row before the operation
+     * @return array<string, array{qty: int, skus: list<string>}>
+     */
+    private function bundleMovements(EloquentCollection $bundles, Collection $rows, array $before): array
+    {
+        if ($bundles->isEmpty()) {
+            return [];
+        }
+
+        $skus = $bundles->pluck('sku', 'id');
+        $movements = [];
+
+        foreach ($rows as $index => $row) {
+            if (! $row instanceof OrderItemComponent) {
+                continue;
+            }
+
+            $moved = abs($row->stockRowApplied() - $before[$index]);
+
+            if ($moved === 0) {
+                continue;
+            }
+
+            $key = $row->variant_id !== null ? 'v:'.$row->variant_id : 'p:'.$row->product_id;
+            $movements[$key]['qty'] = ($movements[$key]['qty'] ?? 0) + $moved;
+            $movements[$key]['skus'][(string) $skus->get($row->order_item_id)] = true;
+        }
+
+        return array_map(fn (array $movement): array => ['qty' => $movement['qty'], 'skus' => array_map(strval(...), array_keys($movement['skus']))], $movements);
     }
 
     /**
@@ -485,6 +611,7 @@ final class StockService
             $this->journal->record($watch, ($context ?? new StockContext)
                 ->withDefaults(StockMovementReason::OrderEdited, StockDocumentType::Order, $fresh->id, $order->number ?? $fresh->number));
 
+            $this->touchBundles(array_map(fn (StockChange $change): int => $change->productId, $changes));
             $this->forgetHomePage();
 
             return $effects;
@@ -512,6 +639,10 @@ final class StockService
                 throw StockOperationException::card();
             }
 
+            if ($locked instanceof Product && $locked->isBundle()) {
+                throw StockOperationException::bundle();
+            }
+
             if ($locked === null || $locked->stock_qty === null) {
                 throw StockOperationException::untracked($model->stockName());
             }
@@ -534,6 +665,7 @@ final class StockService
             }
 
             $this->journal->record($watch, ($context ?? new StockContext)->withDefaults(StockMovementReason::Adjustment));
+            $this->touchBundles([$productId]);
             $this->forgetHomePage();
 
             $model->stock_qty = $new;
@@ -691,7 +823,7 @@ final class StockService
 
                 $product = $products->get($line->productId);
 
-                return $product !== null && ! $product->has_variants ? $product : null;
+                return $product !== null && ! $product->has_variants && ! $product->isBundle() ? $product : null;
             }, $lines);
 
             $watch = $this->journal->watch([...$products->values()->all(), ...$variants->values()->all()]);
@@ -713,6 +845,7 @@ final class StockService
             }
 
             $this->journal->record($watch, ($context ?? new StockContext)->withDefaults($reason), $countStartedTracking);
+            $this->touchBundles(array_map(fn (StockQuantity|StockDelta $line): int => $line->productId, $lines));
             $this->forgetHomePage();
 
             return $results;
@@ -781,7 +914,7 @@ final class StockService
                 $unit = $variants->get($change->variantId);
             } else {
                 $card = $products->get($change->productId);
-                $unit = $card !== null && ! $card->has_variants ? $card : null;
+                $unit = $card !== null && ! $card->has_variants && ! $card->isBundle() ? $card : null;
             }
 
             $name = $unit?->stockName() ?? (string) ($products->get($change->productId)->name ?? '');
@@ -905,10 +1038,14 @@ final class StockService
         DB::afterCommit(static fn () => HomePageRenderer::forget());
     }
 
-    private function markApplied(OrderItem $item, int $qty): void
+    /**
+     * BN-13: the caches of the bundles with these products follow after the commit; no work while no bundle exists.
+     *
+     * @param  list<int>  $productIds
+     */
+    private function touchBundles(array $productIds): void
     {
-        $item->stock_applied_qty = $qty;
-        $item->save();
+        app(BundleAggregator::class)->touch($productIds);
     }
 
     private function markOrder(Order $order, bool $applied): void

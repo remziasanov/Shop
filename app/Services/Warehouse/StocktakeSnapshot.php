@@ -11,6 +11,7 @@ use App\Enums\StocktakeStatus;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Stocktake;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Variants\VariantLabel;
 use Illuminate\Database\Eloquent\Builder;
@@ -245,6 +246,7 @@ final class StocktakeSnapshot
     private function products(Stocktake $stocktake): Builder
     {
         $query = Product::query()->where('products.has_variants', false)->whereNotNull('products.stock_qty');
+        app(BundleFeatures::class)->excludeBundles($query, 'products.kind');
 
         return $this->inScope($query, $stocktake);
     }

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Catalog;
 
+use App\Enums\BundlePriceMode;
 use App\Enums\StockMovementReason;
+use App\Models\BundleItem;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleEditor;
 use App\Services\Media\ImageProcessor;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
@@ -52,6 +55,17 @@ final class ProductDuplicator
                     // VR-08: a card without tracked variants is sold out, not «not tracked».
                     $this->aggregator->rollupStock($copy->id);
                     $copy->refresh();
+                } elseif ($source->isBundle()) {
+                    // BN-50: the composition and the price rule go along; the availability is calculated, never copied.
+                    app(BundleEditor::class)->save(
+                        $copy,
+                        array_values($source->bundleItems()->get()->map(fn (BundleItem $row): array => [
+                            'unit' => $row->variant_id === null ? 'p:'.$row->product_id : 'v:'.$row->variant_id,
+                            'qty' => $row->qty,
+                        ])->all()),
+                        $source->bundle_price_mode ?? BundlePriceMode::Fixed,
+                        $source->bundle_discount,
+                    );
                 } elseif ($source->stock_qty !== null) {
                     // AD-43: the copy keeps the stock of the source; only StockService writes it (SJ-04).
                     $this->stock->setStock($copy, $source->stock_qty, StockContext::because(StockMovementReason::Initial));

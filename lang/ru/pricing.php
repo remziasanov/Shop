@@ -36,6 +36,7 @@ return [
         'import' => 'Импорт',
         'bulk' => 'Массовое действие',
         'receiving' => 'Приёмка',
+        'bundle' => 'Комплект',
     ],
 
     'rounding_directions' => [

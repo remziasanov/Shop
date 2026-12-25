@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Warehouse;
 
+use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Variants\VariantLabel;
 
 /**
@@ -17,12 +19,15 @@ final class UnitSearch
 {
     private const LIMIT = 30;
 
+    private const BUNDLE_LIMIT = 20;
+
     public function __construct(private readonly VariantLabel $labels) {}
 
     /**
+     * @param  bool  $forBundle  BN-04, BN-47: possible components only (no bundles, no «Цена по запросу»), 20 at most
      * @return array<string, string> key => «ART — Name (variant)»
      */
-    public function search(string $term): array
+    public function search(string $term, bool $forBundle = false): array
     {
         $term = trim($term);
 
@@ -35,6 +40,8 @@ final class UnitSearch
 
         $products = Product::query()->where('has_variants', false)
             ->where(fn ($query) => $query->whereRaw("name like ? escape '!'", [$like])->orWhereRaw("sku like ? escape '!'", [$like]))
+            ->tap(fn ($query) => app(BundleFeatures::class)->excludeBundles($query))
+            ->when($forBundle, fn ($query) => $query->where('kind', ProductKind::Simple->value)->where('price_on_request', false))
             ->orderBy('name')->limit(self::LIMIT)->get(['id', 'sku', 'name']);
 
         foreach ($products as $product) {
@@ -42,7 +49,7 @@ final class UnitSearch
         }
 
         $variants = ProductVariant::query()
-            ->whereHas('product', fn ($query) => $query->whereNull('deleted_at'))
+            ->whereHas('product', fn ($query) => $query->whereNull('deleted_at')->when($forBundle, fn ($query) => $query->where('price_on_request', false)))
             ->where(fn ($query) => $query->whereRaw("sku like ? escape '!'", [$like])
                 ->orWhereRaw("barcode like ? escape '!'", [$like])
                 ->orWhereHas('product', fn ($product) => $product->whereRaw("name like ? escape '!'", [$like])))
@@ -54,7 +61,7 @@ final class UnitSearch
             $options['v:'.$variant->id] = $this->variantTitle($variant, $labels[$variant->id] ?? '');
         }
 
-        return array_slice($options, 0, self::LIMIT, true);
+        return array_slice($options, 0, $forBundle ? self::BUNDLE_LIMIT : self::LIMIT, true);
     }
 
     /**
@@ -67,7 +74,7 @@ final class UnitSearch
         if ($kind === 'p') {
             $product = Product::query()->find((int) $id);
 
-            return $product !== null && ! $product->has_variants ? $product : null;
+            return $product !== null && ! $product->has_variants && ! $product->isBundle() ? $product : null;
         }
 
         if ($kind === 'v') {

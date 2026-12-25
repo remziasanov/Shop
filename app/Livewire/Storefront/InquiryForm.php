@@ -13,6 +13,7 @@ use App\Livewire\Storefront\Concerns\VerifiesPhone;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
+use App\Services\Bundles\BundleAvailability;
 use App\Services\Orders\InquiryData;
 use App\Services\Orders\OrderService;
 use App\Services\PhoneVerification\PhoneVerificationGate;
@@ -199,6 +200,12 @@ class InquiryForm extends Component
 
     private function product(): ?Product
     {
-        return Product::query()->storefront()->find($this->productId);
+        $product = Product::query()->storefront()->find($this->productId);
+
+        if ($product !== null) {
+            app(BundleAvailability::class)->forView($product);
+        }
+
+        return $product;
     }
 }

@@ -51,6 +51,11 @@ final class AvailabilityService
             return new ProductActions($mode, false, false, true, false, false, null, $showPrice);
         }
 
+        // BN-06: a bundle with a broken component is out of stock, never «под заказ», whatever the stock switch says.
+        if ($product->isBundle() && $product->bundle_issue !== null) {
+            return new ProductActions($mode, false, false, true, false, true, 0, $showPrice, 0);
+        }
+
         $available = $this->settings->stock_tracking ? $stockable->availableQty() : null;
 
         if ($available === null) {

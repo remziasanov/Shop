@@ -166,7 +166,7 @@
                         <ul class="space-y-1 text-sm">
                             @foreach ($blockLines as $line)
                                 @php($lineDiscount = $promo['pricing']?->lineDiscount($line->item->id) ?? 0)
-                                <li class="flex justify-between gap-3"><span>{{ $line->product?->name }} × {{ $line->qty }}</span>
+                                <li class="flex justify-between gap-3"><span>{{ $line->product?->name }} × {{ $line->qty }}{{ $line->bundle !== null ? view('storefront.partials.bundle-line', ['bundle' => $line->bundle]) : '' }}</span>
                                     <span class="flex-none text-right">
                                         @if ($lineDiscount > 0)
                                             <s class="block text-muted" data-line-old>{{ \App\Support\Money::format($line->lineTotal) }}</s>

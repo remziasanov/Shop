@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\BundlePriceMode;
+use App\Enums\ProductKind;
 use App\Enums\SalesMode;
 use App\Models\Category;
 use App\Models\Product;
@@ -67,6 +69,20 @@ class ProductFactory extends Factory
     public function inCategory(Category|int $category): static
     {
         return $this->state(fn (): array => ['category_id' => $category instanceof Category ? $category->id : $category]);
+    }
+
+    /** BN-02: a bundle; add its composition with BundleEditor or BundleItem::factory(). */
+    public function bundle(BundlePriceMode $mode = BundlePriceMode::Fixed, ?string $discount = null): static
+    {
+        return $this->state(fn (): array => [
+            'kind' => ProductKind::Bundle,
+            'stock_qty' => null,
+            'cost_price' => null,
+            'compare_at_price' => null,
+            'fixed_price' => null,
+        ])->afterMaking(function (Product $product) use ($mode, $discount): void {
+            $product->forceFill(['bundle_price_mode' => $mode, 'bundle_discount' => $discount]);
+        });
     }
 
     public function inactive(): static

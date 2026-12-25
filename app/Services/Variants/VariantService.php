@@ -14,6 +14,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductVariantValue;
+use App\Services\Bundles\BundleGuard;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
 use App\Settings\CatalogSettings;
@@ -149,6 +150,7 @@ final class VariantService
 
             if ($switching) {
                 $this->assertNoUnfinishedRequests($locked);
+                $this->assertNotInBundles($locked);
             }
 
             // SJ-06: the card's own figures before they become the aggregate of the variants.
@@ -187,6 +189,41 @@ final class VariantService
 
             return null;
         });
+    }
+
+    /**
+     * BN-02, BN-07: a bundle gets no variants; a product used in a bundle as a whole would lose its unit of stock.
+     *
+     * @throws VariantException
+     */
+    private function assertNotInBundles(Product $card): void
+    {
+        if ($card->isBundle()) {
+            throw VariantException::bundle(__('bundles.errors.no_variants'));
+        }
+
+        $guard = app(BundleGuard::class);
+        $bundles = $guard->bundlesOfProducts([$card->id], onlyWithoutVariant: true);
+
+        if ($bundles !== []) {
+            throw VariantException::bundle(__('bundles.errors.variants_on_component', ['bundles' => BundleGuard::text($bundles)]));
+        }
+    }
+
+    /**
+     * BN-07: variants used in bundles cannot be removed.
+     *
+     * @throws VariantException
+     */
+    private function assertNoVariantInBundles(Product $card): void
+    {
+        $guard = app(BundleGuard::class);
+        $ids = ProductVariant::withTrashed()->where('product_id', $card->id)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $bundles = $guard->bundlesOfVariants($ids);
+
+        if ($bundles !== []) {
+            throw VariantException::bundle(__('bundles.errors.variants_off_component', ['bundles' => BundleGuard::text($bundles)]));
+        }
     }
 
     /**
@@ -230,6 +267,7 @@ final class VariantService
             }
 
             $this->assertNoUnfinishedRequests($locked);
+            $this->assertNoVariantInBundles($locked);
 
             // SJ-06: before the variants go, so that the rows of the card are told apart from theirs.
             $this->stock->clearReservedOfCard($locked);
@@ -663,6 +701,13 @@ final class VariantService
         }
 
         CartItem::query()->whereIn('variant_id', $ids)->delete();
+        // BN-07: a deleted variant a bundle still names keeps its row.
+        $bundles = app(BundleGuard::class)->bundlesOfVariants(array_map('intval', $ids));
+
+        if ($bundles !== []) {
+            throw VariantException::bundle(__('bundles.errors.variants_off_component', ['bundles' => BundleGuard::text($bundles)]));
+        }
+
         ProductVariant::onlyTrashed()->whereIn('id', $ids)->forceDelete();
     }
 

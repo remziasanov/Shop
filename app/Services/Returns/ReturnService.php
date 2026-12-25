@@ -346,6 +346,10 @@ final class ReturnService
             foreach ($lines as $line) {
                 $state = $states[$line->order_item_id] ?? throw ReturnException::make('unit');
 
+                if ($state->item->is_bundle) {
+                    throw ReturnException::make('bundle', ['name' => $state->item->displayName()]);
+                }
+
                 if ($line->qty > $state->available()) {
                     throw ReturnException::make('over', ['name' => $state->item->displayName(), 'available' => $state->available()]);
                 }
@@ -608,6 +612,11 @@ final class ReturnService
             // A position of another order is never taken (NF-111).
             $state = $states[$itemId] ?? throw ReturnException::make('unit');
             $name = $state->item->displayName();
+
+            // Part 1 of stage 33: a bundle is returned component by component, which comes with part 2.
+            if ($state->item->is_bundle) {
+                throw ReturnException::make('bundle', ['name' => $name]);
+            }
 
             if (isset($rows[$itemId])) {
                 throw ReturnException::make('duplicate', ['name' => $name]);

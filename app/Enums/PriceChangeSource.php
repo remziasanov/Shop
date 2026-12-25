@@ -11,6 +11,8 @@ enum PriceChangeSource: string
     case Bulk = 'bulk';
     /** RC-07. */
     case Receiving = 'receiving';
+    /** BN-18: the calculated price of a bundle. */
+    case Bundle = 'bundle';
 
     public function label(): string
     {

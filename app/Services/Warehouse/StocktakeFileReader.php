@@ -11,6 +11,7 @@ use App\Jobs\ProcessStocktakeFile;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Stocktake;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Import\ImportReader;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -261,7 +262,8 @@ final class StocktakeFileReader
             $variants[mb_strtolower($variant->sku)] = $variant;
         }
 
-        foreach (Product::query()->whereIn('sku', $skus)->get(['id', 'sku', 'name', 'stock_qty', 'has_variants']) as $product) {
+        // BN-10: a bundle is not a unit of stock.
+        foreach (Product::query()->whereIn('sku', $skus)->tap(fn ($query) => app(BundleFeatures::class)->excludeBundles($query))->get(['id', 'sku', 'name', 'stock_qty', 'has_variants']) as $product) {
             $products[mb_strtolower($product->sku)] = $product;
         }
 

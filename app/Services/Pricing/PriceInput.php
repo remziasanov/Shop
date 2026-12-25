@@ -37,6 +37,10 @@ final readonly class PriceInput
      */
     public static function fromProduct(Product $product, array $categoryPathIds = []): self
     {
+        // BN-18, BN-19: the price of a bundle is already calculated (or typed): no rules, no old price, no rounding; a
+        // group discount still applies to it, like to any fixed price.
+        $bundle = $product->isBundle();
+
         return new self(
             productId: $product->exists ? $product->id : null,
             categoryId: (int) $product->category_id ?: null,
@@ -45,8 +49,8 @@ final readonly class PriceInput
             isNew: (bool) $product->is_new,
             basePrice: self::kopecks($product->base_price) ?? 0,
             costPrice: self::kopecks($product->cost_price),
-            compareAtPrice: self::kopecks($product->compare_at_price),
-            fixedPrice: self::kopecks($product->fixed_price),
+            compareAtPrice: $bundle ? null : self::kopecks($product->compare_at_price),
+            fixedPrice: $bundle ? (self::kopecks($product->base_price) ?? 0) : self::kopecks($product->fixed_price),
             categoryPathIds: $categoryPathIds,
         );
     }

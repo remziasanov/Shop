@@ -6,8 +6,10 @@ namespace App\Filament\Resources\Products\Schemas;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
+use App\Enums\BundlePriceMode;
 use App\Enums\SalesMode;
 use App\Filament\Resources\PriceHistory\PriceHistoryResource;
+use App\Filament\Resources\Products\Support\BundleFields;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
@@ -19,6 +21,8 @@ use App\Providers\AppServiceProvider;
 use App\Rules\RublesAmount;
 use App\Services\Age\AgeHint;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundleGuard;
 use App\Services\Catalog\AttributeService;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductAttributeEditor;
@@ -49,6 +53,7 @@ use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
+use Livewire\Component as LivewireComponent;
 
 /**
  * Product form with tabs (TZ 6.6).
@@ -68,6 +73,7 @@ final class ProductForm
                     self::mainTab(),
                     self::priceTab(),
                     self::groupPricesTab(),
+                    BundleFields::tab(),
                     self::stockTab(),
                     self::variantsTab(),
                     self::salesTab(),
@@ -133,7 +139,8 @@ final class ProductForm
                         ->default(0),
                     Toggle::make('is_active')
                         ->label(__('admin_products.fields.is_active'))
-                        ->default(true),
+                        ->default(true)
+                        ->helperText(fn (?Model $record): ?string => self::usedInBundles($record)),
                     Toggle::make('is_featured')
                         ->label(__('admin_products.fields.is_featured'))
                         ->default(false)
@@ -150,24 +157,59 @@ final class ProductForm
             ]);
     }
 
+    /** BN-07: «Входит в комплекты: …» under the activity switch of a component; one query, only with bundles on. */
+    private static function usedInBundles(?Model $record): ?string
+    {
+        if (! $record instanceof Product || ! app(BundleFeatures::class)->enabled()) {
+            return null;
+        }
+
+        $bundles = app(BundleGuard::class)->bundlesOfProducts([$record->id]);
+
+        return $bundles === [] ? null : __('bundles.admin.used_in').': '.BundleGuard::text($bundles);
+    }
+
+    private static function bundlePriceLine(?Model $record): string
+    {
+        if (! $record instanceof Product || $record->bundle_parts_price === null) {
+            return __('bundles.admin.calculated_hint');
+        }
+
+        $sum = Money::fromRubles($record->bundle_parts_price);
+        $price = Money::fromRubles($record->base_price);
+
+        return $record->bundle_price_mode === BundlePriceMode::Fixed
+            ? __('bundles.admin.price_line_fixed', ['price' => Money::format($price), 'sum' => Money::format($sum)])
+            : __('bundles.admin.price_line', ['sum' => Money::format($sum), 'discount' => Money::format(max($sum - $price, 0)), 'price' => Money::format($price)]);
+    }
+
     private static function priceTab(): Tab
     {
         return Tab::make(__('admin_products.tabs.price'))
             ->schema([
                 Grid::make(['default' => 1, 'lg' => 3])->schema([
                     Grid::make(2)->columnSpan(['lg' => 2])->schema([
-                        self::moneyInput('base_price')->required()->default('0.00'),
-                        self::moneyInput('cost_price'),
-                        self::moneyInput('compare_at_price'),
+                        // BN-18: in the calculated modes the price of a bundle is written from its composition.
+                        self::moneyInput('base_price')->required()->default('0.00')
+                            ->hidden(fn (?Model $record, LivewireComponent $livewire, Get $get): bool => BundleFields::isBundle($record, $livewire) && BundleFields::mode($get) !== BundlePriceMode::Fixed),
+                        // BN-02, BN-19: a bundle has no purchase, old or fixed price of its own.
+                        self::moneyInput('cost_price')->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
+                        self::moneyInput('compare_at_price')->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         self::moneyInput('fixed_price')
-                            ->helperText(__('admin_products.fields.fixed_price_hint')),
+                            ->helperText(__('admin_products.fields.fixed_price_hint'))
+                            ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         Toggle::make('price_on_request')
                             ->label(__('admin_products.fields.price_on_request'))
                             ->live()
-                            ->default(false),
+                            ->default(false)
+                            ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                     ]),
                     Grid::make(1)->columnSpan(['lg' => 1])->schema([
+                        // BN-19: a bundle explains its price by its composition, price rules do not apply to it.
+                        Text::make(fn (?Model $record): string => self::bundlePriceLine($record))
+                            ->visible(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         Section::make(__('admin_products.price.final_block'))
+                            ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire))
                             ->schema([
                                 Text::make(fn (Get $get, ?Model $record): string => self::finalPriceSummary($get, $record))->weight('bold'),
                                 Text::make(fn (Get $get, ?Model $record): string => self::oldPriceSummary($get, $record)),
@@ -224,7 +266,9 @@ final class ProductForm
                         ->disabled(fn (?Model $record): bool => self::hasVariants($record))
                         // D-052: written by the page hooks via StockService::setStock() only when changed.
                         ->dehydrated(false)
-                        ->live(onBlur: true),
+                        ->live(onBlur: true)
+                        // BN-10: a bundle has no stock of its own.
+                        ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                     TextInput::make('unit')
                         ->label(__('admin_products.fields.unit'))
                         ->default('шт')
@@ -238,13 +282,16 @@ final class ProductForm
                         ->integer()
                         ->minValue(0)
                         ->maxValue(1_000_000)
-                        ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled),
+                        ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled)
+                        ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                     TextInput::make('reserved_qty')
                         ->label(__('admin_products.fields.reserved_qty'))
                         ->default(0)
                         ->disabled()
-                        ->dehydrated(false),
+                        ->dehydrated(false)
+                        ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                     Section::make(__('admin_products.fields.available_qty'))
+                        ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire))
                         ->schema([
                             Text::make(function (Get $get): string {
                                 $stock = $get('stock_qty');
@@ -288,6 +335,7 @@ final class ProductForm
     {
         return Tab::make(__('admin_variants.tab.title'))
             ->visibleOn('edit')
+            ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire))
             ->schema([
                 Toggle::make('has_variants')
                     ->label(__('admin_variants.tab.has_variants'))

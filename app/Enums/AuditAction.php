@@ -118,6 +118,9 @@ enum AuditAction: string
     case DeliveryZoneDeleted = 'delivery_zone.deleted';
     case DeliveryZonesImported = 'delivery_zones.imported';
     case ShipmentRegistered = 'shipment.registered';
+    /** BN-53. */
+    case BundleCompositionChanged = 'bundle.composition_changed';
+    case BundlePriceModeChanged = 'bundle.price_mode_changed';
 
     public function label(): string
     {

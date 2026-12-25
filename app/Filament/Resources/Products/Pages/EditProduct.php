@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Products\Pages;
 
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Resources\Products\Support\BundleTable;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\MapsProductFormData;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
@@ -58,9 +59,11 @@ class EditProduct extends EditRecord
 
                     $this->redirect(ProductResource::getUrl('edit', ['record' => $copy]));
                 }),
-            DeleteAction::make(),
+            DeleteAction::make()
+                // BN-07: a component may be deleted softly, but the staff member is told what it breaks.
+                ->modalDescription(fn (Product $record): string => BundleTable::warning([$record->id]) ?? __('filament-actions::delete.single.modal.description')),
             RestoreAction::make(),
-            ForceDeleteAction::make(),
+            BundleTable::guardForceDelete(ForceDeleteAction::make()),
         ];
     }
 
@@ -90,6 +93,7 @@ class EditProduct extends EditRecord
         $this->rememberLoadedStock($product);
 
         $data = $this->fillSpecs($product, $data);
+        $data = $this->fillBundle($product, $data);
 
         $data += RelatedProductsEditor::fillState($product);
 

@@ -6,6 +6,7 @@ namespace App\Services\Pricing;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Home\HomePageRenderer;
 use App\Settings\PricingSettings;
@@ -27,7 +28,7 @@ final class ProductPriceUpdater
 
     /** Columns needed to compute and compare prices. */
     private const PRICE_COLUMNS = [
-        'id', 'category_id', 'brand', 'is_featured', 'is_new', 'has_variants',
+        'id', 'category_id', 'brand', 'is_featured', 'is_new', 'has_variants', 'kind',
         'base_price', 'cost_price', 'compare_at_price', 'fixed_price', 'final_price', 'display_old_price',
     ];
 
@@ -182,6 +183,8 @@ final class ProductPriceUpdater
         $rules = $this->rules->activeRules();
         $now = now();
         $changed = 0;
+        /** @var list<int> $moved products whose retail price changed (BN-18) */
+        $moved = [];
         /** @var array<int, Product> $cards cards with variants, by id */
         $cards = [];
 
@@ -212,6 +215,7 @@ final class ProductPriceUpdater
                 ]);
 
                 $changed++;
+                $moved[] = $product->id;
             }
         }
 
@@ -225,6 +229,8 @@ final class ProductPriceUpdater
         }
 
         $this->groupPrices->recalculate($productIds);
+        // A card with variants is touched as a whole: a bundle refers to one of its variants.
+        app(BundleAggregator::class)->touch([...$moved, ...array_keys($cards)]);
 
         return $changed;
     }

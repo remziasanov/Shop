@@ -8,6 +8,7 @@ use App\Exceptions\ImportFileException;
 use App\Exceptions\ReceivingException;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Export\XlsxBook;
 use App\Services\Import\HeaderNormalizer;
 use App\Services\Import\ImportReader;
@@ -164,7 +165,8 @@ final class ReceiptFileParser
             return $found;
         }
 
-        foreach (Product::withTrashed()->whereIn('sku', $skus)->get(['id', 'sku', 'name', 'has_variants', 'deleted_at']) as $product) {
+        // BN-10: a bundle is not a unit of stock: its article is not found.
+        foreach (Product::withTrashed()->whereIn('sku', $skus)->tap(fn ($query) => app(BundleFeatures::class)->excludeBundles($query))->get(['id', 'sku', 'name', 'has_variants', 'deleted_at']) as $product) {
             $found[mb_strtolower($product->sku)][] = ['product' => $product, 'variant' => null];
         }
 

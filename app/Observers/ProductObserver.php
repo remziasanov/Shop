@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Enums\PriceChangeSource;
+use App\Exceptions\BundleException;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleAggregator;
+use App\Services\Bundles\BundleGuard;
 use App\Services\Catalog\RedirectService;
 use App\Services\Catalog\SlugService;
 use App\Services\Media\ImageProcessor;
@@ -37,8 +40,20 @@ final class ProductObserver
         private readonly PriceChangeContext $context,
     ) {}
 
+    /** BN-14: changes of a component that move the availability, the reason or the price of its bundles. */
+    private const COMPONENT_FIELDS = ['final_price', 'is_active', 'price_on_request', 'age_restriction', 'category_id', 'has_variants', 'cost_price', 'deleted_at'];
+
     public function saving(Product $product): void
     {
+        // BN-02: the type is chosen once; a bundle has no variants and is never «price on request».
+        if ($product->exists && $product->isDirty('kind')) {
+            throw BundleException::of('kind_locked');
+        }
+
+        if ($product->isBundle() && ($product->has_variants || $product->price_on_request)) {
+            throw BundleException::of($product->has_variants ? 'no_variants' : 'no_price_on_request');
+        }
+
         if (! $product->exists || $product->isDirty('slug') || trim((string) $product->slug) === '') {
             $product->slug = $this->slugs->resolve('products', $product->slug, (string) $product->name, $product->id);
         }
@@ -71,6 +86,11 @@ final class ProductObserver
             && ($product->wasRecentlyCreated || $product->wasChanged(GroupPriceRecalculator::PRODUCT_FIELDS))) {
             $this->groupPrices->recalculate([$product->id]);
         }
+
+        // A bundle is recomputed for its own age and category; a component for anything it passes to its bundles.
+        if ($product->wasChanged($product->isBundle() ? ['age_restriction', 'category_id'] : self::COMPONENT_FIELDS)) {
+            app(BundleAggregator::class)->touch([$product->id]);
+        }
     }
 
     public function updated(Product $product): void
@@ -90,6 +110,10 @@ final class ProductObserver
     {
         // Soft deletion fires no `saved`: the group prices of the product and of its variants go away (restore recomputes).
         DB::table('product_group_prices_final')->where('product_id', $product->id)->delete();
+
+        if (! $product->isForceDeleting()) {
+            app(BundleAggregator::class)->touch([$product->id]);
+        }
 
         if ($product->isForceDeleting() || ! $product->has_variants || $product->deleted_at === null) {
             return;
@@ -119,6 +143,19 @@ final class ProductObserver
     {
         if ($product->has_variants) {
             $this->aggregator->rollupStock($product->id);
+        }
+
+        app(BundleAggregator::class)->touch([$product->id]);
+    }
+
+    /** BN-07: a component cannot be deleted for good (the foreign key is the backstop). */
+    public function forceDeleting(Product $product): void
+    {
+        $guard = app(BundleGuard::class);
+        $bundles = $guard->bundlesOfProducts([$product->id]);
+
+        if ($bundles !== []) {
+            throw BundleException::of('delete_component', ['bundles' => BundleGuard::text($bundles)]);
         }
     }
 

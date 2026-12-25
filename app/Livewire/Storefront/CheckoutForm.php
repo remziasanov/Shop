@@ -356,7 +356,8 @@ class CheckoutForm extends Component
         $hasReservation = $summary !== null && $summary->hasReservation;
         $this->shownTargets = $summary === null ? [] : collect($summary->lines)
             ->filter(fn ($l): bool => $l->target !== null)
-            ->mapWithKeys(fn ($l): array => [$l->item->id => $l->target->value])
+            // BN-34: a bundle row also remembers the composition shown.
+            ->mapWithKeys(fn ($l): array => [$l->item->id => $l->target->value.($l->bundle === null ? '' : ':'.$l->product?->bundle_version)])
             ->all();
         // PM-02: a free delivery code zeroes the price; PM-18: total = items - promo discount + delivery. MR-08: order part only.
         $deliveryPrice = $hasOrder && $selected !== null && ! $promo['freeDelivery']

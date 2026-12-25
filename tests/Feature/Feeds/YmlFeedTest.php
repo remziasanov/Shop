@@ -21,6 +21,7 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Feeds\Gtin;
 use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Pricing\GroupPriceRecalculator;
+use App\Settings\CatalogSettings;
 use App\Settings\LegalSettings;
 use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
@@ -346,6 +347,8 @@ it('reads each chunk with at most 12 queries, however many variants and photos (
         $builder = app(YmlFeedBuilder::class)->withChunk(100);
         $build = $builder->start(FeedBuildTrigger::Manual);
         app(CategoryTree::class)->nodes();
+        // Settings are cached on a server; `Product::scopeActive()` reads the bundle switch from them.
+        app(CatalogSettings::class)->bundles_enabled;
         DB::flushQueryLog();
         DB::enableQueryLog();
         $builder->step($build->run, 0);

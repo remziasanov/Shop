@@ -38,6 +38,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $user_id
  * @property StatusChangeSource $actor
  * @property string|null $comment
+ * @property int|null $bundle_qty BN-36: how much of the movement went in bundles
+ * @property string|null $bundle_skus
  * @property CarbonInterface $created_at
  */
 class StockMovement extends Model

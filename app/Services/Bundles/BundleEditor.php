@@ -1,0 +1,266 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Bundles;
+
+use App\Enums\AgeRestriction;
+use App\Enums\AuditAction;
+use App\Enums\BundlePriceMode;
+use App\Enums\PriceChangeSource;
+use App\Exceptions\BundleException;
+use App\Models\BundleItem;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Home\HomePageRenderer;
+use App\Services\Pricing\PriceChangeContext;
+use App\Services\Users\AuditLogger;
+use App\Services\Users\PermissionService;
+use App\Support\Money;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * BN-04, BN-05: the only writer of `bundle_items`. The form, and later the import and the copy, pass the rows through
+ * the same checks. One transaction which locks the bundle row only (no other product lock, D-329) and raises the
+ * composition version; the caches are recomputed after the commit.
+ */
+final class BundleEditor
+{
+    public function __construct(
+        private readonly BundleFeatures $features,
+        private readonly BundleLoader $loader,
+        private readonly BundlePricer $pricer,
+        private readonly BundleAvailability $availability,
+        private readonly AgeRestrictionResolver $age,
+        private readonly PriceChangeContext $context,
+        private readonly AuditLogger $audit,
+        private readonly PermissionService $permissions,
+    ) {}
+
+    /**
+     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows  unit = «p:{product}» or «v:{variant}»
+     * @param  User|null  $actor  null: a system action
+     *
+     * @throws BundleException
+     * @throws AuthorizationException
+     */
+    public function save(Product $bundle, array $rows, BundlePriceMode $mode, ?string $discount, ?User $actor = null): void
+    {
+        if (! $this->features->enabled()) {
+            throw BundleException::of('disabled');
+        }
+
+        if ($actor !== null && ! $this->permissions->allows($actor, $bundle->wasRecentlyCreated ? 'products.create' : 'products.update')) {
+            throw new AuthorizationException;
+        }
+
+        DB::transaction(function () use ($bundle, $rows, $mode, $discount, $actor): void {
+            $locked = Product::query()->whereKey($bundle->id)->lockForUpdate()->first();
+
+            if ($locked === null || ! $locked->isBundle() || $locked->has_variants) {
+                throw BundleException::of('not_bundle');
+            }
+
+            $wanted = $this->normalize($locked, $rows);
+            $old = $this->loader->rows([$locked->id])[$locked->id] ?? [];
+            $parts = $this->loader->parts([$locked->id], [$locked->id => $wanted])[$locked->id];
+            $this->assertParts($locked, $parts);
+
+            $sum = (int) $this->pricer->retailSum($parts);
+            $discount = $this->discount($mode, $discount, $sum);
+            $previousMode = $locked->bundle_price_mode;
+
+            $was = $this->describe($old);
+            $now = $this->describe($wanted, $parts);
+
+            BundleItem::query()->where('bundle_id', $locked->id)->delete();
+
+            foreach ($wanted as $row) {
+                $row->save();
+            }
+
+            $locked->forceFill([
+                'bundle_price_mode' => $mode,
+                'bundle_discount' => $discount,
+                'bundle_parts_price' => Money::toRubles($sum),
+                'bundle_version' => $locked->bundle_version + 1,
+            ]);
+            $price = $this->pricer->calculate($mode, $discount, $sum);
+
+            if ($price !== null) {
+                $locked->base_price = Money::toRubles($price);
+            }
+
+            $this->context->run($price === null ? $this->context->source() : PriceChangeSource::Bundle, $this->context->importId(), fn (): bool => $locked->save());
+
+            if ($was !== $now) {
+                $this->audit->record(AuditAction::BundleCompositionChanged, $actor, $locked, ['sku' => $locked->sku, 'was' => $was, 'now' => $now, 'version' => $locked->bundle_version]);
+            }
+
+            if ($previousMode !== null && $previousMode !== $mode) {
+                $this->audit->record(AuditAction::BundlePriceModeChanged, $actor, $locked, ['sku' => $locked->sku, 'was' => $previousMode->value, 'now' => $mode->value]);
+            }
+
+            $id = $locked->id;
+
+            DB::afterCommit(function () use ($id): void {
+                // The settings are saved only once the rows exist: a rollback leaves no mark behind.
+                $this->features->markUsed();
+                app(BundleAggregator::class)->refresh([$id]);
+                HomePageRenderer::forget();
+            });
+        });
+
+        $bundle->refresh();
+        $bundle->unsetRelation('bundleItems');
+    }
+
+    /**
+     * Turns the form rows into unsaved models, refusing what cannot be a component (BN-04).
+     *
+     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @return list<BundleItem>
+     */
+    private function normalize(Product $bundle, array $rows): array
+    {
+        $max = $this->features->maxItems();
+
+        if ($rows === []) {
+            throw BundleException::of('empty');
+        }
+
+        if (count($rows) > $max) {
+            throw BundleException::of('too_many', ['max' => $max]);
+        }
+
+        $keys = [];
+
+        foreach ($rows as $index => $row) {
+            $unit = (string) ($row['unit'] ?? '');
+
+            if (preg_match('/^([pv]):(\d+)$/', $unit, $match) !== 1) {
+                throw BundleException::of('choose_unit', row: $index);
+            }
+
+            $qty = filter_var($row['qty'] ?? null, FILTER_VALIDATE_INT);
+
+            if ($qty === false || $qty < 1 || $qty > BundleFeatures::MAX_PART_QTY) {
+                throw BundleException::of('qty', ['max' => BundleFeatures::MAX_PART_QTY], $index);
+            }
+
+            $keys[$index] = [$match[1], (int) $match[2], $qty];
+        }
+
+        $variants = $this->loader->variants(array_values(array_map(fn (array $key): int => $key[1], array_filter($keys, fn (array $key): bool => $key[0] === 'v'))));
+        $models = [];
+        $seen = [];
+        $total = 0;
+
+        foreach ($keys as $index => [$kind, $id, $qty]) {
+            if ($kind === 'v') {
+                $variant = $variants->get($id);
+
+                if ($variant === null || $variant->trashed()) {
+                    throw BundleException::of('deleted', row: $index);
+                }
+
+                [$productId, $variantId] = [$variant->product_id, $variant->id];
+            } else {
+                [$productId, $variantId] = [$id, null];
+            }
+
+            if (isset($seen[$productId.':'.($variantId ?? 0)])) {
+                throw BundleException::of('duplicate', row: $index);
+            }
+
+            if ($productId === $bundle->id) {
+                throw BundleException::of('self', row: $index);
+            }
+
+            $seen[$productId.':'.($variantId ?? 0)] = true;
+            $total += $qty;
+            $models[$index] = (new BundleItem)->fill([
+                'bundle_id' => $bundle->id, 'product_id' => $productId, 'variant_id' => $variantId,
+                'variant_key' => $variantId ?? 0, 'qty' => $qty, 'sort_order' => $index,
+            ]);
+        }
+
+        if ($total < BundleFeatures::MIN_ITEMS_LIMIT) {
+            throw BundleException::of('too_few');
+        }
+
+        return array_values($models);
+    }
+
+    /**
+     * @param  list<BundlePart>  $parts
+     */
+    private function assertParts(Product $bundle, array $parts): void
+    {
+        foreach ($parts as $index => $part) {
+            $product = $part->product;
+
+            if ($product === null || $product->trashed()) {
+                throw BundleException::of('deleted', row: $index);
+            }
+
+            // Nesting is refused here, whatever the caller (BN-04).
+            if ($product->isBundle()) {
+                throw BundleException::of('nested', ['name' => $product->name], $index);
+            }
+
+            if (($part->variantId === null) === (bool) $product->has_variants) {
+                throw BundleException::of($part->variantId === null ? 'variant_required' : 'deleted', ['name' => $product->name], $index);
+            }
+
+            if ($product->price_on_request) {
+                throw BundleException::of('price_on_request', ['name' => $product->name], $index);
+            }
+        }
+
+        $required = $this->availability->strictestAge($parts);
+        $own = $this->age->forProduct($bundle);
+
+        if ($required !== null && AgeRestriction::max($own, $required) !== $own) {
+            throw BundleException::of('age', ['age' => $required->badge()], field: 'age_restriction');
+        }
+    }
+
+    private function discount(BundlePriceMode $mode, ?string $discount, int $sum): ?string
+    {
+        if ($mode === BundlePriceMode::Fixed) {
+            return null;
+        }
+
+        $discount = str_replace(',', '.', trim((string) $discount));
+        $discount = $discount === '' ? '0' : $discount;
+
+        if (preg_match('/^\d{1,10}(\.\d{1,2})?$/', $discount) !== 1
+            || ($mode === BundlePriceMode::Percent && bccomp($discount, '99.99', 2) > 0)
+            || ($mode === BundlePriceMode::Amount && Money::fromRubles($discount) >= $sum)) {
+            throw BundleException::of($mode === BundlePriceMode::Percent ? 'discount_percent' : 'discount_amount', field: 'bundle_discount');
+        }
+
+        return bcadd($discount, '0', 2);
+    }
+
+    /**
+     * «ART × 2» lines of a composition for the audit journal (articles and numbers only).
+     *
+     * @param  list<BundleItem>  $rows
+     * @param  list<BundlePart>|null  $parts
+     * @return list<string>
+     */
+    private function describe(array $rows, ?array $parts = null): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        $parts ??= $this->loader->parts([$rows[0]->bundle_id], [$rows[0]->bundle_id => $rows])[$rows[0]->bundle_id];
+
+        return array_map(fn (BundlePart $part): string => ($part->unit()->sku ?? '?').' × '.$part->qty, $parts);
+    }
+}

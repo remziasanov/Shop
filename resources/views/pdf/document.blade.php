@@ -82,7 +82,7 @@
         <tr>
             <td class="num">{{ $loop->iteration }}</td>
             <td>{{ $item->sku }}</td>
-            <td>{{ $item->displayName() }}</td>
+            <td>{{ $item->displayName() }}{{ $item->is_bundle ? view('storefront.partials.bundle-order-lines', ['lines' => $order->partLines($item)]) : '' }}</td>
             <td class="num">{{ $item->qty }} {{ $item->unit }}</td>
             <td class="num">{{ $money($item->price) }}</td>
             <td class="num">{{ $money($item->total) }}</td>

@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings;
 
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Services\Bundles\BundleFeatures;
 use App\Settings\CatalogSettings;
 use BackedEnum;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
@@ -33,63 +36,81 @@ class ManageCatalogSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make(__('shop.settings.catalog.sections.filters'))->schema([
-                TextInput::make('filters_max_per_category')
-                    ->label(__('shop.settings.catalog.fields.filters_max_per_category'))
-                    ->helperText(__('shop.settings.catalog.hints.filters_max_per_category'))
-                    ->numeric()->integer()->minValue(1)->maxValue(9)->required(),
-                TextInput::make('facets_cache_minutes')
-                    ->label(__('shop.settings.catalog.fields.facets_cache_minutes'))
-                    ->helperText(__('shop.settings.catalog.hints.facets_cache_minutes'))
-                    ->numeric()->integer()->minValue(1)->maxValue(1440)->required(),
-            ])->columns(2),
-            Section::make(__('shop.settings.catalog.sections.seo'))->schema([
-                TextInput::make('seo_single_value_min_products')
-                    ->label(__('shop.settings.catalog.fields.seo_single_value_min_products'))
-                    ->helperText(__('shop.settings.catalog.hints.seo_single_value_min_products'))
-                    ->numeric()->integer()->minValue(1)->maxValue(1000)->required(),
+            Tabs::make('catalog')->persistTabInQueryString()->tabs([
+                Tab::make(__('shop.settings.catalog.tabs.general'))->schema([
+                    Section::make(__('shop.settings.catalog.sections.filters'))->schema([
+                        TextInput::make('filters_max_per_category')
+                            ->label(__('shop.settings.catalog.fields.filters_max_per_category'))
+                            ->helperText(__('shop.settings.catalog.hints.filters_max_per_category'))
+                            ->numeric()->integer()->minValue(1)->maxValue(9)->required(),
+                        TextInput::make('facets_cache_minutes')
+                            ->label(__('shop.settings.catalog.fields.facets_cache_minutes'))
+                            ->helperText(__('shop.settings.catalog.hints.facets_cache_minutes'))
+                            ->numeric()->integer()->minValue(1)->maxValue(1440)->required(),
+                    ])->columns(2),
+                    Section::make(__('shop.settings.catalog.sections.seo'))->schema([
+                        TextInput::make('seo_single_value_min_products')
+                            ->label(__('shop.settings.catalog.fields.seo_single_value_min_products'))
+                            ->helperText(__('shop.settings.catalog.hints.seo_single_value_min_products'))
+                            ->numeric()->integer()->minValue(1)->maxValue(1000)->required(),
+                    ]),
+                    Section::make(__('shop.settings.catalog.sections.import'))->schema([
+                        Toggle::make('create_attributes_on_import')
+                            ->label(__('shop.settings.catalog.fields.create_attributes_on_import'))
+                            ->helperText(__('shop.settings.catalog.hints.create_attributes_on_import')),
+                        Toggle::make('create_options_on_import')
+                            ->label(__('admin_variants.settings.create_options_on_import'))
+                            ->helperText(__('admin_variants.settings.create_options_on_import_hint')),
+                    ]),
+                    Section::make(__('admin_variants.settings.section'))->schema([
+                        TextInput::make('max_variants_per_product')
+                            ->label(__('admin_variants.settings.max_variants_per_product'))
+                            ->helperText(__('admin_variants.settings.max_variants_per_product_hint'))
+                            ->numeric()->integer()->minValue(1)->maxValue(100)->required(),
+                    ]),
+                    // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
+                    // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
+                    Section::make(__('shop.settings.catalog.sections.features'))->schema([
+                        Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
+                        Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled')),
+                        Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled')),
+                        Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled')),
+                        Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled')),
+                        // Stage 24, part D (search) unhides it.
+                        Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled')),
+                    ])->columns(2),
+                    // BS-11: «Сообщить о поступлении».
+                    Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
+                        Toggle::make('stock_subscriptions_enabled')
+                            ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
+                            ->columnSpanFull(),
+                        TextInput::make('stock_subscription_threshold')
+                            ->label(__('shop.settings.catalog.fields.stock_subscription_threshold'))
+                            ->numeric()->integer()->minValue(1)->maxValue(1000)->required(),
+                        TextInput::make('stock_subscription_ttl_days')
+                            ->label(__('shop.settings.catalog.fields.stock_subscription_ttl_days'))
+                            ->numeric()->integer()->minValue(30)->maxValue(365)->required(),
+                        TextInput::make('stock_subscription_run_limit')
+                            ->label(__('shop.settings.catalog.fields.stock_subscription_run_limit'))
+                            ->helperText(__('shop.settings.catalog.hints.stock_subscription_run_limit'))
+                            ->numeric()->integer()->minValue(10)->maxValue(500)->required(),
+                    ])->columns(3),
+                ]),
+                // BN-01, NF-138: everything here is off after an update.
+                Tab::make(__('bundles.settings.tab'))->schema([
+                    Toggle::make('bundles_enabled')
+                        ->label(__('bundles.settings.enabled'))
+                        ->helperText(BundleFeatures::switchAvailable() ? null : __('bundles.settings.enabled_locked'))
+                        ->disabled(! BundleFeatures::switchAvailable()),
+                    TextInput::make('bundle_max_items')
+                        ->label(__('bundles.settings.max_items'))
+                        ->numeric()->integer()->minValue(BundleFeatures::MIN_ITEMS_LIMIT)->maxValue(BundleFeatures::MAX_ITEMS_LIMIT)->required(),
+                    Toggle::make('bundle_show_parts')->label(__('bundles.settings.show_parts')),
+                    Toggle::make('bundle_counts_as_discounted')
+                        ->label(__('bundles.settings.counts_as_discounted'))
+                        ->helperText(__('bundles.settings.counts_as_discounted_hint')),
+                ]),
             ]),
-            Section::make(__('shop.settings.catalog.sections.import'))->schema([
-                Toggle::make('create_attributes_on_import')
-                    ->label(__('shop.settings.catalog.fields.create_attributes_on_import'))
-                    ->helperText(__('shop.settings.catalog.hints.create_attributes_on_import')),
-                Toggle::make('create_options_on_import')
-                    ->label(__('admin_variants.settings.create_options_on_import'))
-                    ->helperText(__('admin_variants.settings.create_options_on_import_hint')),
-            ]),
-            Section::make(__('admin_variants.settings.section'))->schema([
-                TextInput::make('max_variants_per_product')
-                    ->label(__('admin_variants.settings.max_variants_per_product'))
-                    ->helperText(__('admin_variants.settings.max_variants_per_product_hint'))
-                    ->numeric()->integer()->minValue(1)->maxValue(100)->required(),
-            ]),
-            // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
-            // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
-            Section::make(__('shop.settings.catalog.sections.features'))->schema([
-                Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
-                Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled')),
-                Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled')),
-                Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled')),
-                Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled')),
-                // Stage 24, part D (search) unhides it.
-                Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled')),
-            ])->columns(2),
-            // BS-11: «Сообщить о поступлении».
-            Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
-                Toggle::make('stock_subscriptions_enabled')
-                    ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
-                    ->columnSpanFull(),
-                TextInput::make('stock_subscription_threshold')
-                    ->label(__('shop.settings.catalog.fields.stock_subscription_threshold'))
-                    ->numeric()->integer()->minValue(1)->maxValue(1000)->required(),
-                TextInput::make('stock_subscription_ttl_days')
-                    ->label(__('shop.settings.catalog.fields.stock_subscription_ttl_days'))
-                    ->numeric()->integer()->minValue(30)->maxValue(365)->required(),
-                TextInput::make('stock_subscription_run_limit')
-                    ->label(__('shop.settings.catalog.fields.stock_subscription_run_limit'))
-                    ->helperText(__('shop.settings.catalog.hints.stock_subscription_run_limit'))
-                    ->numeric()->integer()->minValue(10)->maxValue(500)->required(),
-            ])->columns(3),
         ])->columns(1);
     }
 
@@ -99,7 +120,7 @@ class ManageCatalogSettings extends SettingsPage
      */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        unset($data['attributes_migrated_at']);
+        unset($data['attributes_migrated_at'], $data['bundles_used_at']);
 
         return $data;
     }
@@ -110,7 +131,12 @@ class ManageCatalogSettings extends SettingsPage
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        unset($data['attributes_migrated_at']);
+        unset($data['attributes_migrated_at'], $data['bundles_used_at']);
+
+        // A disabled field is not submitted; the server does not take it from anywhere else either.
+        if (! BundleFeatures::switchAvailable()) {
+            unset($data['bundles_enabled']);
+        }
 
         return $data;
     }

@@ -12,6 +12,7 @@ use App\Filament\Resources\StockMovements\Tables\StockMovementsTable;
 use App\Http\Middleware\RequireWarehouseFeature;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Stock\StockMovementQuery;
 use App\Settings\WarehouseSettings;
 use BackedEnum;
@@ -148,6 +149,11 @@ class StockMovementResource extends Resource
             SelectFilter::make('direction')
                 ->label(__('stock_journal.filters.direction'))
                 ->options(['down' => __('stock_journal.filters.down'), 'up' => __('stock_journal.filters.up')])
+                ->query($none),
+            SelectFilter::make('bundle')
+                ->label(__('bundles.journal.filter'))
+                ->options(['yes' => __('bundles.journal.only')])
+                ->visible(fn (): bool => app(BundleFeatures::class)->used())
                 ->query($none),
             // Set by links (history of a unit, movements of a document).
             Filter::make('unit')
