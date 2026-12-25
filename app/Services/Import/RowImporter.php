@@ -477,6 +477,8 @@ final class RowImporter
             $data['low_stock_threshold'] = $values['low_stock'];
         }
 
+        $data += $this->measureColumns($values);
+
         $product = Product::query()->create($data);
 
         // Stock is written only by StockService (D-046).
@@ -579,6 +581,9 @@ final class RowImporter
                     $changes['age_restriction'] = null;
                 }
             }
+
+            // WD-06: a blank cell changes nothing; «нет» erases.
+            $changes = array_merge($changes, $this->measureColumns($values));
 
             // LS-07: an empty cell follows the policy.
             if (array_key_exists('low_stock', $values)) {
@@ -1145,6 +1150,8 @@ final class RowImporter
             $data['barcode'] = $values['barcode'];
         }
 
+        $data += $this->measureColumns($values);
+
         if (isset($values['low_stock']) && is_int($values['low_stock'])) {
             $data['low_stock_threshold'] = $values['low_stock'];
         }
@@ -1204,6 +1211,12 @@ final class RowImporter
 
         if ($pricesOnly) {
             return $data;
+        }
+
+        foreach ($this->measureColumns($values) as $column => $measure) {
+            if ($variant->getAttribute($column) !== $measure) {
+                $data[$column] = $measure;
+            }
         }
 
         if (array_key_exists('low_stock', $values)) {
@@ -1316,5 +1329,27 @@ final class RowImporter
         }
 
         return $lines;
+    }
+
+    /**
+     * WD-06: the weight and size columns a row sets (null = erased).
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, int|null>
+     */
+    private function measureColumns(array $values): array
+    {
+        $columns = [];
+
+        if (isset($values['weight_g'])) {
+            $columns['weight_g'] = is_int($values['weight_g']) ? $values['weight_g'] : null;
+        }
+
+        if (isset($values['dimensions'])) {
+            $sides = is_array($values['dimensions']) ? array_values($values['dimensions']) : [null, null, null];
+            $columns += ['length_mm' => $sides[0], 'width_mm' => $sides[1], 'height_mm' => $sides[2]];
+        }
+
+        return $columns;
     }
 }

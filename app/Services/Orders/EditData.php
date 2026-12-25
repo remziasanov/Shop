@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Models\Order;
+use App\Services\Delivery\Destination;
 use App\Support\Money;
 
 /**
@@ -31,6 +32,8 @@ final readonly class EditData
         public bool $notifyCustomer = false,
         /** DS-19: the «Автоматические скидки» checkbox; null = leave as the order has it. */
         public ?bool $autoDiscounts = null,
+        /** DL-13: region and city of a zones method; null = keep what the order has. */
+        public ?Destination $destination = null,
     ) {}
 
     /**
@@ -73,6 +76,7 @@ final readonly class EditData
             'managerComment' => $this->managerComment,
             'notifyCustomer' => $this->notifyCustomer,
             'autoDiscounts' => $this->autoDiscounts,
+            'destination' => $this->destination,
         ], $changes));
     }
 }

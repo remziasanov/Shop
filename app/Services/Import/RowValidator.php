@@ -9,7 +9,9 @@ use App\Enums\ImportField;
 use App\Enums\ImportMode;
 use App\Enums\SalesMode;
 use App\Models\Category;
+use App\Services\Delivery\Measure;
 use App\Support\Money;
+use InvalidArgumentException;
 
 /**
  * Row checks of the import (IM-07). Pure: knows nothing about the database; whether the product exists
@@ -129,6 +131,7 @@ final class RowValidator
             $values['description'] = $this->text($row->get('description'));
         }
 
+        $this->measures($row, $values, $errors);
         $this->category($row, $categorySeparator, $values, $errors);
         $this->photos($row, $values, $errors);
 
@@ -278,6 +281,7 @@ final class RowValidator
 
         $this->parsed($row, ImportField::Sort, fn (?string $v): ?int => $this->parser->integer($v), $values, $errors);
         $this->parsed($row, ImportField::LowStock, fn (?string $v): ?int => $this->parser->stock($v), $values, $errors);
+        $this->measures($row, $values, $errors);
         $this->photos($row, $values, $errors);
 
         $options = [];
@@ -429,6 +433,118 @@ final class RowValidator
         $values[$field->value] = $value;
 
         return $value;
+    }
+
+    /**
+     * WD-06: `weight_g` = grams or false (erase), `dimensions` = [length, width, height] in millimetres or false. A blank
+     * cell leaves the key out, so nothing changes whatever the empty-cell policy says.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  list<RowIssue>  $errors
+     */
+    private function measures(MappedRow $row, array &$values, array &$errors): void
+    {
+        $error = function (ImportField $field, string $key, ?string $value) use (&$errors): void {
+            $errors[] = new RowIssue($field->value, $field->label(), __($key), $value);
+        };
+
+        $weight = $this->text($row->get(ImportField::Weight->value));
+
+        if ($weight !== null) {
+            try {
+                $values['weight_g'] = $this->erases($weight) ? false : $this->grams($weight);
+            } catch (InvalidArgumentException) {
+                $error(ImportField::Weight, 'delivery.errors.weight_value', $weight);
+            }
+        }
+
+        $sides = [];
+
+        foreach ([ImportField::Length, ImportField::Width, ImportField::Height] as $field) {
+            $cell = $this->text($row->get($field->value));
+
+            if ($cell === null) {
+                continue;
+            }
+
+            try {
+                $sides[$field->value] = $this->erases($cell) ? false : Measure::mmFromCm($cell);
+            } catch (InvalidArgumentException) {
+                $error($field, 'delivery.errors.side_value', $cell);
+
+                return;
+            }
+        }
+
+        $separate = null;
+
+        if ($sides !== []) {
+            $erased = count(array_filter($sides, fn (int|false $side): bool => $side === false));
+
+            if (count($sides) !== 3 || ($erased !== 0 && $erased !== 3)) {
+                $error(ImportField::Length, 'delivery.errors.three_sides', null);
+
+                return;
+            }
+
+            $separate = $erased === 3 ? false : array_values($sides);
+        }
+
+        $combined = null;
+        $cell = $this->text($row->get(ImportField::Dimensions->value));
+
+        if ($cell !== null) {
+            try {
+                $combined = $this->erases($cell) ? false : $this->box($cell);
+            } catch (InvalidArgumentException) {
+                $error(ImportField::Dimensions, 'delivery.errors.box_value', $cell);
+
+                return;
+            }
+        }
+
+        if ($separate !== null && $combined !== null && $separate !== $combined) {
+            $error(ImportField::Dimensions, 'delivery.errors.box_conflict', $cell);
+
+            return;
+        }
+
+        if (($separate ?? $combined) !== null) {
+            $values['dimensions'] = $separate ?? $combined;
+        }
+    }
+
+    private function erases(string $value): bool
+    {
+        return in_array(mb_strtolower($value), ['нет', '-', '—'], true);
+    }
+
+    /** «0,25» is kilograms, «250 г» grams. */
+    private function grams(string $value): int
+    {
+        if (preg_match('/^(\d[\d \x{00A0}]*)\s*(?:г|гр|g)\.?$/iu', $value, $match) === 1) {
+            $grams = (int) preg_replace('/\D/', '', $match[1]);
+
+            return $grams >= 1 && $grams <= Measure::MAX_WEIGHT_G ? $grams : throw new InvalidArgumentException('Weight out of range.');
+        }
+
+        return Measure::gramsFromKg((string) preg_replace('/\s*(?:кг|kg)\.?$/iu', '', $value));
+    }
+
+    /**
+     * «30x20x5» in centimetres; «x», «х», «*», «×».
+     *
+     * @return list<int>
+     */
+    private function box(string $value): array
+    {
+        $parts = preg_split('/\s*[xх*×]\s*/iu', trim($value)) ?: [];
+
+        if (count($parts) !== 3) {
+            throw new InvalidArgumentException('Not three sides.');
+        }
+
+        return array_map(Measure::mmFromCm(...), $parts);
     }
 
     /**

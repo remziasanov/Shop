@@ -15,6 +15,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Analytics\SourceOptions;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
@@ -236,6 +237,12 @@ final class OrdersTable
                     ->label(__('admin_orders.filters.reserved_via_cart'))
                     ->toggle()
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['reserved_via_cart' => (bool) ($data['isActive'] ?? false)])),
+                // DL-11: a zones order the manager still has to price.
+                Filter::make('delivery_unconfirmed')
+                    ->label(__('delivery.order.unconfirmed'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereHas('delivery', fn (Builder $delivery): Builder => $delivery->where('price_confirmed', false)))
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->zones()),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()

@@ -35,6 +35,10 @@ use Illuminate\Support\Facades\DB;
  * @property SalesMode|null $sales_mode
  * @property AgeRestriction|null $age_restriction own level only; the effective one comes from AgeRestrictionResolver
  * @property int $sort_order
+ * @property int|null $default_weight_g WD-03: grams, for the products of the category and below
+ * @property int|null $default_length_mm
+ * @property int|null $default_width_mm
+ * @property int|null $default_height_mm
  * @property int $depth
  * @property string $path
  * @property string|null $meta_title
@@ -77,6 +81,10 @@ class Category extends Model
         'description',
         'image_path',
         'image_source_hash',
+        'default_weight_g',
+        'default_length_mm',
+        'default_width_mm',
+        'default_height_mm',
         'is_active',
         'sales_mode',
         'age_restriction',
@@ -96,6 +104,10 @@ class Category extends Model
             'is_active' => 'boolean',
             'sales_mode' => SalesMode::class,
             'age_restriction' => AgeRestriction::class,
+            'default_weight_g' => 'integer',
+            'default_length_mm' => 'integer',
+            'default_width_mm' => 'integer',
+            'default_height_mm' => 'integer',
             'sort_order' => 'integer',
             'depth' => 'integer',
             'blocks_top' => 'array',

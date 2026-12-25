@@ -34,6 +34,7 @@ return [
         'payment_void_reason' => 'Причина отмены записи',
         'delivery_method' => 'Способ получения',
         'delivery_address' => 'Адрес',
+        'destination' => 'Регион и город',
         'delivery_price' => 'Стоимость доставки',
         'manual_discount' => 'Скидка менеджера',
         'auto_discount' => 'Автоматические скидки',

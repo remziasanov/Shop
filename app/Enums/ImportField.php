@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Delivery\DeliveryFeatures;
 use App\Settings\WarehouseSettings;
 
 /**
@@ -37,6 +38,13 @@ enum ImportField: string
     case Barcode = 'barcode';
     /** LS-07: read always; in the template and the catalog export only while the thresholds are on. */
     case LowStock = 'low_stock';
+    /** WD-06: kilograms (or grams with «г»). Known only while weight and dimensions are on. */
+    case Weight = 'weight';
+    case Length = 'length';
+    case Width = 'width';
+    case Height = 'height';
+    /** WD-06: «30x20x5» instead of the three columns; import only. */
+    case Dimensions = 'dimensions';
 
     /** Prefix of mapping values that denote a characteristic column: "attr:Цвет". */
     public const ATTRIBUTE_PREFIX = 'attr:';
@@ -85,6 +93,11 @@ enum ImportField: string
             self::ParentSku => ['родительский артикул', 'parent sku', 'карточка'],
             self::Barcode => ['barcode', 'ean', 'gtin'],
             self::LowStock => ['порог', 'мало на складе', 'low stock', 'reorder point'],
+            self::Weight => ['вес кг', 'масса', 'weight'],
+            self::Length => ['length'],
+            self::Width => ['width'],
+            self::Height => ['height'],
+            self::Dimensions => ['размеры упаковки', 'ДхШхВ', 'dimensions'],
         };
 
         return [...$own, $this->label(), $this->value];
@@ -116,7 +129,21 @@ enum ImportField: string
     {
         $enabled = app(WarehouseSettings::class)->low_stock_enabled;
 
-        return collect(self::cases())->filter(fn (self $field): bool => $field !== self::LowStock || $enabled)->values()->all();
+        return collect(self::cases())
+            ->filter(fn (self $field): bool => ($field !== self::LowStock || $enabled) && $field !== self::Dimensions && $field->isAvailable())
+            ->values()->all();
+    }
+
+    /** WD-06: a weight or size column. */
+    public function isMeasure(): bool
+    {
+        return in_array($this, [self::Weight, self::Length, self::Width, self::Height, self::Dimensions], true);
+    }
+
+    /** WD-01: weight and size columns exist only while the feature is on; otherwise they are «не используется». */
+    public function isAvailable(): bool
+    {
+        return ! $this->isMeasure() || app(DeliveryFeatures::class)->dimensions();
     }
 
     /**
@@ -127,7 +154,9 @@ enum ImportField: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            $options[$case->value] = $case->label();
+            if ($case->isAvailable()) {
+                $options[$case->value] = $case->label();
+            }
         }
 
         return $options;

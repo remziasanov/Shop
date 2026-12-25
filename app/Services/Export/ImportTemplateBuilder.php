@@ -60,6 +60,7 @@ final class ImportTemplateBuilder
             null,
             null,
             ...(in_array(ImportField::LowStock, ImportField::columns(), true) ? [5] : []),
+            ...(in_array(ImportField::Weight, ImportField::columns(), true) ? [0.25, 16.0, 8.0, 3.5] : []),
             'Чёрный',
             'Стекло, алюминий',
         ]);
@@ -88,6 +89,16 @@ final class ImportTemplateBuilder
                 $this->requirement($field),
                 implode(', ', $this->synonyms($field)),
                 __('export.template.format.'.$field->value),
+            ]);
+        }
+
+        // WD-06: one column instead of three, import only.
+        if (ImportField::Dimensions->isAvailable()) {
+            $book->row([
+                ImportField::Dimensions->label(),
+                __('export.template.required.no'),
+                implode(', ', $this->synonyms(ImportField::Dimensions)),
+                __('export.template.format.dimensions'),
             ]);
         }
 

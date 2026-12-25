@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\ConsentSource;
+use App\Services\Delivery\Destination;
 use Carbon\CarbonInterface;
 
 /**
@@ -48,6 +49,8 @@ final readonly class ManualOrderData
         public bool $applyDiscounts = true,
         /** RV-27: «Покупатель согласен на напоминание об отзыве»; counts only while the reminders are on. */
         public bool $reviewRequest = false,
+        /** DO-06, DL-13: region and city of a zones method. */
+        public ?Destination $destination = null,
     ) {}
 
     /**

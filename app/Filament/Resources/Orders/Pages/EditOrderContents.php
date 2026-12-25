@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Pages;
 
+use App\Enums\DeliveryKind;
 use App\Enums\OrderType;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\DestinationFields;
 use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Delivery\CheckoutQuotes;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\DeliveryPricing;
+use App\Services\Delivery\ParcelEstimator;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\EditPlan;
@@ -17,6 +25,8 @@ use App\Services\Orders\EditPreviewPresenter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderItemSearch;
 use App\Services\Orders\OrderService;
+use App\Services\Sales\CheckoutMethods;
+use App\Services\Sales\DeliveryOption;
 use App\Settings\NotificationSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -170,8 +180,12 @@ class EditOrderContents extends Page
         }
 
         $notifications = app(NotificationSettings::class);
+        $delivery = app(DeliveryFeatures::class)->zones() ? $order->delivery : null;
 
         return [
+            'delivery_region' => $delivery?->region_code,
+            'delivery_city' => $delivery?->city,
+            'delivery_postal' => $delivery?->postal_code,
             'add_product' => null,
             'items' => $rows,
             'customer_name' => $order->customer_name,
@@ -280,14 +294,17 @@ class EditOrderContents extends Page
                             ->label(__('admin_orders.view.delivery_method'))
                             ->options(fn (): array => $this->deliveryOptions())
                             ->native(false)
+                            ->live()
                             ->placeholder('—'),
+                        ...DestinationFields::make(fn (Get $get): bool => $this->zonesOption($get('delivery_method')) !== null),
                         TextInput::make('delivery_price')
                             ->label(__('order_edit.fields.delivery_price'))
                             ->numeric()
                             ->minValue(0)
                             ->step('0.01')
                             ->required()
-                            ->suffix('₽'),
+                            ->suffix('₽')
+                            ->hintAction($this->calculateDeliveryAction()),
                         Textarea::make('delivery_address')
                             ->label(__('admin_orders.view.delivery_address'))
                             ->rows(2)
@@ -330,6 +347,60 @@ class EditOrderContents extends Page
             ]);
     }
 
+    /** The chosen method when it is priced by zones (the order stores the name). */
+    private function zonesOption(mixed $name): ?DeliveryOption
+    {
+        foreach (app(CheckoutMethods::class)->allDeliveries() as $option) {
+            if ($option->name === $name && $option->kind === DeliveryKind::Zones) {
+                return $option;
+            }
+        }
+
+        return null;
+    }
+
+    private function mayCalculate(): bool
+    {
+        $user = $this->actor();
+
+        return $user !== null && app(OrderEditor::class)->mayEdit($user);
+    }
+
+    /** «Рассчитать» (DL-13): fills the price field with the price of the tariff; nothing is saved. */
+    private function calculateDeliveryAction(): Action
+    {
+        return Action::make('calculateDelivery')
+            ->label(__('delivery.editor.calculate'))
+            ->visible(fn (Get $get): bool => $this->zonesOption($get('delivery_method')) !== null && $this->mayCalculate())
+            ->action(function (Get $get, Set $set): void {
+                $option = $this->zonesOption($get('delivery_method'));
+
+                if ($option === null || ! $this->mayCalculate()) {
+                    return;
+                }
+
+                $lines = [];
+                $products = Product::withTrashed()->findMany(array_filter(array_column((array) ($this->data['items'] ?? []), 'product_id')))->keyBy('id');
+                $variants = ProductVariant::withTrashed()->findMany(array_filter(array_column((array) ($this->data['items'] ?? []), 'variant_id')))->keyBy('id');
+
+                foreach ((array) ($this->data['items'] ?? []) as $row) {
+                    $lines[] = ['product' => $products->get((int) ($row['product_id'] ?? 0)), 'variant' => $variants->get((int) ($row['variant_id'] ?? 0)), 'qty' => max(0, (int) ($row['qty'] ?? 0))];
+                }
+
+                $parcel = app(DeliveryFeatures::class)->dimensions() ? app(ParcelEstimator::class)->estimate($lines) : null;
+                $quote = app(DeliveryPricing::class)->price($option, DestinationFields::destination((array) $this->data), $parcel, $this->itemsSum($this->data['items'] ?? []));
+
+                if ($quote->known() && ! $quote->isManager()) {
+                    $set('delivery_price', Money::toRubles($quote->price));
+                    Notification::make()->success()->title(__('delivery.editor.calculated', ['price' => Money::format($quote->price), 'zone' => (string) $quote->zoneName]))->send();
+
+                    return;
+                }
+
+                Notification::make()->warning()->title(app(CheckoutQuotes::class)->label($quote))->send();
+            });
+    }
+
     /**
      * @return array<string, string>
      */
@@ -341,7 +412,7 @@ class EditOrderContents extends Page
         foreach ($rows as $row) {
             $name = trim((string) ($row['name'] ?? ''));
 
-            if ($name !== '' && ($row['is_active'] ?? false)) {
+            if ($name !== '' && ($row['is_active'] ?? false) && app(DeliveryFeatures::class)->allows(CheckoutMethods::kindOf($row))) {
                 $names[$name] = $name;
             }
         }
@@ -672,6 +743,7 @@ class EditOrderContents extends Page
                 $state['manager_comment'] ?? null,
                 (bool) ($state['notify'] ?? false),
                 autoDiscounts: $canPrices && array_key_exists('auto_discounts', $state) ? (bool) $state['auto_discounts'] : null,
+                destination: $reservation ? null : DestinationFields::destination($state),
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

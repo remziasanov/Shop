@@ -51,7 +51,10 @@ it('maps every appendix A synonym', function (string $field, array $headers) {
 })->with('appendix_a_synonyms');
 
 it('covers every canonical field in the appendix A table', function () {
-    expect(array_keys(appendixSynonyms()))->toEqualCanonicalizing(array_map(fn (ImportField $f): string => $f->value, ImportField::cases()));
+    // The weight and size columns exist only while their switch is on: they are checked in DimensionsTest (WD-06).
+    $fields = array_filter(ImportField::cases(), fn (ImportField $f): bool => ! $f->isMeasure());
+
+    expect(array_keys(appendixSynonyms()))->toEqualCanonicalizing(array_map(fn (ImportField $f): string => $f->value, $fields));
 });
 
 it('ignores case, spaces, punctuation and yo', function () {

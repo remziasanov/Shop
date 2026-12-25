@@ -17,6 +17,8 @@ use App\Models\ProductVariant;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\Measure;
 use App\Services\Pricing\Priceable;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
@@ -261,7 +263,7 @@ final class YmlFeedBuilder
                 ->get([
                     'id', 'category_id', 'sku', 'name', 'slug', 'brand', 'short_description', 'description', 'attributes',
                     'final_price', 'display_old_price', 'price_on_request', 'sales_mode', 'age_restriction', 'stock_qty',
-                    'reserved_qty', 'has_variants', 'is_active',
+                    'reserved_qty', 'has_variants', 'is_active', 'weight_g', 'length_mm', 'width_mm', 'height_mm',
                 ]);
 
             if ($products->isEmpty()) {
@@ -599,7 +601,40 @@ final class YmlFeedBuilder
             'params' => [...$params, ...$this->params($product, $units)],
             'adult' => $age === AgeRestriction::Age18,
             'age' => $age?->minAge(),
+            ...$this->measures($product, $unit),
         ];
+    }
+
+    /**
+     * WD-07: `weight` in kilograms and `dimensions` («длина/ширина/высота», cm) of the packed unit, its own or the card's;
+     * category and shop defaults are not published. Nothing while weight and dimensions are off.
+     *
+     * @return array{weight?: string, dimensions?: string}
+     */
+    private function measures(Product $product, Product|ProductVariant $unit): array
+    {
+        // Asked only for a unit that has values, so a shop without them reads nothing for this.
+        if (($unit->weight_g ?? $product->weight_g ?? $unit->length_mm ?? $product->length_mm) === null
+            || ! app(DeliveryFeatures::class)->dimensions()) {
+            return [];
+        }
+
+        $measures = [];
+        $weight = $unit->weight_g ?? $product->weight_g;
+
+        if ($weight !== null) {
+            $measures['weight'] = (string) Measure::kgFromGrams($weight);
+        }
+
+        foreach ([$unit, $product] as $owner) {
+            if ($owner->length_mm !== null && $owner->width_mm !== null && $owner->height_mm !== null) {
+                $measures['dimensions'] = implode('/', array_map(Measure::cmFromMm(...), [$owner->length_mm, $owner->width_mm, $owner->height_mm]));
+
+                break;
+            }
+        }
+
+        return $measures;
     }
 
     private function pictureUrl(string $base, string $path): string

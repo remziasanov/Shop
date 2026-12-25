@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Delivery\DeliveryPricing;
 use App\Services\Pricing\Priceable;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
@@ -49,6 +50,7 @@ final class CartService
     public function __construct(
         private readonly AvailabilityService $availability,
         private readonly CheckoutMethods $methods,
+        private readonly DeliveryPricing $pricing,
         private readonly CategoryTree $tree,
         private readonly SalesSettings $settings,
         private readonly ViewerContext $viewer,
@@ -556,7 +558,8 @@ final class CartService
         $deliveries = [];
 
         foreach ($this->methods->deliveries() as $method) {
-            $price = $method->priceFor($total);
+            // A zones method has no price before the address is known (the checkout prices it).
+            $price = $this->pricing->price($method, null, null, $total)->price;
             $deliveries[] = ['method' => $method, 'price' => $price, 'free' => $price === 0 && $method->price > 0];
         }
 

@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -100,6 +101,7 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $source_seen_at
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
+ * @property-read OrderDelivery|null $delivery
  * @property-read Collection<int, OrderDiscount> $discounts
  * @property-read Collection<int, Review> $reviews
  * @property-read Collection<int, OrderChange> $editLog
@@ -274,6 +276,16 @@ class Order extends Model
     public function promoLink(): BelongsTo
     {
         return $this->belongsTo(PromoLink::class);
+    }
+
+    /**
+     * DL-12: only orders of a zones or carrier method have one.
+     *
+     * @return HasOne<OrderDelivery, $this>
+     */
+    public function delivery(): HasOne
+    {
+        return $this->hasOne(OrderDelivery::class);
     }
 
     /**

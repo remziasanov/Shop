@@ -12,5 +12,9 @@
 
 @section('content')
     <h1 class="mb-6 text-2xl font-bold md:text-3xl">{{ __('storefront_sales.checkout.title') }}</h1>
+<?php if (app(\App\Services\Delivery\CheckoutQuotes::class)->needsDestination(app(\App\Services\Sales\CheckoutMethods::class)->deliveries())): ?>
+    <livewire:storefront.checkout-destination-form />
+<?php else: ?>
     <livewire:storefront.checkout-form />
+<?php endif; ?>
 @endsection

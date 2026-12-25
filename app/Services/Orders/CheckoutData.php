@@ -7,6 +7,7 @@ namespace App\Services\Orders;
 use App\Enums\CheckoutChoice;
 use App\Enums\OrderChannel;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Delivery\Destination;
 use App\Services\Sales\CheckoutMethods;
 use Carbon\CarbonInterface;
 
@@ -50,5 +51,9 @@ final readonly class CheckoutData
         public ?int $shownDiscount = null,
         /** RV-27: the «Напомнить оценить покупку» checkbox. */
         public bool $reviewRequest = false,
+        /** DZ-08: region and city, needed by a zones method. */
+        public ?Destination $destination = null,
+        /** DZ-08: the delivery price the form showed (kopecks); null = not compared. */
+        public ?int $shownDeliveryPrice = null,
     ) {}
 }

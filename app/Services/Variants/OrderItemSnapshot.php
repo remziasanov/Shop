@@ -6,6 +6,8 @@ namespace App\Services\Variants;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\ItemMeasures;
 use Illuminate\Support\Str;
 
 /**
@@ -15,7 +17,11 @@ use Illuminate\Support\Str;
  */
 final class OrderItemSnapshot
 {
-    public function __construct(private readonly VariantLabel $labels) {}
+    public function __construct(
+        private readonly VariantLabel $labels,
+        private readonly ItemMeasures $measures,
+        private readonly DeliveryFeatures $delivery,
+    ) {}
 
     /**
      * @return array{product_id: int, variant_id: int|null, sku: string, variant_label: string|null, barcode: string|null, name: string, unit: string, cost_price: string|null}
@@ -32,5 +38,22 @@ final class OrderItemSnapshot
             'unit' => $product->unit,
             'cost_price' => $variant->cost_price ?? $product->cost_price,
         ];
+    }
+
+    /**
+     * WD-05: the weight and size of a unit at this moment, empty while weight and dimensions are off. The columns are not
+     * mass assignable: write them with `forceFill()`.
+     *
+     * @return array{}|array{weight_g: int, length_mm: int, width_mm: int, height_mm: int}
+     */
+    public function measures(Product $product, ?ProductVariant $variant = null): array
+    {
+        if (! $this->delivery->dimensions()) {
+            return [];
+        }
+
+        $measure = $this->measures->for($product, $variant);
+
+        return ['weight_g' => $measure->weightG, 'length_mm' => $measure->lengthMm, 'width_mm' => $measure->widthMm, 'height_mm' => $measure->heightMm];
     }
 }

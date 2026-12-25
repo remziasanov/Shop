@@ -33,7 +33,7 @@ final class CustomerAddressService
     }
 
     /**
-     * @param  array{label: string, recipient_name: string, phone: string, address: string, is_default?: bool}  $data
+     * @param  array{label: string, recipient_name: string, phone: string, address: string, is_default?: bool, region_code?: string|null, city?: string|null, postal_code?: string|null}  $data
      *
      * @throws CustomerAccountException the limit is reached
      */
@@ -64,7 +64,7 @@ final class CustomerAddressService
     }
 
     /**
-     * @param  array{label: string, recipient_name: string, phone: string, address: string, is_default?: bool}  $data
+     * @param  array{label: string, recipient_name: string, phone: string, address: string, is_default?: bool, region_code?: string|null, city?: string|null, postal_code?: string|null}  $data
      */
     public function update(CustomerAddress $address, array $data): CustomerAddress
     {
@@ -106,7 +106,7 @@ final class CustomerAddressService
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array{label: string, recipient_name: string, phone: string, address: string}
+     * @return array{label: string, recipient_name: string, phone: string, address: string, region_code?: string|null, city?: string|null, postal_code?: string|null}
      */
     private function fields(array $data): array
     {
@@ -115,7 +115,7 @@ final class CustomerAddressService
             'recipient_name' => trim((string) $data['recipient_name']),
             'phone' => (string) $data['phone'],
             'address' => trim((string) $data['address']),
-        ];
+        ] + array_intersect_key($data, ['region_code' => true, 'city' => true, 'postal_code' => true]);
     }
 
     private function makeOnlyDefault(CustomerAddress $address): void

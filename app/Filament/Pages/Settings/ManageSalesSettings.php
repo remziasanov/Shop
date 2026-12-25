@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\DeliveryKind;
 use App\Enums\SalesMode;
 use App\Enums\StockDisplay;
+use App\Enums\ZoneMiss;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Rules\RublesAmount;
+use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Sales\MethodCodes;
 use App\Settings\PromoSettings;
 use App\Settings\SalesSettings;
@@ -21,6 +24,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
@@ -97,12 +101,29 @@ class ManageSalesSettings extends SettingsPage
                         TextInput::make('description')
                             ->label(__('shop.settings.sales.fields.method_description'))
                             ->maxLength(1000),
+                        // DZ-02: hidden while zones are off; the stored kind of the row is kept on save.
+                        Select::make('kind')
+                            ->label(__('delivery.admin.method_kind'))
+                            ->options([DeliveryKind::Fixed->value => DeliveryKind::Fixed->label(), DeliveryKind::Zones->value => DeliveryKind::Zones->label()])
+                            ->default(DeliveryKind::Fixed->value)
+                            ->formatStateUsing(fn (?string $state): string => $state ?? DeliveryKind::Fixed->value)
+                            ->selectablePlaceholder(false)
+                            ->required()
+                            ->live()
+                            ->visible(fn (): bool => app(DeliveryFeatures::class)->zones()),
                         TextInput::make('price')
                             ->label(__('shop.settings.sales.fields.delivery_price'))
                             ->inputMode('decimal')
                             ->rule(new RublesAmount)
                             ->suffix('₽')
-                            ->required(),
+                            ->required()
+                            ->visible(fn (Get $get): bool => ! self::isZonesRow($get)),
+                        Select::make('zone_miss')
+                            ->label(__('delivery.admin.zone_miss'))
+                            ->options(ZoneMiss::options())
+                            ->formatStateUsing(fn (?string $state): string => $state ?? ZoneMiss::Hide->value)
+                            ->selectablePlaceholder(false)
+                            ->visible(fn (Get $get): bool => self::isZonesRow($get)),
                         TextInput::make('free_from')
                             ->label(__('shop.settings.sales.fields.free_from'))
                             ->inputMode('decimal')
@@ -195,7 +216,7 @@ class ManageSalesSettings extends SettingsPage
         $data['promo_release_on_cancel'] = app(PromoSettings::class)->release_on_cancel;
 
         $data['delivery_methods'] = array_map(function (array $method): array {
-            $method['price'] = Money::toRubles((int) $method['price']);
+            $method['price'] = Money::toRubles((int) ($method['price'] ?? 0));
             $method['free_from'] = isset($method['free_from']) ? Money::toRubles((int) $method['free_from']) : null;
 
             return $method;
@@ -224,8 +245,13 @@ class ManageSalesSettings extends SettingsPage
         $promo->save();
         unset($data['promo_release_on_cancel']);
 
-        $data['delivery_methods'] = array_values(array_map(function (array $method): array {
-            $method['price'] = Money::fromRubles($method['price']);
+        // DZ-02: a hidden field is not submitted; the stored kind (and price of a zones row) stays with its code.
+        $stored = collect(app(SalesSettings::class)->delivery_methods)->keyBy('code');
+
+        $data['delivery_methods'] = array_values(array_map(function (array $method) use ($stored): array {
+            $before = (array) ($stored->get($method['code'] ?? '') ?? []);
+            $method += array_intersect_key($before, ['kind' => true, 'zone_miss' => true]);
+            $method['price'] = array_key_exists('price', $method) ? Money::fromRubles($method['price']) : (int) ($before['price'] ?? 0);
             $method['free_from'] = filled($method['free_from'] ?? null) ? Money::fromRubles($method['free_from']) : null;
             $method['description'] = filled($method['description'] ?? null) ? $method['description'] : null;
             $method['requires_address'] = (bool) ($method['requires_address'] ?? false);
@@ -244,6 +270,11 @@ class ManageSalesSettings extends SettingsPage
         $data['payment_methods'] = MethodCodes::ensure($data['payment_methods']);
 
         return $data;
+    }
+
+    private static function isZonesRow(Get $get): bool
+    {
+        return $get('kind') === DeliveryKind::Zones->value && app(DeliveryFeatures::class)->zones();
     }
 
     private function enumValue(mixed $value): string

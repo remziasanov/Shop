@@ -14,6 +14,7 @@ use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderDelivery;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\StockSubscription;
@@ -49,7 +50,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment', 'destination'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -111,6 +112,9 @@ final class CustomerAnonymizer
                     ->whereIn('field', self::JOURNAL_PERSONAL_FIELDS)
                     ->whereIn('order_id', $chunk)
                     ->update(['old_value' => null, 'new_value' => null]);
+
+                // NF-133: the index and the pickup point lead to the person; region, city, weight and sums stay.
+                OrderDelivery::query()->whereIn('order_id', $chunk)->update(['postal_code' => null, 'pickup_point' => null]);
 
                 // RT-24: the free text of returns goes; amounts, quantities and reason codes stay.
                 OrderReturn::query()->whereIn('order_id', $chunk)

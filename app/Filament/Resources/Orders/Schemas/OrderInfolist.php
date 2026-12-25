@@ -20,18 +20,25 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\PromoLinks\PromoLinkResource;
 use App\Models\Order;
+use App\Models\OrderDelivery;
 use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\OrderStatusHistory;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\DeliveryTerm;
+use App\Services\Delivery\Measure;
+use App\Services\Delivery\OrderWeight;
+use App\Services\Delivery\Regions;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Returns\ReturnPresenter;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
+use Closure;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -43,6 +50,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 /**
  * Request card (OR-03): customer, items with price snapshot, delivery, totals, comments, status history, consent.
@@ -224,6 +232,7 @@ final class OrderInfolist
                             ->html()
                             ->state(fn (Order $record): string => '<a href="'.e((string) app(TrackingLink::class)->for($record)).'" target="_blank" rel="noopener noreferrer nofollow" class="text-primary-600 underline">'.e(__('order_desk.tracking.follow')).'</a>')
                             ->visible(fn (Order $record): bool => app(TrackingLink::class)->for($record) !== null),
+                        ...self::deliveryDataEntries(),
                         TextEntry::make('items_total')->label(__('admin_orders.view.items_total'))->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                         TextEntry::make('delivery_price')->label(__('admin_orders.view.delivery_price'))->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
                         TextEntry::make('total')->label(__('admin_orders.view.total'))->weight('bold')->formatStateUsing(fn (?string $state): string => self::money($state, '—')),
@@ -446,6 +455,56 @@ final class OrderInfolist
     private static function digits(Order $order): string
     {
         return preg_replace('/\D+/', '', $order->customer_phone) ?? '';
+    }
+
+    /**
+     * DL-12, WD-09: the region, city, tariff and weight of an order; nothing while both features are off.
+     *
+     * @return list<TextEntry>
+     */
+    private static function deliveryDataEntries(): array
+    {
+        $row = fn (Order $record): ?OrderDelivery => app(DeliveryFeatures::class)->zones() ? $record->delivery : null;
+        $entry = fn (string $name, Closure $value): TextEntry => TextEntry::make($name)
+            ->label(__('delivery.order.'.Str::after($name, 'delivery_data_')))
+            ->state($value)
+            ->visible(fn (Order $record): bool => $row($record) !== null);
+        $parcel = null;
+        $weight = function (Order $record) use (&$parcel): array {
+            return $parcel[$record->id] ??= app(OrderWeight::class)->of($record);
+        };
+
+        return [
+            $entry('delivery_data_zone', fn (Order $record): string => $row($record)->zone_name ?? '—'),
+            $entry('delivery_data_region', fn (Order $record): string => Regions::name($row($record)?->region_code) ?? '—'),
+            $entry('delivery_data_city', fn (Order $record): string => implode(', ', array_filter([$row($record)?->city, $row($record)?->postal_code]))),
+            $entry('delivery_data_source', fn (Order $record): string => (string) $row($record)?->price_source->label()),
+            $entry('delivery_data_term', fn (Order $record): string => DeliveryTerm::format($row($record)?->days_min, $row($record)?->days_max) ?? '—'),
+            $entry('delivery_data_calculated', fn (Order $record): string => self::money($row($record)?->calculated_price, '—')),
+            TextEntry::make('delivery_data_unconfirmed')
+                ->hiddenLabel()
+                ->badge()
+                ->color('warning')
+                ->state(__('delivery.order.unconfirmed'))
+                ->visible(fn (Order $record): bool => $row($record)?->price_confirmed === false),
+            TextEntry::make('delivery_data_weight')
+                ->label(__('delivery.order.weight'))
+                ->state(function (Order $record) use ($weight): string {
+                    ['parcel' => $estimate, 'current' => $current] = $weight($record);
+                    $notes = array_filter([$estimate->estimated ? __('delivery.order.estimated') : null, $current ? __('delivery.order.current') : null]);
+
+                    return Measure::formatWeight($estimate->weightG).($notes === [] ? '' : ' ('.implode(', ', $notes).')');
+                })
+                ->visible(fn (Order $record): bool => $record->type !== OrderType::Inquiry && app(DeliveryFeatures::class)->dimensions()),
+            TextEntry::make('delivery_data_dimensions')
+                ->label(__('delivery.order.dimensions'))
+                ->state(function (Order $record) use ($weight): string {
+                    $estimate = $weight($record)['parcel'];
+
+                    return Measure::formatDimensions($estimate->lengthMm, $estimate->widthMm, $estimate->heightMm);
+                })
+                ->visible(fn (Order $record): bool => $record->type !== OrderType::Inquiry && app(DeliveryFeatures::class)->dimensions()),
+        ];
     }
 
     private static function money(?string $value, string $empty): string

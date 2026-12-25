@@ -15,11 +15,15 @@ use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Livewire\Storefront\Concerns\SalesFormSupport;
 use App\Livewire\Storefront\Concerns\VerifiesPhone;
 use App\Models\Customer;
+use App\Models\CustomerAddress;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Services\Customers\CustomerAddressService;
+use App\Services\Delivery\DeliveryPrice;
+use App\Services\Delivery\DeliveryPricing;
+use App\Services\Delivery\Destination;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
@@ -122,6 +126,7 @@ class CheckoutForm extends Component
 
         if ($entry !== null) {
             $this->address = $entry->address;
+            $this->addressPicked($entry);
 
             // The entry also carries its recipient and phone; empty values keep what the profile filled in.
             if ($entry->recipient_name !== '') {
@@ -313,6 +318,8 @@ class CheckoutForm extends Component
                 source: $this->trafficSource(),
                 shownDiscount: $this->shownDiscount,
                 reviewRequest: $this->reviewRequest,
+                destination: $hasOrder ? $this->chosenDestination() : null,
+                shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
             ));
         } catch (CartChangedException $e) {
             // SF-46: the cart was already corrected; the customer re-checks it and confirms again.
@@ -340,8 +347,10 @@ class CheckoutForm extends Component
         $cart = $carts->current(request());
         $customer = app(ViewerContext::class)->customer();
         $summary = $this->summary();
-        $selected = $methods->delivery($this->delivery);
         $promo = $this->promoState($cart, $summary);
+        // DZ-03: may replace a chosen method that does not serve the address (the destination component).
+        $destination = $this->deliveryState($summary, $promo['freeDelivery']);
+        $selected = $methods->delivery($this->delivery);
         $hasOrder = $summary !== null && $summary->hasOrder;
         $hasReservation = $summary !== null && $summary->hasReservation;
         $this->shownTargets = $summary === null ? [] : collect($summary->lines)
@@ -349,7 +358,10 @@ class CheckoutForm extends Component
             ->mapWithKeys(fn ($l): array => [$l->item->id => $l->target->value])
             ->all();
         // PM-02: a free delivery code zeroes the price; PM-18: total = items - promo discount + delivery. MR-08: order part only.
-        $deliveryPrice = $hasOrder && $selected !== null && ! $promo['freeDelivery'] ? $selected->priceFor($summary->itemsTotal) : 0;
+        $deliveryPrice = $hasOrder && $selected !== null && ! $promo['freeDelivery']
+            ? ($destination['quotes'][$this->delivery]['quote'] ?? app(DeliveryPricing::class)->price($selected, null, null, $summary->itemsTotal))->price
+            : 0;
+        $this->deliveryShown($destination['quotes'][$this->delivery]['quote'] ?? null, $deliveryPrice);
         $autoDiscount = $promo['pricing']?->autoDiscount() ?? 0;
         $this->shownDiscount = app(AutoDiscounts::class)->enabled() ? $autoDiscount + $promo['discount'] : null;
         $reviews = app(ReviewSettings::class);
@@ -374,7 +386,32 @@ class CheckoutForm extends Component
             'ageLevel' => $this->ageLevel(),
             'savedAddresses' => $customer !== null ? app(CustomerAddressService::class)->listFor($customer) : [],
             'accountLocked' => app(PhoneVerificationGate::class)->accountBlocked($customer),
-        ]);
+        ] + $destination);
+    }
+
+    // DZ-03, DZ-08: what {@see CheckoutDestinationForm} adds when a zones method is offered; nothing here, so the
+    // state and the page of a shop with fixed prices only are what they always were.
+
+    /**
+     * @return array<string, mixed> view data of the destination fields and the priced methods
+     */
+    protected function deliveryState(?CartSummary $summary, bool $freeDelivery): array
+    {
+        return ['quotes' => null, 'deliveryLabel' => null, 'noDeliveryText' => null, 'regions' => []];
+    }
+
+    protected function deliveryShown(?DeliveryPrice $quote, int $price): void {}
+
+    protected function addressPicked(CustomerAddress $entry): void {}
+
+    protected function chosenDestination(): ?Destination
+    {
+        return null;
+    }
+
+    protected function shownDeliveryPrice(): ?int
+    {
+        return null;
     }
 
     protected function showsDiscountHint(): bool

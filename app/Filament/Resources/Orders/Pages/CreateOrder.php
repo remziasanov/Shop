@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Enums\ConsentSource;
+use App\Enums\DeliveryKind;
 use App\Enums\OrderType;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\DestinationFields;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Order;
@@ -15,6 +17,7 @@ use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeGate;
+use App\Services\Delivery\DeliveryPricing;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\EditPlan;
@@ -25,6 +28,7 @@ use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderItemSearch;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Sales\CheckoutMethods;
+use App\Services\Sales\DeliveryOption;
 use App\Services\Users\PermissionService;
 use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
@@ -108,6 +112,9 @@ class CreateOrder extends Page
             'apply_discounts' => true,
             'delivery_method' => null,
             'delivery_price' => null,
+            'delivery_region' => null,
+            'delivery_city' => null,
+            'delivery_postal' => null,
             'delivery_address' => null,
             'payment_method' => null,
             'payment_received' => false,
@@ -273,6 +280,7 @@ class CreateOrder extends Page
                     ->required(fn (): bool => $methods->allDeliveries() !== [])
                     ->live()
                     ->native(false),
+                ...DestinationFields::make(fn (Get $get): bool => collect($methods->allDeliveries())->contains(fn (DeliveryOption $option): bool => $option->key === $get('delivery_method') && $option->kind === DeliveryKind::Zones)),
                 TextInput::make('delivery_price')
                     ->label(__('order_edit.fields.delivery_price'))
                     ->helperText(__('order_desk.manual.hints.delivery_price'))
@@ -551,6 +559,7 @@ class CreateOrder extends Page
             paymentAmount: $paymentAmount,
             applyDiscounts: (bool) ($state['apply_discounts'] ?? true),
             reviewRequest: (bool) ($state['review_request'] ?? false),
+            destination: DestinationFields::destination($state),
         );
     }
 
@@ -654,7 +663,8 @@ class CreateOrder extends Page
 
         foreach ($method as $option) {
             if ($option->key === $get('delivery_method')) {
-                return Money::format($option->priceFor($sum));
+                // A zones method is priced on save, for the address and the weight.
+                return $option->kind === DeliveryKind::Fixed ? Money::format(app(DeliveryPricing::class)->price($option, null, null, $sum)->price) : '';
             }
         }
 

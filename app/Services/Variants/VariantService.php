@@ -672,7 +672,7 @@ final class VariantService
      */
     private function scalarFields(array $data): array
     {
-        $fields = Arr::only($data, ['barcode', 'is_active', 'sort_order', 'low_stock_threshold', ...self::PRICE_FIELDS]);
+        $fields = Arr::only($data, ['barcode', 'is_active', 'sort_order', 'low_stock_threshold', 'weight_g', 'length_mm', 'width_mm', 'height_mm', ...self::PRICE_FIELDS]);
 
         if (array_key_exists('low_stock_threshold', $fields)) {
             $fields['low_stock_threshold'] = $fields['low_stock_threshold'] === null || $fields['low_stock_threshold'] === ''

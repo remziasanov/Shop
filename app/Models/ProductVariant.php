@@ -38,6 +38,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property CarbonInterface|null $price_calculated_at
  * @property int|null $stock_qty
  * @property int $reserved_qty
+ * @property int|null $weight_g WD-02: grams; null = inherited
+ * @property int|null $length_mm WD-02: millimetres
+ * @property int|null $width_mm
+ * @property int|null $height_mm
  * @property int|null $low_stock_threshold LS-02: null = the threshold of the card, 0 = do not watch
  * @property bool $is_active
  * @property int $sort_order
@@ -62,6 +66,10 @@ class ProductVariant extends Model implements Priceable, Stockable
         'is_active',
         'sort_order',
         'low_stock_threshold',
+        'weight_g',
+        'length_mm',
+        'width_mm',
+        'height_mm',
     ];
 
     /**
@@ -80,6 +88,10 @@ class ProductVariant extends Model implements Priceable, Stockable
             'stock_qty' => 'integer',
             'reserved_qty' => 'integer',
             'low_stock_threshold' => 'integer',
+            'weight_g' => 'integer',
+            'length_mm' => 'integer',
+            'width_mm' => 'integer',
+            'height_mm' => 'integer',
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];

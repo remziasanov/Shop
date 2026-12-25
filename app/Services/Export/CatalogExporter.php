@@ -16,6 +16,7 @@ use App\Services\Catalog\AttributeNameResolver;
 use App\Services\Catalog\AttributeValueParser;
 use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Delivery\Measure;
 use App\Services\Import\ColumnMapper;
 use App\Services\Media\ImageProcessor;
 use App\Services\Reviews\ReviewRating;
@@ -71,7 +72,7 @@ final class CatalogExporter
         'id', 'category_id', 'sku', 'name', 'brand', 'short_description', 'description', 'base_price', 'cost_price',
         'compare_at_price', 'price_on_request', 'stock_qty', 'unit', 'sales_mode', 'is_active', 'is_featured',
         'is_new', 'sort_order', 'meta_title', 'meta_description', 'age_restriction', 'attributes', 'has_variants',
-        'low_stock_threshold',
+        'low_stock_threshold', 'weight_g', 'length_mm', 'width_mm', 'height_mm',
     ];
 
     public function __construct(private readonly CategoryTree $tree) {}
@@ -421,6 +422,7 @@ final class CatalogExporter
             null,
             null,
             ...self::thresholdCell($product->low_stock_threshold),
+            ...self::measureCells($product),
         ];
 
         foreach ($attributeNames as $name) {
@@ -442,6 +444,24 @@ final class CatalogExporter
     private static function thresholdCell(?int $threshold): array
     {
         return in_array(ImportField::LowStock, ImportField::columns(), true) ? [$threshold] : [];
+    }
+
+    /**
+     * WD-07: the own weight (kg) and sides (cm) of the unit, only while the columns are exported: an inherited value is
+     * not written, so importing the file back changes nothing.
+     *
+     * @return list<float|null>
+     */
+    private static function measureCells(Product|ProductVariant $unit): array
+    {
+        if (! in_array(ImportField::Weight, ImportField::columns(), true)) {
+            return [];
+        }
+
+        return array_map(
+            fn (?string $decimal): ?float => self::number($decimal),
+            [Measure::kgFromGrams($unit->weight_g), Measure::cmFromMm($unit->length_mm), Measure::cmFromMm($unit->width_mm), Measure::cmFromMm($unit->height_mm)],
+        );
     }
 
     /**
@@ -572,6 +592,7 @@ final class CatalogExporter
             $card->sku,
             $variant->barcode,
             ...self::thresholdCell($variant->low_stock_threshold),
+            ...self::measureCells($variant),
         ];
 
         for ($i = 0; $i < $attributeColumns; $i++) {
