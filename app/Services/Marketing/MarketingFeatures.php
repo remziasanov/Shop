@@ -13,6 +13,20 @@ use App\Settings\ReengagementSettings;
  */
 final class MarketingFeatures
 {
+    /** SG-01: segments need no consent switch. */
+    public function segments(): bool
+    {
+        return $this->settings()->segments_enabled;
+    }
+
+    /** SG-04, TC-01: the customer figures are kept while segments or chains are on. */
+    public function statsNeeded(): bool
+    {
+        $settings = $this->settings();
+
+        return $settings->segments_enabled || ($settings->consent_enabled && $settings->chains_enabled);
+    }
+
     public function consent(): bool
     {
         return $this->settings()->consent_enabled;

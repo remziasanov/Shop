@@ -51,6 +51,14 @@ final class PromoCodeInfolist
                         TextEntry::make('usage')
                             ->label(__('promo_admin.codes.table.usage'))
                             ->state(fn (PromoCode $record): string => PromoCodeSummary::usage($record)),
+                        // SG-10, SG-11.
+                        TextEntry::make('segment.name')
+                            ->label(__('promo_admin.codes.fields.segment'))
+                            ->visible(fn (PromoCode $record): bool => $record->segment_id !== null),
+                        TextEntry::make('personal')
+                            ->label(__('promo_admin.codes.fields.personal'))
+                            ->state(fn (PromoCode $record): string => __('promo_admin.codes.fields.personal_of', ['id' => $record->customer_id]))
+                            ->visible(fn (PromoCode $record): bool => $record->customer_id !== null),
                         TextEntry::make('per_customer_limit')
                             ->label(__('promo_admin.codes.fields.per_customer_limit'))
                             ->placeholder(__('promo_admin.codes.summary.unlimited')),

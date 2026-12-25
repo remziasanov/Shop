@@ -12,13 +12,15 @@ use App\Models\Order;
 use App\Models\PromoCode;
 use App\Models\PromoRedemption;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Segments\SegmentMembers;
 use App\Support\DiscountMath;
 use App\Support\Money;
 use Carbon\CarbonInterface;
 
 /**
  * Promo code calculation (PM-08, PM-09, 22.6): a function over the rows of a cart. The only things it reads from the
- * database are the code with its groups / targets and the redemptions of the customer (per-customer limit); it changes
+ * database are the code with its groups / targets, the redemptions of the customer (per-customer limit) and, for a code
+ * limited to a segment, one membership row (SG-10); it changes
  * nothing. Usage is counted by {@see PromoRedemptionService}. Money is integer kopecks, shares are computed with bcmath.
  *
  * Per row: `regular` is unit price × qty (after group / tier price and promotions) less the row's automatic discounts
@@ -29,7 +31,10 @@ use Carbon\CarbonInterface;
  */
 final class PromoService
 {
-    public function __construct(private readonly CategoryTree $tree) {}
+    public function __construct(
+        private readonly CategoryTree $tree,
+        private readonly SegmentMembers $segments,
+    ) {}
 
     /**
      * @param  list<PromoLine>  $lines  the purchasable rows of the cart (or of the «order» part of a mixed cart)
@@ -68,6 +73,19 @@ final class PromoService
 
         if ($code->only_registered && ! $viewer->isRegistered()) {
             return PromoResult::failed($code, PromoFailure::OnlyRegistered, __('promo.messages.only_registered'));
+        }
+
+        // SG-10, SG-11: restrictions of the code itself, whatever the switches say. The refusal reads like the group and
+        // registration ones, so neither a segment nor the owner of a code is revealed.
+        if ($code->customer_id !== null || $code->segment_id !== null) {
+            if ($viewer->customerId === null) {
+                return PromoResult::failed($code, PromoFailure::OnlyRegistered, __('promo.messages.only_registered'));
+            }
+
+            if (($code->customer_id !== null && $code->customer_id !== $viewer->customerId)
+                || ($code->segment_id !== null && ! $this->segments->contains($code->segment_id, $viewer->customerId))) {
+                return PromoResult::failed($code, PromoFailure::GroupNotAllowed, __('promo.messages.group_not_allowed'));
+            }
         }
 
         if ($code->usage_limit !== null && $code->usage_count >= $code->usage_limit) {

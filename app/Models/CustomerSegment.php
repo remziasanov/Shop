@@ -9,6 +9,8 @@ use Carbon\CarbonInterface;
 use Database\Factories\CustomerSegmentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A saved selection of customers (SG-02). Counters and the build state are written by the build job only.
@@ -25,6 +27,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property CarbonInterface|null $build_started_at
  * @property int|null $created_by
  * @property int|null $updated_by
+ * @property string|null $build_token the running build (SG-05)
  */
 class CustomerSegment extends Model
 {
@@ -42,6 +45,33 @@ class CustomerSegment extends Model
         'created_by',
         'updated_by',
     ];
+
+    /**
+     * The members of the current build; load the segment before using it.
+     *
+     * @return BelongsToMany<Customer, $this>
+     */
+    public function members(): BelongsToMany
+    {
+        return $this->belongsToMany(Customer::class, 'customer_segment_members', 'segment_id', 'customer_id')
+            ->wherePivot('build_no', $this->build_no);
+    }
+
+    /**
+     * @return HasMany<PromoCode, $this>
+     */
+    public function promoCodes(): HasMany
+    {
+        return $this->hasMany(PromoCode::class, 'segment_id');
+    }
+
+    /**
+     * @return HasMany<Mailing, $this>
+     */
+    public function mailings(): HasMany
+    {
+        return $this->hasMany(Mailing::class, 'segment_id');
+    }
 
     /**
      * @return array<string, string>

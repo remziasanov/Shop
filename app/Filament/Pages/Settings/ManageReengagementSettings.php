@@ -14,9 +14,11 @@ use App\Filament\Pages\Settings\Sections\Reengagement\SegmentsTab;
 use App\Filament\Pages\Settings\Sections\Reengagement\SendingTab;
 use App\Filament\Pages\Settings\Sections\Reengagement\TemplatesTab;
 use App\Filament\Support\CheckConsentAddressAction;
+use App\Jobs\RecalculateCustomerStats;
 use App\Models\User;
 use App\Services\Marketing\ConsentSummary;
 use App\Services\Marketing\ConsentTexts;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\Marketing\MarketingPause;
 use App\Services\Notifications\MailDeliveryException;
@@ -183,6 +185,11 @@ class ManageReengagementSettings extends SettingsPage
     {
         if ($this->changedFields !== []) {
             app(AuditLogger::class)->record(AuditAction::ReengagementSettingsChanged, data: ['fields' => $this->changedFields]);
+        }
+
+        // SG-06: figures kept before a pause of the feature are brought up to date at once (all of them the first time).
+        if (in_array('segments_enabled', $this->changedFields, true) && app(MarketingFeatures::class)->segments()) {
+            RecalculateCustomerStats::dispatch();
         }
 
         // SB-08: a changed label, page or page text makes a new version.

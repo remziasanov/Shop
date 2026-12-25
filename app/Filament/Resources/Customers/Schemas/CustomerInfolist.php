@@ -7,11 +7,13 @@ namespace App\Filament\Resources\Customers\Schemas;
 use App\Enums\MarketingChannel;
 use App\Enums\MarketingConsentAction;
 use App\Enums\MarketingConsentSource;
+use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Models\Customer;
 use App\Models\MarketingConsent;
 use App\Models\User;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
+use App\Services\Segments\SegmentMembers;
 use App\Services\Users\PermissionService;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -45,6 +47,11 @@ final class CustomerInfolist
                         TextEntry::make('group.name')->label(__('customers.view.group'))->badge()->color('gray'),
                         TextEntry::make('created_at')->label(__('customers.view.registered'))->dateTime('d.m.Y H:i'),
                         TextEntry::make('last_login_at')->label(__('customers.view.last_login'))->dateTime('d.m.Y H:i')->placeholder(__('customers.view.dash')),
+                        // SG-08.
+                        TextEntry::make('segments')->label(__('segments.members.card'))->columnSpanFull()
+                            ->visible(fn (): bool => SegmentActions::may('segments.view'))
+                            ->state(fn (Customer $record): string => app(SegmentMembers::class)->namesOf($record->id)->implode(', '))
+                            ->placeholder('—'),
                         TextEntry::make('uuid')->label(__('customers.view.uuid'))->copyable()->columnSpanFull(),
                     ]),
 

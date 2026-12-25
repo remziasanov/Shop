@@ -55,6 +55,7 @@ return [
         'stock_movements' => 'Движение остатков',
         'stocktake' => 'Инвентаризация',
         'returns' => 'Возвраты',
+        'segment_customers' => 'Покупатели сегмента',
     ],
 
     'export_statuses' => [

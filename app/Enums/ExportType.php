@@ -21,6 +21,8 @@ enum ExportType: string
     case Stocktake = 'stocktake';
     /** RT-23. */
     case Returns = 'returns';
+    /** SG-09. */
+    case SegmentCustomers = 'segment_customers';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).

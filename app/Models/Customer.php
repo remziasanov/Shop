@@ -203,6 +203,16 @@ class Customer extends Authenticatable
     }
 
     /**
+     * The order figures (SG-04).
+     *
+     * @return HasOne<CustomerStat, $this>
+     */
+    public function stat(): HasOne
+    {
+        return $this->hasOne(CustomerStat::class);
+    }
+
+    /**
      * @return HasMany<WholesaleApplication, $this>
      */
     public function wholesaleApplications(): HasMany

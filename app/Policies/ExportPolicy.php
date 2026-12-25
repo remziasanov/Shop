@@ -9,6 +9,7 @@ use App\Models\Export;
 use App\Models\Stocktake;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
+use App\Services\Export\ExportManager;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
 use App\Settings\WarehouseSettings;
@@ -63,6 +64,11 @@ class ExportPolicy
             }
         }
 
+        // SG-09: contacts need the switch, `segments.export` and `customers.view`, whoever made the file.
+        if ($export->type === ExportType::SegmentCustomers && ! app(ExportManager::class)->mayExportSegment($user)) {
+            return false;
+        }
+
         if (app(PermissionService::class)->isAdministrator($user)) {
             return $this->allows($user, 'exports.view');
         }
@@ -78,7 +84,7 @@ class ExportPolicy
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
             || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'))
             // The view rights are checked above.
-            || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns;
+            || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns || $export->type === ExportType::SegmentCustomers;
     }
 
     public function download(User $user, Export $export): bool

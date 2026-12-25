@@ -181,6 +181,14 @@ class PromoCode extends Model
     }
 
     /**
+     * @return BelongsTo<CustomerSegment, $this>
+     */
+    public function segment(): BelongsTo
+    {
+        return $this->belongsTo(CustomerSegment::class, 'segment_id');
+    }
+
+    /**
      * Fixed discount or minimum order in kopecks.
      */
     public function minOrderKopecks(): ?int

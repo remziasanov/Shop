@@ -7,12 +7,14 @@ namespace App\Filament\Resources\Customers\Tables;
 use App\Enums\OrderStatus;
 use App\Exceptions\CustomerAccountException;
 use App\Filament\Resources\Customers\CustomerResource;
+use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\CustomerAdminService;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Orders\OrderQuery;
+use App\Services\Segments\SegmentMembers;
 use App\Support\Money;
 use Carbon\Carbon;
 use Filament\Actions\BulkAction;
@@ -117,6 +119,14 @@ final class CustomersTable
                         'none' => $query->whereNull('marketing_email_at')->whereNull('marketing_telegram_at'),
                         default => $query,
                     }),
+                // SG-08: the current build of a segment.
+                SelectFilter::make('segment')
+                    ->label(__('segments.members.filter'))
+                    ->visible(fn (): bool => SegmentActions::may('segments.view'))
+                    ->options(fn (): array => app(SegmentMembers::class)->options())
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) && SegmentActions::may('segments.view')
+                        ? app(SegmentMembers::class)->constrain($query, (int) $data['value'])
+                        : $query),
                 SelectFilter::make('customer_group_id')
                     ->label(__('customers.filters.group'))
                     ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all()),

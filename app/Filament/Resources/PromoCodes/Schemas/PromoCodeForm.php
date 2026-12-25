@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\PromoCodes\Schemas;
 
 use App\Models\PromoCode;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Promo\PromoCodeNormalizer;
 use App\Services\Promo\PromoCodeSaver;
 use Closure;
@@ -13,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 
@@ -48,6 +50,11 @@ final class PromoCodeForm
                             ->default(true),
                     ]),
                 ]),
+            // SG-10: a restriction that stays while segments are off.
+            Text::make(__('promo_admin.codes.fields.segment_off'))
+                ->color('warning')
+                ->visible(fn (?Model $record): bool => $record instanceof PromoCode && $record->segment_id !== null
+                    && ! app(MarketingFeatures::class)->segments()),
             ...PromoConditionFields::sections(),
             Section::make(__('promo_admin.codes.fields.confirm_discount_change'))
                 ->description(__('promo_admin.codes.fields.confirm_discount_change_hint'))
