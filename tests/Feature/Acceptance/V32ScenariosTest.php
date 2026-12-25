@@ -391,7 +391,7 @@ it('runs scenario 37: bought, rated, answered — and everything the switches tu
         return true;
     });
     $this->get($link.'x')->assertNotFound();
-    $this->get($link)->assertOk()->assertSee('Футболка')->assertDontSee([$guestOrder->number, '7777', 'guest@example.com']);
+    $this->get($link)->assertOk()->assertSee('Футболка')->assertDontSee([$guestOrder->number, '7777.00', Money::format(777700), 'guest@example.com']);
     $this->post($link, reviewBody(['product_id' => $shirt->id, 'rating' => 5]))->assertSessionHas('review_status');
     $guestReview = Review::query()->where('order_id', $guestOrder->id)->sole();
     expect($guestReview->verified_purchase)->toBeTrue()->and($guestReview->author_name)->toBe('Пётр И.');
