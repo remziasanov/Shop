@@ -22,6 +22,8 @@ final readonly class CartPricingResult
         public ?string $hint,
         /** Some rule tells the site from the installed app: the page has to say where it runs (DS-17). */
         public bool $needsChannel = false,
+        /** @var list<array{text: string, url: string}> BT-06: «add the companion» hints of «Купите вместе». */
+        public array $togetherHints = [],
     ) {}
 
     public function autoDiscount(): int

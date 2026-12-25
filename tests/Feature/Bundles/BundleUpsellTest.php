@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Product;
+use App\Settings\CatalogSettings;
+use Illuminate\Support\Facades\DB;
+
+/*
+ * BN-26, NF-141: «Выгоднее в комплекте».
+ */
+
+beforeEach(function (): void {
+    $this->withoutVite();
+    sales(['stock_tracking' => true, 'allow_backorder' => false, 'min_order_amount' => 0]);
+});
+
+function upsellOn(bool $on = true): void
+{
+    $settings = app(CatalogSettings::class);
+    $settings->bundle_show_on_parts = $on;
+    $settings->save();
+}
+
+function productHtml(Product $product): string
+{
+    return (string) test()->get('/product/'.$product->refresh()->slug)->assertOk()->getContent();
+}
+
+function productQueries(Product $product): int
+{
+    test()->get('/product/'.$product->slug);
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    test()->get('/product/'.$product->slug)->assertOk();
+    DB::disableQueryLog();
+
+    return count(DB::getQueryLog());
+}
+
+it('is off by default and shows up to three sellable bundles by benefit when on (BN-26)', function (): void {
+    ['bundle' => $set, 'turka' => $turka, 'coffee' => $coffee] = coffeeSet();
+    $more = makeBundle([[$turka, 1], [$coffee, 1]], discount: '30', attributes: ['name' => 'Выгодный']);
+    $inactive = makeBundle([[$turka, 2]], attributes: ['name' => 'Выключенный']);
+    $inactive->update(['is_active' => false]);
+    makeBundle([[$turka, 3]], discount: '1', attributes: ['name' => 'Слабый']);
+    makeBundle([[$turka, 4]], discount: '2', attributes: ['name' => 'Средний']);
+
+    expect(productHtml($turka))->not->toContain('data-related="in-bundles"');
+
+    upsellOn();
+    $html = productHtml($turka);
+    $block = substr($html, (int) strpos($html, 'data-related="in-bundles"'));
+    $block = substr($block, 0, (int) strpos($block, '</section>'));
+
+    expect($block)->toContain('Выгоднее в комплекте', 'Выгодный', 'Набор для кофе')->not->toContain('Выключенный', 'Слабый')
+        ->and(strpos($block, 'Выгодный'))->toBeLessThan(strpos($block, 'Набор для кофе'));
+});
+
+it('adds at most two queries and none for a product without bundles beyond the lookup (NF-141)', function (): void {
+    ['turka' => $turka] = coffeeSet();
+    $plain = productQueries($turka);
+    upsellOn();
+
+    expect(productQueries($turka) - $plain)->toBeLessThanOrEqual(2);
+});
+
+it('follows the selected variant (BN-26)', function (): void {
+    ['turka' => $turka] = coffeeSet();
+    upsellOn();
+    $colour = optionWith('Цвет', ['красный', 'синий']);
+    $card = variantCard([], $colour);
+    $red = variantOf($card, [$colour->values[0]], ['stock_qty' => 9]);
+    $blue = variantOf($card, [$colour->values[1]], ['stock_qty' => 9]);
+    makeBundle([[$red, 2]], attributes: ['name' => 'Красный набор']);
+
+    $onRed = (string) $this->get('/product/'.$card->refresh()->slug.'?variant='.$red->id)->getContent();
+    $onBlue = (string) $this->get('/product/'.$card->slug.'?variant='.$blue->id)->getContent();
+    $hidden = fn (string $html): bool => str_contains(substr($html, (int) strpos($html, 'data-related="in-bundles"'), 600), 'display: none');
+
+    expect($onRed)->toContain('Красный набор')
+        ->and($hidden($onRed))->toBeFalse()
+        ->and($hidden($onBlue))->toBeTrue();
+});
+
+it('has no block while bundles are off (BN-01)', function (): void {
+    ['turka' => $turka] = coffeeSet();
+    upsellOn();
+    bundlesOn(['bundles_enabled' => false]);
+
+    expect(productHtml($turka))->not->toContain('data-related="in-bundles"');
+});

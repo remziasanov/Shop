@@ -8,6 +8,7 @@ use App\Enums\ConsentSource;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\ProductKind;
 use App\Models\Cart;
 use App\Models\CustomerGroup;
 use App\Models\Order;
@@ -31,6 +32,7 @@ use App\Services\Orders\TrackingData;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Users\PermissionService;
+use App\Settings\CatalogSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -91,6 +93,9 @@ final class DemoOrderSeeder
 
     private const EXPIRED_RESERVATION = 33;
 
+    /** NF-146: the completed order with a bundle. */
+    private const BUNDLE = 41;
+
     /** @var list<User> up to two staff members who act on the demo requests */
     private array $actors = [];
 
@@ -129,6 +134,7 @@ final class DemoOrderSeeder
             }
 
             $this->storefront($warnings);
+            $this->bundleOrder($warnings);
             $this->reservationAndInquiry($warnings);
 
             if ($this->actors !== []) {
@@ -203,8 +209,9 @@ final class DemoOrderSeeder
     /** Purchase prices (60 % of the price) for demo goods that have none; one card is left without for «Без закупочной цены». */
     private function seedCostPrices(): void
     {
+        // A bundle has no purchase price of its own (BN-22).
         $products = Product::withTrashed()->where('sku', 'like', DemoCatalogSeeder::SKU_PREFIX.'%')
-            ->where('sku', '!=', DemoFeatureSeeder::NO_PHOTO_SKU);
+            ->where('sku', '!=', DemoFeatureSeeder::NO_PHOTO_SKU)->where('kind', ProductKind::Simple->value);
 
         foreach ((clone $products)->whereNull('cost_price')->get(['id', 'base_price']) as $product) {
             Product::withTrashed()->whereKey($product->id)->toBase()->update(['cost_price' => $this->cost($product->base_price)]);
@@ -307,6 +314,52 @@ final class DemoOrderSeeder
                 $cart?->delete();
                 Carbon::setTestNow(null);
             }
+        }
+    }
+
+    /**
+     * NF-146: one completed order with the demo set, written by the ordinary checkout (snapshot and stock). Bundles are
+     * on in memory only.
+     *
+     * @param  list<string>  $warnings
+     */
+    private function bundleOrder(array &$warnings): void
+    {
+        $bundle = Product::query()->where('sku', DemoBundleSeeder::SET_SKU)->where('kind', ProductKind::Bundle->value)->first();
+        $catalog = app(CatalogSettings::class);
+
+        if ($bundle === null || $catalog->bundles_used_at === null || $this->exists(self::BUNDLE)) {
+            return;
+        }
+
+        $enabled = $catalog->bundles_enabled;
+        $cart = null;
+
+        try {
+            $catalog->bundles_enabled = true;
+            Carbon::setTestNow(null);
+            $this->at(12, self::BUNDLE);
+            $cart = Cart::query()->create(['token' => (string) Str::uuid()]);
+            app(CartService::class)->add($cart, $bundle);
+            $order = app(OrderService::class)->createFromCart($cart, new CheckoutData(
+                name: 'Демо-покупатель '.self::BUNDLE,
+                phone: sprintf('+7900000%04d', self::BUNDLE),
+                email: sprintf(self::EMAIL, self::BUNDLE),
+                deliveryKey: $this->methods->allDeliveries()[0]->key ?? '',
+                address: 'г. Демонстрационск, ул. Примерная, 1',
+                paymentKey: $this->methods->allPayments()[0]->key ?? '',
+                comment: null,
+                consent: true,
+                ip: '0.0.0.0',
+                channel: OrderChannel::Web,
+            ));
+            $this->finish($order, OrderStatus::Completed, 'paid', $this->actor(self::BUNDLE));
+        } catch (Throwable $e) {
+            $warnings[] = 'demo bundle order: '.$e->getMessage();
+        } finally {
+            $catalog->bundles_enabled = $enabled;
+            $cart?->delete();
+            Carbon::setTestNow(null);
         }
     }
 

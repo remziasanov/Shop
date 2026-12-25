@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DiscountTargetRole;
 use App\Enums\PromoTargetType;
 use Database\Factories\DiscountRuleTargetFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property PromoTargetType $target_type
  * @property int|null $target_id
  * @property string|null $target_value
+ * @property DiscountTargetRole $role
  */
 class DiscountRuleTarget extends Model
 {
@@ -26,14 +28,16 @@ class DiscountRuleTarget extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['discount_rule_id', 'target_type', 'target_id', 'target_value'];
+    protected $attributes = ['role' => 'scope'];
+
+    protected $fillable = ['discount_rule_id', 'target_type', 'target_id', 'target_value', 'role'];
 
     /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
-        return ['discount_rule_id' => 'integer', 'target_type' => PromoTargetType::class, 'target_id' => 'integer'];
+        return ['discount_rule_id' => 'integer', 'target_type' => PromoTargetType::class, 'target_id' => 'integer', 'role' => DiscountTargetRole::class];
     }
 
     /**

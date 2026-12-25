@@ -84,7 +84,18 @@ final class EcommercePayload
      */
     public function add(array $product): array
     {
-        return ['currencyCode' => self::CURRENCY, 'add' => ['products' => [$product]]];
+        return $this->addMany([$product]);
+    }
+
+    /**
+     * BT-10: the rows of «Добавить оба» in one payload.
+     *
+     * @param  list<array<string, string|int|float>>  $products
+     * @return array<string, mixed>
+     */
+    public function addMany(array $products): array
+    {
+        return ['currencyCode' => self::CURRENCY, 'add' => ['products' => $products]];
     }
 
     /**

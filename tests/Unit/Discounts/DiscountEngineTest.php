@@ -197,3 +197,64 @@ it('takes every row «2+1» counted, the paid ones too, from a rule that does no
         // A rule that did not fire takes no rows.
         ->and(uevaluate([uline(1, 25000, 2)], [urule(1, $nth), urule(2, ['priority' => 2])])->lines)->toBe([1 => 5000]);
 });
+
+/** @param  array<string, mixed>  $values */
+function utogether(int $id, array $values = []): DiscountRuleData
+{
+    return urule($id, ['type' => DiscountRuleType::Together, 'value' => 2000, 'rawValue' => '20.00', 'scope' => PromoScope::Products,
+        'productIds' => [1], 'companionIds' => [2, 3], ...$values]);
+}
+
+it('gives the discount to one companion unit per main unit (BT-03)', function (): void {
+    $one = uevaluate([uline(1, 2499000), uline(2, 120000)], [utogether(1)]);
+
+    expect($one->lines)->toBe([2 => 24000])->and($one->rules[0]->units)->toBe(1);
+});
+
+it('discounts the dearest companion units and respects «не больше пар» (BT-03)', function (): void {
+    $lines = [uline(1, 1000000, 2), uline(2, 120000, 2), uline(3, 60000)];
+    $two = uevaluate($lines, [utogether(1)]);
+    $capped = uevaluate($lines, [utogether(1, ['maxRepeats' => 1])]);
+
+    expect($two->lines)->toBe([2 => 48000])->and($two->rules[0]->units)->toBe(2)
+        ->and($capped->lines)->toBe([2 => 24000]);
+});
+
+it('counts a row that is both main and companion as main (BT-03)', function (): void {
+    $rule = utogether(1, ['productIds' => [1, 2], 'companionIds' => [2, 3]]);
+
+    expect(uevaluate([uline(2, 1000, 5)], [$rule])->lines)->toBe([])
+        ->and(uevaluate([uline(2, 1000, 5), uline(3, 500)], [$rule])->lines)->toBe([3 => 100]);
+});
+
+it('gives a gift at 100 % and rounds half a kopeck up (BT-03)', function (): void {
+    expect(uevaluate([uline(1, 1000), uline(2, 999)], [utogether(1, ['value' => 10000])])->lines)->toBe([2 => 999])
+        ->and(uevaluate([uline(1, 1000), uline(2, 1005)], [utogether(1, ['value' => 1000])])->lines)->toBe([2 => 101]);
+});
+
+it('takes only the rows of the pairs, so other rules use the rest (DS-09, BT-03)', function (): void {
+    // Main 2 units, one companion: the second main row stays free for the next rule.
+    $percent = urule(2, ['priority' => 200]);
+    $result = uevaluate([uline(1, 100000, 1), uline(4, 100000), uline(2, 10000)], [utogether(1, ['productIds' => [1, 4]]), $percent]);
+
+    expect($result->lines)->toBe([2 => 2000, 4 => 10000]);
+    // Rows of one rule are not combined with a «2+1» that already holds them.
+    $nth = urule(3, ['type' => DiscountRuleType::NthItem, 'value' => 10000, 'buyQty' => 2, 'priority' => 1]);
+    $held = uevaluate([uline(1, 1000), uline(2, 900, 3)], [$nth, utogether(1)]);
+
+    expect($held->lines)->toBe([2 => 900])->and($held->skipped[0]->reason)->toBe('occupied');
+});
+
+it('keeps the price floor, the rule limit and the promotion flag (DS-11, BT-03)', function (): void {
+    $floor = uctx(['floor' => DiscountFloor::Cost]);
+
+    expect(uevaluate([uline(1, 1000), uline(2, 1000, cost: 950)], [utogether(1)], $floor)->lines)->toBe([2 => 50])
+        ->and(uevaluate([uline(1, 1000), uline(2, 1000)], [utogether(1, ['maxDiscount' => 70])])->lines)->toBe([2 => 70])
+        ->and(uevaluate([uline(1, 1000), uline(2, 1000, discounted: true)], [utogether(1)])->lines)->toBe([])
+        ->and(uevaluate([uline(1, 1000, discounted: true), uline(2, 1000)], [utogether(1, ['appliesToDiscounted' => true])])->lines)->toBe([2 => 200]);
+});
+
+it('does not fire without a pair or without targets (BT-02)', function (): void {
+    expect(uevaluate([uline(1, 1000)], [utogether(1)])->skipped[0]->reason)->toBe('no_pair')
+        ->and(uevaluate([uline(1, 1000), uline(2, 100)], [utogether(1, ['companionIds' => []])])->skipped[0]->reason)->toBe('no_targets');
+});

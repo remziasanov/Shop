@@ -211,7 +211,7 @@
                 </div>
             @endif
 
-            {{ $bundle !== null ? view('storefront.product.bundle-parts', ['bundle' => $bundle]) : '' }}@include('storefront.product.sticky-bar', ['picker' => $picker])
+            {{ $bundle !== null ? view('storefront.product.bundle-parts', ['bundle' => $bundle]) : '' }}{{ $together !== null ? view('storefront.product.together', ['together' => $together, 'product' => $product, 'picker' => $picker]) : '' }}@include('storefront.product.sticky-bar', ['picker' => $picker])
         </div>
     </div>
 
@@ -280,7 +280,7 @@
 
     @include('storefront.product.reviews')
 
-    @include('storefront.product.related', ['productId' => $product->id])
+    {{ $inBundles !== [] ? view('storefront.product.in-bundles', ['bundles' => $inBundles, 'picker' => $picker]) : '' }}@include('storefront.product.related', ['productId' => $product->id])
 
     {{-- AN-05: read once by resources/js/analytics.js; switching a variant sends no other event. --}}
     @if ($ecDetail !== null)

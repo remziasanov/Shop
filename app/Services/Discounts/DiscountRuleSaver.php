@@ -6,12 +6,14 @@ namespace App\Services\Discounts;
 
 use App\Enums\AuditAction;
 use App\Enums\DiscountRuleType;
+use App\Enums\DiscountTargetRole;
 use App\Enums\OrderChannel;
 use App\Enums\PromoScope;
 use App\Enums\PromoTargetType;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
 use App\Models\DiscountRuleTarget;
+use App\Models\Product;
 use App\Models\User;
 use App\Rules\RublesAmount;
 use App\Services\Users\AuditLogger;
@@ -28,6 +30,8 @@ use Throwable;
  * DS-23: saves a rule from the admin form state with its groups and targets in one transaction, after checking it on the
  * server. Fields that do not belong to the chosen type are cleared.
  *
+ * BT-02: a «together» rule also has `companion_ids`.
+ *
  * State keys: name, public_name, is_active, type, value (percent or rubles), nth_percent, buy_qty, max_repeats, scope,
  * include_subcategories, category_ids, product_ids, brands, min_subtotal, min_qty, group_ids, channels, starts_at,
  * ends_at, priority, stackable, combines_with_promo, applies_to_discounted, max_discount, show_hint.
@@ -37,12 +41,16 @@ final class DiscountRuleSaver
     /** DS-13. */
     public const MAX_ACTIVE = 200;
 
+    /** BT-02: the most companion products of one rule. */
+    public const MAX_COMPANIONS = 10;
+
     private const MAX_AMOUNT = '99999999.99';
 
     public function __construct(
         private readonly DiscountRuleRepository $repository,
         private readonly PermissionService $permissions,
         private readonly AuditLogger $audit,
+        private readonly TogetherFeature $together,
     ) {}
 
     /**
@@ -56,6 +64,13 @@ final class DiscountRuleSaver
         $creating = $rule === null || ! $rule->exists;
         $this->authorize($actor, $creating ? 'discount_rules.create' : 'discount_rules.update');
         $data = $this->normalize($state);
+
+        // BT-01: the kind is not offered while «Купите вместе» does not work; an existing rule of it stays editable.
+        if ($data['attributes']['type'] === DiscountRuleType::Together && ! $this->together->enabled()
+            && ($creating || $rule->type !== DiscountRuleType::Together)) {
+            throw ValidationException::withMessages(['data.type' => __('discounts.errors.together_off')]);
+        }
+
         $this->assertActiveLimit($data['attributes']['is_active'] && ($creating || ! $rule->is_active), $rule);
 
         $saved = DB::transaction(function () use ($rule, $data, $creating): DiscountRule {
@@ -160,7 +175,7 @@ final class DiscountRuleSaver
     public function formState(DiscountRule $rule): array
     {
         $rule->loadMissing(['targets', 'groups']);
-        $targets = fn (PromoTargetType $type) => $rule->targets->where('target_type', $type)->values();
+        $targets = fn (PromoTargetType $type) => $rule->targets->where('role', DiscountTargetRole::Scope)->where('target_type', $type)->values();
         $nth = $rule->type === DiscountRuleType::NthItem;
 
         return [
@@ -177,6 +192,7 @@ final class DiscountRuleSaver
             'category_ids' => $targets(PromoTargetType::Category)->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->all(),
             'product_ids' => $targets(PromoTargetType::Product)->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->all(),
             'brands' => $targets(PromoTargetType::Brand)->map(fn (DiscountRuleTarget $t): string => (string) $t->target_value)->all(),
+            'companion_ids' => $rule->targets->where('role', DiscountTargetRole::Companion)->sortBy('id')->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->values()->all(),
             'min_subtotal' => $this->plain($rule->min_subtotal),
             'min_qty' => $rule->min_qty,
             'group_ids' => $rule->groups->modelKeys(),
@@ -202,7 +218,7 @@ final class DiscountRuleSaver
         $rule->loadMissing(['targets', 'groups']);
         $warnings = [];
 
-        if ($rule->type === DiscountRuleType::Percent && bccomp($rule->value, '50', 2) > 0) {
+        if (in_array($rule->type, [DiscountRuleType::Percent, DiscountRuleType::Together], true) && bccomp($rule->value, '50', 2) > 0) {
             $warnings[] = __('discounts.warnings.big_percent');
         }
 
@@ -330,15 +346,20 @@ final class DiscountRuleSaver
             $maxRepeats = $integer('max_repeats', 1, 9999, false);
         } else {
             $value = $amount('value', true) ?? '0';
+            $together = $type === DiscountRuleType::Together;
 
-            if ($type === DiscountRuleType::Percent && bccomp($value, '100', 2) > 0) {
+            if ($together) {
+                $maxRepeats = $integer('max_repeats', 1, 9999, false);
+            }
+
+            if (($type === DiscountRuleType::Percent || $together) && bccomp($value, '100', 2) > 0) {
                 $errors['data.value'] = __('discounts.errors.percent');
             }
         }
 
         $minSubtotal = $amount('min_subtotal', false);
         $maxDiscount = $amount('max_discount', false);
-        $minQty = $type === DiscountRuleType::NthItem ? null : $integer('min_qty', 1, 9999, false);
+        $minQty = $type === DiscountRuleType::NthItem || $type === DiscountRuleType::Together ? null : $integer('min_qty', 1, 9999, false);
         $priority = $integer('priority', 0, 9999, false) ?? 100;
         $startsAt = $this->date($state['starts_at'] ?? null, false);
         $endsAt = $this->date($state['ends_at'] ?? null, true);
@@ -357,6 +378,23 @@ final class DiscountRuleSaver
 
         if ($scope !== PromoScope::All && $targets === []) {
             $errors['data.scope'] = __('discounts.errors.targets');
+        }
+
+        if ($type === DiscountRuleType::Together) {
+            if (! in_array($scope, [PromoScope::Products, PromoScope::Categories], true)) {
+                $errors['data.scope'] = __('discounts.errors.together_scope');
+            }
+
+            $companions = array_values(array_unique(array_filter(array_map('intval', (array) ($state['companion_ids'] ?? [])))));
+            $found = Product::query()->whereKey($companions)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+
+            if ($companions === [] || count($companions) > self::MAX_COMPANIONS || array_diff($companions, $found) !== []) {
+                $errors['data.companion_ids'] = __('discounts.errors.companions', ['max' => self::MAX_COMPANIONS]);
+            }
+
+            foreach ($companions as $id) {
+                $targets[] = ['target_type' => PromoTargetType::Product, 'target_id' => $id, 'target_value' => null, 'role' => DiscountTargetRole::Companion];
+            }
         }
 
         if ($errors !== []) {

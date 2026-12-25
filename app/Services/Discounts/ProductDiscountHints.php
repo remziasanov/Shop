@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Discounts;
 
+use App\Enums\DiscountRuleType;
 use App\Models\Product;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\ProductView;
@@ -39,6 +40,11 @@ final class ProductDiscountHints
         $lines = [];
 
         foreach ($this->auto->rules() as $rule) {
+            // BT-04: a «together» rule is shown by its own block.
+            if ($rule->type === DiscountRuleType::Together) {
+                continue;
+            }
+
             if (! $rule->showHint || ! $rule->isLiveAt($now) || ! $rule->hasChannel($channel) || ! in_array($groupId, $rule->groupIds, true)
                 || ! $rule->hasTargets() || ! $rule->inScope((int) $product->id, $product->category_id, $product->brand)
                 || ($view->oldPrice !== null && ! $rule->appliesToDiscounted)) {

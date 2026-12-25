@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Discounts;
 
+use App\Enums\DiscountRuleType;
 use App\Enums\PromoScope;
 use App\Models\DiscountRule;
 use App\Services\Catalog\CategoryTree;
@@ -40,7 +41,17 @@ final class DiscountRuleRepository
             ->map(fn (DiscountRule $rule): array => DiscountRuleData::fromModel($rule)->toArray())
             ->all());
 
-        return array_map(fn (array $row): DiscountRuleData => $this->expand(DiscountRuleData::fromArray($row)), $rows);
+        $rules = array_map(fn (array $row): DiscountRuleData => $this->expand(DiscountRuleData::fromArray($row)), $rows);
+
+        // BT-01: while «Купите вместе» does not work its rules are calculated nowhere. Filtered after the cache, so the
+        // switch acts at once; the setting is read only when there is such a rule.
+        $together = array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->type === DiscountRuleType::Together);
+
+        if ($together !== [] && ! app(TogetherFeature::class)->enabled()) {
+            $rules = array_values(array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->type !== DiscountRuleType::Together));
+        }
+
+        return $rules;
     }
 
     /** A rule of any state (the editor and the preview), with its categories extended. */

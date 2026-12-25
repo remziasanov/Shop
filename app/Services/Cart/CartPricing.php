@@ -11,6 +11,7 @@ use App\Services\Discounts\DiscountEngine;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountRuleData;
 use App\Services\Discounts\PromoCombiner;
+use App\Services\Discounts\TogetherOffers;
 use App\Services\Promo\PromoCartService;
 use App\Services\Promo\PromoViewer;
 use App\Support\Money;
@@ -26,6 +27,7 @@ final class CartPricing
         private readonly PromoCombiner $combiner,
         private readonly DiscountEngine $engine,
         private readonly PromoCartService $promos,
+        private readonly TogetherOffers $together,
     ) {}
 
     public function for(Cart $cart, CartSummary $summary, OrderChannel $channel = OrderChannel::Web, ?PromoViewer $viewer = null, bool $withHint = true): CartPricingResult
@@ -60,6 +62,9 @@ final class CartPricing
         // «Сайт» that the order from the app does not get, and the checkout would be refused for good (DS-15).
         $needsChannel = array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->hasChannel(OrderChannel::Web) !== $rule->hasChannel(OrderChannel::Pwa)) !== [];
 
-        return new CartPricingResult($outcome->discounts, $outcome->promo, $outcome->partial, $hint, $needsChannel);
+        // BT-06: the hints of «Купите вместе»; nothing is read without such a rule that fits the cart.
+        $together = $rules !== [] && $withHint ? $this->together->cartHints($discountLines, $rules, $context) : [];
+
+        return new CartPricingResult($outcome->discounts, $outcome->promo, $outcome->partial, $hint, $needsChannel, $together);
     }
 }

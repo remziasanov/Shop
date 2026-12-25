@@ -289,7 +289,7 @@ it('adds demo requests of version 3.1 with payments and a tracking number, sends
     $demo = fn () => Order::query()->where('customer_email', 'like', 'demo-order-%@example.com');
     $settings = app(OrderDeskSettings::class)->refresh();
 
-    expect($demo()->count())->toBe(16)
+    expect($demo()->count())->toBe(17)
         ->and($demo()->whereNotNull('manager_id')->distinct()->orderBy('manager_id')->pluck('manager_id')->all())->toBe([$first->id, $second->id])
         ->and($demo()->where('status', OrderStatus::Expired->value)->count())->toBe(1)
         ->and(ReportDay::query()->count())->toBe(0)
@@ -315,7 +315,7 @@ it('adds demo requests of version 3.1 with payments and a tracking number, sends
     expect($snapshot())->toBe($first);
 
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
-    expect($demo()->count())->toBe(16)->and(Order::withTrashed()->count())->toBe(16);
+    expect($demo()->count())->toBe(17)->and(Order::withTrashed()->count())->toBe(17);
 });
 
 it('marks the report days of the demo requests, and again when they are removed, while the reports are on (NF-88, RP-07)', function (): void {
@@ -397,7 +397,7 @@ it('adds demo reviews and switched-off discount rules of version 3.2, idempotent
         // The rating columns hold the published reviews only (RV-15).
         ->and($first[3])->toBe(Review::query()->where('status', ReviewStatus::Published->value)->count())
         ->and($first[4])->toBe((int) Review::query()->where('status', ReviewStatus::Published->value)->sum('rating'))
-        ->and(DiscountRule::query()->count())->toBe(4)
+        ->and(DiscountRule::query()->count())->toBe(5)
         ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0)
         ->and(app(ReviewSettings::class)->enabled)->toBeFalse()
         ->and(app(ReviewSettings::class)->requests_enabled)->toBeFalse()
@@ -433,9 +433,9 @@ it('archives a demo rule that is in an order on --fresh and creates a new switch
 
         expect($used->refresh()->archived_at)->not->toBeNull()
             ->and($used->name)->toBe($name.DemoDiscountSeeder::ARCHIVED_SUFFIX)
-            ->and($usable()->count())->toBe(4)
+            ->and($usable()->count())->toBe(5)
             ->and($usable()->where('name', $name)->count())->toBe(1)
-            ->and(DiscountRule::query()->count())->toBe(5)
+            ->and(DiscountRule::query()->count())->toBe(6)
             ->and(DiscountRule::query()->where('is_active', true)->count())->toBe(0);
     }
 });

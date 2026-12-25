@@ -13,6 +13,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
+use App\Services\Bundles\BundleGuard;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Catalog\AttributeService;
 use App\Services\Media\ImageProcessor;
@@ -204,6 +205,8 @@ final class DemoCatalogSeeder
 
             try {
                 app(DemoFeatureSeeder::class)->run();
+                // Before the requests: one of them buys a bundle.
+                app(DemoBundleSeeder::class)->run();
                 array_push($report['warnings'], ...app(DemoOrderSeeder::class)->run());
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.1: '.$e->getMessage();
@@ -244,8 +247,16 @@ final class DemoCatalogSeeder
         app(DemoContentSeeder::class)->fresh();
         app(DemoMarketingSeeder::class)->fresh();
         app(DemoDeliverySeeder::class)->fresh();
+        $demoBundles = Product::withTrashed()->whereIn('sku', [DemoBundleSeeder::SET_SKU, DemoBundleSeeder::PACK_SKU])->count();
+        app(DemoBundleSeeder::class)->fresh();
+        $products += $demoBundles;
 
         Product::withTrashed()->where('sku', 'like', self::SKU_PREFIX.'%')->each(function (Product $product) use (&$products): void {
+            // BN-07: a component of the owner's own bundle stays.
+            if (app(BundleGuard::class)->bundlesOfProducts([$product->id]) !== []) {
+                return;
+            }
+
             $product->forceDelete();
             $products++;
         });

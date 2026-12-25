@@ -12,6 +12,8 @@ enum DiscountRuleType: string
     case Percent = 'percent';
     case Fixed = 'fixed';
     case NthItem = 'nth_item';
+    /** BT-02: «a product and a companion at a discount». */
+    case Together = 'together';
 
     public function label(): string
     {
@@ -19,13 +21,19 @@ enum DiscountRuleType: string
     }
 
     /**
+     * BT-01: the «Купите вместе» kind is offered only while the feature works.
+     *
      * @return array<string, string>
      */
-    public static function options(): array
+    public static function options(bool $together = false): array
     {
         $options = [];
 
         foreach (self::cases() as $case) {
+            if ($case === self::Together && ! $together) {
+                continue;
+            }
+
             $options[$case->value] = $case->label();
         }
 

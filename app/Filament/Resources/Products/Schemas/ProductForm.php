@@ -7,13 +7,16 @@ namespace App\Filament\Resources\Products\Schemas;
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
 use App\Enums\BundlePriceMode;
+use App\Enums\DiscountRuleType;
 use App\Enums\SalesMode;
+use App\Filament\Resources\DiscountRules\DiscountRuleResource;
 use App\Filament\Resources\PriceHistory\PriceHistoryResource;
 use App\Filament\Resources\Products\Support\BundleFields;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
 use App\Filament\Support\MeasureFields;
+use App\Models\DiscountRule;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\User;
@@ -28,6 +31,9 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductAttributeEditor;
 use App\Services\Delivery\ItemMeasures;
 use App\Services\Delivery\Measure;
+use App\Services\Discounts\DiscountRuleData;
+use App\Services\Discounts\DiscountRuleRepository;
+use App\Services\Discounts\TogetherFeature;
 use App\Services\Pricing\PriceResult;
 use App\Services\Pricing\ProductPriceUpdater;
 use App\Services\Sales\SalesModeResolver;
@@ -42,6 +48,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -51,6 +58,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
 use Livewire\Component as LivewireComponent;
@@ -230,7 +238,23 @@ final class ProductForm
     {
         return Tab::make(__('related.admin.tab'))
             ->visible(fn (): bool => RelatedProductsEditor::allowed())
-            ->schema(RelatedProductsEditor::components());
+            ->schema([...RelatedProductsEditor::components(), self::togetherRules()]);
+    }
+
+    /** BT-08: «Участвует в правилах „Купите вместе“», from the cached rules (no queries of its own). */
+    private static function togetherRules(): TextEntry
+    {
+        $rules = fn (?Product $record): array => $record === null || ! app(TogetherFeature::class)->enabled() || Gate::denies('viewAny', DiscountRule::class) ? []
+            : array_values(array_filter(app(DiscountRuleRepository::class)->active(), fn (DiscountRuleData $rule): bool => $rule->type === DiscountRuleType::Together
+                && ($rule->inScope((int) $record->id, $record->category_id, $record->brand) || $rule->isCompanion((int) $record->id))));
+
+        return TextEntry::make('together_rules')
+            ->label(__('discounts.together.in_rules'))
+            ->state(fn (?Product $record): HtmlString => new HtmlString(implode(', ', array_map(
+                fn (DiscountRuleData $rule): string => '<a class="underline" href="'.e(DiscountRuleResource::getUrl('view', ['record' => $rule->id])).'">'.e($rule->name()).'</a>',
+                $rules($record),
+            ))))
+            ->visible(fn (?Product $record): bool => $rules($record) !== []);
     }
 
     /**

@@ -64,18 +64,18 @@ final class DiscountRuleStats
      * Orders and discount of several rules since a day: the list columns (one query).
      *
      * @param  list<int>  $ruleIds
-     * @return array<int, array{orders: int, discount: int}>
+     * @return array<int, array{orders: int, discount: int, units?: int}> units: BT-11, pairs of «together» rules
      */
     public function since(array $ruleIds, CarbonInterface $from): array
     {
         $stats = [];
         $rows = $this->query($from, null)->whereIn('order_discounts.discount_rule_id', $ruleIds)
-            ->selectRaw('order_discounts.discount_rule_id as rule_id, count(distinct orders.id) as orders, sum(order_discounts.amount) as discount')
+            ->selectRaw('order_discounts.discount_rule_id as rule_id, count(distinct orders.id) as orders, sum(order_discounts.amount) as discount, sum(order_discounts.units) as units')
             ->groupBy('order_discounts.discount_rule_id')
             ->get();
 
         foreach ($rows as $row) {
-            $stats[(int) $row->rule_id] = ['orders' => (int) $row->orders, 'discount' => $this->money($row->discount)];
+            $stats[(int) $row->rule_id] = ['orders' => (int) $row->orders, 'discount' => $this->money($row->discount), ...($row->units === null ? [] : ['units' => (int) $row->units])];
         }
 
         return $stats;

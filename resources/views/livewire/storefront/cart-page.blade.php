@@ -174,7 +174,7 @@
                 @if ($pricing?->hint !== null)
                     <p class="mt-2 rounded-btn border border-line bg-surface-2 p-2 text-sm text-ink-high" data-discount-hint>{{ $pricing->hint }}</p>
                 @endif
-                @unless ($promo['freeDelivery'])
+                {{ $pricing !== null && $pricing->togetherHints !== [] ? view('livewire.storefront.partials.together-hints', ['hints' => $pricing->togetherHints]) : '' }}@unless ($promo['freeDelivery'])
                     <p class="mt-1 text-sm text-muted">{{ __('storefront_sales.cart.delivery_hint') }}</p>
                 @endunless
 

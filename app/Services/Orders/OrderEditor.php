@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AuditAction;
+use App\Enums\DiscountRuleType;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
@@ -1484,8 +1485,11 @@ final class OrderEditor
         $result = $this->engine->evaluate($lines, array_values($rules), $this->autoDiscounts->context($order->customer_group_id, $order->channel, ignoreGates: true));
         $amounts = [];
 
+        $units = [];
+
         foreach ($result->rules as $applied) {
             $amounts[$applied->rule->id] = $applied->amount;
+            $units[$applied->rule->id] = $applied->units;
         }
 
         foreach ($plan->lines as $index => $line) {
@@ -1502,7 +1506,7 @@ final class OrderEditor
             $rule = $byId[$row->discount_rule_id] ?? null;
             $plan->discountRows[$row->id] = $rule === null
                 ? ['amount' => $this->keepOrphanDiscount($plan, Money::fromRubles($row->amount)), 'rule' => null]
-                : ['amount' => $amounts[$rule->id] ?? 0, 'rule' => $rule];
+                : ['amount' => $amounts[$rule->id] ?? 0, 'rule' => $rule, 'units' => $units[$rule->id] ?? null];
         }
 
         $plan->autoDiscount = array_sum(array_map(fn (PlannedLine $line): int => $line->autoDiscount, $plan->lines));
@@ -1853,6 +1857,10 @@ final class OrderEditor
             // DS-19: after a recalculation the snapshot describes the rule that gave the amount.
             if ($row['rule'] !== null) {
                 $values += ['name' => $row['rule']->name(), 'type' => $row['rule']->type->value, 'value' => $row['rule']->rawValue];
+
+                if ($row['rule']->type === DiscountRuleType::Together) {
+                    $values['units'] = $row['units'] ?? 0;
+                }
             }
 
             OrderDiscount::query()->whereKey($rowId)->update($values);
@@ -1867,6 +1875,8 @@ final class OrderEditor
                 'value' => $applied->rule->rawValue,
                 'amount' => Money::toRubles($applied->amount),
                 'position' => $position,
+                // Written only for «together» rules: the insert of the others is as before.
+                ...($applied->units === null ? [] : ['units' => $applied->units]),
             ]);
         }
 

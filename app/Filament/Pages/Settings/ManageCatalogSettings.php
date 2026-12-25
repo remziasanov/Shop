@@ -12,6 +12,7 @@ use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Seo\SitemapRebuild;
 use App\Settings\CatalogSettings;
+use App\Settings\DiscountSettings;
 use BackedEnum;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -22,6 +23,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 /**
  * Settings → «Каталог и фильтры» (FL-05, FL-11, FL-14, FL-16, NF-68, BS-11). `attributes_migrated_at` (FL-04) is a flag of the
@@ -117,6 +119,7 @@ class ManageCatalogSettings extends SettingsPage
                         ->label(__('bundles.settings.max_items'))
                         ->numeric()->integer()->minValue(BundleFeatures::MIN_ITEMS_LIMIT)->maxValue(BundleFeatures::MAX_ITEMS_LIMIT)->required(),
                     Toggle::make('bundle_show_parts')->label(__('bundles.settings.show_parts')),
+                    Toggle::make('bundle_show_on_parts')->label(__('bundles.settings.show_on_parts')),
                     Toggle::make('bundle_counts_as_discounted')
                         ->label(__('bundles.settings.counts_as_discounted'))
                         ->helperText(__('bundles.settings.counts_as_discounted_hint')),
@@ -124,6 +127,18 @@ class ManageCatalogSettings extends SettingsPage
                     Toggle::make('bundle_feed_enabled')
                         ->label(__('bundles.settings.feed'))
                         ->helperText(__('bundles.settings.feed_hint')),
+                    // BT-01, BT-04: «Купите вместе» also needs the automatic discounts; their state is shown here.
+                    Section::make(__('bundles.settings.together_section'))->schema([
+                        Toggle::make('together_enabled')
+                            ->label(__('bundles.settings.together'))
+                            ->helperText(fn (): HtmlString => new HtmlString(
+                                e(__(app(DiscountSettings::class)->enabled ? 'bundles.settings.discounts_on' : 'bundles.settings.discounts_off'))
+                                .' <a class="underline" href="'.e(ManageDiscountSettings::getUrl()).'">'.e(__('bundles.settings.discounts_link')).'</a>'
+                            )),
+                        TextInput::make('together_card_limit')
+                            ->label(__('bundles.settings.together_limit'))
+                            ->numeric()->integer()->minValue(1)->maxValue(6)->required(),
+                    ]),
                 ]),
             ]),
         ])->columns(1);

@@ -471,6 +471,8 @@ document.addEventListener('alpine:init', () => {
                 this.selection[axis.id] = variant.v[i];
             });
             this.current = this.view(variant);
+            // BN-26: blocks outside the picker follow the selected variant.
+            window.dispatchEvent(new CustomEvent('variant-changed', { detail: { id: variant.id } }));
 
             if (replaceUrl && window.history?.replaceState) {
                 const url = new URL(window.location.href);
@@ -736,9 +738,9 @@ document.addEventListener('alpine:init', () => {
 
                 if (response.ok) {
                     // AN-06: the same event as of the Livewire button (resources/js/analytics.js).
-                    if (data.ecommerce) {
+                    for (const product of data.ecommerce_list ?? (data.ecommerce ? [data.ecommerce] : [])) {
                         window.dispatchEvent(new CustomEvent('shop-ec', {
-                            detail: { payload: { action: 'add', product: data.ecommerce } },
+                            detail: { payload: { action: 'add', product } },
                         }));
                     }
 
