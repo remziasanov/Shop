@@ -18,6 +18,8 @@ enum ReportDimension: string
     case Manager = 'manager';
     case Payment = 'payment';
     case CustomerKind = 'customer_kind';
+    /** RT-15: returns only, by the reason of the return. */
+    case ReturnReason = 'return_reason';
 
     public function label(): string
     {

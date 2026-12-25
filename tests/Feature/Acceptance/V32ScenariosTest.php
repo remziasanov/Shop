@@ -15,6 +15,10 @@ require_once __DIR__.'/../../Support/telegram_miniapp.php';
 require_once __DIR__.'/../../Support/group_prices.php';
 require_once __DIR__.'/../../Support/blog.php';
 require_once __DIR__.'/../../Support/home.php';
+require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/stock_journal.php';
+require_once __DIR__.'/../../Support/stocktaking.php';
+require_once __DIR__.'/../../Support/customers.php';
 
 use App\Enums\AuditAction;
 use App\Enums\BlogPostStatus;
@@ -26,12 +30,22 @@ use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PaymentStatus;
+use App\Enums\PriceChangeSource;
+use App\Enums\PriceRuleAction;
+use App\Enums\PriceRuleScope;
 use App\Enums\PromoFailure;
 use App\Enums\PromoLinkTargetType;
 use App\Enums\PromoScope;
+use App\Enums\ReceivingCostMode;
 use App\Enums\ReportDimension;
+use App\Enums\ReturnState;
 use App\Enums\ReviewStatus;
+use App\Enums\StockDocumentStatus;
+use App\Enums\StockMovementReason;
 use App\Enums\StorefrontSection;
+use App\Exceptions\ReturnException;
+use App\Exceptions\StockOperationException;
 use App\Filament\Pages\Settings\ManageReviewSettings;
 use App\Filament\Resources\Blog\BlogPosts\BlogPostResource;
 use App\Filament\Resources\Blog\BlogPosts\Pages\CreateBlogPost;
@@ -46,7 +60,12 @@ use App\Filament\Resources\PromoLinks\Pages\CreatePromoLink;
 use App\Filament\Resources\Reviews\Pages\ListReviews;
 use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Resources\Reviews\ReviewResource;
+use App\Filament\Resources\StockMovements\StockMovementResource;
+use App\Filament\Resources\StockReceipts\StockReceiptResource;
 use App\Jobs\GenerateSitemap;
+use App\Jobs\SendMailNotification;
+use App\Jobs\SendOrderReturnMail;
+use App\Jobs\SendTelegramNotification;
 use App\Livewire\Storefront\CartPage;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Mail\NewReviewShopMail;
@@ -67,13 +86,20 @@ use App\Models\DiscountRule;
 use App\Models\IndexNowUrl;
 use App\Models\Order;
 use App\Models\OrderChange;
+use App\Models\OrderItem;
+use App\Models\OrderPayment;
+use App\Models\OrderReturn;
 use App\Models\Page;
+use App\Models\PriceHistory;
+use App\Models\PriceRule;
 use App\Models\Product;
 use App\Models\PromoCode;
+use App\Models\PromoRedemption;
 use App\Models\ReportDailyProduct;
 use App\Models\ReportDailySale;
 use App\Models\Review;
 use App\Models\ReviewRequestOptout;
+use App\Models\StockMovement;
 use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Services\Access\CatalogAccess;
@@ -93,14 +119,25 @@ use App\Services\Export\ExportManager;
 use App\Services\Import\ImportReader;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentSummary;
 use App\Services\Pricing\GroupPriceRecalculator;
+use App\Services\Reports\SalesReportBuilder;
+use App\Services\Returns\RefundMark;
+use App\Services\Returns\ReturnService;
 use App\Services\Reviews\ReviewLinks;
 use App\Services\Reviews\ReviewModeration;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Seo\SitemapGenerator;
+use App\Services\Stock\StockJournalPruner;
+use App\Services\Stock\StockService;
 use App\Services\Telegram\MiniApp\TelegramStartParamResolver;
+use App\Services\Warehouse\ReceiptFileParser;
+use App\Services\Warehouse\ReceivingService;
+use App\Services\Warehouse\StocktakeService;
+use App\Services\Warehouse\WarehousePdfRenderer;
 use App\Settings\CatalogSettings;
 use App\Settings\MarketingSettings;
+use App\Settings\NotificationSettings;
 use App\Support\Money;
 use App\Support\OrderDiscountLines;
 use App\Support\TelegramMode;
@@ -118,6 +155,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use OpenSpout\Reader\XLSX\Reader;
+use Tests\Support\ImportFiles;
 
 /**
  * Acceptance scenarios 37…40 of TZ section 14 (version 3.2), step by step. Mini App, themes and phones are also
@@ -1017,4 +1055,212 @@ it('runs scenario 40: a rule collection, a category banner and questions', funct
     $gifts->update(['is_active' => false]);
     $this->followingRedirects()->get('/go/gifts')->assertSee('Ссылка устарела');
     $this->get('/')->assertDontSee('href="/collections/podarki-do-3000"', false);
+});
+
+it('runs scenario 41: history, receiving, a count and the digest', function (): void {
+    Queue::fake([SendMailNotification::class, SendTelegramNotification::class]);
+    sales(['stock_tracking' => true, 'low_stock_threshold' => 3]);
+    $manager = User::factory()->manager()->create(['name' => 'Менеджер Тестов']);
+    $admin = User::factory()->admin()->create();
+    $mug = sellable(['name' => 'Кружка', 'sku' => 'MUG-1', 'stock_qty' => 40, 'cost_price' => '150.00']);
+    $size = optionWith('Размер', ['M']);
+    $shirt = variantCard(['name' => 'Футболка', 'sku' => 'SHIRT-1'], $size);
+    $medium = variantOf($shirt, [$size->values[0]], ['sku' => 'SHIRT-M', 'stock_qty' => 5]);
+
+    // Step 1: nothing of the section before the switches.
+    $this->actingAs($admin)->get(StockReceiptResource::getUrl())->assertNotFound();
+    expect(StockMovementResource::canAccess())->toBeFalse()->and(StockReceiptResource::canAccess())->toBeFalse();
+
+    // Step 2: a checkout writes both movements in one statement, a refused one writes none.
+    $cart = cartWith();
+    CartItem::factory()->forProduct($mug)->create(['cart_id' => $cart->id, 'qty' => 2]);
+    CartItem::factory()->forVariant($medium)->create(['cart_id' => $cart->id, 'qty' => 1]);
+    DB::enableQueryLog();
+    $order = app(OrderService::class)->createFromCart($cart, checkoutData());
+    $inserts = preg_grep('/^insert into ["`]stock_movements["`]/', array_column(DB::getQueryLog(), 'query'));
+    DB::disableQueryLog();
+    expect($inserts)->toHaveCount(1)->and(StockMovement::query()->count())->toBe(2)
+        ->and([$mug->refresh()->stock_qty, $medium->refresh()->stock_qty])->toBe([38, 4]);
+
+    $tooMany = cartWith();
+    CartItem::factory()->forProduct($mug)->create(['cart_id' => $tooMany->id, 'qty' => 50]);
+    expect(fn () => app(OrderService::class)->createFromCart($tooMany, checkoutData()))->toThrow(Exception::class)
+        ->and(StockMovement::query()->count())->toBe(2);
+
+    // Step 3: a cancellation by the manager.
+    app(OrderService::class)->changeStatus($order, OrderStatus::Cancelled, $manager);
+    $cancel = StockMovement::query()->where('reason', StockMovementReason::OrderCancelled->value)->orderBy('id')->get();
+    expect($cancel)->toHaveCount(2)->and($cancel->pluck('user_id')->unique()->all())->toBe([$manager->id]);
+
+    // Step 5: the manual correction of the administrator.
+    warehouse(['journal_enabled' => true, 'receiving_enabled' => true, 'receiving_cost_mode' => ReceivingCostMode::Average]);
+    app(StockService::class)->adjust($mug->refresh(), -2);
+    expect($mug->refresh()->stock_qty)->toBe(38)
+        ->and(fn () => app(StockService::class)->adjust($mug, -100))->toThrow(StockOperationException::class);
+
+    // Step 6: a receipt from a file by the manager, who cannot post it.
+    PriceRule::factory()->create(['action' => PriceRuleAction::CostMarkupPercent, 'value' => '50', 'scope' => PriceRuleScope::All, 'is_active' => true]);
+    $lines = app(ReceiptFileParser::class)->parse(ImportFiles::csv([
+        ['Артикул', 'Количество', 'Цена закупки'], ['MUG-1', '20', '180'], ['SHIRT-M', '10', '600'], ['NOPE', '1', ''], ['SHIRT-1', '1', ''],
+    ]));
+    expect(array_filter(array_column($lines, 'error')))->toHaveCount(2);
+    $receiving = app(ReceivingService::class);
+    $receipt = $receiving->create([], array_values(array_filter($lines, fn (array $line): bool => $line['error'] === null)), $manager);
+    expect($receipt->number)->toBe('ПР-000001')->and($mug->refresh()->stock_qty)->toBe(38)
+        ->and(fn () => $receiving->post($receipt->id, $receipt->version, $manager))->toThrow(AuthorizationException::class);
+
+    // Step 7: the administrator posts with the purchase prices (weighted average).
+    $receipt = $receiving->saveHeader($receipt->id, ['update_costs' => true], $receipt->version, $admin);
+    $receiving->post($receipt->id, $receipt->version, $admin);
+    expect([$mug->refresh()->stock_qty, $medium->refresh()->stock_qty, $shirt->refresh()->stock_qty])->toBe([58, 15, 15])
+        ->and($mug->cost_price)->toBe('160.34')
+        ->and(PriceHistory::query()->where('source', PriceChangeSource::Receiving->value)->exists())->toBeTrue()
+        ->and(fn () => $receiving->post($receipt->id, $receipt->version, $admin))->toThrow(Exception::class)
+        ->and(app(WarehousePdfRenderer::class)->receipt($receipt->refresh()))->toStartWith('%PDF');
+
+    // Step 8: the count takes the snapshot with the goods of unshipped orders.
+    stocktaking();
+    $held = variantOrder(OrderType::Order, $mug, null, 3);
+    app(StockService::class)->deductForOrder($held->load('items'));
+    $mug->refresh()->forceFill(['stock_qty' => 55])->save();
+    $cup = sellable(['name' => 'Чашка', 'sku' => 'CUP-1', 'stock_qty' => 7]);
+    $stocktake = startStocktake($admin);
+    $line = stocktakeLine($stocktake, $mug);
+    expect([$line?->book_qty, $line?->in_orders_qty])->toBe([55, 3]);
+    $this->travel(1)->minutes();
+    $later = variantOrder(OrderType::Order, $mug, null, 2);
+    app(StockService::class)->deductForOrder($later->load('items'));
+    expect($mug->refresh()->stock_qty)->toBe(53);
+    count_($stocktake, $mug, 57, $manager);
+
+    // Step 10: the posting takes the difference from the snapshot, not the figure counted.
+    app(StocktakeService::class)->post($stocktake->refresh(), $admin);
+    expect($mug->refresh()->stock_qty)->toBe(52)->and($cup->refresh()->stock_qty)->toBe(7)
+        ->and(StockMovement::query()->where('reason', StockMovementReason::Stocktaking->value)->count())->toBe(1);
+
+    // Step 11: the digest, once a day, not before the chosen hour.
+    $settings = app(NotificationSettings::class);
+    $settings->notify_emails = ['shop@example.com'];
+    $settings->save();
+    warehouse(['low_stock_enabled' => true, 'low_stock_digest_mail' => true, 'low_stock_hour' => 9, 'low_stock_digest_sent_on' => null]);
+    $mug->refresh()->forceFill(['low_stock_threshold' => 60])->save();
+    $this->travelTo(now()->addDay()->setTime(8, 12));
+    Queue::fake([SendMailNotification::class]);
+    Artisan::call('shop:low-stock');
+    Queue::assertNothingPushed();
+    $this->travelTo(now()->setTime(9, 12));
+    Artisan::call('shop:low-stock');
+    $this->travelTo(now()->setTime(10, 12));
+    Artisan::call('shop:low-stock');
+    Queue::assertPushed(SendMailNotification::class, 1);
+
+    // Step 12: rows older than the term go.
+    $first = StockMovement::query()->orderBy('id')->value('id');
+    StockMovement::query()->whereKey($first)->update(['created_at' => now()->subMonths(24)->subDay()]);
+    app(StockJournalPruner::class)->prune(microtime(true) + 30);
+    expect(StockMovement::query()->whereKey($first)->exists())->toBeFalse()->and(StockMovement::query()->count())->toBeGreaterThan(3);
+});
+
+it('runs scenario 42: a return — goods, money and the report', function (): void {
+    Queue::fake([SendOrderReturnMail::class]);
+    Mail::fake();
+    reportSettings(['reports_enabled' => true]);
+    sales(['stock_tracking' => true]);
+    $admin = User::factory()->admin()->create();
+    $manager = User::factory()->manager()->create(['name' => 'Менеджер Тестов']);
+    $anna = makeCustomer(['name' => 'Анна Петрова', 'email' => 'anna@example.com']);
+
+    $size = optionWith('Размер', ['M']);
+    $card = variantCard(['name' => 'Футболка'], $size);
+    $shirt = variantOf($card, [$size->values[0]], ['stock_qty' => 4, 'base_price' => '1990.00']);
+    $mug = sellable(['name' => 'Кружка', 'stock_qty' => 9]);
+    $code = PromoCode::factory()->create(['code' => 'SPRING10', 'usage_count' => 1]);
+
+    $this->travelTo(Carbon::parse('2027-03-01 12:00:00'));
+    $order = soldOrder([], ['status' => OrderStatus::Confirmed]);
+    OrderItem::factory()->forVariant($shirt, 3)->create(['order_id' => $order->id, 'variant_label' => 'Размер: M', 'price' => '1990.00', 'total' => '5970.00', 'promo_discount' => '597.00', 'cost_price' => '900.00', 'stock_applied_qty' => 3]);
+    OrderItem::factory()->forProduct($mug, 1)->create(['order_id' => $order->id, 'price' => '450.00', 'total' => '450.00', 'promo_discount' => '45.00', 'cost_price' => '200.00', 'stock_applied_qty' => 1]);
+    $order->forceFill(['items_total' => '6420.00', 'promo_discount' => '642.00', 'delivery_price' => '300.00', 'total' => '6078.00', 'promo_code_id' => $code->id, 'promo_code' => 'SPRING10', 'customer_id' => $anna->id, 'customer_name' => 'Анна Петрова', 'customer_email' => $anna->email])->save();
+    PromoRedemption::query()->create(['promo_code_id' => $code->id, 'order_id' => $order->id, 'customer_hash' => 'x', 'discount_amount' => '642.00']);
+    payments(['reports_enabled' => true]);
+    pay($order->refresh(), 6078, $admin);
+    app(SalesReportBuilder::class)->recalculate('2027-03-01');
+    $firstDay = dayTotals('2027-03-01');
+
+    // Not yet completed: «Оформить возврат» is disabled.
+    returnsOn();
+    expect(app(ReturnService::class)->blockReason($order->refresh()->load('items')))->toBe(__('returns.blocked.status'));
+    app(OrderService::class)->changeStatus($order, OrderStatus::Ready, $admin);
+    app(OrderService::class)->changeStatus($order, OrderStatus::Completed, $admin);
+    $history = $order->statusHistory()->count();
+
+    // 10 March: the manager prepares, the administrator posts.
+    $this->travelTo(Carbon::parse('2027-03-10 12:00:00'));
+    $draft = draftReturn($order->refresh(), [0 => 1], [], $manager);
+    expect($draft->number)->toBe('ВЗ-000001')->and($draft->goods_amount)->toBe('1791.00')->and($draft->refund_amount)->toBe('1791.00')
+        ->and(fn () => draftReturn($order, [0 => 4], [], $manager))->toThrow(ReturnException::class)
+        ->and(fn () => draftReturn($order, [0 => ['qty' => 1, 'amount' => '1700']], [], $manager))->toThrow(AuthorizationException::class)
+        ->and(fn () => postReturn($draft, $manager))->toThrow(AuthorizationException::class)
+        ->and($shirt->refresh()->stock_qty)->toBe(4)->and($order->refresh()->payment_status)->toBe(PaymentStatus::Paid);
+    $statement = pdfText(app(WarehousePdfRenderer::class)->returnStatement($draft->load('order')));
+    expect($statement)->toContain('Анна Петрова', 'Футболка', 'Одна тысяча семьсот девяносто один');
+
+    $other = draftReturn($order, [0 => 3], [], $manager);
+    postReturn($draft, $admin);
+    expect($shirt->refresh()->stock_qty)->toBe(5)
+        ->and(StockMovement::query()->where('source_number', 'ВЗ-000001')->value('reason'))->toBe(StockMovementReason::CustomerReturn)
+        ->and($order->refresh()->status)->toBe(OrderStatus::Completed)->and($order->return_state)->toBe(ReturnState::Partial)
+        ->and($order->statusHistory()->count())->toBe($history)->and($order->payment_status)->toBe(PaymentStatus::Paid)
+        ->and(PaymentSummary::of($order)->overpaid())->toBe(179100)->and($code->refresh()->usage_count)->toBe(1)
+        ->and(fn () => postReturn($other, $admin))->toThrow(ReturnException::class, 'доступно к возврату 2');
+
+    $posted = OrderReturn::query()->whereKey($draft->id)->firstOrFail();
+    $posted = app(ReturnService::class)->markRefunded($posted->id, $posted->version, new RefundMark, $admin);
+    expect(OrderPayment::query()->where('kind', 'refund')->value('comment'))->toBe('Возврат ВЗ-000001')
+        ->and(fn () => app(ReturnService::class)->cancel($posted->id, 'x', $posted->version, $admin))->toThrow(ReturnException::class);
+    app(SalesReportBuilder::class)->recalculate('2027-03-01');
+    app(SalesReportBuilder::class)->recalculate('2027-03-10');
+    expect(dayTotals('2027-03-01')['revenue'])->toBe($firstDay['revenue'])
+        ->and(dayTotals('2027-03-10')['returns'])->toBe(1)->and(dayTotals('2027-03-10')['return_qty'])->toBe(1)
+        ->and(dayTotals('2027-03-10')['return_goods'])->toBe(179100);
+
+    // 12 March: the broken mug is written off with the delivery price.
+    $this->travelTo(Carbon::parse('2027-03-12 12:00:00'));
+    $broken = returned($order->refresh(), [1 => 1], ['reason' => 'damaged', 'delivery_refund' => '300'], $admin);
+    expect($broken->refund_amount)->toBe('705.00')->and($mug->refresh()->stock_qty)->toBe(9)
+        ->and(StockMovement::query()->where('source_id', $broken->id)->where('source_type', 'return')->count())->toBe(0);
+    app(SalesReportBuilder::class)->recalculate('2027-03-12');
+    $written = dayTotals('2027-03-12');
+    expect($written['return_costed'] - $written['return_cost'])->toBe(40500);
+
+    // The last two shirts take the rest of the kopecks; the order is fully returned.
+    $last = returned($order->refresh(), [0 => 2], [], $admin);
+    expect($last->goods_amount)->toBe('3582.00')->and($order->refresh()->return_state)->toBe(ReturnState::Full)
+        ->and($order->returned_amount)->toBe('6078.00')->and($code->refresh()->usage_count)->toBe(1);
+    app(ReturnService::class)->markRefunded($broken->id, $broken->version, new RefundMark, $admin);
+    app(ReturnService::class)->markRefunded($last->id, $last->version, new RefundMark, $admin);
+    expect($order->refresh()->payment_status)->toBe(PaymentStatus::Refunded);
+
+    // The buyer: nothing without the settings, then three returns without reasons; another buyer gets 404.
+    Queue::assertNothingPushed();
+    signInCustomer($this, $anna);
+    $this->get(route('customer.orders.show', $order->uuid))->assertOk()->assertDontSee('data-order-returns', false);
+    nextRequest();
+    warehouse(['returns_show_in_cabinet' => true]);
+    signInCustomer($this, $anna);
+    $this->get(route('customer.orders.show', $order->uuid))->assertOk()->assertSee(['ВЗ-000001', $broken->number, $last->number])->assertDontSee('Повреждён при доставке');
+    nextRequest();
+    signInCustomer($this, makeCustomer(['email' => 'else@example.com']));
+    $this->get(route('customer.orders.show', $order->uuid))->assertNotFound();
+    nextRequest();
+
+    // The order cannot be deleted; anonymisation keeps the figures.
+    expect(fn () => app(OrderService::class)->delete($order->refresh(), $admin))->toThrow(ReturnException::class);
+    app(CustomerAnonymizer::class)->anonymize($anna);
+    expect(OrderReturn::query()->where('status', StockDocumentStatus::Posted->value)->count())->toBe(3)
+        ->and(pdfText(app(WarehousePdfRenderer::class)->returnStatement($last->fresh()->load('order'))))->not->toContain('Анна');
+
+    warehouse(['returns_enabled' => false]);
+    $this->actingAs($admin)->get('/admin/order-returns')->assertNotFound();
+    expect($order->refresh()->return_state)->toBe(ReturnState::Full);
 });

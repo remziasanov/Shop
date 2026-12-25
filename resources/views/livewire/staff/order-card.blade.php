@@ -7,6 +7,10 @@
         <span class="shrink-0 rounded-btn bg-surface-2 px-2 py-1 text-sm text-ink-mid" data-staff-status>{{ $order->status->label($order->type) }}</span>
     </div>
 
+    @if ($returnLine !== null)
+        <p class="mt-2 text-sm font-medium" data-staff-return>{{ $returnLine }}</p>
+    @endif
+
     @if ($notice)
         <p role="status" class="mt-3 rounded-card border p-3 {{ $noticeError ? 'border-danger-line bg-danger-wash text-danger-ink' : 'border-success-line bg-success-wash text-success-ink' }}" data-staff-notice>{{ $notice }}</p>
     @endif

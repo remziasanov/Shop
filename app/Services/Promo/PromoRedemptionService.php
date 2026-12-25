@@ -83,10 +83,22 @@ final class PromoRedemptionService
      */
     public function release(Order $order): bool
     {
-        if (! $this->settings->release_on_cancel) {
-            return false;
-        }
+        return $this->settings->release_on_cancel && $this->giveBack($order);
+    }
 
+    /**
+     * RT-17: the use of a fully returned order goes back; whether it does is the returns setting of the caller, not
+     * «Возвращать код при отмене» (PM-12).
+     *
+     * @return bool whether a use was given back
+     */
+    public function releaseForReturn(Order $order): bool
+    {
+        return $this->giveBack($order);
+    }
+
+    private function giveBack(Order $order): bool
+    {
         return DB::transaction(function () use ($order): bool {
             $codeId = PromoRedemption::query()->where('order_id', $order->id)->whereNull('released_at')->value('promo_code_id');
 

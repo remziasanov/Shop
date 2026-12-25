@@ -107,6 +107,7 @@ return [
             'total' => 'Итого',
             'payment' => 'Оплата',
             'tracking_number' => 'Трек-номер',
+            'returned' => 'Возвращено, ₽',
         ],
         'items' => [
             'number' => 'Номер заказа',

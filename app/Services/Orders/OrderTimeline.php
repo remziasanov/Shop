@@ -18,7 +18,7 @@ use Carbon\CarbonInterface;
  */
 final class OrderTimeline
 {
-    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'auto_discount', 'items_total', 'total', 'price', 'payment', 'refund', 'payment_void'];
+    private const MONEY_FIELDS = ['delivery_price', 'manual_discount', 'promo_discount', 'auto_discount', 'items_total', 'total', 'price', 'payment', 'refund', 'payment_void', 'returned_amount'];
 
     /**
      * @return list<array{type: 'status'|'batch', at: CarbonInterface, user: string, text: string, comment: string|null, rows: list<array{title: string, old: string|null, new: string|null}>}>
@@ -94,6 +94,7 @@ final class OrderTimeline
             OrderChangeKind::ItemAdded, OrderChangeKind::ItemRemoved => $change->kind->label().': '.$change->item_label,
             OrderChangeKind::ItemQty, OrderChangeKind::ItemPrice => $change->kind->label().': '.$change->item_label,
             OrderChangeKind::Stock => $change->kind->label().': '.$change->item_label,
+            OrderChangeKind::Return => $change->item_label === null ? __('order_edit.fields.'.$change->field) : __('order_edit.fields.'.$change->field).': '.$change->item_label,
             default => __('order_edit.fields.'.$change->field),
         };
 
@@ -102,6 +103,12 @@ final class OrderTimeline
             $unit = $change->field === 'reserved_qty' ? __('order_edit.timeline.reserve') : __('order_edit.timeline.warehouse');
 
             return ['title' => $title, 'old' => null, 'new' => ($delta > 0 ? '+' : '−').abs($delta).' ('.$unit.')'];
+        }
+
+        if ($change->field === 'return_line') {
+            [$qty, $amount] = array_pad(explode(' × ', (string) $change->new_value, 2), 2, '0');
+
+            return ['title' => $title, 'old' => null, 'new' => __('returns.timeline.line', ['qty' => $qty, 'amount' => Money::format(Money::fromRubles($amount))])];
         }
 
         return [

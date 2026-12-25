@@ -46,6 +46,12 @@ class ExportPolicy
             return false;
         }
 
+        // RT-23: a list of returns needs the switch, `orders.export` and `returns.view`, whoever made it.
+        if ($export->type === ExportType::Returns
+            && (! app(WarehouseSettings::class)->returns_enabled || ! $this->allows($user, 'orders.export') || ! $this->allows($user, 'returns.view'))) {
+            return false;
+        }
+
         // IV-06, IV-08: a discrepancy report needs `stocktakes.view`, and while a blind stocktake is open also the right to post.
         if ($export->type === ExportType::Stocktake) {
             $stocktake = Stocktake::query()->find((int) ($export->params['stocktake_id'] ?? 0));
@@ -71,8 +77,8 @@ class ExportPolicy
             || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
             || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'))
-            // The view right is checked above.
-            || $export->type === ExportType::Stocktake;
+            // The view rights are checked above.
+            || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns;
     }
 
     public function download(User $user, Export $export): bool

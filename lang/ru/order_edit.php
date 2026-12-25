@@ -44,6 +44,12 @@ return [
         'price' => 'Цена',
         'stock_qty' => 'Остаток на складе',
         'reserved_qty' => 'Резерв',
+        'return_posted' => 'Проведён возврат',
+        'return_line' => 'Возвращено',
+        'return_cancelled' => 'Отменён возврат',
+        'return_cancel_reason' => 'Причина отмены возврата',
+        'return_reason_comment' => 'Пояснение к возврату',
+        'returned_amount' => 'Сумма возвратов',
     ],
 
     'errors' => [

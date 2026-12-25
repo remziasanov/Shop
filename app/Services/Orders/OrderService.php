@@ -49,6 +49,7 @@ use App\Services\Promo\PromoLine;
 use App\Services\Promo\PromoRedemptionService;
 use App\Services\Promo\PromoResult;
 use App\Services\Promo\PromoViewer;
+use App\Services\Returns\ReturnService;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Stock\Stockable;
@@ -905,6 +906,9 @@ final class OrderService
             if ($fresh === null) {
                 return;
             }
+
+            // RT-21: a posted return refuses the deletion, drafts go with the request.
+            app(ReturnService::class)->removeForDeletedOrder($fresh, $user);
 
             $this->stock->settleForDeletion($fresh, StockContext::by($user, $source));
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Enums;
 
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 
 /**
  * RP-19: the ready-made conditions of the request list that no single ordinary filter expresses. They are the «Отбор»
@@ -16,6 +17,8 @@ enum OrderQuickFilter: string
     case AwaitingPayment = 'awaiting_payment';
     case PaidNotShipped = 'paid_not_shipped';
     case ShippedNoTracking = 'shipped_no_tracking';
+    /** RT-21: a return whose money is not given back. */
+    case ReturnsUnpaid = 'returns_unpaid';
 
     public function label(): string
     {
@@ -29,6 +32,7 @@ enum OrderQuickFilter: string
             self::ExpiringToday => true,
             self::AwaitingPayment, self::PaidNotShipped => $desk->payments_enabled,
             self::ShippedNoTracking => $desk->tracking_enabled,
+            self::ReturnsUnpaid => $desk->payments_enabled && app(WarehouseSettings::class)->returns_enabled,
         };
     }
 

@@ -10,7 +10,10 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentKind;
 use App\Enums\PriceSource;
+use App\Enums\ReturnState;
+use App\Enums\StockDocumentStatus;
 use App\Enums\TelegramMessageKind;
+use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Filament\Resources\Products\ProductResource;
@@ -20,11 +23,14 @@ use App\Models\Order;
 use App\Models\OrderDiscount;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
+use App\Models\OrderReturn;
 use App\Models\OrderStatusHistory;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
+use App\Services\Returns\ReturnPresenter;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -35,6 +41,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -62,6 +69,13 @@ final class OrderInfolist
                             ->color(fn (OrderStatus|string $state): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->color())
                             ->formatStateUsing(fn (OrderStatus|string $state, Order $record): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->label($record->type)),
                         TextEntry::make('created_at')->label(__('admin_orders.view.created_at'))->dateTime('d.m.Y H:i'),
+                        // RT-07: its own axis next to the status.
+                        TextEntry::make('return_state')
+                            ->label(__('returns.fields.return_state'))
+                            ->badge()
+                            ->color('warning')
+                            ->formatStateUsing(fn (ReturnState|string $state): string => ($state instanceof ReturnState ? $state : ReturnState::from($state))->label())
+                            ->visible(fn (Order $record): bool => app(WarehouseSettings::class)->returns_enabled && $record->return_state !== ReturnState::None),
                         TextEntry::make('channel')
                             ->label(__('pwa.admin.channel'))
                             ->badge()
@@ -217,6 +231,8 @@ final class OrderInfolist
 
                 self::paymentSection(),
 
+                self::returnsSection(),
+
                 // PM-19: the promo code (snapshot), its discount, the manual discount and the promo link of the order.
                 Section::make(__('promo_admin.order.section'))
                     ->columns(['default' => 1, 'md' => 4])
@@ -340,7 +356,8 @@ final class OrderInfolist
                 TextEntry::make('payment_rest')
                     ->hiddenLabel()
                     ->state(fn (Order $record): string => PaymentSummary::of($record)->overpaid() > 0
-                        ? __('payments.overpaid', ['amount' => Money::format(PaymentSummary::of($record)->overpaid())])
+                        // RT-12: after a return the excess is money to give back.
+                        ? __(PaymentSummary::of($record)->returned > 0 ? 'returns.money.due_to_buyer' : 'payments.overpaid', ['amount' => Money::format(PaymentSummary::of($record)->overpaid())])
                         : __('payments.remaining', ['amount' => Money::format(PaymentSummary::of($record)->remaining())]))
                     ->visible(fn (Order $record): bool => PaymentSummary::of($record)->overpaid() > 0 || PaymentSummary::of($record)->remaining() > 0),
                 RepeatableEntry::make('payments')
@@ -364,6 +381,52 @@ final class OrderInfolist
                         TextEntry::make('author')->state(fn (OrderPayment $record): string => ($record->user->name ?? __('admin_orders.view.actor_system')).' ('.$record->source->label().')'),
                         TextEntry::make('comment')->placeholder('—'),
                         TextEntry::make('voided')->state(fn (OrderPayment $record): string => $record->voided_at === null ? '—' : __('payments.voided')),
+                    ]),
+            ]);
+    }
+
+    /**
+     * RT-21: the returns of the request, with `returns.view`; one query, none while returns are off.
+     */
+    private static function returnsSection(): Section
+    {
+        return Section::make(__('returns.title'))
+            ->visible(fn (Order $record): bool => app(WarehouseSettings::class)->returns_enabled
+                && $record->type !== OrderType::Inquiry
+                && $record->status === OrderStatus::Completed
+                && Gate::allows('viewAny', OrderReturn::class))
+            ->schema([
+                RepeatableEntry::make('returns')
+                    ->hiddenLabel()
+                    ->state(function (Order $record): Collection {
+                        // Loaded once and kept on the record: the entries ask for the state again for every column.
+                        if (! $record->relationLoaded('returns')) {
+                            $record->load('returns');
+                            $payments = $record->payments->keyBy('id');
+
+                            foreach ($record->returns as $return) {
+                                $return->setRelation('refundPayment', $payments->get((int) $return->refund_payment_id));
+                            }
+                        }
+
+                        return $record->returns;
+                    })
+                    ->placeholder(__('returns.order_block.empty'))
+                    ->table([
+                        TableColumn::make(__('returns.fields.number')),
+                        TableColumn::make(__('returns.fields.status')),
+                        TableColumn::make(__('returns.fields.refund_amount'))->alignEnd(),
+                        TableColumn::make(__('returns.fields.money')),
+                    ])
+                    ->schema([
+                        TextEntry::make('number')->url(fn (OrderReturn $record): string => OrderReturnResource::getUrl('view', ['record' => $record])),
+                        TextEntry::make('status')->state(fn (OrderReturn $record): string => $record->status->label()),
+                        TextEntry::make('refund_amount')->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->refund_amount)),
+                        TextEntry::make('money')->state(fn (OrderReturn $record): string => match (true) {
+                            $record->status !== StockDocumentStatus::Posted => '—',
+                            app(OrderDeskSettings::class)->payments_enabled => ReturnPresenter::refundState($record),
+                            default => __('returns.money.to_return', ['amount' => ReturnPresenter::money($record->refund_amount)]),
+                        }),
                     ]),
             ]);
     }

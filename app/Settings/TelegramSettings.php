@@ -80,6 +80,9 @@ class TelegramSettings extends Settings
     /** PS-07: off by default. */
     public bool $notify_payment_changed;
 
+    /** RT-19. */
+    public bool $notify_order_returned;
+
     /** TR-06: on; acts only while tracking is on. */
     public bool $notify_tracking_updated;
 

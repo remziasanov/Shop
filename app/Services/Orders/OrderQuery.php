@@ -9,10 +9,13 @@ use App\Enums\OrderQuickFilter;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
+use App\Enums\ReturnState;
 use App\Models\Order;
+use App\Services\Returns\ReturnQuery;
 use App\Settings\OrderDeskSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Throwable;
 
 /**
@@ -21,10 +24,10 @@ use Throwable;
  *
  * Parameters (all optional): `tab` and `type` (order|reservation|inquiry, both apply), `status`,
  * `created_from` / `created_until` (Y-m-d, inclusive), `delivery_method` (snapshot name), `search`, `reserved_via_cart` (true: only reservations made from the cart, MR-12), `source` (`utm_source`) and
- * `campaign` (`utm_campaign`, exact), AN-18, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
+ * `campaign` (`utm_campaign`, exact), AN-18, `return_state`, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
  * (a user id; «Мои» is resolved by the caller, RP-12) `quick` ({@see OrderQuickFilter}, RP-19) and `phone_verified`.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null, return_state?: mixed}
  */
 final class OrderQuery
 {
@@ -127,8 +130,19 @@ final class OrderQuery
             OrderQuickFilter::ShippedNoTracking => $query->where('orders.type', OrderType::Order->value)
                 ->where('orders.status', OrderStatus::Shipped->value)
                 ->whereNull('orders.tracking_number'),
+            OrderQuickFilter::ReturnsUnpaid => $query->where('orders.return_state', '!=', ReturnState::None->value)
+                ->whereExists(function (QueryBuilder $returns): void {
+                    ReturnQuery::unpaid($returns->from('order_returns')->whereColumn('order_returns.order_id', 'orders.id'));
+                }),
             null => null,
         };
+
+        // RT-21: «Возврат: нет / частичный / полный».
+        $state = filled($params['return_state'] ?? null) ? ReturnState::tryFrom((string) $params['return_state']) : null;
+
+        if ($state !== null) {
+            $query->where('orders.return_state', $state->value);
+        }
 
         if (filled($params['search'] ?? null)) {
             self::search($query, (string) $params['search']);

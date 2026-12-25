@@ -28,6 +28,9 @@
                         <span class="font-semibold">{{ $order->type->label() }} {{ $order->number }}</span>
                         <span class="shrink-0 rounded-btn bg-surface-2 px-2 py-0.5 text-xs text-ink-mid">{{ $order->status->label($order->type) }}</span>
                     </span>
+                    @if ($showReturns && $order->return_state !== \App\Enums\ReturnState::None)
+                        <span class="mt-1 block text-xs font-medium text-ink-mid" data-staff-return>{{ $order->return_state->label() }}</span>
+                    @endif
                     <span class="mt-1 block text-sm text-ink-mid">{{ $order->customer_name }} · {{ $order->customer_phone }}</span>
                     <span class="mt-1 flex justify-between gap-3 text-sm text-ink-soft">
                         <span>

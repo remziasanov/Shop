@@ -21,6 +21,7 @@ use App\Services\Reports\SalesReportQuery;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
+use App\Settings\WarehouseSettings;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -39,7 +40,7 @@ use UnitEnum;
  */
 class SalesReports extends Page
 {
-    public const TABS = ['overview', 'products', 'categories', 'channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers'];
+    public const TABS = ['overview', 'products', 'categories', 'channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers', 'returns'];
 
     private const BREAKDOWNS = [
         'channels' => ReportDimension::Channel,
@@ -197,7 +198,13 @@ class SalesReports extends Page
         $settings = app(OrderDeskSettings::class);
         $period = $this->reportPeriod();
         $margin = $this->canMargin();
-        $tabs = array_values(array_filter(self::TABS, fn (string $tab): bool => $tab !== 'payments' || $settings->payments_enabled));
+        // RT-16: the returns tiles, columns and tab exist once a return was posted.
+        $returns = app(WarehouseSettings::class)->returns_used_at !== null;
+        $tabs = array_values(array_filter(self::TABS, fn (string $tab): bool => match ($tab) {
+            'payments' => $settings->payments_enabled,
+            'returns' => $returns,
+            default => true,
+        }));
         $tab = in_array($this->tab, $tabs, true) ? $this->tab : 'overview';
         $sort = in_array($this->sort, ['qty', 'revenue'], true) || ($margin && $this->sort === 'margin') ? $this->sort : 'revenue';
 
@@ -205,6 +212,7 @@ class SalesReports extends Page
             'activeTab' => $tab,
             'tabs' => $tabs,
             'margin' => $margin,
+            'returns' => $returns,
             'sortBy' => $sort,
             'range' => $period,
             'grain' => $period->granularity($this->granularity),
@@ -227,6 +235,9 @@ class SalesReports extends Page
             $rows = $query->rows(self::BREAKDOWNS[$tab], $period);
             $data['rows'] = $query->limit($this->sortRows($rows, $sort, $margin));
             $data['campaigns'] = $tab === 'sources' ? $query->campaignsBySource($period) : [];
+        } elseif ($tab === 'returns') {
+            $data['rows'] = $query->rows(ReportDimension::ReturnReason, $period);
+            $data['returned'] = $query->returnedProducts($period);
         } elseif ($tab === 'customers') {
             $data['rows'] = $query->rows(ReportDimension::CustomerKind, $period);
             $data['series'] = $query->series($period, $data['grain'], ReportDimension::CustomerKind);

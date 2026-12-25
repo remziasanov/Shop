@@ -95,6 +95,20 @@
                 $tiles['margin'] = [$marginOf($totals), $previous === null ? null : $marginOf($previous), ReportFormat::money($marginOf($totals))];
                 $tiles['margin_percent'] = [$marginOf($totals), null, ReportFormat::percent($marginOf($totals), $totals['costed'])];
             }
+
+            if ($returns) {
+                $returnAmount = fn (array $m): int => $m['return_goods'] + $m['return_delivery'];
+                $net = fn (array $m): int => $m['revenue'] - $returnAmount($m);
+                $tiles['returns'] = [$totals['returns'], $previous['returns'] ?? null, (string) $totals['returns']];
+                $tiles['return_qty'] = [$totals['return_qty'], $previous['return_qty'] ?? null, (string) $totals['return_qty']];
+                $tiles['return_amount'] = [$returnAmount($totals), $previous === null ? null : $returnAmount($previous), ReportFormat::money($returnAmount($totals))];
+                $tiles['revenue_net'] = [$net($totals), $previous === null ? null : $net($previous), ReportFormat::money($net($totals))];
+
+                if ($margin) {
+                    $marginNet = fn (array $m): int => $marginOf($m) - ($m['return_costed'] - $m['return_cost']);
+                    $tiles['margin_net'] = [$marginNet($totals), $previous === null ? null : $marginNet($previous), ReportFormat::money($marginNet($totals))];
+                }
+            }
         @endphp
 
         <div style="display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr))">
@@ -266,6 +280,9 @@
                             @if ($margin)
                                 <th class="rp-num"><button type="button" wire:click="$set('sort', 'margin')">{{ __('reports.metrics.margin') }}</button></th>
                             @endif
+                            @if ($returns)
+                                <th class="rp-num">{{ __('reports.metrics.return_amount') }}</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
@@ -310,9 +327,92 @@
                                 @if ($margin)
                                     <td class="rp-num">{{ ReportFormat::money($marginOf($m)) }}</td>
                                 @endif
+                                @if ($returns)
+                                    <td class="rp-num">{{ ReportFormat::money($m['return_goods'] + $m['return_delivery']) }}</td>
+                                @endif
                             </tr>
                         @empty
-                            <tr><td colspan="7">{{ __('reports.state.empty') }}</td></tr>
+                            <tr><td colspan="8">{{ __('reports.state.empty') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </x-filament::section>
+    @endif
+
+    @if ($activeTab === 'returns')
+        @php $returnTotal = $totals['return_goods'] + $totals['return_delivery']; @endphp
+        <x-filament::section>
+            <x-slot name="heading">{{ __('reports.returns.by_reason') }}</x-slot>
+            <div class="rp-scroll">
+                <table class="rp-table">
+                    <thead>
+                        <tr>
+                            <th>{{ __('reports.returns.reason') }}</th>
+                            <th class="rp-num">{{ __('reports.metrics.returns') }}</th>
+                            <th class="rp-num">{{ __('reports.metrics.return_qty') }}</th>
+                            <th class="rp-num">{{ __('reports.returns.restocked') }}</th>
+                            <th class="rp-num">{{ __('reports.returns.written_off') }}</th>
+                            <th class="rp-num">{{ __('reports.metrics.return_amount') }}</th>
+                            <th class="rp-num">{{ __('reports.columns.share') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($rows as $row)
+                            @php
+                                $m = $row['metrics'];
+                                $amount = $m['return_goods'] + $m['return_delivery'];
+                            @endphp
+                            <tr wire:key="reason-{{ $row['key'] }}">
+                                <td>{{ $row['label'] }}</td>
+                                <td class="rp-num">{{ $m['returns'] }}</td>
+                                <td class="rp-num">{{ $m['return_qty'] }}</td>
+                                <td class="rp-num">{{ $m['restock_qty'] }}</td>
+                                <td class="rp-num">{{ $m['return_qty'] - $m['restock_qty'] }}</td>
+                                <td class="rp-num">{{ ReportFormat::money($amount) }}</td>
+                                <td class="rp-num">{{ ReportFormat::percent($amount, $returnTotal) }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="7">{{ __('reports.returns.empty') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </x-filament::section>
+        <x-filament::section>
+            <x-slot name="heading">{{ __('reports.returns.by_product') }}</x-slot>
+            <div class="rp-scroll">
+                <table class="rp-table">
+                    <thead>
+                        <tr>
+                            <th class="rp-name">{{ __('reports.columns.product') }}</th>
+                            <th>{{ __('reports.columns.variant') }}</th>
+                            <th>{{ __('reports.columns.sku') }}</th>
+                            <th class="rp-num">{{ __('reports.metrics.return_qty') }}</th>
+                            <th class="rp-num">{{ __('reports.returns.sold') }}</th>
+                            <th class="rp-num">{{ __('reports.returns.rate') }}</th>
+                            <th class="rp-num">{{ __('reports.metrics.return_amount') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($returned as $row)
+                            <tr wire:key="returned-{{ $row['product_id'] }}-{{ $row['variant_id'] }}">
+                                <td>
+                                    @if ($canProducts && $row['product_id'] > 0)
+                                        <a href="{{ $this->productUrl($row['product_id']) }}">{{ $row['name'] }}</a>
+                                    @else
+                                        {{ $row['name'] }}
+                                    @endif
+                                </td>
+                                <td>{{ $row['variant'] }}</td>
+                                <td>{{ $row['sku'] }}</td>
+                                <td class="rp-num">{{ $row['returned'] }}</td>
+                                <td class="rp-num">{{ $row['sold'] }}</td>
+                                <td class="rp-num">{{ $row['sold'] > 0 ? ReportFormat::percent($row['returned'], $row['sold']) : '—' }}</td>
+                                <td class="rp-num">{{ ReportFormat::money($row['amount']) }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="7">{{ __('reports.returns.empty') }}</td></tr>
                         @endforelse
                     </tbody>
                 </table>

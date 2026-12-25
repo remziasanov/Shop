@@ -10,6 +10,7 @@ use App\Enums\WholesaleApplicationStatus;
 use App\Models\Export;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderReturn;
 use App\Models\Page;
 use App\Models\Review;
 use App\Models\WholesaleApplication;
@@ -19,6 +20,7 @@ use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewLinks;
 use App\Settings\GeneralSettings;
 use App\Settings\TelegramSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 
 /**
@@ -103,6 +105,30 @@ class CustomerTelegramMessageBuilder
         }
 
         return $this->join([...$lines, '', $this->e(__('payments.not_receipt'))]);
+    }
+
+    /** RT-19: positions, the amount and «not a cash receipt»; never the reason. */
+    public function returned(Order $order, OrderReturn $return): string
+    {
+        $items = $return->items()->with('orderItem')->get();
+        $lines = [
+            '<b>'.$this->e(__('telegram_notify.returned.title', [
+                'return' => $return->number, 'number' => $order->number, 'date' => (string) $return->posted_at?->format('d.m.Y'),
+            ])).'</b>',
+        ];
+
+        foreach ($items->take(20) as $item) {
+            $lines[] = $this->e(__('telegram_notify.returned.item', ['name' => (string) $item->orderItem?->displayName(), 'qty' => $item->qty]));
+        }
+
+        if ($items->count() > 20) {
+            $lines[] = $this->e(__('telegram_notify.more_items', ['count' => $items->count() - 20]));
+        }
+
+        $lines[] = $this->e(__('telegram_notify.returned.amount', ['amount' => Money::format(Money::fromRubles($return->refund_amount))]));
+        $money = trim(app(WarehouseSettings::class)->returns_money_text);
+
+        return $this->join([...$lines, '', ...($money === '' ? [] : [$this->e($money)]), $this->e(__('payments.not_receipt'))]);
     }
 
     public function tracking(Order $order): string

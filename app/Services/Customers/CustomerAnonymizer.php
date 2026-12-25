@@ -15,6 +15,7 @@ use App\Models\CustomerVerificationCode;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderPayment;
+use App\Models\OrderReturn;
 use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
@@ -47,7 +48,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -109,6 +110,11 @@ final class CustomerAnonymizer
                     ->whereIn('field', self::JOURNAL_PERSONAL_FIELDS)
                     ->whereIn('order_id', $chunk)
                     ->update(['old_value' => null, 'new_value' => null]);
+
+                // RT-24: the free text of returns goes; amounts, quantities and reason codes stay.
+                OrderReturn::query()->whereIn('order_id', $chunk)
+                    ->where(fn ($query) => $query->whereNotNull('reason_comment')->orWhereNotNull('cancel_reason'))
+                    ->update(['reason_comment' => null, 'cancel_reason' => null]);
 
                 // NF-85: the comment of a payment is free text of the staff and may name the person; so is a method typed
                 // in under «Другое». Amounts and statuses stay for the accounting.

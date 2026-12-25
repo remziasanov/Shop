@@ -7,6 +7,7 @@ namespace App\Services\Reports;
 use App\Enums\OrderChannel;
 use App\Enums\PaymentStatus;
 use App\Enums\ReportDimension;
+use App\Enums\ReturnReason;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Catalog\CategoryTree;
@@ -23,7 +24,8 @@ use Illuminate\Support\Facades\DB;
  * RP-09…RP-13: the read side of the sales reports. Reads the daily aggregates only, never `orders` or `order_items`
  * (NF-84); weeks and months are added up in PHP (MySQL 5.7: no window functions, no CTE). All money is in kopecks.
  *
- * @phpstan-type Metrics array{orders: int, qty: int, goods: int, discount: int, delivery: int, revenue: int, costed: int, cost: int}
+ * @phpstan-type Metrics array{orders: int, qty: int, goods: int, discount: int, delivery: int, revenue: int, costed: int, cost: int,
+ *     returns: int, return_qty: int, restock_qty: int, return_goods: int, return_delivery: int, return_costed: int, return_cost: int}
  * @phpstan-type Row array{key: string, label: string, metrics: Metrics}
  * @phpstan-type ProductRow array{product_id: int, variant_id: int, name: string, variant: string, sku: string, qty: int, orders: int, revenue: int, costed: int, cost: int}
  */
@@ -38,7 +40,9 @@ final class SalesReportQuery
     private const SEPARATOR = "\x1F";
 
     private const SUMS = 'sum(orders_count) as orders, sum(items_qty) as qty, sum(goods_total) as goods, sum(discount_total) as discount, '
-        .'sum(delivery_total) as delivery, sum(revenue) as revenue, sum(costed_goods_total) as costed, sum(cost_total) as cost';
+        .'sum(delivery_total) as delivery, sum(revenue) as revenue, sum(costed_goods_total) as costed, sum(cost_total) as cost, '
+        .'sum(returns_count) as returns, sum(returns_qty) as return_qty, sum(returns_restock_qty) as restock_qty, sum(returns_goods_total) as return_goods, '
+        .'sum(returns_delivery_total) as return_delivery, sum(returns_costed_total) as return_costed, sum(returns_cost_total) as return_cost';
 
     /**
      * @return Metrics
@@ -275,10 +279,46 @@ final class SalesReportQuery
         }
     }
 
+    /**
+     * RT-15: the 100 products (variants) with the most returned units, with what was sold of them in the same period.
+     *
+     * @return list<array{product_id: int, variant_id: int, name: string, variant: string, sku: string, returned: int, sold: int, amount: int}>
+     */
+    public function returnedProducts(ReportPeriod $period, int $limit = self::PRODUCT_LIMIT): array
+    {
+        $rows = DB::table('report_daily_products')
+            ->whereBetween('day', [$period->first(), $period->last()])
+            ->selectRaw('product_id + 0 as product_id, variant_id + 0 as variant_id, sum(returns_qty) as returned, sum(qty) as sold, sum(returns_goods_total) as amount')
+            ->groupByRaw('product_id + 0, variant_id + 0')
+            ->havingRaw('sum(returns_qty) > 0')
+            ->orderByRaw('sum(returns_qty) desc, sum(returns_goods_total) desc, product_id + 0, variant_id + 0')
+            ->limit($limit)
+            ->get();
+        $described = $this->describeProducts($rows, false);
+        $result = [];
+
+        foreach ($rows as $index => $row) {
+            $result[] = [
+                'product_id' => $described[$index]['product_id'],
+                'variant_id' => $described[$index]['variant_id'],
+                'name' => $described[$index]['name'],
+                'variant' => $described[$index]['variant'],
+                'sku' => $described[$index]['sku'],
+                'returned' => (int) $row->returned,
+                'sold' => (int) $row->sold,
+                'amount' => $this->money($row->amount),
+            ];
+        }
+
+        return $result;
+    }
+
     private function productSums(ReportPeriod $period, string $select): Builder
     {
         return DB::table('report_daily_products')
             ->whereBetween('day', [$period->first(), $period->last()])
+            // A row with returns only (RT-14) is no sale.
+            ->where('qty', '>', 0)
             ->selectRaw($select.', sum(qty) as qty, sum(orders_count) as orders, sum(goods_total) as revenue, '
                 .'sum(costed_goods_total) as costed, sum(cost_total) as cost');
     }
@@ -324,11 +364,11 @@ final class SalesReportQuery
                 'name' => $names[$product][0] ?? __('reports.labels.deleted_products'),
                 'variant' => $labels[$variant] ?? '',
                 'sku' => $variants[$variant] ?? ($names[$product][1] ?? ''),
-                'qty' => (int) $row->qty,
-                'orders' => (int) $row->orders,
-                'revenue' => $this->money($row->revenue),
-                'costed' => $this->money($row->costed),
-                'cost' => $this->money($row->cost),
+                'qty' => (int) ($row->qty ?? 0),
+                'orders' => (int) ($row->orders ?? 0),
+                'revenue' => $this->money($row->revenue ?? null),
+                'costed' => $this->money($row->costed ?? null),
+                'cost' => $this->money($row->cost ?? null),
             ];
         }
 
@@ -344,6 +384,7 @@ final class SalesReportQuery
     {
         $rows = DB::table('report_daily_products')
             ->whereBetween('day', [$period->first(), $period->last()])
+            ->where('qty', '>', 0)
             ->selectRaw('category_id + 0 as category_id, sum(qty) as qty, sum(goods_total) as revenue, sum(costed_goods_total) as costed, sum(cost_total) as cost')
             ->groupByRaw('category_id + 0')
             ->get();
@@ -461,6 +502,7 @@ final class SalesReportQuery
             ReportDimension::Promo => $key === '' ? __('reports.labels.no_promo') : $key,
             ReportDimension::Manager => $key === '' ? __('reports.labels.no_manager') : ($label ?? '#'.$key),
             ReportDimension::Total => __('reports.labels.total'),
+            ReportDimension::ReturnReason => ReturnReason::tryFrom($key)?->label() ?? $key,
         };
     }
 
@@ -483,6 +525,13 @@ final class SalesReportQuery
             'revenue' => $this->money($row->revenue ?? null),
             'costed' => $this->money($row->costed ?? null),
             'cost' => $this->money($row->cost ?? null),
+            'returns' => (int) ($row->returns ?? 0),
+            'return_qty' => (int) ($row->return_qty ?? 0),
+            'restock_qty' => (int) ($row->restock_qty ?? 0),
+            'return_goods' => $this->money($row->return_goods ?? null),
+            'return_delivery' => $this->money($row->return_delivery ?? null),
+            'return_costed' => $this->money($row->return_costed ?? null),
+            'return_cost' => $this->money($row->return_cost ?? null),
         ];
     }
 
@@ -502,6 +551,13 @@ final class SalesReportQuery
             'revenue' => $a['revenue'] + $b['revenue'],
             'costed' => $a['costed'] + $b['costed'],
             'cost' => $a['cost'] + $b['cost'],
+            'returns' => $a['returns'] + $b['returns'],
+            'return_qty' => $a['return_qty'] + $b['return_qty'],
+            'restock_qty' => $a['restock_qty'] + $b['restock_qty'],
+            'return_goods' => $a['return_goods'] + $b['return_goods'],
+            'return_delivery' => $a['return_delivery'] + $b['return_delivery'],
+            'return_costed' => $a['return_costed'] + $b['return_costed'],
+            'return_cost' => $a['return_cost'] + $b['return_cost'],
         ];
     }
 

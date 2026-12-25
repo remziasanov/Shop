@@ -7,9 +7,11 @@ namespace App\Filament\Resources\Orders\Pages;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Exceptions\SalesException;
+use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderPayment;
+use App\Models\OrderReturn;
 use App\Models\User;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderEditor;
@@ -22,9 +24,11 @@ use App\Services\Orders\ShippingCarriers;
 use App\Services\Orders\StaffOptions;
 use App\Services\Orders\StatusTransitions;
 use App\Services\Orders\TrackingData;
+use App\Services\Returns\ReturnService;
 use App\Services\Sales\CheckoutMethods;
 use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
+use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\Carbon;
 use Closure;
@@ -42,6 +46,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -72,6 +77,7 @@ class ViewOrder extends ViewRecord
     {
         return [
             $this->editContentsAction(),
+            $this->returnAction(),
             $this->createOrderFromInquiryAction(),
             $this->changeStatusAction(),
             $this->extendAction(),
@@ -97,7 +103,14 @@ class ViewOrder extends ViewRecord
                 // PS-05: a paid request warns about the refund.
                 ->modalDescription(fn (): ?string => $this->paidWarning())
                 ->using(function (Order $record): bool {
-                    app(OrderService::class)->delete($record, $this->actor());
+                    try {
+                        app(OrderService::class)->delete($record, $this->actor());
+                    } catch (SalesException $e) {
+                        // RT-21: a posted return refuses the deletion.
+                        Notification::make()->danger()->title($e->getMessage())->persistent()->send();
+
+                        throw new Halt;
+                    }
 
                     return true;
                 })
@@ -117,6 +130,24 @@ class ViewOrder extends ViewRecord
             ->disabled(fn (): bool => ! OrderEditor::isEditable($this->record))
             ->tooltip(fn (): ?string => OrderEditor::blockReason($this->record))
             ->url(fn (): ?string => OrderEditor::isEditable($this->record) ? OrderResource::getUrl('edit-contents', ['record' => $this->record]) : null);
+    }
+
+    /**
+     * RT-21: «Оформить возврат»; outside RT-02, or with nothing left to return, it stays visible but disabled with the
+     * reason.
+     */
+    private function returnAction(): Action
+    {
+        $blocked = fn (): ?string => app(ReturnService::class)->blockReason($this->record);
+
+        return Action::make('create_return')
+            ->label(__('returns.actions.create'))
+            ->icon(Heroicon::OutlinedArrowUturnLeft)
+            ->color('gray')
+            ->visible(fn (): bool => $this->record->type !== OrderType::Inquiry && app(WarehouseSettings::class)->returns_enabled && Gate::allows('create', OrderReturn::class))
+            ->disabled(fn (): bool => $blocked() !== null)
+            ->tooltip(fn (): ?string => $blocked())
+            ->url(fn (): ?string => $blocked() === null ? OrderReturnResource::getUrl('create', ['order' => $this->record->id]) : null);
     }
 
     /**

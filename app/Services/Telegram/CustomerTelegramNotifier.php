@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Export;
 use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Models\Review;
 use App\Models\StockSubscription;
 use App\Models\TelegramAccount;
@@ -116,6 +117,18 @@ class CustomerTelegramNotifier
             null,
             'payment:'.$operationId,
             fn (): array => [$this->builder->payment($order, $refund, $amount, $summary), $this->builder->markup($order)],
+        );
+    }
+
+    /** RT-19: one message per return. */
+    public function orderReturned(Order $order, OrderReturn $return): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::OrderReturned,
+            $order,
+            null,
+            'return:'.$return->id,
+            fn (): array => [$this->builder->returned($order, $return), $this->builder->markup($order)],
         );
     }
 

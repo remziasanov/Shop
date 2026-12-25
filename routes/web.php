@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\ImportTemplateController;
 use App\Http\Controllers\Admin\OrderPdfController;
 use App\Http\Controllers\Admin\OrderPrintController;
 use App\Http\Controllers\Admin\PromoLinkQrController;
+use App\Http\Controllers\Admin\ReturnStatementController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
@@ -63,6 +64,7 @@ use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureTelegramStaff;
+use App\Http\Middleware\RequireWarehouseFeature;
 use App\Http\Middleware\StorefrontOpen;
 use Filament\Http\Middleware\Authenticate as FilamentAuthenticate;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -328,6 +330,11 @@ Route::middleware([FilamentAuthenticate::class])
         Route::get('/orders/{order}/print', OrderPrintController::class)->name('admin.orders.print');
         // CX-13: the same document as the cabinet blank (invoice or blank), as a PDF file.
         Route::get('/orders/{order}/pdf', OrderPdfController::class)->name('admin.orders.pdf');
+        // RT-22: the statement of a return; 404 while returns are off.
+        Route::get('/returns/{return}/statement', ReturnStatementController::class)
+            ->whereNumber('return')
+            ->middleware(RequireWarehouseFeature::class.':returns_enabled')
+            ->name('admin.returns.pdf');
     });
 
 // Stage 25 T4 (PM-31): download of a promo link QR code (`promo_links.view`, 60 requests a minute per staff member).

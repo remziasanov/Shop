@@ -31,6 +31,7 @@ return [
         'paid_not_shipped' => 'Оплачены, не отправлены',
         'shipped_no_tracking' => 'Отправлены без трек-номера',
         'manual' => 'Созданы вручную',
+        'returns_unpaid' => 'С возвратом, деньги не возвращены',
         'low_stock' => 'Мало на складе',
         'out_of_stock' => 'Нет в наличии',
         'reorder' => 'Пора заказывать',
@@ -45,6 +46,7 @@ return [
         'awaiting_payment' => 'Ждут оплаты',
         'paid_not_shipped' => 'Оплачены, не отправлены',
         'shipped_no_tracking' => 'Отправлены без трек-номера',
+        'returns_unpaid' => 'С возвратом, деньги не возвращены',
     ],
 
     'period' => [

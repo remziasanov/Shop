@@ -129,6 +129,16 @@ class ManageWarehouseSettings extends SettingsPage
             }
         }
 
+        if (array_key_exists('returns_warn_days', $data)) {
+            $data['returns_warn_days'] = (int) $data['returns_warn_days'];
+        }
+
+        foreach (['returns_money_text', 'returns_statement_intro', 'returns_statement_footer'] as $text) {
+            if (array_key_exists($text, $data)) {
+                $data[$text] = trim((string) $data[$text]);
+            }
+        }
+
         return $data;
     }
 
