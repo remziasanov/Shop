@@ -32,6 +32,7 @@ use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Returns\RefundMark;
 use App\Services\Returns\ReturnService;
+use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 
 require_once __DIR__.'/../../Support/payments.php';
@@ -451,3 +452,21 @@ it('wipes the free text of returns when the account is anonymized, keeping the f
     expect([$wiped->reason_comment, $wiped->cancel_reason, $wiped->refund_amount, $wiped->reason->value])->toBe([null, null, $amount, 'other'])
         ->and(OrderChange::query()->where('order_id', $order->id)->where('field', 'return_cancel_reason')->value('new_value'))->toBeNull();
 });
+
+it('shows in the preview the refusal of a reduced amount that is above the calculation now (RT-06)', function (): void {
+    $order = soldOrder([[sellable(), 3, '10.00']]);
+    $draft = draftReturn($order, [0 => ['qty' => 1, 'amount' => '9']]);
+    // The calculation became lower than the lowered amount.
+    $order->forceFill(['manual_discount' => '15.00'])->save();
+
+    $message = __('returns.errors.amount_over', ['name' => $order->items->first()->displayName(), 'amount' => Money::format(500)]);
+
+    expect(app(ReturnService::class)->preview($draft)['lines'][0]['warnings'])->toContain($message)
+        ->and(fn () => postReturn($draft))->toThrow(ReturnException::class, $message);
+});
+
+it('refuses an amount with more than two decimals instead of rounding it (RT-10)', function (string $amount): void {
+    $order = soldOrder([[sellable(), 1, '100.00']]);
+
+    expect(fn () => draftReturn($order, [0 => ['qty' => 1, 'amount' => $amount]]))->toThrow(ReturnException::class, __('returns.errors.amount'));
+})->with(['99.999', '99,995', '1 0.000']);

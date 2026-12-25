@@ -16,6 +16,7 @@ require_once __DIR__.'/../../Support/group_prices.php';
 require_once __DIR__.'/../../Support/blog.php';
 require_once __DIR__.'/../../Support/home.php';
 require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/telegram.php';
 require_once __DIR__.'/../../Support/stock_journal.php';
 require_once __DIR__.'/../../Support/stocktaking.php';
 require_once __DIR__.'/../../Support/customers.php';
@@ -63,6 +64,7 @@ use App\Filament\Resources\Reviews\ReviewResource;
 use App\Filament\Resources\StockMovements\StockMovementResource;
 use App\Filament\Resources\StockReceipts\StockReceiptResource;
 use App\Jobs\GenerateSitemap;
+use App\Jobs\SendCustomerTelegramMessage;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderReturnMail;
 use App\Jobs\SendTelegramNotification;
@@ -1162,7 +1164,7 @@ it('runs scenario 41: history, receiving, a count and the digest', function (): 
 });
 
 it('runs scenario 42: a return — goods, money and the report', function (): void {
-    Queue::fake([SendOrderReturnMail::class]);
+    Queue::fake([SendOrderReturnMail::class, SendCustomerTelegramMessage::class]);
     Mail::fake();
     reportSettings(['reports_enabled' => true]);
     sales(['stock_tracking' => true]);
@@ -1187,8 +1189,24 @@ it('runs scenario 42: a return — goods, money and the report', function (): vo
     app(SalesReportBuilder::class)->recalculate('2027-03-01');
     $firstDay = dayTotals('2027-03-01');
 
+    // Before the settings: the routes of returns answer 404 and the recalculation of a day asks what it did before.
+    $dayQueries = function (): int {
+        app(SalesReportBuilder::class)->recalculate('2027-03-01');
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(SalesReportBuilder::class)->recalculate('2027-03-01');
+        DB::disableQueryLog();
+        expect(preg_grep('/order_return/', array_column(DB::getQueryLog(), 'query')))->toBe([]);
+
+        return count(DB::getQueryLog());
+    };
+    $before = $dayQueries();
+    $this->actingAs($admin)->get('/admin/order-returns')->assertNotFound();
+    $this->get('/admin/order-returns/create?order='.$order->id)->assertNotFound();
+
     // Not yet completed: «Оформить возврат» is disabled.
     returnsOn();
+    expect($dayQueries())->toBe($before);
     expect(app(ReturnService::class)->blockReason($order->refresh()->load('items')))->toBe(__('returns.blocked.status'));
     app(OrderService::class)->changeStatus($order, OrderStatus::Ready, $admin);
     app(OrderService::class)->changeStatus($order, OrderStatus::Completed, $admin);
@@ -1237,12 +1255,24 @@ it('runs scenario 42: a return — goods, money and the report', function (): vo
     $last = returned($order->refresh(), [0 => 2], [], $admin);
     expect($last->goods_amount)->toBe('3582.00')->and($order->refresh()->return_state)->toBe(ReturnState::Full)
         ->and($order->returned_amount)->toBe('6078.00')->and($code->refresh()->usage_count)->toBe(1);
+    // With «Возвращать применение промокода» on, the full return gives the use back, once.
+    Queue::assertNothingPushed();
+    app(ReturnService::class)->cancel($last->id, 'Оформим заново', $last->version, $admin);
+    returnsOn(['returns_release_promo' => true, 'returns_notify_customer' => true]);
+    connectTelegramBot(['notify_order_returned' => true]);
+    TelegramAccount::factory()->create(['customer_id' => $anna->id, 'chat_started_at' => now()]);
+    // The same return is also the first one with the notice: one letter and one message.
+    $last = postReturn(draftReturn($order->refresh(), [0 => 2], [], $admin), $admin, notify: true);
+    expect($last->goods_amount)->toBe('3582.00')->and($code->refresh()->usage_count)->toBe(0)
+        ->and(PromoRedemption::query()->where('order_id', $order->id)->sole()->released_at)->not->toBeNull();
+    Queue::assertPushed(SendOrderReturnMail::class, 1);
+    Queue::assertPushed(SendCustomerTelegramMessage::class, 1);
+
     app(ReturnService::class)->markRefunded($broken->id, $broken->version, new RefundMark, $admin);
     app(ReturnService::class)->markRefunded($last->id, $last->version, new RefundMark, $admin);
     expect($order->refresh()->payment_status)->toBe(PaymentStatus::Refunded);
 
-    // The buyer: nothing without the settings, then three returns without reasons; another buyer gets 404.
-    Queue::assertNothingPushed();
+    // The buyer: no returns in the cabinet without the setting, then three of them without reasons; another buyer gets 404.
     signInCustomer($this, $anna);
     $this->get(route('customer.orders.show', $order->uuid))->assertOk()->assertDontSee('data-order-returns', false);
     nextRequest();

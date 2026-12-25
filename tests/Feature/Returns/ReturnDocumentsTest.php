@@ -103,3 +103,63 @@ it('adds the columns to the export of requests only while returns are on (RT-23)
         expect(array_slice($rows[1], -3))->toBe([1, 100, __('returns.state.partial')]);
     }
 })->with([true, false]);
+
+/**
+ * What stands next to and under a label of the statement, read from the drawing operators of its page: the other texts of
+ * the same line and the heights (points below the baseline) of the horizontal rules that follow.
+ *
+ * @return array{texts: list<string>, rules: list<float>}
+ */
+function returnBlankField(string $pdf, string $label, float $depth): array
+{
+    preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $streams);
+
+    foreach ($streams[1] as $raw) {
+        $content = @gzuncompress($raw) ?: @gzuncompress($raw."\r");
+
+        if ($content === false) {
+            continue;
+        }
+
+        preg_match_all('/BT ([\d.]+) ([\d.]+) Td \/F\d+ [\d.]+ Tf\s+\[\(((?:\\\\.|[^\\\\)])*)\)\] TJ ET/s', $content, $texts, PREG_SET_ORDER);
+        $decoded = array_map(fn (array $text): array => [(float) $text[2], mb_convert_encoding(pdfUnescape($text[3]), 'UTF-8', 'UTF-16BE')], $texts);
+
+        foreach ($decoded as [$y, $value]) {
+            if ($value !== $label) {
+                continue;
+            }
+
+            preg_match_all('/^([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l S/m', $content, $lines, PREG_SET_ORDER);
+            $rules = [];
+
+            foreach ($lines as $line) {
+                $below = $y - (float) $line[2];
+
+                if ($line[2] === $line[4] && $below > 0 && $below <= $depth && (float) $line[3] - (float) $line[1] > 100) {
+                    $rules[] = round($below, 1);
+                }
+            }
+
+            return [
+                'texts' => array_values(array_map(fn (array $t): string => $t[1], array_filter($decoded, fn (array $t): bool => abs($t[0] - $y) < 1 && $t[1] !== $label))),
+                'rules' => $rules,
+            ];
+        }
+    }
+
+    throw new RuntimeException('No label «'.$label.'» in the PDF.');
+}
+
+it('leaves the passport, the address and the bank requisites as empty ruled lines (RT-22)', function (): void {
+    $order = soldOrder([[sellable(), 1, '100.00']]);
+    $order->forceFill(['delivery_address' => 'г. Тестоград, ул. Примерная, 1'])->save();
+    $pdf = app(WarehousePdfRenderer::class)->returnStatement(draftReturn($order, [0 => 1])->load('order'));
+
+    foreach (['passport', 'address'] as $field) {
+        $blank = returnBlankField($pdf, __('returns.pdf.'.$field), 8);
+        expect($blank['texts'])->toBe([])->and($blank['rules'])->toHaveCount(1);
+    }
+
+    expect(returnBlankField($pdf, __('returns.pdf.account'), 50)['rules'])->toHaveCount(3)
+        ->and(pdfText($pdf))->not->toContain('Тестоград');
+});

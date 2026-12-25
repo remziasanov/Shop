@@ -9,17 +9,18 @@ use App\Enums\ReturnReason;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\User;
-use App\Services\Returns\ReturnAmounts;
+use App\Services\Returns\ReturnLineState;
 use App\Services\Returns\ReturnPresenter;
 use App\Services\Returns\ReturnService;
 use App\Services\Users\PermissionService;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
+use Closure;
 use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -58,12 +59,17 @@ final class OrderReturnForm
                         }
 
                         $default = app(ReturnService::class)->defaultDisposition($reason)->value;
+                        $order = self::order((int) $get('order_id'));
+                        $states = $order === null ? [] : self::lineStates($order);
+                        $lines = (array) $get('lines');
 
-                        foreach ((array) $get('lines') as $key => $line) {
-                            if (! ($line['gone'] ?? false)) {
-                                $set('lines.'.$key.'.disposition', $default);
+                        foreach ($lines as $key => $line) {
+                            if (! ($states[(int) ($line['order_item_id'] ?? 0)]->gone ?? true)) {
+                                $lines[$key]['disposition'] = $default;
                             }
                         }
+
+                        $set('lines', $lines);
                     }),
                 Textarea::make('reason_comment')
                     ->label(__('returns.fields.reason_comment'))
@@ -78,56 +84,19 @@ final class OrderReturnForm
                     ->helperText(fn (Get $get): string => __('returns.form.delivery_hint', ['amount' => self::deliveryLeft((int) $get('order_id'))])),
             ]),
             Section::make(__('returns.form.section_lines'))->schema([
-                Repeater::make('lines')
+                // Plain inputs in one view: a component per field would cost seconds and most of the memory of the
+                // hosting on an order of hundreds of positions. The service checks every value.
+                ViewField::make('lines')
                     ->hiddenLabel()
-                    ->addable(false)
-                    ->deletable(false)
-                    ->reorderable(false)
-                    ->columns(['default' => 1, 'md' => 3])
-                    ->itemLabel(fn (array $state): string => (string) ($state['title'] ?? ''))
-                    ->schema([
-                        Hidden::make('order_item_id'),
-                        Hidden::make('gone'),
-                        Hidden::make('title'),
-                        Hidden::make('net'),
-                        Hidden::make('item_qty'),
-                        Hidden::make('returned'),
-                        Hidden::make('calculated'),
-                        Text::make(fn (Get $get): string => __('returns.form.line_state', [
-                            'sold' => (int) $get('item_qty'),
-                            'returned' => (int) $get('returned'),
-                            'available' => max(0, (int) $get('item_qty') - (int) $get('returned')),
-                        ]).($get('gone') ? ' '.__('returns.warnings.gone_short') : ''))->columnSpanFull(),
-                        TextInput::make('qty')
-                            ->label(__('returns.fields.qty'))
-                            ->integer()
-                            ->minValue(0)
-                            ->maxValue(fn (Get $get): int => max(0, (int) $get('item_qty') - (int) $get('returned')))
-                            ->live(onBlur: true)
-                            ->afterStateUpdated(fn (Set $set) => $set('amount', null)),
-                        Select::make('disposition')
-                            ->label(__('returns.fields.disposition'))
-                            ->options(fn (Get $get): array => $get('gone')
-                                ? [ReturnDisposition::WriteOff->value => ReturnDisposition::WriteOff->label()]
-                                : ReturnDisposition::options())
-                            ->selectablePlaceholder(false)
-                            ->native(false),
-                        TextInput::make('amount')
-                            ->label(__('returns.fields.amount'))
-                            ->numeric()
-                            ->minValue(0)
-                            ->step('0.01')
-                            ->suffix('₽')
-                            ->readOnly(fn (): bool => ! self::mayReduce())
-                            ->placeholder(fn (Get $get): string => self::calculated($get))
-                            ->helperText(fn (Get $get): string => __('returns.form.amount_hint', ['amount' => self::calculated($get)])),
-                    ]),
+                    ->view('filament.returns.lines')
+                    ->viewData(fn (Get $get): array => self::linesData((int) $get('order_id'), (array) $get('lines'))),
             ]),
         ]);
     }
 
     /**
-     * The form state of a new or saved draft.
+     * The form state of a new or saved draft: the positions that can still be returned and those the draft already has,
+     * at most {@see ReturnService::MAX_LINES} of them, in the order of the order. A quantity of 0 leaves one out.
      *
      * @return array<string, mixed>
      */
@@ -136,23 +105,23 @@ final class OrderReturnForm
         $service = app(ReturnService::class);
         $saved = $return?->items()->get()->keyBy('order_item_id');
         $default = $return === null ? null : $service->defaultDisposition($return->reason)->value;
+        $states = self::lineStates($order);
+        $room = max(0, ReturnService::MAX_LINES - ($saved?->count() ?? 0));
         $lines = [];
 
-        foreach ($service->lineStates($order) as $id => $state) {
+        foreach ($states as $id => $state) {
             $line = $saved?->get($id);
 
-            if ($state->available() === 0 && $line === null) {
-                continue;
+            if ($line === null) {
+                if ($state->available() === 0 || $room === 0) {
+                    continue;
+                }
+
+                $room--;
             }
 
             $lines[] = [
                 'order_item_id' => $id,
-                'gone' => $state->gone,
-                'title' => $state->item->sku.' — '.$state->item->displayName(),
-                'net' => $state->net,
-                'item_qty' => $state->item->qty,
-                'returned' => $state->returned,
-                'calculated' => $state->calculated,
                 'qty' => $line === null ? 0 : $line->qty,
                 'disposition' => $line !== null ? $line->disposition->value : ($state->gone ? ReturnDisposition::WriteOff->value : ($default ?? ReturnDisposition::Restock->value)),
                 // Only a lowered amount is shown; an empty field means «по расчёту».
@@ -170,20 +139,52 @@ final class OrderReturnForm
         ];
     }
 
-    private static function calculated(Get $get): string
+    /**
+     * What the lines view shows next to the inputs, read from the order, never from the form.
+     *
+     * @param  array<int|string, mixed>  $lines  the form state
+     * @return array{states: array<int, ReturnLineState>, hidden: int, mayReduce: bool}
+     */
+    private static function linesData(int $orderId, array $lines): array
     {
-        $qty = (int) $get('qty');
+        $order = self::order($orderId);
+        $states = $order === null ? [] : self::lineStates($order);
+        $shown = array_flip(array_map(fn (mixed $line): int => (int) (is_array($line) ? ($line['order_item_id'] ?? 0) : 0), $lines));
+        $hidden = count(array_filter($states, fn (ReturnLineState $state): bool => $state->available() > 0 && ! isset($shown[$state->item->id])));
 
-        if ($qty <= 0) {
-            return '—';
-        }
+        return ['states' => $states, 'hidden' => $hidden, 'mayReduce' => self::mayReduce()];
+    }
 
-        return Money::format(app(ReturnAmounts::class)->calculate((int) $get('net'), (int) $get('item_qty'), (int) $get('returned'), $qty, (int) $get('calculated')));
+    /**
+     * @return array<int, ReturnLineState> once per request
+     */
+    private static function lineStates(Order $order): array
+    {
+        return self::once('return-lines:'.$order->id, fn (): array => app(ReturnService::class)->lineStates($order));
     }
 
     private static function order(int $id): ?Order
     {
-        return Order::query()->find($id);
+        return self::once('return-order:'.$id, fn (): ?Order => Order::query()->find($id));
+    }
+
+    /**
+     * Remembers a value for the current request: the form asks for the order several times in one render.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $value
+     * @return T
+     */
+    private static function once(string $key, Closure $value): mixed
+    {
+        $attributes = request()->attributes;
+
+        if (! $attributes->has($key)) {
+            $attributes->set($key, $value());
+        }
+
+        return $attributes->get($key);
     }
 
     private static function orderTitle(int $id): string

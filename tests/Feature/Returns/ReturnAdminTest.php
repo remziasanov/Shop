@@ -157,3 +157,38 @@ it('warns after the configured number of days (RT-02)', function (): void {
 
     $this->get('/admin/order-returns/create?order='.$order->id)->assertOk()->assertSee('С выполнения заказа прошло дней: 20');
 });
+
+it('lists only the positions that can still be returned, with plain inputs (RT-05)', function (): void {
+    $order = soldOrder([[sellable(['sku' => 'DONE-1']), 1, '100.00'], [sellable(['sku' => 'LEFT-1']), 2, '100.00']]);
+    returned($order, [0 => 1], user: $this->admin);
+
+    $page = Livewire::withQueryParams(['order' => (string) $order->id])->test(CreateOrderReturn::class);
+
+    expect($page->get('data.lines'))->toHaveCount(1);
+    $page->assertSee('LEFT-1')->assertDontSee('DONE-1')->assertSeeHtml('wire:model="data.lines.0.qty"')->assertDontSee('data-return-limit');
+    $page->set('data.reason', 'defect');
+    expect($page->get('data.lines.0.disposition'))->toBe('write_off');
+});
+
+it('says so when an order has more positions than one return takes (RT-05)', function (): void {
+    $order = soldOrder(array_fill(0, ReturnService::MAX_LINES + 1, [null, 1, '1.00']));
+
+    $page = Livewire::withQueryParams(['order' => (string) $order->id])->test(CreateOrderReturn::class)->assertOk();
+
+    expect($page->get('data.lines'))->toHaveCount(ReturnService::MAX_LINES);
+    $page->assertSee(__('returns.form.too_many', ['max' => ReturnService::MAX_LINES, 'hidden' => 1]));
+});
+
+it('refuses to delete a draft that changed since the person saw it (RT-03)', function (): void {
+    $order = soldOrder([[sellable(), 2, '100.00']]);
+    $draft = draftReturn($order, [0 => 1], user: $this->admin);
+    $view = Livewire::test(ViewOrderReturn::class, ['record' => $draft->id])->mountAction('deleteReturn');
+
+    app(ReturnService::class)->update($draft->id, ['reason' => 'defect', 'lines' => [['order_item_id' => $order->items->first()->id, 'qty' => 2]]], $draft->version, $this->admin);
+    $view->callMountedAction()->assertNotified();
+
+    expect(OrderReturn::query()->find($draft->id))->not->toBeNull();
+
+    Livewire::test(ViewOrderReturn::class, ['record' => $draft->id])->callAction('deleteReturn');
+    expect(OrderReturn::query()->find($draft->id))->toBeNull();
+});

@@ -6,6 +6,7 @@ namespace App\Services\Demo;
 
 use App\Enums\OrderStatus;
 use App\Enums\ReturnReason;
+use App\Enums\ReturnState;
 use App\Enums\StockDocumentType;
 use App\Enums\StocktakeScope;
 use App\Models\Category;
@@ -36,6 +37,9 @@ use Throwable;
 final class DemoWarehouseSeeder
 {
     private const COMMENT = 'demo';
+
+    /** The addresses of the demo requests of {@see DemoOrderSeeder}. */
+    private const EMAILS = 'demo-order-%@example.com';
 
     private const PRODUCTS = [0, 1, 2, 3, 4];
 
@@ -93,7 +97,7 @@ final class DemoWarehouseSeeder
     /** Removes the demo documents and their journal rows; runs before the demo requests are removed. */
     public function fresh(): void
     {
-        $this->removeReturns(Order::withTrashed()->where('customer_email', 'like', 'demo-order-%@example.com')->pluck('id')->all());
+        $this->removeReturns($this->demoOrderIds());
         $receipts = StockReceipt::query()->where('comment', 'like', self::COMMENT.'%')->pluck('id');
         $stocktakes = Stocktake::query()->where('comment', 'like', self::COMMENT.'%')->pluck('id');
 
@@ -105,13 +109,14 @@ final class DemoWarehouseSeeder
     }
 
     /**
-     * The returns of the demo requests (and the demo ones) with their journal rows; the requests go after them.
+     * The returns of the demo requests with their journal rows; the requests go after them. A return of any other order
+     * stays, whatever its comment says.
      *
      * @param  array<int, int>  $orderIds
      */
     public function removeReturns(array $orderIds): void
     {
-        $returns = OrderReturn::query()->where(fn ($query) => $query->whereIn('order_id', $orderIds)->orWhere('reason_comment', 'like', self::COMMENT.'%'))->pluck('id');
+        $returns = OrderReturn::query()->whereIn('order_id', $orderIds)->pluck('id');
         $this->removeMovements(StockDocumentType::CustomerReturn, $returns->all());
         OrderReturn::query()->whereKey($returns->all())->delete();
     }
@@ -124,6 +129,14 @@ final class DemoWarehouseSeeder
         foreach (array_chunk($ids, 500) as $chunk) {
             StockMovement::query()->where('source_type', $type->value)->whereIn('source_id', $chunk)->delete();
         }
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function demoOrderIds(): array
+    {
+        return Order::withTrashed()->where('customer_email', 'like', self::EMAILS)->pluck('id')->all();
     }
 
     private function actor(): ?User
@@ -202,14 +215,14 @@ final class DemoWarehouseSeeder
 
     private function returns(User $actor): void
     {
-        if (OrderReturn::query()->where('reason_comment', 'like', self::COMMENT.'%')->exists()) {
+        if (OrderReturn::query()->whereIn('order_id', $this->demoOrderIds())->exists()) {
             return;
         }
 
         $service = app(ReturnService::class);
         // Completed demo requests with something to return, oldest first: partial to stock, full write off, a draft.
-        $orders = Order::query()->with('items')->where('customer_email', 'like', 'demo-order-%@example.com')
-            ->where('status', OrderStatus::Completed->value)->where('return_state', 'none')->orderBy('id')->get()
+        $orders = Order::query()->with('items')->where('customer_email', 'like', self::EMAILS)
+            ->where('status', OrderStatus::Completed->value)->where('return_state', ReturnState::None->value)->orderBy('id')->get()
             ->filter(fn (Order $order): bool => $service->blockReason($order) === null)->values();
 
         $partial = $orders->first(fn (Order $order): bool => $order->items->sum('qty') > 1);
@@ -217,21 +230,22 @@ final class DemoWarehouseSeeder
         $touched = [];
 
         foreach ([
-            [$partial, ReturnReason::NotSuitable, 'one', true],
-            [$others->first(), ReturnReason::Defect, 'all', true],
-            [$others->get(1), ReturnReason::NotSuitable, 'one', false],
-        ] as [$order, $reason, $how, $post]) {
+            [$partial, ReturnReason::NotSuitable, false, true],
+            [$others->first(), ReturnReason::Defect, true, true],
+            [$others->get(1), ReturnReason::NotSuitable, false, false],
+        ] as [$order, $reason, $everything, $post]) {
             if (! $order instanceof Order) {
                 continue;
             }
 
-            $lines = $how === 'all'
+            $lines = $everything
                 ? $order->items->map(fn ($item): array => ['order_item_id' => $item->id, 'qty' => $item->qty])->all()
                 : [['order_item_id' => $order->items->first()->id, 'qty' => 1]];
             $return = $service->create($order->id, ['reason' => $reason->value, 'reason_comment' => self::COMMENT, 'lines' => array_values($lines)], $actor);
 
             if ($post) {
-                $service->post($return->id, (int) $order->refresh()->version, $return->version, $actor);
+                // The reports of a shop that never used returns stay without them.
+                $service->post($return->id, (int) $order->refresh()->version, $return->version, $actor, markUsed: false);
                 $touched[] = $order;
             }
         }

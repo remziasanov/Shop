@@ -7,12 +7,10 @@ namespace App\Filament\Resources\OrderReturns\Schemas;
 use App\Enums\StockDocumentStatus;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OrderReturn;
-use App\Models\OrderReturnItem;
 use App\Services\Returns\ReturnPresenter;
 use App\Settings\OrderDeskSettings;
-use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
@@ -28,7 +26,7 @@ final class OrderReturnInfolist
                 TextEntry::make('number')->label(__('returns.fields.number'))->weight('bold'),
                 TextEntry::make('status')->label(__('returns.fields.status'))->badge()
                     ->state(fn (OrderReturn $record): string => $record->status->label())
-                    ->color(fn (OrderReturn $record): string => ['draft' => 'gray', 'posted' => 'success', 'cancelled' => 'danger'][$record->status->value]),
+                    ->color(fn (OrderReturn $record): string => $record->status->color()),
                 TextEntry::make('order_number')->label(__('returns.fields.order'))
                     ->state(fn (OrderReturn $record): string => $record->order->number)
                     ->url(fn (OrderReturn $record): ?string => $record->order->trashed() ? null : OrderResource::getUrl('view', ['record' => $record->order])),
@@ -41,23 +39,11 @@ final class OrderReturnInfolist
                     ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Cancelled),
             ]),
             Section::make(__('returns.form.section_lines'))->schema([
-                RepeatableEntry::make('items')
+                // One view for all lines: an entry per cell does not fit the memory of the hosting at 500 lines.
+                ViewEntry::make('lines')
                     ->hiddenLabel()
-                    ->state(fn (OrderReturn $record) => $record->items()->with('orderItem')->get())
-                    ->table([
-                        TableColumn::make(__('returns.preview.position')),
-                        TableColumn::make(__('returns.fields.qty'))->alignEnd(),
-                        TableColumn::make(__('returns.fields.disposition')),
-                        TableColumn::make(__('returns.fields.restocked'))->alignEnd(),
-                        TableColumn::make(__('returns.fields.amount'))->alignEnd(),
-                    ])
-                    ->schema([
-                        TextEntry::make('title')->state(fn (OrderReturnItem $record): string => $record->orderItem?->sku.' — '.$record->orderItem?->displayName()),
-                        TextEntry::make('qty'),
-                        TextEntry::make('disposition')->state(fn (OrderReturnItem $record): string => $record->disposition->label()),
-                        TextEntry::make('restocked_qty'),
-                        TextEntry::make('amount')->state(fn (OrderReturnItem $record): string => ReturnPresenter::money($record->amount)),
-                    ]),
+                    ->view('filament.returns.items')
+                    ->viewData(fn (OrderReturn $record): array => ['items' => $record->items()->with('orderItem')->get()]),
             ]),
             Section::make(__('returns.form.section_money'))->columns(['default' => 1, 'md' => 3])->schema([
                 TextEntry::make('goods_amount')->label(__('returns.fields.goods_amount'))->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->goods_amount)),

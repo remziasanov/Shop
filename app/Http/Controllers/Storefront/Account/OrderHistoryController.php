@@ -6,8 +6,6 @@ namespace App\Http\Controllers\Storefront\Account;
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
-use App\Enums\ReturnState;
-use App\Enums\StockDocumentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Order;
@@ -83,9 +81,7 @@ class OrderHistoryController extends Controller
             'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
             'tracking' => app(TrackingLink::class)->block($order),
             // RT-20: posted returns only, without the reason, the comment or the author; the money state with PS-08.
-            'returns' => CustomerOrdersExporter::showsReturns() && $order->return_state !== ReturnState::None
-                ? $order->returns()->where('status', StockDocumentStatus::Posted->value)->with(['items.orderItem', 'refundPayment'])->get()
-                : collect(),
+            'returns' => CustomerOrdersExporter::showsReturns() ? $history->returns($order) : collect(),
             'showRefundState' => CustomerOrdersExporter::showsPayment(),
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.

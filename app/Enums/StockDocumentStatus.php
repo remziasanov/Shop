@@ -18,6 +18,16 @@ enum StockDocumentStatus: string
         return __('warehouse.document_status.'.$this->value);
     }
 
+    /** Badge colour of the admin panel. */
+    public function color(): string
+    {
+        return match ($this) {
+            self::Draft => 'gray',
+            self::Posted => 'success',
+            self::Cancelled => 'danger',
+        };
+    }
+
     /**
      * @return array<string, string>
      */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\OrderReturns;
 
+use App\Enums\StockDocumentStatus;
 use App\Filament\Resources\OrderReturns\Pages\CreateOrderReturn;
 use App\Filament\Resources\OrderReturns\Pages\EditOrderReturn;
 use App\Filament\Resources\OrderReturns\Pages\ListOrderReturns;
@@ -69,7 +70,7 @@ class OrderReturnResource extends Resource
 
     public static function canEdit(Model $record): bool
     {
-        return $record instanceof OrderReturn && $record->status->value === 'draft' && parent::canEdit($record);
+        return $record instanceof OrderReturn && $record->status === StockDocumentStatus::Draft && parent::canEdit($record);
     }
 
     public static function form(Schema $schema): Schema

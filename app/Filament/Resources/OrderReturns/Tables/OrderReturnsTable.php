@@ -38,7 +38,7 @@ final class OrderReturnsTable
                 TextColumn::make('reason')->label(__('returns.fields.reason'))->formatStateUsing(fn (OrderReturn $record): string => $record->reason->label()),
                 TextColumn::make('status')->label(__('returns.fields.status'))->badge()
                     ->formatStateUsing(fn (OrderReturn $record): string => $record->status->label())
-                    ->color(fn (OrderReturn $record): string => ['draft' => 'gray', 'posted' => 'success', 'cancelled' => 'danger'][$record->status->value]),
+                    ->color(fn (OrderReturn $record): string => $record->status->color()),
                 TextColumn::make('refund_amount')->label(__('returns.fields.refund_amount'))->alignEnd()
                     ->formatStateUsing(fn (string $state): string => ReturnPresenter::money($state)),
                 TextColumn::make('money')->label(__('returns.fields.money'))

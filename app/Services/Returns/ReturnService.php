@@ -47,6 +47,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 use Throwable;
 
 /**
@@ -269,13 +270,18 @@ final class ReturnService
 
             $calculated = $this->amounts->calculate($state->net, $state->item->qty, $state->returned, $line->qty, $state->calculated);
             // A line whose amount was not reduced follows the calculation of this moment.
-            $amount = $line->amount === $line->calc_amount ? $calculated : min(Money::fromRubles($line->amount), $calculated);
+            $amount = $line->amount === $line->calc_amount ? $calculated : Money::fromRubles($line->amount);
             $unit = $units[$line->order_item_id] ?? null;
             $stock = $unit?->stock_qty;
             $warnings = [];
 
             if ($line->qty > $state->available()) {
                 $warnings[] = __('returns.warnings.over', ['available' => $state->available()]);
+            }
+
+            // The refusal of the posting, shown before it.
+            if ($amount > $calculated) {
+                $warnings[] = __('returns.errors.amount_over', ['name' => $state->item->displayName(), 'amount' => Money::format($calculated)]);
             }
 
             if ($line->disposition === ReturnDisposition::Restock) {
@@ -311,15 +317,16 @@ final class ReturnService
     }
 
     /**
-     * RT-06: posts the draft. `$orderVersion` and `$version` are what the person saw.
+     * RT-06: posts the draft. `$orderVersion` and `$version` are what the person saw. `$markUsed` false is for the demo
+     * data only: it leaves `returns_used_at` (RT-16) as it is, so a shop that never used returns sees none in reports.
      *
      * @throws ReturnException|StaleDocumentException|AuthorizationException
      */
-    public function post(int $returnId, int $orderVersion, int $version, User $user, ?RefundMark $refund = null, bool $notify = false): OrderReturn
+    public function post(int $returnId, int $orderVersion, int $version, User $user, ?RefundMark $refund = null, bool $notify = false, bool $markUsed = true): OrderReturn
     {
         $orderId = $this->orderIdOf($returnId);
 
-        return DB::transaction(function () use ($orderId, $returnId, $orderVersion, $version, $user, $refund, $notify): OrderReturn {
+        return DB::transaction(function () use ($orderId, $returnId, $orderVersion, $version, $user, $refund, $notify, $markUsed): OrderReturn {
             $order = $this->lockOrder($orderId);
             $return = $this->lockReturn($returnId);
             $this->authorize($user, 'post', $return);
@@ -386,7 +393,7 @@ final class ReturnService
             ])->save();
 
             // RT-16: from now on the reports read returns.
-            if ($this->settings->returns_used_at === null) {
+            if ($markUsed) {
                 $this->markReturnsUsed();
             }
 
@@ -416,7 +423,6 @@ final class ReturnService
 
             $this->audit->record(AuditAction::OrderReturnPosted, $user, $return, $this->auditData($return, $order, $lines));
 
-            $summary = PaymentSummary::of($order);
             DB::afterCommit(function () use ($order, $return, $notify): void {
                 $this->afterChange($order);
 
@@ -845,14 +851,31 @@ final class ReturnService
     }
 
     /**
-     * RT-16: written through a fresh instance, so switches that a caller changed only in memory are not saved with it.
+     * RT-16: sets `returns_used_at` once, inside the transaction of the posting. It is decided by the stored row, never
+     * by the settings object or its cache: a posting that was rolled back (refused, or a deadlock retry) leaves no trace
+     * in either, because both are touched after commit only. The one row is written past `Settings::save()`, which would
+     * also store switches a caller changed only in memory.
      */
     private function markReturnsUsed(): void
     {
-        $fresh = new WarehouseSettings;
-        $fresh->returns_used_at = now()->toDateTimeString();
-        $fresh->save();
-        $this->settings->returns_used_at = $fresh->returns_used_at;
+        $repository = $this->settings->getRepository();
+        $stored = $repository->getPropertyPayload(WarehouseSettings::group(), 'returns_used_at');
+
+        if ($stored === null) {
+            $stored = now()->toDateTimeString();
+            $repository->updatePropertiesPayload(WarehouseSettings::group(), ['returns_used_at' => $stored]);
+        }
+
+        if ($this->settings->returns_used_at === $stored) {
+            return;
+        }
+
+        // Registered before the callback that marks the report days, so that one reads the new value.
+        DB::afterCommit(function () use ($stored): void {
+            $this->settings->returns_used_at = (string) $stored;
+            // There is no per-class forget: the other groups are reloaded too (as the IndexNow sender does).
+            app(SettingsCacheFactory::class)->build(WarehouseSettings::repository())->clear();
+        });
     }
 
     private function orderIdOf(int $returnId): int
@@ -930,8 +953,15 @@ final class ReturnService
             return null;
         }
 
+        $text = is_string($value) ? trim($value) : (string) $value;
+
+        // A third decimal place is refused, not rounded.
+        if (preg_match('/[.,]\d{3}/', (string) preg_replace('/[\s\x{00A0}\x{202F}]+/u', '', $text)) === 1) {
+            throw ReturnException::make('amount');
+        }
+
         try {
-            $kopecks = Money::fromRubles(is_string($value) ? trim($value) : (string) $value);
+            $kopecks = Money::fromRubles($text);
         } catch (InvalidArgumentException) {
             throw ReturnException::make('amount');
         }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\OrderReturns\Actions;
 
 use App\Enums\StockDocumentStatus;
+use App\Enums\StockDocumentType;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\StockMovements\StockMovementResource;
@@ -143,9 +144,12 @@ final class ReturnActions
             ->color('danger')
             ->visible(fn (OrderReturn $record): bool => Gate::allows('delete', $record))
             ->requiresConfirmation()
-            ->action(function (OrderReturn $record): void {
-                self::run(function (ReturnService $service, User $user) use ($record): bool {
-                    $service->delete($record->id, $record->fresh()->version ?? $record->version, $user);
+            // The version the person saw goes with the confirmation, as for posting and cancelling.
+            ->fillForm(fn (OrderReturn $record): array => ['version' => $record->refresh()->version])
+            ->schema([Hidden::make('version')])
+            ->action(function (OrderReturn $record, array $data): void {
+                self::run(function (ReturnService $service, User $user) use ($record, $data): bool {
+                    $service->delete($record->id, (int) ($data['version'] ?? 0), $user);
 
                     return true;
                 });
@@ -175,7 +179,7 @@ final class ReturnActions
             ->visible(fn (OrderReturn $record): bool => $record->posted_at !== null && StockMovementResource::canAccess())
             ->url(fn (OrderReturn $record): string => StockMovementResource::getUrl('index', ['filters' => [
                 'period' => ['preset' => 'custom', 'from' => $record->posted_at?->toDateString(), 'until' => ($record->cancelled_at ?? now())->toDateString()],
-                'source_type' => ['value' => 'return'],
+                'source_type' => ['value' => StockDocumentType::CustomerReturn->value],
             ], 'search' => $record->number]));
     }
 
