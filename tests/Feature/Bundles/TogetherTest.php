@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\DiscountTargetRole;
 use App\Enums\OrderChannel;
@@ -433,4 +434,103 @@ it('calculates pairs and shares without the database (NF-147)', function (): voi
 
         expect($source)->not->toContain('DB::', 'Illuminate\\Database', 'Illuminate\\Support\\Facades', 'App\\Models', '::query(');
     }
+});
+
+it('shows a bundle companion under the cost floor exactly as the cart counts it (DS-11, BN-22)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'glass' => $glass] = phoneSet();
+    bundlesOn(['bundle_counts_as_discounted' => false]);
+    $case->forceFill(['cost_price' => '1000.00'])->save();
+    $glass->forceFill(['cost_price' => '500.00'])->save();
+    // Price 1 620 ₽ (1 800 − 10 %), the parts cost 1 500 ₽: 120 ₽ of room.
+    $bundle = makeBundle([[$case->refresh(), 1], [$glass->refresh(), 1]], attributes: ['name' => 'Набор F', 'sku' => 'NBF']);
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($phone, [$bundle]);
+    discountsOn(DiscountFloor::Cost);
+
+    expect(togetherInCart($phone, $bundle->refresh()))->toBe(12000)
+        ->and(cardOffer($phone, $bundle)['benefit'])->toBe(Money::format(12000));
+
+    // No room at all: no offer and nothing to add.
+    $case->forceFill(['cost_price' => '1100.00'])->save();
+    $glass->forceFill(['cost_price' => '520.00'])->save();
+
+    expect(togetherInCart($phone, $bundle))->toBe(0)->and(cardOffer($phone, $bundle))->toBeNull();
+    $this->postJson('/cart/together', ['product_id' => $phone->id, 'companion_id' => $bundle->id])->assertStatus(422);
+});
+
+it('takes the chosen variant of the main product, not the card, for «already in the cart» (BT-05)', function (): void {
+    ['case' => $case] = phoneSet();
+    $colour = optionWith('Цвет', ['красный', 'синий']);
+    $card = variantCard([], $colour);
+    $plain = variantOf($card, [$colour->values[0]], ['stock_qty' => 9, 'base_price' => '1000.00']);
+    $sale = variantOf($card, [$colour->values[1]], ['stock_qty' => 9, 'base_price' => '1000.00', 'compare_at_price' => '1500.00']);
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($card->refresh(), [$case]);
+    $cart = Cart::factory()->create();
+    CartItem::factory()->forVariant($sale)->create(['cart_id' => $cart->id]);
+    $this->withCredentials()->withCookie('cart', $cart->token);
+
+    // The variant in the cart gets no discount, so the chosen one is added with the companion.
+    expect((string) $this->get('/product/'.$card->slug.'?variant='.$plain->id)->getContent())->toContain('Добавить оба в корзину');
+    $this->postJson('/cart/together', ['product_id' => $card->id, 'companion_id' => $case->id, 'variant_id' => $plain->id])->assertOk();
+
+    expect(CartItem::query()->where('cart_id', $cart->id)->where('product_id', $card->id)->orderBy('variant_id')->pluck('variant_id')->all())->toBe([$plain->id, $sale->id])
+        ->and(app(CartPricing::class)->for($cart, app(CartService::class)->summary($cart->refresh()))->autoDiscount())->toBe(24000);
+
+    // A request without a variant takes the one already in the cart and adds no second main product.
+    $this->postJson('/cart/together', ['product_id' => $card->id, 'companion_id' => $case->id])->assertStatus(422);
+    CartItem::query()->where('cart_id', $cart->id)->where('variant_id', $sale->id)->delete();
+    $this->postJson('/cart/together', ['product_id' => $card->id, 'companion_id' => $case->id])->assertOk();
+
+    expect(CartItem::query()->where('cart_id', $cart->id)->where('product_id', $card->id)->sum('qty'))->toEqual(1);
+});
+
+it('leaves out of the card a rule that tells the site from the installed app (DS-15)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'rule' => $rule] = phoneSet();
+
+    foreach ([['web'], ['pwa']] as $channels) {
+        $rule->forceFill(['channels' => $channels])->save();
+        app(DiscountRuleRepository::class)->bump();
+        expect(cardOffer($phone, $case))->toBeNull();
+    }
+
+    // Another rule of the app alone takes the pair there: the card does not promise it either.
+    $rule->forceFill(['channels' => null])->save();
+    discountRule(['value' => '5.00', 'scope' => PromoScope::All, 'priority' => 1, 'channels' => ['pwa']]);
+    app(DiscountRuleRepository::class)->bump();
+
+    expect(cardOffer($phone, $case))->toBeNull();
+});
+
+it('gives the better of the automatic discounts and a code that does not combine (DS-12)', function (): void {
+    ['phone' => $phone, 'case' => $case] = phoneSet();
+    PromoCode::factory()->create(['code' => 'MINI', 'value' => '0.5']);
+    PromoCode::factory()->create(['code' => 'TEN', 'value' => '10']);
+    $pricing = function (string $code) use ($phone, $case): CartPricingResult {
+        $cart = cartWith($phone, $case);
+        $cart->forceFill(['promo_code' => $code])->save();
+
+        return app(CartPricing::class)->for($cart, app(CartService::class)->summary($cart->refresh()));
+    };
+    $card = cardOffer($phone, $case)['benefit'];
+
+    // The small code loses: the cart gives what the card shows.
+    expect($card)->toBe(Money::format(24000))
+        ->and($pricing('MINI')->autoDiscount())->toBe(24000)->and($pricing('MINI')->promoDiscount())->toBe(0)
+        // The big code wins: the pair discount goes and the buyer gets more, never less than the card said.
+        ->and($pricing('TEN')->autoDiscount())->toBe(0)->and($pricing('TEN')->discount())->toBe(261900);
+});
+
+it('shows a companion with variants by the cheapest one that gets the discount (BT-04)', function (): void {
+    ['phone' => $phone] = phoneSet();
+    $colour = optionWith('Цвет', ['красный', 'синий']);
+    $card = variantCard(['name' => 'Чехол V'], $colour);
+    variantOf($card, [$colour->values[0]], ['stock_qty' => 9, 'base_price' => '1000.00', 'compare_at_price' => '1500.00']);
+    variantOf($card, [$colour->values[1]], ['stock_qty' => 9, 'base_price' => '3000.00']);
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($phone, [$card->refresh()]);
+
+    $html = (string) $this->get('/product/'.$phone->slug)->getContent();
+
+    expect($html)->toContain('от '.Money::format(300000), 'от '.Money::format(240000), 'Выгода: '.Money::format(60000));
 });

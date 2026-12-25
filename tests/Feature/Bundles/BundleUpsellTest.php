@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\BundlePriceMode;
 use App\Enums\CategoryAccessMode;
 use App\Models\Product;
+use App\Services\Bundles\BundleUpsell;
 use App\Settings\CatalogSettings;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
@@ -113,4 +114,20 @@ it('tells a viewer nothing about a component closed to the group (NF-143)', func
     $block = substr($block, 0, (int) strpos($block, '</section>'));
 
     expect($block)->toContain('Набор для кофе')->not->toContain('Ложка', Money::format(275000), '<s ');
+});
+
+it('looks up at most the first variants of a card, the opened one among them', function (): void {
+    ['turka' => $turka] = coffeeSet();
+    upsellOn();
+    $colour = optionWith('Цвет', ['a', 'b']);
+    $card = variantCard([], $colour);
+    $variant = variantOf($card, [$colour->values[0]], ['stock_qty' => 9]);
+    makeBundle([[$variant, 2]], attributes: ['name' => 'Набор вариантов']);
+
+    DB::enableQueryLog();
+    app(BundleUpsell::class)->find($card->refresh(), range(1000, 1099));
+    $sql = collect(DB::getQueryLog())->pluck('query')->first(fn (string $query): bool => str_contains($query, 'bundle_items'));
+    DB::disableQueryLog();
+
+    expect(substr_count(strtolower($sql), 'union all'))->toBe(BundleUpsell::VARIANTS - 1);
 });

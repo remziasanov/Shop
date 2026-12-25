@@ -21,6 +21,9 @@ final class BundleUpsell
 {
     public const LIMIT = 3;
 
+    /** The most variants of a card that are looked up (one branch of the query each). */
+    public const VARIANTS = 30;
+
     public function __construct(
         private readonly BundleFeatures $features,
         private readonly CatalogSettings $settings,
@@ -49,7 +52,7 @@ final class BundleUpsell
         // At most LIMIT rows are read for the card, or for each of its variants, in one query.
         $first = null;
 
-        foreach ($variantIds ?? [null] as $variantId) {
+        foreach ($variantIds === null ? [null] : array_slice($variantIds, 0, self::VARIANTS) as $variantId) {
             $query = Product::query()
                 ->storefront()
                 ->join('bundle_items', 'bundle_items.bundle_id', '=', 'products.id')

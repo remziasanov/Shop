@@ -20,7 +20,7 @@
                 <div class="min-w-0 flex-1">
                     <a href="{{ $offer['url'] }}" class="flex min-h-11 items-center break-words text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $offer['name'] }}</a>
                     <p class="flex flex-wrap items-baseline gap-x-2" data-together-price>
-                        <s class="text-sm text-muted">{{ $offer['price'] }}</s>
+                        <s class="text-sm text-muted" @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].price : ''" @endif>{{ $offer['first']['price'] }}</s>
                         <span class="font-semibold" @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].discounted : ''" @endif>{{ $offer['first']['discounted'] }}</span>
                     </p>
                     @unless ($offer['from'])
@@ -42,7 +42,7 @@
                             @endif
                             <button type="submit" data-action="together" :disabled="busy" :aria-busy="busy.toString()"
                                     class="min-h-11 rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60">
-                                {{ __('discounts.together.'.$offer['button']) }}<span class="sr-only">: {{ $offer['name'] }}</span>
+                                @if ($picker !== null)<span x-text="current && offers[current.id] ? offers[current.id].button : ''">{{ $offer['first']['button'] }}</span>@else{{ $offer['first']['button'] }}@endif<span class="sr-only">: {{ $offer['name'] }}</span>
                             </button>
                         </form>
                     @endif

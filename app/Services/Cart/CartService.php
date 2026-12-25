@@ -210,7 +210,7 @@ final class CartService
     }
 
     /**
-     * BT-05: «Добавить оба»: the main product (with its chosen variant) once, when the cart has none of it yet, and one
+     * BT-05: «Добавить оба»: the main product (its chosen variant) once, when the cart has none of it yet, and one
      * companion. Both rows pass the checks of {@see add()} in one transaction: when either fails, neither is added.
      *
      * @return list<CartItem> the rows something was added to, with `addedQty`
@@ -228,7 +228,8 @@ final class CartService
 
             $added = [];
 
-            if (! CartItem::query()->where('cart_id', $cart->id)->where('product_id', $main->id)->exists()) {
+            // The chosen variant counts, not the card: another variant in the cart may get no discount.
+            if (! CartItem::query()->where('cart_id', $cart->id)->where('product_id', $main->id)->where('variant_key', $variantId ?? 0)->exists()) {
                 $added[] = $this->add($cart, $main, 1, $variantId);
             }
 

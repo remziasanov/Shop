@@ -58,8 +58,9 @@ class ProductController extends Controller
         $partUnits = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
         // BT-04, BN-26: the companions and the bundles of the product join the page's one price load.
         $companions = $together->companions($product, $request);
-        $inBundles = $upsell->find($product, $picker === null ? null : array_column($picker->variants, 'id'));
-        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...$inBundles['products']]);
+        // The variant the page opens with is among those looked up, whatever its place.
+        $inBundles = $upsell->find($product, $picker === null ? null : array_values(array_unique([$picker->selectedId, ...array_column($picker->variants, 'id')])));
+        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...array_merge([], ...array_values($companions['variants'])), ...$inBundles['products']]);
         // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
         $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
         $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
@@ -95,7 +96,8 @@ class ProductController extends Controller
 
         // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают».
         if ($offers !== null) {
-            $shown = array_column($offers['offers'], 'id');
+            // Of a card with variants, those offered for the variant the page opens with.
+            $shown = array_column(array_filter($offers['offers'], fn (array $offer): bool => $picker === null || isset($offer['variants'][$picker->selectedId])), 'id');
             $boughtTogether = array_values(array_filter($boughtTogether, fn ($card): bool => ! in_array((int) $card->product->id, $shown, true)));
         }
 

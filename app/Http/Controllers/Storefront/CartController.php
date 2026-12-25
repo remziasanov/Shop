@@ -106,7 +106,7 @@ class CartController extends Controller
             $variant = null;
 
             if ($main->has_variants) {
-                $inCart = $variantId ?? (int) $carts->visitorItems($request)?->where('cart_items.product_id', $main->id)->value('cart_items.variant_id');
+                $inCart = $variantId ?? (int) $carts->visitorItems($request)?->where('cart_items.product_id', $main->id)->orderBy('cart_items.id')->value('cart_items.variant_id');
                 $variant = ProductVariant::query()->where('product_id', $main->id)->where('is_active', true)->find($inCart)
                     ?? throw new SalesException(__('variant_storefront.errors.required', ['name' => $main->name]));
                 $variant->setRelation('product', $main);
@@ -121,7 +121,7 @@ class CartController extends Controller
                     : __('discounts.together.not_offered'));
             }
 
-            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variantId);
+            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId);
         } catch (SalesException $e) {
             return $request->expectsJson()
                 ? response()->json(['message' => $e->getMessage()], 422)

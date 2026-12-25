@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Discounts;
 
+use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\OrderChannel;
 use App\Models\Product;
@@ -11,6 +12,8 @@ use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundleLoader;
+use App\Services\Bundles\BundlePricer;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\ProductView;
@@ -21,6 +24,7 @@ use App\Services\Sales\AvailabilityService;
 use App\Services\Variants\VariantPickerData;
 use App\Settings\SalesSettings;
 use App\Support\Money;
+use App\Support\QtyLimit;
 use Illuminate\Http\Request;
 
 /**
@@ -30,6 +34,9 @@ use Illuminate\Http\Request;
  */
 final class TogetherOffers
 {
+    /** The base of the «variant key, quantity» values of the cart rows. */
+    private const ROW = QtyLimit::MAX + 1;
+
     /** BT-06: the most «add the companion» hints of a cart. */
     public const CART_HINTS = 2;
 
@@ -44,6 +51,8 @@ final class TogetherOffers
         private readonly AvailabilityService $availability,
         private readonly BundleFeatures $bundles,
         private readonly BundleAvailability $bundleAvailability,
+        private readonly BundleLoader $bundleLoader,
+        private readonly BundlePricer $bundlePricer,
         private readonly SalesSettings $sales,
         private readonly CartService $carts,
     ) {}
@@ -79,17 +88,19 @@ final class TogetherOffers
     }
 
     /**
-     * The visible companion cards of a main product with their first photo, and what the visitor's cart already holds of
-     * the pair (asked in the same query). No query without a matching rule; two with one.
+     * The visible companion cards of a main product with their first photo, the variants of the companions that have them,
+     * and what the visitor's cart already holds of the pair (asked in the companion query). No query without a matching
+     * rule; with one at most three: the cards, their photos, the variants.
      *
-     * @return array{products: list<Product>, rules: array<int, DiscountRuleData>, mainQty: int, cartQty: array<int, int>}
+     * @return array{products: list<Product>, rules: array<int, DiscountRuleData>, variants: array<int, list<ProductVariant>>, mainRows: array<int, int>, cartQty: array<int, int>} `mainRows`: variant key of the main product in the cart => quantity
      */
     public function companions(Product $main, Request $request): array
     {
         $rules = $this->offered($main);
+        $found = ['products' => [], 'rules' => $rules, 'variants' => [], 'mainRows' => [], 'cartQty' => []];
 
         if ($rules === []) {
-            return ['products' => [], 'rules' => [], 'mainQty' => 0, 'cartQty' => []];
+            return $found;
         }
 
         $query = Product::query()->storefront()->whereKey(array_keys($rules))->with('mainImage');
@@ -97,34 +108,40 @@ final class TogetherOffers
 
         if ($mine !== null) {
             $query->addSelect([
-                'main_in_cart' => $mine->selectRaw('sum(cart_items.qty)')->where('cart_items.product_id', $main->id),
+                // One value per variant of the main product in the cart: key × 1000 + quantity (at most 999).
+                'main_in_cart' => $mine->selectRaw('group_concat(cart_items.variant_key * '.self::ROW.' + cart_items.qty)')->where('cart_items.product_id', $main->id),
                 'own_in_cart' => $this->carts->visitorItems($request)?->selectRaw('sum(cart_items.qty)')->whereColumn('cart_items.product_id', 'products.id'),
             ]);
         }
 
         $loaded = $query->get()->keyBy('id');
-        $products = [];
-        $cartQty = [];
 
         foreach (array_keys($rules) as $id) {
             $product = $loaded->get($id);
 
             if ($product !== null) {
-                $products[] = $product;
-                $cartQty[$id] = (int) $product->getAttribute('own_in_cart');
+                $found['products'][] = $product;
+                $found['cartQty'][$id] = (int) $product->getAttribute('own_in_cart');
             }
         }
 
-        return ['products' => $products, 'rules' => $rules, 'mainQty' => (int) $loaded->first()?->getAttribute('main_in_cart'), 'cartQty' => $cartQty];
+        foreach (array_filter(explode(',', (string) $loaded->first()?->getAttribute('main_in_cart'))) as $row) {
+            $found['mainRows'][intdiv((int) $row, self::ROW)] = (int) $row % self::ROW;
+        }
+
+        $found['variants'] = $this->variantsOf($found['products']);
+
+        return $found;
     }
 
     /**
      * BT-04: the offers of the block. A companion that cannot be bought, or whose pair would get no discount from the
      * «together» rule among all the rules of the viewer (priority, occupancy, stacking), is left out; the benefit shown is
-     * the one the engine of the cart gives to exactly one pair. With a variant picker every variant of the main product
-     * is calculated on its own, from data the page already has.
+     * the one the engine of the cart gives to exactly one pair, from rows built with the cart's price, purchase price and
+     * promotion flag. With a variant picker every variant of the main product is calculated on its own; of a companion
+     * with variants the cheapest one that gets the discount is shown («от»).
      *
-     * @param  array{products: list<Product>, rules: array<int, DiscountRuleData>, mainQty: int, cartQty: array<int, int>}  $companions
+     * @param  array{products: list<Product>, rules: array<int, DiscountRuleData>, variants: array<int, list<ProductVariant>>, mainRows: array<int, int>, cartQty: array<int, int>}  $companions
      * @return array{offers: list<array<string, mixed>>, variantIds: list<int>}|null `variantIds`: the variants with any offer
      */
     public function block(Product $main, ProductView $view, array $companions, ?PriceBook $book, ?VariantPickerData $picker = null): ?array
@@ -133,6 +150,7 @@ final class TogetherOffers
             return null;
         }
 
+        $facts = $this->bundleFacts([$main, ...$companions['products']], $book);
         // Variant id (0: the product itself) => the row of one main unit.
         $mains = [];
 
@@ -143,30 +161,19 @@ final class TogetherOffers
                 }
             }
         } elseif ($view->unitKopecks !== null && $view->productActions->hasCartButton()) {
-            $mains[0] = $this->line('m', $main, $view->variant, $view->unitKopecks, $this->isDiscounted($main, $view->variant, $view->unitKopecks, $book));
+            $mains[0] = $this->line('m', $main, $view->variant, $view->unitKopecks, $book, $facts);
         }
 
         if ($mains === []) {
             return null;
         }
 
-        $group = $this->viewer->group();
-        $cards = [];
-
-        foreach ($companions['products'] as $product) {
-            if ($product->has_variants) {
-                $cards[] = $product->id;
-            }
-        }
-
-        // VR-08: the group's own range of the variant prices; one query, only for a group with price data.
-        $ranges = $cards !== [] && $this->prices->hasData($group) ? $this->prices->variantRanges($cards, $group) : [];
         $rules = $this->auto->rules();
-        $context = $this->context();
+        $contexts = $this->cardContexts($rules);
         $selected = $picker !== null ? $picker->selectedId : 0;
         $limit = $this->feature->cardLimit();
         $shown = array_fill_keys(array_keys($mains), 0);
-        $inCart = [];
+        $from = __('discounts.together.from').' ';
         $offers = [];
 
         foreach ($companions['products'] as $product) {
@@ -174,45 +181,58 @@ final class TogetherOffers
                 break;
             }
 
-            $card = $this->presenter->present($product, false, null, null, $book, $ranges);
-            $price = $product->has_variants ? ($ranges[$product->id]['min'] ?? Money::fromRubles((string) $product->final_price)) : $card->unitKopecks;
+            $units = $this->companionLines($product, $companions['variants'], $book, $facts);
 
-            if ($card->priceOnRequest || $price === null || $card->productActions->cartKind($this->sales->reservation_via_cart) === null) {
+            if ($units === []) {
                 continue;
             }
 
-            $discounted = $this->isDiscounted($product, null, $price, $book);
-            $line = $this->line('c', $product, null, $price, $discounted);
+            $prefix = $product->has_variants ? $from : '';
             $perVariant = [];
+            $lines = [];
 
             foreach ($mains as $variantId => $mainLine) {
-                $discount = $shown[$variantId] < $limit ? $this->togetherDiscount([$mainLine, $line], $rules, $context, 'c') : 0;
-
-                if ($discount <= 0) {
+                if ($shown[$variantId] >= $limit) {
                     continue;
                 }
 
-                $shown[$variantId]++;
-                $perVariant[$variantId] = [
-                    'discounted' => ($product->has_variants ? __('discounts.together.from').' ' : '').Money::format($price - $discount),
-                    'together' => Money::format($mainLine->unitPrice + $price - $discount),
-                    'benefit' => __('discounts.together.benefit', ['sum' => Money::format($discount)]),
-                ];
+                // The cheapest unit of the companion that gets the discount with this main unit.
+                foreach ($units as $line) {
+                    $discount = $this->togetherDiscount([$mainLine, $line], $rules, $contexts, 'c');
+
+                    if ($discount <= 0) {
+                        continue;
+                    }
+
+                    $shown[$variantId]++;
+                    $lines[$variantId] = $line;
+                    $perVariant[$variantId] = [
+                        'price' => $prefix.Money::format($line->unitPrice),
+                        'discounted' => $prefix.Money::format($line->unitPrice - $discount),
+                        'together' => Money::format($mainLine->unitPrice + $line->unitPrice - $discount),
+                        'benefit' => __('discounts.together.benefit', ['sum' => Money::format($discount)]),
+                    ];
+
+                    break;
+                }
             }
 
             if ($perVariant === []) {
                 continue;
             }
 
-            $first = $perVariant[$selected] ?? $perVariant[array_key_first($perVariant)];
-            $inCart[$product->id] = $companions['cartQty'][$product->id] ?? 0;
-            $button = 'add_both';
+            // BT-05: per variant of the main product: it is in the cart or not.
+            foreach ($perVariant as $variantId => $texts) {
+                $button = 'add_both';
 
-            if ($companions['mainQty'] > 0) {
-                $mainLine = $mains[$selected] ?? $mains[array_key_first($mains)];
-                $button = $this->givesMore($mainLine, $companions, $product, $line, $rules, $context) ? 'add_one' : 'add_plain';
+                if (($companions['mainRows'][$variantId] ?? 0) > 0) {
+                    $button = $this->givesMore($mains, $companions, (int) $product->id, $lines[$variantId], $rules, $contexts) ? 'add_one' : 'add_plain';
+                }
+
+                $perVariant[$variantId]['button'] = __('discounts.together.'.$button);
             }
 
+            $card = $this->presenter->present($product, false, null, null, $book, []);
             $offers[] = [
                 'id' => (int) $product->id,
                 'name' => $product->name,
@@ -220,11 +240,9 @@ final class TogetherOffers
                 'image' => $card->image,
                 'placeholder' => $card->placeholderUrl,
                 'age' => $card->age,
-                'from' => $product->has_variants,
-                'price' => ($product->has_variants ? __('discounts.together.from').' ' : '').Money::format($price),
-                'first' => $first,
+                'from' => (bool) $product->has_variants,
+                'first' => $perVariant[$selected] ?? $perVariant[array_key_first($perVariant)],
                 'variants' => $picker !== null ? $perVariant : [],
-                'button' => $button,
             ];
         }
 
@@ -254,50 +272,169 @@ final class TogetherOffers
         }
 
         $this->bundleAvailability->forView($main);
-        $view = $this->presenter->present($main, false, $variant);
-        $block = $this->block($main, $view, $companions, null);
+        // The group prices of everything the block looks at, in one load.
+        $book = $this->presenter->priceBook([$variant ?? $main, ...$companions['products'], ...array_merge([], ...array_values($companions['variants']))]);
+        $view = $this->presenter->present($main, false, $variant, null, $book);
+        $block = $this->block($main, $view, $companions, $book);
 
         return $block !== null && in_array((int) $companion->id, array_column($block['offers'], 'id'), true);
     }
 
     /**
-     * What the «together» rules give to one row when the engine calculates these rows with every rule of the viewer.
+     * What the «together» rules give when the engine calculates these rows with every rule of the viewer: the smallest
+     * of the channels the page may turn out to be in.
      *
      * @param  list<DiscountLine>  $lines
      * @param  list<DiscountRuleData>  $rules
+     * @param  non-empty-list<DiscountContext>  $contexts
      */
-    private function togetherDiscount(array $lines, array $rules, DiscountContext $context, ?string $key = null): int
+    private function togetherDiscount(array $lines, array $rules, array $contexts, ?string $key = null): int
     {
-        $sum = 0;
+        $sums = [];
 
-        foreach ($this->engine->evaluate($lines, $rules, $context)->rules as $applied) {
-            if ($applied->rule->type === DiscountRuleType::Together) {
-                $sum += $key === null ? $applied->amount : ($applied->lines[$key] ?? 0);
+        foreach ($contexts as $context) {
+            $sum = 0;
+
+            foreach ($this->engine->evaluate($lines, $rules, $context)->rules as $applied) {
+                if ($applied->rule->type === DiscountRuleType::Together) {
+                    $sum += $key === null ? $applied->amount : ($applied->lines[$key] ?? 0);
+                }
             }
+
+            $sums[] = $sum;
         }
 
-        return $sum;
+        return min($sums);
     }
 
     /**
-     * BT-05: whether one more of this companion would add to the discount of what the cart holds of the pair.
+     * BT-05: whether one more of this companion would add to the discount of the main rows that are in the cart and of
+     * what it holds of the companion.
      *
-     * @param  array{products: list<Product>, mainQty: int, cartQty: array<int, int>}  $companions
+     * @param  array<int, DiscountLine>  $mains  one main unit by variant id (0: the product itself)
+     * @param  array{mainRows: array<int, int>, cartQty: array<int, int>}  $companions
      * @param  list<DiscountRuleData>  $rules
+     * @param  non-empty-list<DiscountContext>  $contexts
      */
-    private function givesMore(DiscountLine $main, array $companions, Product $product, DiscountLine $one, array $rules, DiscountContext $context): bool
+    private function givesMore(array $mains, array $companions, int $companionId, DiscountLine $one, array $rules, array $contexts): bool
     {
-        $rows = fn (int $extra): array => [
-            $this->withQty($main, $companions['mainQty']),
-            ...(($companions['cartQty'][$product->id] ?? 0) + $extra > 0 ? [$this->withQty($one, ($companions['cartQty'][$product->id] ?? 0) + $extra)] : []),
-        ];
+        $inCart = [];
 
-        return $this->togetherDiscount($rows(1), $rules, $context) > $this->togetherDiscount($rows(0), $rules, $context);
+        foreach ($companions['mainRows'] as $variantId => $qty) {
+            if (isset($mains[$variantId])) {
+                $inCart[] = $this->withQty($mains[$variantId], $qty, 'm'.$variantId);
+            }
+        }
+
+        $own = $companions['cartQty'][$companionId] ?? 0;
+        $rows = fn (int $qty): array => $qty > 0 ? [...$inCart, $this->withQty($one, $qty, 'c')] : $inCart;
+
+        return $this->togetherDiscount($rows($own + 1), $rules, $contexts) > $this->togetherDiscount($rows($own), $rules, $contexts);
     }
 
-    private function withQty(DiscountLine $line, int $qty): DiscountLine
+    private function withQty(DiscountLine $line, int $qty, string $key): DiscountLine
     {
-        return new DiscountLine($line->key, $line->productId, $line->variantId, $line->categoryId, $line->brand, $qty, $line->unitPrice, $line->discounted, $line->manual, $line->costPrice);
+        return new DiscountLine($key, $line->productId, $line->variantId, $line->categoryId, $line->brand, $qty, $line->unitPrice, $line->discounted, $line->manual, $line->costPrice);
+    }
+
+    /**
+     * The active variants of the companions that have them, one query and only when there is such a companion.
+     *
+     * @param  list<Product>  $products
+     * @return array<int, list<ProductVariant>> by product id
+     */
+    private function variantsOf(array $products): array
+    {
+        $cards = [];
+
+        foreach ($products as $product) {
+            if ($product->has_variants) {
+                $cards[$product->id] = $product;
+            }
+        }
+
+        if ($cards === []) {
+            return [];
+        }
+
+        $variants = [];
+
+        foreach (ProductVariant::query()->whereIn('product_id', array_keys($cards))->where('is_active', true)->orderBy('sort_order')->orderBy('id')->get() as $variant) {
+            $variant->setRelation('product', $cards[$variant->product_id]);
+            $variants[$variant->product_id][] = $variant;
+        }
+
+        return $variants;
+    }
+
+    /**
+     * The rows one unit of a companion may make in a cart, cheapest first: the product, or each of its variants that can
+     * be bought. Empty when it cannot be.
+     *
+     * @param  array<int, list<ProductVariant>>  $variants
+     * @param  array<int, array{cost: int|null, sum: int|null}>  $facts
+     * @return list<DiscountLine>
+     */
+    private function companionLines(Product $product, array $variants, ?PriceBook $book, array $facts): array
+    {
+        if ($product->price_on_request) {
+            return [];
+        }
+
+        $units = $product->has_variants ? ($variants[$product->id] ?? []) : [null];
+        $lines = [];
+
+        foreach ($units as $variant) {
+            if ($this->availability->actionsFor($variant ?? $product)->cartKind($this->sales->reservation_via_cart) === null) {
+                continue;
+            }
+
+            $price = $this->prices->for($variant ?? $product, $this->viewer->group(), $book)->unit;
+            $lines[] = $this->line('c', $product, $variant, $price, $book, $facts);
+        }
+
+        usort($lines, fn (DiscountLine $a, DiscountLine $b): int => [$a->unitPrice, $a->variantId] <=> [$b->unitPrice, $b->variantId]);
+
+        return $lines;
+    }
+
+    /**
+     * BN-21, BN-22: what the cart knows of a bundle row and a card does not carry: the purchase price of its parts (read,
+     * in one query, only while the discounts may not go below cost) and the viewer's sum of them (read only for a group
+     * with its own prices; otherwise the retail sum on the card is that sum).
+     *
+     * @param  list<Product>  $products
+     * @return array<int, array{cost: int|null, sum: int|null}> by bundle id
+     */
+    private function bundleFacts(array $products, ?PriceBook $book): array
+    {
+        $facts = [];
+
+        foreach ($products as $product) {
+            if ($product->isBundle()) {
+                $facts[$product->id] = ['cost' => null, 'sum' => $product->bundle_parts_price === null ? null : Money::fromRubles($product->bundle_parts_price)];
+            }
+        }
+
+        if ($facts === []) {
+            return [];
+        }
+
+        if ($this->auto->floor() === DiscountFloor::Cost) {
+            foreach ($this->bundlePricer->costs(array_keys($facts)) as $id => $cost) {
+                $facts[$id]['cost'] = $cost;
+            }
+        }
+
+        $group = $this->viewer->group();
+
+        if ($this->bundles->countsAsDiscounted() && $this->prices->hasData($group)) {
+            foreach ($this->bundleLoader->parts(array_keys($facts)) as $id => $parts) {
+                [$facts[$id]['sum']] = $this->bundlePricer->viewerSum($parts, $this->prices, $group, null);
+            }
+        }
+
+        return $facts;
     }
 
     /**
@@ -335,8 +472,9 @@ final class TogetherOffers
 
         $ids = array_values(array_unique(array_merge(...array_map(fn (DiscountRuleData $rule): array => $rule->companionIds, $wanted))));
         $products = Product::query()->storefront()->whereKey($ids)->get()->keyBy('id');
-        $group = $this->viewer->group();
-        $book = $this->prices->preload($products->values(), $group);
+        $variants = $this->variantsOf(array_values($products->all()));
+        $book = $this->prices->preload([...$products->values()->all(), ...array_merge([], ...array_values($variants))], $this->viewer->group());
+        $facts = $this->bundleFacts(array_values($products->all()), $book);
         $hints = [];
 
         foreach ($wanted as $rule) {
@@ -347,15 +485,7 @@ final class TogetherOffers
             foreach ($rule->companionIds as $id) {
                 $product = $products->get($id);
 
-                if ($product === null || $product->price_on_request || $this->availability->actionsFor($product)->cartKind($this->sales->reservation_via_cart) === null) {
-                    continue;
-                }
-
-                $price = $this->prices->for($product, $group, $book)->unit;
-                $extra = $this->line('hint', $product, null, $price, $this->isDiscounted($product, null, $price, $book));
-                $result = $this->engine->evaluate([...$lines, $extra], $rules, $context);
-
-                if ($result->lineFor('hint') <= 0 || array_filter($result->rules, fn (AppliedRule $applied): bool => $applied->rule->id === $rule->id) === []) {
+                if ($product === null || ! $this->wouldGive($rule, $lines, $this->companionLines($product, $variants, $book, $facts), $rules, $context)) {
                     continue;
                 }
 
@@ -371,7 +501,32 @@ final class TogetherOffers
         return $hints;
     }
 
-    /** @return list<DiscountRuleData> the «together» rules this viewer is shown now */
+    /**
+     * Whether the rule gives a discount once one of these companion rows is added to the cart.
+     *
+     * @param  list<DiscountLine>  $lines
+     * @param  list<DiscountLine>  $extras
+     * @param  list<DiscountRuleData>  $rules
+     */
+    private function wouldGive(DiscountRuleData $rule, array $lines, array $extras, array $rules, DiscountContext $context): bool
+    {
+        foreach ($extras as $extra) {
+            $result = $this->engine->evaluate([...$lines, $extra], $rules, $context);
+
+            if ($result->lineFor('c') > 0 && array_filter($result->rules, fn (AppliedRule $applied): bool => $applied->rule->id === $rule->id) !== []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The «together» rules this viewer is shown now. A plain request cannot tell the site from the installed app
+     * (DS-15), so without a known channel a rule that differs between the two is left out.
+     *
+     * @return list<DiscountRuleData>
+     */
     private function shownRules(?OrderChannel $channel = null): array
     {
         if (! $this->feature->enabled() || ! $this->viewer->access()->showsPrices()) {
@@ -385,23 +540,54 @@ final class TogetherOffers
         }
 
         $groupId = (int) $this->viewer->group()->id;
-        $channel ??= $this->channels->resolve(null);
+
+        if ($channel === null) {
+            $channel = $this->channels->resolve(null);
+
+            if ($channel === OrderChannel::Web) {
+                $rules = array_filter($rules, fn (DiscountRuleData $rule): bool => ! $this->differsByApp($rule));
+            }
+        }
+
         $now = now()->getTimestamp();
 
         return array_values(array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->showHint && $rule->hasTargets()
             && $rule->isLiveAt($now) && $rule->hasChannel($channel) && in_array($groupId, $rule->groupIds, true)));
     }
 
-    private function context(): DiscountContext
+    private function differsByApp(DiscountRuleData $rule): bool
     {
-        return $this->auto->context((int) $this->viewer->group()->id, $this->channels->resolve(null));
+        return $rule->hasChannel(OrderChannel::Web) !== $rule->hasChannel(OrderChannel::Pwa);
     }
 
-    /** PM-05, BN-21: whether the engine treats the unit as one on promotion (a variant card by its cheapest variant). */
-    private function isDiscounted(Product $product, ?ProductVariant $variant, int $price, ?PriceBook $book): bool
+    /**
+     * The contexts a card is calculated in: its channel, and the installed app too when some rule tells the two apart.
+     *
+     * @param  list<DiscountRuleData>  $rules
+     * @return non-empty-list<DiscountContext>
+     */
+    private function cardContexts(array $rules): array
+    {
+        $groupId = (int) $this->viewer->group()->id;
+        $channel = $this->channels->resolve(null);
+        $contexts = [$this->auto->context($groupId, $channel)];
+
+        if ($channel === OrderChannel::Web && array_filter($rules, fn (DiscountRuleData $rule): bool => $this->differsByApp($rule)) !== []) {
+            $contexts[] = $this->auto->context($groupId, OrderChannel::Pwa);
+        }
+
+        return $contexts;
+    }
+
+    /**
+     * PM-05, BN-21: whether the engine treats the unit as one on promotion.
+     *
+     * @param  array<int, array{cost: int|null, sum: int|null}>  $facts
+     */
+    private function isDiscounted(Product $product, ?ProductVariant $variant, int $price, ?PriceBook $book, array $facts): bool
     {
         if ($variant === null && $product->isBundle()) {
-            return $this->bundles->countsAsDiscounted() && $product->bundle_parts_price !== null && Money::fromRubles($product->bundle_parts_price) > $price;
+            return $this->bundles->countsAsDiscounted() && ($facts[$product->id]['sum'] ?? 0) > $price;
         }
 
         $old = $this->prices->for($variant ?? $product, $this->viewer->group(), $book)->oldPrice;
@@ -409,11 +595,21 @@ final class TogetherOffers
         return $old !== null && $old > $price;
     }
 
-    private function line(string $key, Product $product, ?ProductVariant $variant, int $price, bool $discounted): DiscountLine
+    /**
+     * One unit as a row of the engine, with the price, purchase price and promotion flag of the same row in a cart.
+     *
+     * @param  array<int, array{cost: int|null, sum: int|null}>  $facts
+     */
+    private function line(string $key, Product $product, ?ProductVariant $variant, int $price, ?PriceBook $book, array $facts): DiscountLine
     {
-        $cost = $variant->cost_price ?? $product->cost_price;
+        if ($variant === null && $product->isBundle()) {
+            $cost = $facts[$product->id]['cost'] ?? null;
+        } else {
+            $own = $variant->cost_price ?? $product->cost_price;
+            $cost = $own === null ? null : Money::fromRubles((string) $own);
+        }
 
         return new DiscountLine($key, (int) $product->id, $variant?->id, $product->category_id, $product->brand, 1, $price,
-            $discounted, false, $cost === null ? null : Money::fromRubles((string) $cost));
+            $this->isDiscounted($product, $variant, $price, $book, $facts), false, $cost);
     }
 }
