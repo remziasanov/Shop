@@ -155,6 +155,8 @@ final class PromoLinkForm
                             $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
 
                             return PromoCode::query()
+                                // SG-11: a personal code is not handed out by a public link.
+                                ->whereNull('customer_id')
                                 ->where(fn ($q) => $q->whereRaw("code like ? escape '!'", [$like])->orWhereRaw("name like ? escape '!'", [$like]))
                                 ->orderBy('code')
                                 ->limit(50)
@@ -163,7 +165,7 @@ final class PromoLinkForm
                                 ->all();
                         })
                         ->getOptionLabelUsing(function (mixed $value): ?string {
-                            $code = PromoCode::query()->find($value);
+                            $code = PromoCode::query()->whereNull('customer_id')->find($value);
 
                             return $code === null ? null : $code->code.' — '.$code->name;
                         }),

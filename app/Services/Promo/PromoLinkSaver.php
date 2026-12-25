@@ -62,7 +62,7 @@ final class PromoLinkSaver
                 PromoLinkTargetType::Url => trim((string) ($state['target_url'] ?? '')),
                 default => null,
             },
-            'promo_code_id' => $this->int($state['promo_code_id'] ?? null),
+            'promo_code_id' => $this->publicCodeId($this->int($state['promo_code_id'] ?? null)),
             'starts_at' => $this->date($state['starts_at'] ?? null),
             'ends_at' => $this->date($state['ends_at'] ?? null),
             'is_active' => (bool) ($state['is_active'] ?? true),
@@ -177,6 +177,12 @@ final class PromoLinkSaver
         $query = ltrim(trim((string) ($state['filter_query'] ?? '')), '?');
 
         return '/catalog'.(is_string($slug) ? '/'.rawurlencode($slug) : '').($query === '' ? '' : '?'.$query);
+    }
+
+    /** SG-11: a personal code is never attached to a public link. */
+    private function publicCodeId(?int $id): ?int
+    {
+        return $id !== null && PromoCode::query()->whereKey($id)->whereNotNull('customer_id')->exists() ? null : $id;
     }
 
     private function int(mixed $value): ?int

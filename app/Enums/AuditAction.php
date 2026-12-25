@@ -101,6 +101,10 @@ enum AuditAction: string
     case MarketingDeliveryMarkReset = 'marketing_consent.delivery_mark_reset';
     case MarketingPauseResumed = 'reengagement.pause_resumed';
     case MarketingMailboxTested = 'reengagement.mailbox_tested';
+    case SegmentCreated = 'segment.created';
+    case SegmentUpdated = 'segment.updated';
+    case SegmentDeleted = 'segment.deleted';
+    case SegmentExported = 'segment.exported';
 
     public function label(): string
     {

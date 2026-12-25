@@ -11,8 +11,10 @@ use App\Models\Product;
 use App\Models\PromoCode;
 use App\Rules\RublesAmount;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Promo\PromoCodeSaver;
 use App\Services\Search\SearchNormalizer;
+use App\Services\Segments\SegmentMembers;
 use App\Support\Money;
 use Closure;
 use Filament\Forms\Components\CheckboxList;
@@ -170,6 +172,16 @@ final class PromoConditionFields
             ->label(__('promo_admin.codes.fields.only_registered'))
             ->helperText(__('promo_admin.codes.fields.only_registered_hint'))
             ->default(false);
+
+        // SG-10: shown while segments are on; a hidden field is not saved, so a restriction stays.
+        $fields[] = Select::make('segment_id')
+            ->label(__('promo_admin.codes.fields.segment'))
+            ->helperText(__('promo_admin.codes.fields.segment_hint'))
+            ->options(fn (): array => app(SegmentMembers::class)->options())
+            ->placeholder(__('promo_admin.codes.fields.segment_any'))
+            ->searchable()
+            ->native(false)
+            ->visible(fn (): bool => app(MarketingFeatures::class)->segments());
 
         return Section::make(__('promo_admin.codes.sections.conditions'))
             ->columns(['default' => 1, 'md' => 2])

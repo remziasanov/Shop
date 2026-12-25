@@ -88,8 +88,19 @@ final class PromoCodesTable
                     ->options(PromoType::options()),
                 SelectFilter::make('batch_id')
                     ->label(__('promo_admin.codes.filters.batch'))
-                    ->options(fn (): array => PromoCodeBatch::query()->orderByDesc('id')->limit(200)->pluck('name', 'id')->all())
+                    ->options(fn (): array => PromoCodeBatch::query()->where('is_system', false)->orderByDesc('id')->limit(200)->pluck('name', 'id')->all())
                     ->searchable(),
+                // SG-11: personal codes are hidden unless asked for.
+                TernaryFilter::make('personal')
+                    ->label(__('promo_admin.codes.filters.personal'))
+                    ->placeholder(__('promo_admin.codes.filters.hidden'))
+                    ->trueLabel(__('promo_admin.codes.filters.shown'))
+                    ->falseLabel(__('promo_admin.codes.filters.only_personal'))
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query,
+                        false: fn (Builder $query): Builder => $query->whereNotNull('promo_codes.customer_id'),
+                        blank: fn (Builder $query): Builder => $query->whereNull('promo_codes.customer_id'),
+                    ),
                 Filter::make('expired')
                     ->label(__('promo_admin.codes.filters.expired'))
                     ->toggle()

@@ -11,6 +11,7 @@ use App\Enums\OrderType;
 use App\Enums\ReviewStatus;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Models\Category;
+use App\Models\CustomerSegment;
 use App\Models\Export;
 use App\Models\PromoCodeBatch;
 use App\Models\User;
@@ -215,6 +216,10 @@ class ExportResource extends Resource
 
         if ($export->type === ExportType::PromoBatch) {
             return (string) (PromoCodeBatch::query()->whereKey((int) ($params['batch_id'] ?? 0))->value('name') ?? '#'.($params['batch_id'] ?? ''));
+        }
+
+        if ($export->type === ExportType::SegmentCustomers) {
+            return (string) (CustomerSegment::query()->whereKey((int) ($params['segment_id'] ?? 0))->value('name') ?? '#'.($params['segment_id'] ?? ''));
         }
 
         if (isset($params['product_ids']) && is_array($params['product_ids'])) {

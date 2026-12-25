@@ -7,10 +7,12 @@ namespace App\Services\Promo;
 use App\Enums\PromoScope;
 use App\Enums\PromoTargetType;
 use App\Enums\PromoType;
+use App\Models\CustomerSegment;
 use App\Models\PromoCode;
 use App\Models\PromoCodeTarget;
 use App\Models\User;
 use App\Rules\PositiveAmount;
+use App\Services\Marketing\MarketingFeatures;
 use App\Support\Money;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +24,7 @@ use InvalidArgumentException;
  *
  * Form state keys: code, name, is_active, type, value, scope, include_subcategories, category_ids, product_ids, brands,
  * min_order_amount, starts_at, ends_at, usage_limit, per_customer_limit, only_registered, applies_to_discounted,
- * stackable_with_promotions, group_ids. Only the targets of the chosen scope are stored; an empty group list falls back
+ * stackable_with_promotions, group_ids, segment_id (SG-10; read only while segments are on). Only the targets of the chosen scope are stored; an empty group list falls back
  * to «Гость» and «Розница» (PM-04: an empty list is forbidden).
  *
  * @phpstan-import-type Template from PromoBatchService
@@ -76,6 +78,11 @@ final class PromoCodeSaver
                 $code->created_by = $user?->id;
             }
 
+            // SG-10: without the key, or with segments off, the restriction stays as it is.
+            if ($this->segmentGiven($state)) {
+                $code->segment_id = $this->segmentId($state['segment_id']);
+            }
+
             $code->save();
             $code->groups()->sync($data['group_ids']);
             $code->targets()->delete();
@@ -102,7 +109,13 @@ final class PromoCodeSaver
         $state['code'] = $newCode;
         $state['name'] = $source->name;
 
-        return $this->save(null, $state, $user);
+        return DB::transaction(function () use ($source, $state, $user): PromoCode {
+            $copy = $this->save(null, $state, $user);
+            // A copy of a limited code stays limited, also while segments are switched off.
+            $copy->forceFill(['segment_id' => $source->segment_id, 'customer_id' => $source->customer_id])->save();
+
+            return $copy;
+        });
     }
 
     /**
@@ -136,6 +149,7 @@ final class PromoCodeSaver
             'applies_to_discounted' => $code->applies_to_discounted,
             'stackable_with_promotions' => $code->stackable_with_promotions,
             'group_ids' => $code->groups->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+            'segment_id' => $code->segment_id,
         ];
     }
 
@@ -163,7 +177,7 @@ final class PromoCodeSaver
             'is_active' => (bool) ($state['is_active'] ?? true),
             'group_ids' => $data['group_ids'],
             'targets' => $data['targets'],
-        ];
+        ] + ($this->segmentGiven($state) ? ['segment_id' => $this->segmentId($state['segment_id'])] : []);
     }
 
     /**
@@ -200,6 +214,7 @@ final class PromoCodeSaver
             'stackable_with_promotions' => (bool) ($template['stackable_with_promotions'] ?? false),
             'is_active' => (bool) ($template['is_active'] ?? true),
             'group_ids' => PromoCode::existingGroupIds($template['group_ids'] ?? []) ?: PromoCode::defaultGroupIds(),
+            'segment_id' => $template['segment_id'] ?? null,
         ];
     }
 
@@ -351,6 +366,27 @@ final class PromoCodeSaver
         }
 
         return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    private function segmentGiven(array $state): bool
+    {
+        return array_key_exists('segment_id', $state) && app(MarketingFeatures::class)->segments();
+    }
+
+    private function segmentId(mixed $value): ?int
+    {
+        if (! filled($value)) {
+            return null;
+        }
+
+        if (! CustomerSegment::query()->whereKey((int) $value)->exists()) {
+            throw new InvalidArgumentException(__('promo_admin.codes.validation.segment_missing'));
+        }
+
+        return (int) $value;
     }
 
     private function limit(mixed $value): ?int

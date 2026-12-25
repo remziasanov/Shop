@@ -25,11 +25,12 @@ use InvalidArgumentException;
  *
  * Template keys (all optional except `type`): `type` (PromoType), `value` (percent or rubles string), `scope`
  * (PromoScope), `include_subcategories`, `min_order_amount` (rubles string), `starts_at`, `ends_at` (Y-m-d H:i:s),
- * `only_registered`, `applies_to_discounted`, `stackable_with_promotions`, `is_active`, `group_ids` (list of group ids;
+ * `only_registered`, `applies_to_discounted`, `stackable_with_promotions`, `is_active`, `segment_id` (SG-10; absent keeps
+ * what the codes have), `group_ids` (list of group ids;
  * empty means «Гость» and «Розница»), `targets` (list of `{type: category|product|brand, id?: int, value?: string}`).
  * The usage limits are not part of the template: every generated code has limit 1 per code and per customer.
  *
- * @phpstan-type Template array{type?: string, value?: string|null, scope?: string, include_subcategories?: bool, min_order_amount?: string|null, starts_at?: string|null, ends_at?: string|null, only_registered?: bool, applies_to_discounted?: bool, stackable_with_promotions?: bool, is_active?: bool, group_ids?: list<int>, targets?: list<array{type: string, id?: int|null, value?: string|null}>}
+ * @phpstan-type Template array{type?: string, value?: string|null, scope?: string, include_subcategories?: bool, min_order_amount?: string|null, starts_at?: string|null, ends_at?: string|null, only_registered?: bool, applies_to_discounted?: bool, stackable_with_promotions?: bool, is_active?: bool, group_ids?: list<int>, targets?: list<array{type: string, id?: int|null, value?: string|null}>, segment_id?: int|null}
  */
 final class PromoBatchService
 {
@@ -87,6 +88,10 @@ final class PromoBatchService
      */
     public function canResume(PromoCodeBatch $batch): bool
     {
+        if ($batch->is_system) {
+            return false;
+        }
+
         if ($batch->status === PromoBatchStatus::Failed) {
             return $batch->generated < $batch->count;
         }
@@ -126,7 +131,17 @@ final class PromoBatchService
      */
     public function applyTemplate(PromoCodeBatch $batch, ?array $template = null): int
     {
+        // NF-122, SG-11: the codes of a system batch are personal ones, a template never touches them.
+        if ($batch->is_system) {
+            return 0;
+        }
+
         if ($template !== null) {
+            // SG-10: a form without the segment field (segments are off) must not lift the restriction.
+            if (! array_key_exists('segment_id', $template) && array_key_exists('segment_id', $batch->template ?? [])) {
+                $template['segment_id'] = $batch->template['segment_id'];
+            }
+
             $batch->template = $this->normalizeTemplate($template);
             $batch->save();
         }
@@ -191,7 +206,7 @@ final class PromoBatchService
             'applies_to_discounted' => (bool) ($template['applies_to_discounted'] ?? false),
             'stackable_with_promotions' => (bool) ($template['stackable_with_promotions'] ?? false),
             'is_active' => (bool) ($template['is_active'] ?? true),
-        ];
+        ] + (array_key_exists('segment_id', $template) ? ['segment_id' => $template['segment_id']] : []);
     }
 
     /**

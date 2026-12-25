@@ -116,7 +116,7 @@ final class PromoBatchActions
             ->label(__('promo_admin.batches.actions.apply_template'))
             ->icon('heroicon-o-arrow-path')
             ->color('gray')
-            ->visible(fn (): bool => self::allowed())
+            ->visible(fn (PromoCodeBatch $record): bool => self::allowed() && ! $record->is_system)
             ->modalHeading(__('promo_admin.batches.actions.apply_template'))
             ->modalDescription(__('promo_admin.batches.actions.apply_template_hint'))
             ->modalWidth('4xl')

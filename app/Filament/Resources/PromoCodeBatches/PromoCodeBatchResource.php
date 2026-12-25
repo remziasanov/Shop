@@ -20,7 +20,9 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
@@ -132,6 +134,19 @@ class PromoCodeBatchResource extends Resource
                 PromoBatchActions::resume(),
                 PromoBatchActions::applyTemplate(),
                 PromoBatchActions::export(),
+            ])
+            // SG-11: the batches of personal codes are hidden unless asked for.
+            ->filters([
+                TernaryFilter::make('system')
+                    ->label(__('promo_admin.batches.filters.system'))
+                    ->placeholder(__('promo_admin.codes.filters.hidden'))
+                    ->trueLabel(__('promo_admin.codes.filters.shown'))
+                    ->falseLabel(__('promo_admin.batches.filters.only_system'))
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query,
+                        false: fn (Builder $query): Builder => $query->where('is_system', true),
+                        blank: fn (Builder $query): Builder => $query->where('is_system', false),
+                    ),
             ])
             // The progress of a running generation (PM-15).
             ->poll('10s')

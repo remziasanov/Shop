@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Export;
 
+use App\Enums\AuditAction;
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
 use App\Jobs\ExportCatalog;
@@ -12,11 +13,15 @@ use App\Jobs\ExportPromoBatch;
 use App\Jobs\ExportReturns;
 use App\Jobs\ExportReviews;
 use App\Jobs\ExportSalesReport;
+use App\Jobs\ExportSegmentCustomers;
 use App\Jobs\ExportStockMovements;
 use App\Jobs\ExportStocktake;
+use App\Models\CustomerSegment;
 use App\Models\Export;
 use App\Models\Stocktake;
 use App\Models\User;
+use App\Services\Marketing\MarketingFeatures;
+use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
 use App\Settings\WarehouseSettings;
@@ -48,7 +53,14 @@ final class ExportManager
         private readonly PermissionService $permissions,
         private readonly StocktakeExporter $stocktake,
         private readonly ReturnsExporter $returns,
+        private readonly SegmentCustomersExporter $segmentCustomers,
     ) {}
+
+    /** SG-09: the switch, `segments.export` and `customers.view`. */
+    public function mayExportSegment(User $user): bool
+    {
+        return app(MarketingFeatures::class)->segments() && $this->permissions->allowsAll($user, ['segments.export', 'customers.view']);
+    }
 
     /** RT-23: the switch, `orders.export` and `returns.view`. */
     public function mayExportReturns(User $user): bool
@@ -73,6 +85,7 @@ final class ExportManager
             ExportType::StockMovements => $this->movements->count($filters),
             ExportType::Stocktake => $this->stocktake->count($filters),
             ExportType::Returns => $this->returns->count($filters),
+            ExportType::SegmentCustomers => $this->segmentCustomers->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -92,6 +105,7 @@ final class ExportManager
             ExportType::StockMovements => 'stock_movements.export',
             ExportType::Stocktake => 'stocktakes.view',
             ExportType::Returns => 'orders.export',
+            ExportType::SegmentCustomers => 'segments.export',
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
@@ -115,6 +129,11 @@ final class ExportManager
             throw new AuthorizationException;
         }
 
+        // SG-09: contacts leave the system only for a signed-in staff member with both rights.
+        if ($type === ExportType::SegmentCustomers && ($user === null || ! $this->mayExportSegment($user))) {
+            throw new AuthorizationException;
+        }
+
         // RP-14, NF-82: whether the file has cost and margin is decided here, never by the caller, and kept with the export.
         if ($type === ExportType::SalesReport) {
             $filters['margin'] = $user !== null && $this->permissions->allows($user, 'reports.margin');
@@ -135,6 +154,10 @@ final class ExportManager
             throw new InvalidArgumentException(__('stock_journal.export.too_many', ['max' => StockMovementsExporter::MAX_ROWS]));
         }
 
+        $segment = $type === ExportType::SegmentCustomers
+            ? CustomerSegment::query()->findOrFail((int) ($filters['segment_id'] ?? 0))
+            : null;
+
         $export = Export::query()->create([
             'user_id' => $user?->id,
             'type' => $type,
@@ -142,6 +165,11 @@ final class ExportManager
             'params' => $filters,
             'rows' => 0,
         ]);
+
+        // SG-13: the journal names the segment and the number of rows, never the people.
+        if ($segment !== null) {
+            app(AuditLogger::class)->record(AuditAction::SegmentExported, $user, $segment, ['name' => $segment->name, 'members' => $rows]);
+        }
 
         if ($rows <= (int) config('shop.export_sync_limit')) {
             $this->generate($export, notify: false);
@@ -158,6 +186,7 @@ final class ExportManager
             ExportType::StockMovements => ExportStockMovements::dispatch($export->id),
             ExportType::Stocktake => ExportStocktake::dispatch($export->id),
             ExportType::Returns => ExportReturns::dispatch($export->id),
+            ExportType::SegmentCustomers => ExportSegmentCustomers::dispatch($export->id),
         };
 
         return $export;
@@ -185,6 +214,7 @@ final class ExportManager
                 ExportType::StockMovements => $this->movements->export($params, $disk->path($relative)),
                 ExportType::Stocktake => $this->stocktake->export($params, $disk->path($relative)),
                 ExportType::Returns => $this->returns->export($params, $disk->path($relative)),
+                ExportType::SegmentCustomers => $this->segmentCustomers->export($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {

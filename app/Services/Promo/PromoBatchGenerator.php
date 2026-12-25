@@ -121,7 +121,8 @@ final class PromoBatchGenerator
         $this->batches->replaceRelations($ids, $batch->template ?? []);
     }
 
-    private function randomPart(int $length): string
+    /** Random characters of the alphabet; also the random part of personal codes (SG-11). */
+    public function randomPart(int $length): string
     {
         $max = strlen(self::ALPHABET) - 1;
         $part = '';
