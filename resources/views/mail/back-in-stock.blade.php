@@ -1,6 +1,11 @@
 <x-mail::message>
+@if (isset($templateIntro))
+{!! $templateIntro !!}
+
+@else
 # {{ __('back_in_stock.message.title') }}
 
+@endif
 **@md($productName)**
 
 @if ($variantLabel !== null)
@@ -18,4 +23,9 @@
 </x-mail::button>
 
 {{ __('back_in_stock.message.once') }}
+@if (isset($templateOutro))
+
+{!! $templateOutro !!}
+
+@endif
 </x-mail::message>

@@ -4,20 +4,23 @@ declare(strict_types=1);
 
 namespace App\Services\Promo;
 
+use App\Enums\MarketingChannel;
+use App\Enums\MarketingMessageStatus;
 use App\Enums\PromoBatchStatus;
 use App\Enums\PromoScope;
 use App\Models\Customer;
-use App\Models\CustomerGroup;
+use App\Models\MarketingMessage;
 use App\Models\PromoCode;
 use App\Models\PromoCodeBatch;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use RuntimeException;
 
 /**
- * The only way a personal code is made (SG-11): one use, for one customer, counted in a system batch. The caller keeps
- * the code id with its message, so a repeated job does not issue a second one.
+ * The only way a personal code is made (SG-11): one use, for one customer, counted in a system batch. {@see issue()} only makes a
+ * code; advertising messages use {@see issueForMessage()} and {@see release()}.
  */
 final class PersonalPromoIssuer
 {
@@ -59,7 +62,6 @@ final class PersonalPromoIssuer
             $batch = $this->batch($spec, $prefix);
             $code = new PromoCode;
             $code->fill([
-                'code' => $this->text($prefix),
                 'name' => $batch->name,
                 'type' => $spec->type,
                 'value' => $value,
@@ -76,9 +78,12 @@ final class PersonalPromoIssuer
                 'batch_id' => $batch->id,
             ]);
             $code->customer_id = $customer->id;
-            $code->save();
-            // The owner is the restriction: any group the customer has now or later is fine.
-            $code->groups()->sync(CustomerGroup::query()->pluck('id')->all());
+            $this->saveUnderNewText($code, $prefix);
+            // The owner is the restriction: any group the customer has now or later is fine. One INSERT (NF-118).
+            DB::table('promo_code_groups')->insertUsing(
+                ['promo_code_id', 'customer_group_id'],
+                DB::table('customer_groups')->selectRaw('?, id', [$code->id]),
+            );
 
             $batch->count++;
             $batch->generated++;
@@ -86,6 +91,79 @@ final class PersonalPromoIssuer
 
             return $code;
         });
+    }
+
+    /**
+     * AC-07, TC-08, ML-19: the code of an outbox row. It is stored on the row before sending, so a repeated try uses the
+     * same one (NF-119), and both channels of one reason share it.
+     */
+    public function issueForMessage(MarketingMessage $message, Customer $customer, PersonalPromoSpec $spec): PromoCode
+    {
+        return DB::transaction(function () use ($message, $customer, $spec): PromoCode {
+            Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+
+            $code = $this->existing($message) ?? $this->issue($customer, $spec);
+
+            MarketingMessage::query()->whereKey($message->id)->update(['promo_code_id' => $code->id]);
+            $message->promo_code_id = $code->id;
+
+            return $code;
+        });
+    }
+
+    /**
+     * The message will never be sent: its code is switched off unless another message carries it or it was used.
+     */
+    public function release(MarketingMessage $message): void
+    {
+        $codeId = MarketingMessage::query()->whereKey($message->id)->value('promo_code_id');
+
+        if ($codeId === null) {
+            return;
+        }
+
+        $shared = MarketingMessage::query()->where('promo_code_id', $codeId)->whereKeyNot($message->id)
+            ->whereIn('status', [
+                MarketingMessageStatus::Queued->value, MarketingMessageStatus::Sending->value,
+                MarketingMessageStatus::Sent->value, MarketingMessageStatus::Unknown->value,
+            ])->exists();
+        $code = PromoCode::query()->find($codeId);
+
+        if ($shared || $code === null || $code->customer_id === null || $code->usage_count > 0) {
+            return;
+        }
+
+        $code->forceFill(['is_active' => false])->save();
+        // Only what this service put there; `updated_at` of the cart stays.
+        DB::table('carts')->where('customer_id', $code->customer_id)->where('promo_code', $code->code)
+            ->where('promo_applied_manually', false)->update(['promo_code' => null]);
+    }
+
+    /**
+     * The code of this message or of the other channel of the same reason, in one query. Rows of one reason have the same
+     * dedupe key but for the channel at its end (cart version, welcome, last order), rows of a mailing the same subject.
+     */
+    private function existing(MarketingMessage $message): ?PromoCode
+    {
+        $suffix = ':'.$message->channel->value;
+        $keys = [$message->dedupe_key];
+
+        if (str_ends_with($message->dedupe_key, $suffix)) {
+            $reason = substr($message->dedupe_key, 0, -strlen($suffix));
+            $keys = array_map(fn (MarketingChannel $channel): string => $reason.':'.$channel->value, MarketingChannel::cases());
+        }
+
+        $rows = MarketingMessage::query()->select('promo_code_id')
+            ->where('customer_id', $message->customer_id)
+            ->where('kind', $message->kind->value)
+            ->whereNotNull('promo_code_id')
+            ->where(fn (Builder $query) => $query
+                ->whereIn('dedupe_key', $keys)
+                ->when($message->subject_type === 'mailing', fn (Builder $query) => $query->orWhere(fn (Builder $query) => $query
+                    ->where('subject_type', $message->subject_type)
+                    ->where('subject_id', $message->subject_id))));
+
+        return PromoCode::query()->where('is_active', true)->whereIn('id', $rows)->first();
     }
 
     private function batch(PersonalPromoSpec $spec, string $prefix): PromoCodeBatch
@@ -111,16 +189,23 @@ final class PersonalPromoIssuer
         return $batch;
     }
 
-    private function text(string $prefix): string
+    /**
+     * Saves the code under a free random text: the unique index decides, so there is no read before the insert.
+     */
+    private function saveUnderNewText(PromoCode $code, string $prefix): void
     {
-        for ($attempt = 0; $attempt < self::ATTEMPTS; $attempt++) {
-            $text = $prefix.$this->generator->randomPart(self::CODE_LENGTH);
+        for ($attempt = 1; ; $attempt++) {
+            $code->code = $prefix.$this->generator->randomPart(self::CODE_LENGTH);
 
-            if (! $this->saver->codeTaken($text)) {
-                return $text;
+            try {
+                $code->save();
+
+                return;
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= self::ATTEMPTS) {
+                    throw $e;
+                }
             }
         }
-
-        throw new RuntimeException('Could not find a free promo code.');
     }
 }

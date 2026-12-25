@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Enums\OrderStatus;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewLinks;
 use App\Services\Reviews\ReviewOrderPage;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
+use App\Support\Money;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -22,6 +25,7 @@ use Illuminate\Mail\Mailables\Envelope;
 class OrderStatusChangedCustomerMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     /** @var list<OrderStatus> */
     public const NOTIFIABLE = [OrderStatus::Confirmed, OrderStatus::Ready, OrderStatus::Cancelled, OrderStatus::Reserved];
@@ -65,11 +69,11 @@ class OrderStatusChangedCustomerMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('notifications.mail.status_subject', [
+        return new Envelope(subject: $this->templatedSubject(__('notifications.mail.status_subject', [
             'type' => $this->order->type->label(),
             'number' => $this->order->number,
             'status' => $this->statusLabel(),
-        ]));
+        ])));
     }
 
     public function content(): Content
@@ -79,11 +83,30 @@ class OrderStatusChangedCustomerMail extends Mailable
             'statusLabel' => $this->statusLabel(),
             'reviewUrl' => $this->status === OrderStatus::Completed ? self::reviewLink($this->order) : null,
             'tracking' => $this->status === OrderStatus::Shipped ? app(TrackingLink::class)->block($this->order) : null,
-        ]);
+        ] + $this->templateBlocks());
     }
 
     private function statusLabel(): string
     {
         return $this->status->label($this->order->type);
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::forStatus($this->status);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'order_number' => $this->order->number,
+            'customer_name' => $this->order->customer_name,
+            'total' => $this->order->total === null ? '' : Money::format(Money::fromRubles($this->order->total)),
+            'status' => $this->statusLabel(),
+            'reserved_until' => (string) $this->order->reserved_until?->format('d.m.Y H:i'),
+        ];
     }
 }

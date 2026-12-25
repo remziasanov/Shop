@@ -105,6 +105,8 @@ enum AuditAction: string
     case SegmentUpdated = 'segment.updated';
     case SegmentDeleted = 'segment.deleted';
     case SegmentExported = 'segment.exported';
+    case MailTemplateUpdated = 'mail_template.updated';
+    case MailTemplateReset = 'mail_template.reset';
 
     public function label(): string
     {

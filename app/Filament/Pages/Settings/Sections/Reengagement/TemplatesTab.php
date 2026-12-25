@@ -8,13 +8,13 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Письма» — the feature of part 3; hidden (and its value not saved) until then.
+ * «Письма» (ET-01): the switch of the editor of service mails.
  */
 final class TemplatesTab
 {
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -24,7 +24,8 @@ final class TemplatesTab
             ->hidden(! self::isLive())
             ->schema([
                 Toggle::make('mail_templates_enabled')
-                    ->label(__('reengagement.settings.fields.mail_templates_enabled')),
+                    ->label(__('reengagement.settings.fields.mail_templates_enabled'))
+                    ->helperText(__('mail_templates.hints.editor')),
             ]);
     }
 }

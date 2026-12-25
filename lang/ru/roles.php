@@ -226,6 +226,8 @@ return [
             'segment.updated' => 'Изменён сегмент покупателей',
             'segment.deleted' => 'Удалён сегмент покупателей',
             'segment.exported' => 'Выгружены покупатели сегмента',
+            'mail_template.updated' => 'Изменён шаблон письма',
+            'mail_template.reset' => 'Шаблон письма возвращён к стандартному',
             'blog_post.published' => 'Статья опубликована',
             'blog_post.unpublished' => 'Статья снята с публикации',
             'blog_post.deleted' => 'Статья удалена',

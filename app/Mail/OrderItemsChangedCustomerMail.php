@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Support\Money;
 use Illuminate\Mail\Mailable;
@@ -18,6 +20,7 @@ use Illuminate\Mail\Mailables\Envelope;
 class OrderItemsChangedCustomerMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public function __construct(public readonly Order $order, public readonly int $oldTotal, public readonly int $newTotal)
     {
@@ -26,10 +29,10 @@ class OrderItemsChangedCustomerMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('order_edit.mail.subject', [
+        return new Envelope(subject: $this->templatedSubject(__('order_edit.mail.subject', [
             'type' => $this->order->type->label(),
             'number' => $this->order->number,
-        ]));
+        ])));
     }
 
     public function content(): Content
@@ -41,6 +44,23 @@ class OrderItemsChangedCustomerMail extends Mailable
             'wasTotal' => Money::format($this->oldTotal),
             'nowTotal' => Money::format($this->newTotal),
             'delta' => $delta === 0 ? null : ($delta > 0 ? '+' : '−').Money::format(abs($delta)),
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::ItemsChanged;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'order_number' => $this->order->number,
+            'customer_name' => $this->order->customer_name,
+            'total' => Money::format($this->newTotal),
+        ];
     }
 }

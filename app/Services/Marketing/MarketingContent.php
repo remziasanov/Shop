@@ -25,5 +25,9 @@ final class MarketingContent
         public readonly ?string $telegramUrl = null,
         public readonly array $products = [],
         public readonly ?string $preheader = null,
+        /** Markdown after the positions, escaped like `body`. */
+        public readonly ?string $outro = null,
+        /** A plain line under the positions, added by code. */
+        public readonly ?string $note = null,
     ) {}
 }

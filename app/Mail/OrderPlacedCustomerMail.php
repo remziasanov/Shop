@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Enums\OrderType;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Services\Telegram\TelegramLinkService;
 use App\Settings\GeneralSettings;
 use App\Settings\SalesSettings;
+use App\Support\Money;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -20,6 +23,7 @@ use Illuminate\Mail\Mailables\Envelope;
 class OrderPlacedCustomerMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public function __construct(public readonly Order $order)
     {
@@ -32,15 +36,15 @@ class OrderPlacedCustomerMail extends Mailable
 
         if ($related !== null) {
             // MR-11: one letter for both requests of the checkout.
-            return new Envelope(subject: __('notifications.mail.placed_subject_many', [
+            return new Envelope(subject: $this->templatedSubject(__('notifications.mail.placed_subject_many', [
                 'numbers' => $this->order->number.' '.__('notifications.mail.and').' '.$related->number,
-            ]));
+            ])));
         }
 
-        return new Envelope(subject: __('notifications.mail.placed_subject', [
+        return new Envelope(subject: $this->templatedSubject(__('notifications.mail.placed_subject', [
             'type' => $this->order->type->label(),
             'number' => $this->order->number,
-        ]));
+        ])));
     }
 
     /**
@@ -73,6 +77,27 @@ class OrderPlacedCustomerMail extends Mailable
             'requests' => $requests,
             'thanks' => filled($thanks) ? $thanks : __('notifications.mail.default_thanks.'.$this->order->type->value),
             'general' => app(GeneralSettings::class),
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::forPlaced($this->order->type);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        $related = $this->related();
+
+        return [
+            'order_number' => $related === null ? $this->order->number : $this->order->number.' '.__('notifications.mail.and').' '.$related->number,
+            'customer_name' => $this->order->customer_name,
+            'total' => $this->order->total === null ? '' : Money::format(Money::fromRubles($this->order->total)),
+            'pickup_or_delivery' => (string) $this->order->delivery_method,
+            'reserved_until' => (string) $this->order->reserved_until?->format('d.m.Y H:i'),
+        ];
     }
 }

@@ -252,6 +252,8 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
 
         // CA-11, CA-13, CA-28: order history, detail by UUID, repeat order.
         Route::get('/orders', [OrderHistoryController::class, 'index'])->name('customer.orders');
+        // TC-04: the target of the «повторите заказ» link (one system link serves every customer).
+        Route::get('/repeat-order', [OrderHistoryController::class, 'latest'])->name('customer.orders.latest');
         Route::get('/orders/{uuid}', [OrderHistoryController::class, 'show'])->name('customer.orders.show');
         Route::post('/orders/{uuid}/repeat', [OrderHistoryController::class, 'repeat'])->name('customer.orders.repeat');
         // CX-10: the order blank / invoice as PDF (groups with the allow_order_blank flag).

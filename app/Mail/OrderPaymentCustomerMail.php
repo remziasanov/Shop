@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Support\Money;
 use Illuminate\Mail\Mailable;
@@ -18,6 +20,7 @@ use Illuminate\Mail\Mailables\Envelope;
 class OrderPaymentCustomerMail extends Mailable
 {
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public function __construct(
         public readonly Order $order,
@@ -31,9 +34,9 @@ class OrderPaymentCustomerMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __($this->refund ? 'payments.mail.refund_subject' : 'payments.mail.paid_subject', [
+        return new Envelope(subject: $this->templatedSubject(__($this->refund ? 'payments.mail.refund_subject' : 'payments.mail.paid_subject', [
             'number' => $this->order->number,
-        ]));
+        ])));
     }
 
     public function content(): Content
@@ -46,6 +49,24 @@ class OrderPaymentCustomerMail extends Mailable
             'totalText' => Money::format($this->total),
             'remaining' => Money::format(max(0, $this->total - $this->paid)),
             'hasRemainder' => $this->total > $this->paid,
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return $this->refund ? MailTemplateKey::PaymentRefunded : MailTemplateKey::PaymentReceived;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'order_number' => $this->order->number,
+            'customer_name' => $this->order->customer_name,
+            'amount' => Money::format($this->amount),
+            'total' => Money::format($this->total),
+        ];
     }
 }

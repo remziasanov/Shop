@@ -60,7 +60,10 @@ return [
 
     'forbidden' => 'Недостаточно прав.',
 
-    'command' => ['queued' => 'Поставлено сообщений в очередь: :count'],
+    'command' => [
+        'queued' => 'Поставлено сообщений в очередь: :count',
+        'reengaged' => 'Запланировано покупателей: :planned, связано заказов: :attributed',
+    ],
 
     'settings' => [
         'title' => 'Рассылки',

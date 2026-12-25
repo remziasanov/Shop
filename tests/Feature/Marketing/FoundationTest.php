@@ -48,15 +48,16 @@ it('leaves every switch off after the migration (NF-115, SB-01)', function (): v
 });
 
 it('shows the live tabs only and hides the others (NF-115)', function (): void {
-    expect(ConsentTab::isLive())->toBeTrue()->and(SendingTab::isLive())->toBeTrue()->and(AbandonedCartTab::isLive())->toBeFalse();
+    expect(ConsentTab::isLive())->toBeTrue()->and(SendingTab::isLive())->toBeTrue()->and(AbandonedCartTab::isLive())->toBeTrue();
 
     $this->actingAs(User::factory()->admin()->create());
 
     Livewire::test(ManageReengagementSettings::class)
         ->assertSee(__('reengagement.settings.tabs.consent'))
         ->assertSee(__('reengagement.settings.tabs.sending'))
-        ->assertDontSee(__('reengagement.settings.tabs.abandoned_cart'))
-        ->assertDontSee(__('reengagement.settings.tabs.templates'))
+        ->assertSee(__('reengagement.settings.tabs.abandoned_cart'))
+        ->assertSee(__('reengagement.settings.tabs.chains'))
+        ->assertSee(__('reengagement.settings.tabs.templates'))
         ->assertSchemaComponentExists('consent_enabled')
         ->assertFormFieldDoesNotExist('unknown_field');
 });

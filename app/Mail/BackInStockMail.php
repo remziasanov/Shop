@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Enums\MailTemplateKey;
 use App\Mail\Concerns\StripsMarkdownEscapes;
+use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\StockSubscription;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -22,6 +24,7 @@ class BackInStockMail extends Mailable implements ShouldQueue
     use Queueable;
     use SerializesModels;
     use StripsMarkdownEscapes;
+    use UsesMailTemplate;
 
     public int $tries = 3;
 
@@ -56,7 +59,7 @@ class BackInStockMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: __('back_in_stock.message.subject', ['name' => $this->productName]));
+        return new Envelope(subject: $this->templatedSubject(__('back_in_stock.message.subject', ['name' => $this->productName])));
     }
 
     public function content(): Content
@@ -68,6 +71,23 @@ class BackInStockMail extends Mailable implements ShouldQueue
             'variantLabel' => $this->variantLabel,
             'url' => $this->url,
             'price' => $this->price,
-        ]);
+        ] + $this->templateBlocks());
+    }
+
+    protected function templateKey(): ?MailTemplateKey
+    {
+        return MailTemplateKey::BackInStock;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function templateValues(): array
+    {
+        return [
+            'product_name' => $this->productName,
+            'variant' => (string) $this->variantLabel,
+            'price' => (string) $this->price,
+        ];
     }
 }

@@ -13,6 +13,14 @@
 [{!! \App\Support\MarkdownEscaper::inline($product['name']) !!}]({!! $product['url'] !!}) — {!! \App\Support\MarkdownEscaper::inline($product['price']) !!}
 
 @endforeach
+@if ($marketing->note !== null)
+{!! \App\Support\MarkdownEscaper::inline($marketing->note) !!}
+
+@endif
+@if ($outro !== null)
+{!! $outro !!}
+
+@endif
 @if ($marketing->buttonText !== null && $marketing->buttonUrl !== null)
 <x-mail::button :url="$marketing->buttonUrl">
 {{ $marketing->buttonText }}

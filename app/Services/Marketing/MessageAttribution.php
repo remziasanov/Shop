@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Marketing;
 
+use App\Enums\MarketingChannel;
 use App\Enums\MarketingMessageStatus;
 use App\Enums\OrderType;
 use App\Models\MarketingMessage;
 use App\Models\Order;
 use App\Settings\ReengagementSettings;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * ML-10: «Заказы после сообщения»: the first order or reservation of the customer within `attribution_days` after a
@@ -18,54 +21,80 @@ final class MessageAttribution
 {
     public const BATCH = 200;
 
-    /** @return int messages that got an order */
+    /**
+     * The scan is a range of the index (channel, sent_at): only the rows sent within the window are read, oldest first,
+     * whatever the size of the log.
+     *
+     * @return int messages that got an order
+     */
     public function run(?float $deadline = null): int
     {
         $days = max(1, app(ReengagementSettings::class)->attribution_days);
         $done = 0;
-        $lastId = 0;
 
-        do {
-            $messages = MarketingMessage::query()
-                ->where('status', MarketingMessageStatus::Sent->value)
-                ->whereNull('order_id')
-                ->where('sent_at', '>', now()->subDays($days + 1))
-                ->where('id', '>', $lastId)
-                ->orderBy('id')
-                ->limit(self::BATCH)
-                ->get(['id', 'customer_id', 'sent_at']);
+        foreach (MarketingChannel::cases() as $channel) {
+            $after = now()->subDays($days + 1)->toDateTimeString();
+            $lastId = null;
 
-            if ($messages->isEmpty()) {
-                break;
-            }
+            do {
+                $messages = MarketingMessage::query()
+                    ->where('channel', $channel->value)
+                    // Keyset on (sent_at, id); the first page starts after the window.
+                    ->where('sent_at', $lastId === null ? '>' : '>=', $after)
+                    ->when($lastId !== null, fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                        ->where('sent_at', '>', $after)->orWhere('id', '>', $lastId)))
+                    ->where('status', MarketingMessageStatus::Sent->value)
+                    ->whereNull('order_id')
+                    ->orderBy('sent_at')->orderBy('id')
+                    ->limit(self::BATCH)
+                    ->get(['id', 'customer_id', 'sent_at']);
 
-            $orders = Order::query()
-                ->whereIn('customer_id', $messages->pluck('customer_id')->unique()->all())
-                ->whereIn('type', [OrderType::Order->value, OrderType::Reservation->value])
-                ->where('created_at', '>=', $messages->min('sent_at'))
-                ->orderBy('created_at')->orderBy('id')
-                ->get(['id', 'customer_id', 'created_at'])
-                ->groupBy('customer_id');
+                $last = $messages->last();
 
-            foreach ($messages as $message) {
-                $lastId = $message->id;
-                $sentAt = $message->sent_at;
-
-                if ($sentAt === null) {
-                    continue;
+                if ($last === null || $last->sent_at === null) {
+                    break;
                 }
 
-                $order = $orders->get($message->customer_id)?->first(
-                    fn (Order $order): bool => $order->created_at !== null && $order->created_at->greaterThanOrEqualTo($sentAt)
-                        && $order->created_at->lessThanOrEqualTo($sentAt->copy()->addDays($days)),
-                );
+                $after = $last->sent_at->toDateTimeString();
+                $lastId = $last->id;
+                $done += $this->link($messages, $days);
+            } while ($messages->count() === self::BATCH && ($deadline === null || microtime(true) < $deadline));
+        }
 
-                if ($order !== null) {
-                    MarketingMessage::query()->whereKey($message->id)->update(['order_id' => $order->id]);
-                    $done++;
-                }
+        return $done;
+    }
+
+    /**
+     * @param  Collection<int, MarketingMessage>  $messages
+     */
+    private function link(Collection $messages, int $days): int
+    {
+        $orders = Order::query()
+            ->whereIn('customer_id', $messages->pluck('customer_id')->unique()->all())
+            ->whereIn('type', [OrderType::Order->value, OrderType::Reservation->value])
+            ->where('created_at', '>=', $messages->min('sent_at'))
+            ->orderBy('created_at')->orderBy('id')
+            ->get(['id', 'customer_id', 'created_at'])
+            ->groupBy('customer_id');
+        $done = 0;
+
+        foreach ($messages as $message) {
+            $sentAt = $message->sent_at;
+
+            if ($sentAt === null) {
+                continue;
             }
-        } while ($messages->count() === self::BATCH && ($deadline === null || microtime(true) < $deadline));
+
+            $order = $orders->get($message->customer_id)?->first(
+                fn (Order $order): bool => $order->created_at !== null && $order->created_at->greaterThanOrEqualTo($sentAt)
+                    && $order->created_at->lessThanOrEqualTo($sentAt->copy()->addDays($days)),
+            );
+
+            if ($order !== null) {
+                MarketingMessage::query()->whereKey($message->id)->update(['order_id' => $order->id]);
+                $done++;
+            }
+        }
 
         return $done;
     }

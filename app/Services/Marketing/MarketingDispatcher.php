@@ -48,7 +48,7 @@ final class MarketingDispatcher
             DB::table('settings')->where('group', ReengagementSettings::group())->where('name', 'email_per_hour')->lockForUpdate()->first();
 
             $this->reclaim();
-            $this->expire($kinds);
+            $this->expire();
 
             return $this->take($kinds);
         });
@@ -82,23 +82,21 @@ final class MarketingDispatcher
     }
 
     /**
-     * ML-04: rows that waited longer than their kind allows.
-     *
-     * @param  list<MarketingMessageKind>  $kinds
+     * ML-04: rows that waited longer than their kind allows, of switched-off kinds too.
      */
-    private function expire(array $kinds): void
+    private function expire(): void
     {
         $skip = ['status' => MarketingMessageStatus::Skipped->value, 'skip_reason' => MarketingSkipReason::Expired->value];
 
-        foreach ($kinds as $kind) {
+        foreach (MarketingMessageKind::cases() as $kind) {
             if ($kind->ttlHours() !== null) {
-                MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('kind', $kind->value)
-                    ->where('created_at', '<', now()->subHours($kind->ttlHours()))->update($skip);
+                $outdated = MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('kind', $kind->value)
+                    ->where('created_at', '<', now()->subHours($kind->ttlHours()));
+                // A retried row may carry a personal code: it is released with the row.
+                $coded = (clone $outdated)->whereNotNull('promo_code_id')->get();
+                $outdated->update($skip);
+                $coded->each(fn (MarketingMessage $message) => app(MarketingComposers::class)->for($kind)?->abandon($message));
             }
-        }
-
-        if (! in_array(MarketingMessageKind::Mailing, $kinds, true)) {
-            return;
         }
 
         $mailingIds = MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)
