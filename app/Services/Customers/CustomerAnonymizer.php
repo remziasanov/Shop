@@ -22,6 +22,7 @@ use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Export\CustomerExportService;
+use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Reviews\ReviewAccountErasure;
 use App\Services\Users\AuditLogger;
@@ -145,6 +146,8 @@ final class CustomerAnonymizer
             // PV-08: the verification records of the customer and of the customer's own number.
             app(PhoneVerificationService::class)->deleteForCustomer($locked);
             $this->eraseTelegram($locked);
+            // NF-122: queued advertising, segment figures, personal codes.
+            app(MarketingAccountErasure::class)->erase($locked);
 
             foreach (Cart::query()->where('customer_id', $locked->id)->pluck('id') as $cartId) {
                 Cart::query()->whereKey($cartId)->delete();
@@ -156,6 +159,10 @@ final class CustomerAnonymizer
                 'phone' => null,
                 'phone_verified_at' => null,
                 'review_requests' => null,
+                'marketing_email_at' => null,
+                'marketing_telegram_at' => null,
+                'marketing_email_failed_at' => null,
+                'marketing_email_failures' => 0,
                 'password' => Str::random(64),
                 'remember_token' => Str::random(60),
                 'is_blocked' => true,

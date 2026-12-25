@@ -12,6 +12,7 @@ use App\Http\Requests\Account\RegisterRequest;
 use App\Models\Order;
 use App\Models\TelegramAccount;
 use App\Services\Customers\CustomerAuthService;
+use App\Services\Marketing\ConsentPage;
 use App\Services\Sales\FormGuard;
 use App\Settings\CustomerSettings;
 use App\Support\TelegramMode;
@@ -73,6 +74,7 @@ class RegisterController extends Controller
             'prefillPhone' => $account !== null && $account->phone_verified_at !== null ? (string) $account->phone : '',
             'formToken' => $guard->issueToken(),
             'consentLink' => $this->consentLink(),
+            'marketingConsent' => app(ConsentPage::class)->checkbox(),
             'prefillEmail' => is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : '',
             'passwordMin' => $settings->password_min_length,
         ]);

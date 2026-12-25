@@ -61,6 +61,42 @@
             </section>
         @endif
 
+        {{-- SB-06: consent to advertising, each channel on its own. --}}
+        @if ($marketing !== null)
+            <section class="mt-4 rounded-card border border-line p-4" aria-labelledby="account-marketing" data-marketing-block>
+                <h2 id="account-marketing" class="font-body font-semibold">{{ __('consent.cabinet.title') }}</h2>
+                <p class="mt-1 text-sm text-ink-mid">
+                    {{ $marketing['consent']['text'] }}
+                    @if ($marketing['consent']['url'])
+                        <a href="{{ $marketing['consent']['url'] }}" target="_blank" rel="noopener" class="text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}</a>
+                    @endif
+                </p>
+                <ul class="mt-2 divide-y divide-line">
+                    @foreach (['email', 'telegram'] as $channel)
+                        <li class="flex flex-wrap items-center justify-between gap-2 py-2" data-marketing-channel="{{ $channel }}">
+                            <div>
+                                <p class="text-sm font-medium">{{ __('consent.cabinet.'.$channel) }}</p>
+                                @if ($marketing[$channel] !== null)
+                                    <p class="text-xs text-muted">{{ __('consent.cabinet.given', ['date' => $marketing[$channel]]) }}</p>
+                                @endif
+                                @if ($channel === 'telegram' && ! $marketing['linked'])
+                                    <p class="text-xs text-muted">{{ __('consent.cabinet.telegram_hint') }}</p>
+                                @endif
+                            </div>
+                            <form method="POST" action="{{ route('customer.marketing.update') }}">
+                                @csrf
+                                <input type="hidden" name="channel" value="{{ $channel }}">
+                                <input type="hidden" name="enabled" value="{{ $marketing[$channel] === null ? 1 : 0 }}">
+                                <x-account.button variant="secondary" class="min-h-11 text-sm" role="switch" :aria-checked="$marketing[$channel] === null ? 'false' : 'true'">
+                                    {{ __($marketing[$channel] === null ? 'consent.cabinet.enable' : 'consent.cabinet.disable') }}<span class="sr-only">: {{ __('consent.cabinet.'.$channel) }}</span>
+                                </x-account.button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
         {{-- BS-09: «Жду поступления». --}}
         @if ($waiting !== [])
             <section class="mt-4 rounded-card border border-line p-4" aria-labelledby="account-waiting" data-waiting>

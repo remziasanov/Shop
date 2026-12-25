@@ -47,6 +47,8 @@ use LogicException;
  * @property-read Collection<int, CustomerGroup> $groups
  * @property-read Collection<int, PromoCodeTarget> $targets
  * @property-read PromoCodeBatch|null $batch
+ * @property int|null $segment_id SG-10
+ * @property int|null $customer_id SG-11: a personal code
  */
 class PromoCode extends Model
 {
@@ -75,6 +77,8 @@ class PromoCode extends Model
     protected function casts(): array
     {
         return [
+            'segment_id' => 'integer',
+            'customer_id' => 'integer',
             'type' => PromoType::class,
             'scope' => PromoScope::class,
             'value' => 'decimal:2',

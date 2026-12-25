@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property PromoBatchStatus $status
  * @property int|null $created_by
  * @property Carbon|null $updated_at
+ * @property bool $is_system
  */
 class PromoCodeBatch extends Model
 {
@@ -40,6 +41,7 @@ class PromoCodeBatch extends Model
     protected function casts(): array
     {
         return [
+            'is_system' => 'boolean',
             'template' => 'array',
             'count' => 'integer',
             'code_length' => 'integer',

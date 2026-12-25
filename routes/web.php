@@ -19,6 +19,7 @@ use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
 use App\Http\Controllers\Storefront\Account\LoginController;
 use App\Http\Controllers\Storefront\Account\LogoutController;
+use App\Http\Controllers\Storefront\Account\MarketingPreferenceController;
 use App\Http\Controllers\Storefront\Account\NotificationController;
 use App\Http\Controllers\Storefront\Account\OrderBlankController;
 use App\Http\Controllers\Storefront\Account\OrderHistoryController;
@@ -57,6 +58,7 @@ use App\Http\Controllers\Storefront\Telegram\StaffWorkplaceController;
 use App\Http\Controllers\Storefront\Telegram\TelegramCabinetController;
 use App\Http\Controllers\Storefront\Telegram\TelegramEntryController;
 use App\Http\Controllers\Storefront\ThemePreviewController;
+use App\Http\Controllers\Storefront\UnsubscribeController;
 use App\Http\Controllers\Storefront\ViewerPreviewController;
 use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
@@ -116,6 +118,12 @@ Route::get('/reviews/unsubscribe/{uuid}', [ReviewController::class, 'unsubscribe
 Route::post('/reviews/unsubscribe/{uuid}', [ReviewController::class, 'unsubscribe'])->middleware('throttle:30,1')->name('reviews.unsubscribe.store')
     ->withoutMiddleware(PreventRequestForgery::class);
 Route::post('/reviews/resubscribe/{uuid}', [ReviewController::class, 'resubscribe'])->middleware('throttle:30,1')->name('reviews.resubscribe');
+
+// SB-07: the refusal of advertising mail works whatever the switches say.
+Route::get('/unsubscribe/{uuid}/email', [UnsubscribeController::class, 'show'])->middleware('throttle:30,1')->name('marketing.unsubscribe');
+// RFC 8058: mail services post here without a CSRF token; the signature of the address is the proof.
+Route::post('/unsubscribe/{uuid}/email', [UnsubscribeController::class, 'store'])->middleware('throttle:30,1')->name('marketing.unsubscribe.store')
+    ->withoutMiddleware(PreventRequestForgery::class);
 
 // Reviews (TZ section 38): 404 while they are off (RV-01).
 Route::middleware(EnsureReviewsEnabled::class)->group(function (): void {
@@ -258,6 +266,9 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::get('/notifications', [NotificationController::class, 'index'])->name('customer.notifications');
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('customer.notifications.read-all');
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->whereNumber('notification')->name('customer.notifications.read');
+
+        // SB-06: the advertising consent, per channel.
+        Route::post('/notifications/marketing', MarketingPreferenceController::class)->name('customer.marketing.update');
 
         // TG-07: connect / disconnect the customer's Telegram (the bot asks for confirmation).
         Route::post('/notifications/telegram', [TelegramLinkController::class, 'connect'])->middleware('throttle:10,1')->name('customer.telegram.connect');

@@ -328,6 +328,7 @@ class CheckoutForm extends Component
             return;
         }
 
+        $this->recordMarketingConsent();
         $this->markPurchase(array_values(array_filter([$result->order?->uuid, $result->reservation?->uuid])));
 
         // MR-11: the thanks page lists every request of this checkout (they are linked through `related_order_id`).
@@ -369,6 +370,7 @@ class CheckoutForm extends Component
             'reservationLines' => $summary !== null ? array_values(array_filter($summary->lines, fn ($l): bool => $l->target === CheckoutChoice::Reservation)) : [],
             'reservedUntil' => now()->addHours($sales->reservation_hours),
             'consentLink' => $this->consentLink(),
+            'marketingCheckbox' => $this->marketingCheckbox(),
             'ageLevel' => $this->ageLevel(),
             'savedAddresses' => $customer !== null ? app(CustomerAddressService::class)->listFor($customer) : [],
             'accountLocked' => app(PhoneVerificationGate::class)->accountBlocked($customer),

@@ -24,6 +24,7 @@ use App\Models\Stocktake;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
+use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowQueue;
@@ -141,6 +142,7 @@ class EnvironmentChecker
             'mail_mailer' => fn () => $this->mailMailer(),
             'mail_from' => fn () => $this->mailFrom(),
             'mail_host' => fn () => $this->mailHost(),
+            'marketing_mailbox' => fn () => $this->marketingMailbox(),
             'database' => fn () => $this->database(),
             'queue_pending' => fn () => $this->queuePending(),
             'queue_failed' => fn () => $this->queueFailed(),
@@ -404,6 +406,15 @@ class EnvironmentChecker
         $ip = (string) request()->ip();
 
         return $this->result('client_ip', CheckStatus::Ok, $ip === '' ? __('system.values.client_ip_cli') : $ip, __('system.hints.client_ip'));
+    }
+
+    /** ML-08: which box advertising letters use (the address only, no password). */
+    private function marketingMailbox(): CheckResult
+    {
+        $mailer = app(MarketingMailer::class);
+        $description = $mailer->describe();
+
+        return $this->result('marketing_mailbox', CheckStatus::Ok, __($mailer->isSeparate() ? 'system.values.marketing_separate' : 'system.values.marketing_main', $description));
     }
 
     private function cacheStore(): CheckResult

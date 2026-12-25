@@ -217,6 +217,9 @@
             </label>
         @endif
         <x-storefront.consent prefix="co" :link="$consentLink" />
+        @if ($marketingCheckbox !== null)
+            <x-storefront.marketing-consent prefix="co" :link="$marketingCheckbox" />
+        @endif
         <x-storefront.guard />
 
         <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="w-full rounded-btn bg-primary px-4 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 max-md:hidden">

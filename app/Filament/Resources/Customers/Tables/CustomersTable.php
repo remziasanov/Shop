@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\CustomerAdminService;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -88,6 +89,16 @@ final class CustomersTable
                     ->dateTime('d.m.Y H:i')
                     ->placeholder('—')
                     ->sortable(),
+                // SB-10: hidden unless switched on in the column picker.
+                TextColumn::make('marketing_consent')
+                    ->label(__('consent.admin.column'))
+                    ->state(fn (Customer $record): string => implode(', ', array_filter([
+                        $record->marketing_email_at !== null ? __('consent.admin.filter_email') : null,
+                        $record->marketing_telegram_at !== null ? __('consent.admin.filter_telegram') : null,
+                    ])))
+                    ->placeholder('—')
+                    ->visible(fn (): bool => app(MarketingFeatures::class)->consent())
+                    ->toggleable(isToggledHiddenByDefault: true),
                 IconColumn::make('is_blocked')
                     ->label(__('customers.table.blocked'))
                     ->boolean()
@@ -96,6 +107,16 @@ final class CustomersTable
             ])
             ->searchUsing(fn (Builder $query, string $search) => self::search($query, $search))
             ->filters([
+                SelectFilter::make('marketing')
+                    ->label(__('consent.admin.filter'))
+                    ->visible(fn (): bool => app(MarketingFeatures::class)->consent())
+                    ->options(['email' => __('consent.admin.filter_email'), 'telegram' => __('consent.admin.filter_telegram'), 'none' => __('consent.admin.filter_none')])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'email' => $query->whereNotNull('marketing_email_at'),
+                        'telegram' => $query->whereNotNull('marketing_telegram_at'),
+                        'none' => $query->whereNull('marketing_email_at')->whereNull('marketing_telegram_at'),
+                        default => $query,
+                    }),
                 SelectFilter::make('customer_group_id')
                     ->label(__('customers.filters.group'))
                     ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all()),

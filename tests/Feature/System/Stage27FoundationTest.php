@@ -289,7 +289,9 @@ it('rolls the stage 27 migrations back and applies them again (NF-94)', function
         fn (string $name): object => require database_path($name.'.php'),
         ['migrations/2026_12_24_100001_grant_manager_stage27_permissions', 'migrations/2026_12_24_100002_add_stage27_columns_to_orders',
             'migrations/2026_12_24_100003_add_stage27_columns_to_items_products_customers', 'migrations/2026_12_24_100004_create_review_tables',
-            'migrations/2026_12_24_100005_create_discount_tables'],
+            'migrations/2026_12_24_100005_create_discount_tables',
+            // Stage 30 indexes `orders.completed_at`, so it goes first on the way down.
+            'migrations/2026_12_27_100004_add_stage30_columns'],
     );
 
     foreach (array_reverse($migrations) as $migration) {

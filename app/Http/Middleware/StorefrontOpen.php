@@ -73,7 +73,7 @@ class StorefrontOpen
         // TM-11: `/tg` (the light entry page, no catalog data) stays reachable while the shop is closed: the visitor lands
         // on the closed page in the Telegram layout after `/tg/session`, and the staff of the Mini App must get in (TS-05).
         // TS-05: the staff of the Mini App «Рабочее место» work with the requests of a closed shop too.
-        return $request->is('up', 'robots.txt', 'livewire*', 'livewire-*/*', 'tg', 'tg/session', 'tg/leave', 'tg/staff', 'tg/staff/*')
+        return $request->is('up', 'robots.txt', 'livewire*', 'livewire-*/*', 'tg', 'tg/session', 'tg/leave', 'tg/staff', 'tg/staff/*', 'unsubscribe/*')
             || ($admin !== '' && $request->is($admin, $admin.'/*'));
     }
 }

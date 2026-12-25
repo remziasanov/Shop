@@ -38,6 +38,11 @@ final class PromoLinkSaver
             throw new InvalidArgumentException('Incomplete promo link.');
         }
 
+        // ML-10: links of advertising messages belong to the sending services.
+        if ($link?->is_system) {
+            throw new InvalidArgumentException('A system promo link is not edited.');
+        }
+
         $link ??= new PromoLink;
         $creating = ! $link->exists;
 

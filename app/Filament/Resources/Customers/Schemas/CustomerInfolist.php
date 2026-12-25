@@ -4,10 +4,20 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers\Schemas;
 
+use App\Enums\MarketingChannel;
+use App\Enums\MarketingConsentAction;
+use App\Enums\MarketingConsentSource;
 use App\Models\Customer;
+use App\Models\MarketingConsent;
+use App\Models\User;
+use App\Services\Marketing\ConsentService;
+use App\Services\Marketing\MarketingFeatures;
+use App\Services\Users\PermissionService;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Customer card (CA-20): account data, state (confirmation, block with the reason, deletion request, anonymization)
@@ -79,6 +89,37 @@ final class CustomerInfolist
                                 ])),
                     ]),
 
+                // SB-10: only while consent is collected; the page itself needs `customers.view`.
+                Section::make(__('consent.admin.section'))
+                    ->visible(fn (): bool => app(MarketingFeatures::class)->consent())
+                    ->columns(['default' => 1, 'md' => 3])
+                    ->schema([
+                        TextEntry::make('marketing_email_state')
+                            ->label(__('consent.cabinet.email'))
+                            ->state(fn (Customer $record): string => self::consentState($record, MarketingChannel::Email)),
+                        TextEntry::make('marketing_telegram_state')
+                            ->label(__('consent.cabinet.telegram'))
+                            ->state(fn (Customer $record): string => self::consentState($record, MarketingChannel::Telegram)),
+                        TextEntry::make('marketing_email_failed_at')
+                            ->label(__('reengagement.skip_reasons.email_undeliverable'))
+                            ->formatStateUsing(fn (Customer $record): string => __('consent.admin.undeliverable', ['date' => $record->marketing_email_failed_at?->format('d.m.Y')]))
+                            ->color('danger')
+                            ->visible(fn (Customer $record): bool => $record->marketing_email_failed_at !== null),
+                        RepeatableEntry::make('marketingConsents')
+                            ->label(__('consent.admin.journal'))
+                            ->columnSpanFull()
+                            ->columns(['default' => 1, 'md' => 6])
+                            ->schema([
+                                TextEntry::make('created_at')->label(__('consent.admin.date'))->dateTime('d.m.Y H:i'),
+                                TextEntry::make('channel')->label(__('consent.admin.channel'))->formatStateUsing(fn (MarketingChannel $state): string => $state->label()),
+                                TextEntry::make('action')->label(__('consent.admin.action'))->formatStateUsing(fn (MarketingConsentAction $state): string => $state->label()),
+                                TextEntry::make('source')->label(__('consent.admin.source'))->formatStateUsing(fn (MarketingConsentSource $state): string => $state->label()),
+                                TextEntry::make('consentText.label')->label(__('consent.admin.text_version'))->placeholder('—'),
+                                TextEntry::make('ip')->label(__('consent.admin.ip'))->placeholder('—')
+                                    ->visible(fn (): bool => Auth::user() instanceof User && app(PermissionService::class)->allows(Auth::user(), 'customers.update')),
+                            ]),
+                    ]),
+
                 Section::make(__('customers.view.section_company'))
                     ->columns(['default' => 1, 'md' => 3])
                     ->schema([
@@ -89,5 +130,19 @@ final class CustomerInfolist
                         TextEntry::make('company.legal_address')->label(__('customers.view.legal_address'))->placeholder(__('customers.view.dash'))->columnSpan(['default' => 1, 'md' => 2]),
                     ]),
             ]);
+    }
+
+    /** «Есть с 12.01.2027 (Регистрация)» or «Нет». */
+    private static function consentState(Customer $record, MarketingChannel $channel): string
+    {
+        $since = $record->{ConsentService::column($channel)};
+
+        if ($since === null) {
+            return __('consent.admin.none');
+        }
+
+        $row = $record->marketingConsents->first(fn (MarketingConsent $row): bool => $row->channel === $channel && $row->action === MarketingConsentAction::Granted);
+
+        return __('consent.admin.given', ['date' => $since->format('d.m.Y'), 'source' => $row?->source->label() ?? '—']);
     }
 }

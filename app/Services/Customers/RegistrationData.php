@@ -17,5 +17,8 @@ final class RegistrationData
         public readonly string $ip,
         /** Random token kept in the registering browser's session; the code is usable only from that session. */
         public readonly string $bindingToken = '',
+        /** SB-04: the advertising checkbox, unticked by default. */
+        public readonly bool $marketing = false,
+        public readonly ?string $userAgent = null,
     ) {}
 }

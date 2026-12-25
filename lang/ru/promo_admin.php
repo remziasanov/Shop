@@ -220,6 +220,7 @@ return [
         'filters' => [
             'active' => 'Активность',
             'target_type' => 'Назначение',
+            'system' => 'Служебные ссылки рассылок',
             'expired' => 'Истёкшие',
         ],
         'actions' => [

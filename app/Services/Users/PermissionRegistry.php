@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -58,6 +58,9 @@ final class PermissionRegistry
         'stock_receipts.view', 'stock_receipts.create', 'stock_receipts.update',
         'stocktakes.view', 'stocktakes.create', 'stocktakes.update',
         'returns.view', 'returns.create',
+        // NF-116, D-302: the Manager prepares mailings; starting, export and templates stay with the administrator.
+        'segments.view',
+        'mailings.view', 'mailings.create', 'mailings.update',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -109,6 +112,9 @@ final class PermissionRegistry
             'stock_receipts' => [...self::CRUD, 'post'],
             'stocktakes' => [...self::CRUD, 'post'],
             'returns' => ['view', 'create', 'post'],
+            'segments' => [...self::CRUD, 'export'],
+            'mailings' => [...self::CRUD, 'send'],
+            'mail_templates' => ['view', 'update'],
         ];
 
         foreach (self::SETTINGS_PAGES as $page) {

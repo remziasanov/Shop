@@ -207,6 +207,7 @@ class ReservationForm extends Component
             return;
         }
 
+        $this->recordMarketingConsent();
         $this->markPurchase([$order->uuid]);
         $this->redirectRoute('order.thanks', ['uuid' => $order->uuid]);
     }
@@ -223,6 +224,7 @@ class ReservationForm extends Component
             'reservedUntil' => now()->addHours($settings->reservation_hours),
             'viaCart' => $settings->reservation_via_cart,
             'consentLink' => $this->consentLink(),
+            'marketingCheckbox' => $this->marketingCheckbox(),
             'ageLevel' => $this->ageLevel(),
             'mustSignIn' => $this->mustSignIn(),
             'accountLocked' => app(PhoneVerificationGate::class)->accountBlocked($this->pvCustomer()),

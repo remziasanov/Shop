@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Customers\Pages;
 
+use App\Enums\MarketingChannel;
 use App\Exceptions\CustomerAccountException;
 use App\Exceptions\CustomerAuthException;
 use App\Exceptions\CustomerThrottledException;
@@ -14,6 +15,9 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\CustomerAdminService;
+use App\Services\Marketing\ConsentAdmin;
+use App\Services\Marketing\ConsentService;
+use App\Services\Marketing\MarketingFeatures;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -43,6 +47,10 @@ class ViewCustomer extends ViewRecord
         /** @var Customer $customer */
         $customer = parent::resolveRecord($key);
 
+        if (app(MarketingFeatures::class)->consent()) {
+            $customer->load('marketingConsents.consentText');
+        }
+
         return $customer->load('company');
     }
 
@@ -61,6 +69,8 @@ class ViewCustomer extends ViewRecord
             $this->unblockAction(),
             $this->resendCodeAction(),
             $this->anonymizeAction(),
+            $this->revokeConsentAction(),
+            $this->resetDeliveryMarkAction(),
         ];
     }
 
@@ -154,6 +164,44 @@ class ViewCustomer extends ViewRecord
             }));
     }
 
+    /** SB-10: staff may only withdraw consent. */
+    private function revokeConsentAction(): Action
+    {
+        return Action::make('revoke_consent')
+            ->label(__('consent.admin.revoke'))
+            ->icon(Heroicon::OutlinedNoSymbol)
+            ->color('gray')
+            ->visible(fn (): bool => app(MarketingFeatures::class)->consent() && Gate::allows('update', $this->record)
+                && ($this->record->marketing_email_at !== null || $this->record->marketing_telegram_at !== null))
+            ->modalDescription(__('consent.admin.revoke_description'))
+            ->schema([
+                Select::make('channel')
+                    ->label(__('consent.admin.channel'))
+                    ->options(fn (): array => array_filter(MarketingChannel::options(), fn (string $value): bool => $this->record->{ConsentService::column(MarketingChannel::from($value))} !== null, ARRAY_FILTER_USE_KEY))
+                    ->required()
+                    ->native(false),
+                Textarea::make('reason')->label(__('consent.admin.reason'))->maxLength(200)->rows(2),
+            ])
+            ->action(fn (array $data) => $this->run(function (CustomerAdminService $service, User $actor) use ($data): void {
+                app(ConsentAdmin::class)->revoke($actor, $this->record, MarketingChannel::from((string) $data['channel']), is_string($data['reason'] ?? null) ? $data['reason'] : null);
+                Notification::make()->success()->title(__('consent.admin.revoked'))->send();
+            }));
+    }
+
+    private function resetDeliveryMarkAction(): Action
+    {
+        return Action::make('reset_delivery_mark')
+            ->label(__('consent.admin.reset_mark'))
+            ->icon(Heroicon::OutlinedArrowPath)
+            ->color('gray')
+            ->visible(fn (): bool => app(MarketingFeatures::class)->consent() && Gate::allows('update', $this->record) && $this->record->marketing_email_failed_at !== null)
+            ->requiresConfirmation()
+            ->action(fn () => $this->run(function (CustomerAdminService $service, User $actor): void {
+                app(ConsentAdmin::class)->resetDeliveryMark($actor, $this->record);
+                Notification::make()->success()->title(__('consent.admin.mark_reset'))->send();
+            }));
+    }
+
     /**
      * Runs an admin action with the signed-in staff member and turns the expected failures into notifications.
      *
@@ -173,6 +221,6 @@ class ViewCustomer extends ViewRecord
         }
 
         $this->record->refresh();
-        $this->record->load(['group', 'company']);
+        $this->record->load(['group', 'company', 'marketingConsents.consentText']);
     }
 }

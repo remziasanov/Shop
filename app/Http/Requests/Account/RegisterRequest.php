@@ -33,6 +33,8 @@ class RegisterRequest extends AccountRequest
             }],
             'password' => ['required', 'string', 'confirmed', ...CustomerPassword::min(), new CustomerPassword($email)],
             'consent' => ['accepted'],
+            // SB-04: optional; only «yes» or «no» is read.
+            'marketing' => ['nullable', 'boolean'],
             'website' => ['nullable', 'string'],
             'form_token' => ['nullable', 'string'],
         ];
@@ -66,6 +68,8 @@ class RegisterRequest extends AccountRequest
             password: (string) $this->validated('password'),
             ip: (string) $this->ip(),
             bindingToken: $bindingToken,
+            marketing: $this->boolean('marketing'),
+            userAgent: (string) $this->userAgent(),
         );
     }
 }

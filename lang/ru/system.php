@@ -17,6 +17,8 @@ return [
         'error' => 'Ошибка',
     ],
     'values' => [
+        'marketing_separate' => 'отдельный: :from (:host)',
+        'marketing_main' => 'основной: :from',
         'no_cron_data' => 'нет данных от cron',
         'enabled' => 'включено',
         'client_ip_cli' => 'не определяется в консоли: откройте страницу «Система» в админке',
@@ -89,6 +91,7 @@ return [
         'cache_store' => 'Кэш (CACHE_STORE)',
         'queue_connection' => 'Очередь (QUEUE_CONNECTION)',
         'log_level' => 'Уровень логов (LOG_LEVEL)',
+        'marketing_mailbox' => 'Почта: ящик рассылок (MAIL_MARKETING_*)',
         'mail_mailer' => 'Почта: драйвер (MAIL_MAILER)',
         'mail_from' => 'Почта: адрес отправителя (MAIL_FROM_ADDRESS)',
         'mail_host' => 'Почта: SMTP-сервер (MAIL_HOST)',

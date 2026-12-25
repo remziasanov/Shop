@@ -72,6 +72,9 @@ Schedule::command('shop:content')->cron('7-59/10 * * * *')->withoutOverlapping(1
 // the thresholds or both channels are off.
 Schedule::command('shop:low-stock')->cron('12 * * * *')->withoutOverlapping(10);
 
+// ML-02, NF-117: queues advertising messages within the limits. Does nothing while every marketing feature is off.
+Schedule::command('shop:mailings')->cron('3-59/5 * * * *')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

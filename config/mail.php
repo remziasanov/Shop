@@ -51,6 +51,22 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        // ML-08: the optional box of advertising letters; used only while MAIL_MARKETING_HOST is set.
+        'marketing' => [
+            'transport' => 'smtp',
+            'scheme' => env('MAIL_MARKETING_SCHEME'),
+            'host' => env('MAIL_MARKETING_HOST'),
+            'port' => env('MAIL_MARKETING_PORT'),
+            'username' => env('MAIL_MARKETING_USERNAME'),
+            'password' => env('MAIL_MARKETING_PASSWORD'),
+            'timeout' => env('MAIL_TIMEOUT', 20),
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+            'from' => [
+                'address' => env('MAIL_MARKETING_FROM_ADDRESS'),
+                'name' => env('MAIL_MARKETING_FROM_NAME'),
+            ],
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],

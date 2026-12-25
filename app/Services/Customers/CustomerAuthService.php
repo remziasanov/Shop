@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Customers;
 
+use App\Enums\MarketingConsentSource;
 use App\Enums\VerificationPurpose;
 use App\Events\CustomerEmailVerified;
 use App\Exceptions\CustomerAuthException;
@@ -16,6 +17,8 @@ use App\Models\CustomerGroup;
 use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
+use App\Services\Marketing\ConsentService;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Reviews\ReviewLinker;
 use App\Services\Wishlist\WishlistMerger;
 use App\Settings\CustomerSettings;
@@ -123,7 +126,7 @@ final class CustomerAuthService
             throw new CustomerAuthException(__('account.errors.registration_disabled'));
         }
 
-        $data = new RegistrationData($data->name, $this->canon($data->email), $data->phone, $data->password, $data->ip, $data->bindingToken);
+        $data = new RegistrationData($data->name, $this->canon($data->email), $data->phone, $data->password, $data->ip, $data->bindingToken, $data->marketing, $data->userAgent);
         $ipKey = 'customer-register:ip:'.ClientIpKey::of($data->ip);
 
         if (AtomicRateLimiter::hit($ipKey, 3600) > self::REGISTRATIONS_PER_IP_PER_HOUR) {
@@ -214,6 +217,16 @@ final class CustomerAuthService
             }
 
             $customer->forceFill($fill)->save();
+
+            if (($payload['marketing'] ?? null) === true) {
+                app(ConsentService::class)->grant(
+                    $customer,
+                    MarketingConsentSource::Registration,
+                    ip: is_string($payload['consent_ip'] ?? null) ? $payload['consent_ip'] : $ip,
+                    userAgent: is_string($payload['user_agent'] ?? null) ? $payload['user_agent'] : null,
+                );
+            }
+
             CustomerEmailVerified::dispatch($customer);
         }
 
@@ -595,7 +608,7 @@ final class CustomerAuthService
 
         $old = $customer->email;
 
-        DB::transaction(function () use ($customer, $newEmail): void {
+        DB::transaction(function () use ($customer, $newEmail, $ip): void {
             // An unconfirmed account that only holds the address is dropped; it cannot own requests (CA-24).
             Customer::query()->where('email', $newEmail)->whereNull('email_verified_at')->where('id', '!=', $customer->id)->delete();
 
@@ -606,6 +619,8 @@ final class CustomerAuthService
 
             $customer->forceFill(['email' => $newEmail, 'email_verified_at' => now()])->save();
             $customer->bumpAuthVersion();
+            // SB-12, SB-13: the consent follows the confirmed address, the delivery mark does not.
+            app(ConsentService::class)->recordEmailChange($customer, $ip);
         });
 
         $session->put(self::SESSION_VERSION_KEY, $customer->auth_version);
@@ -835,6 +850,12 @@ final class CustomerAuthService
                 'password' => $hash,
                 'consent_ip' => $data->ip,
             ];
+
+            // SB-04: the separate checkbox travels with the code and counts only when the address is confirmed.
+            if ($data->marketing && app(MarketingFeatures::class)->consent()) {
+                $payload['marketing'] = true;
+                $payload['user_agent'] = mb_substr((string) $data->userAgent, 0, 255);
+            }
 
             if ($data->bindingToken !== '') {
                 $payload['binding'] = hash('sha256', $data->bindingToken);

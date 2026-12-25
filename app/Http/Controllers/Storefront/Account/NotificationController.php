@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\CustomerNotification;
 use App\Services\Customers\CustomerNotificationService;
+use App\Services\Marketing\ConsentPage;
 use App\Services\Stock\WaitingList;
 use App\Services\Telegram\CustomerTelegramPreferences;
 use App\Services\Telegram\TelegramBotSetup;
@@ -29,6 +30,7 @@ class NotificationController extends Controller
     {
         $customer = $this->currentCustomer($request);
 
+        $consent = app(ConsentPage::class)->checkbox();
         $setup = app(TelegramBotSetup::class);
         $account = $customer->telegramAccount;
 
@@ -47,6 +49,13 @@ class NotificationController extends Controller
                     'label' => $event->customerLabel(),
                     'enabled' => app(CustomerTelegramPreferences::class)->isEnabled($customer, $event),
                 ], app(CustomerTelegramPreferences::class)->switchable()),
+            ],
+            // SB-06: null while consent is off. The state columns come with the customer, no extra query.
+            'marketing' => $consent === null ? null : [
+                'consent' => $consent,
+                'email' => $customer->marketing_email_at?->format('d.m.Y'),
+                'telegram' => $customer->marketing_telegram_at?->format('d.m.Y'),
+                'linked' => $account !== null,
             ],
             'unreadTotal' => $service->unreadCount($customer),
             'notifications' => CustomerNotification::query()
