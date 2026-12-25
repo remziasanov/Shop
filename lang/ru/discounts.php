@@ -166,6 +166,7 @@ return [
         'from' => 'от',
         'together' => 'Вместе:',
         'benefit' => 'Выгода: :sum',
+        'benefit_from' => 'Выгода: от :sum',
         'select' => 'Выбрать',
         'add_both' => 'Добавить оба в корзину',
         'add_one' => 'Добавить со скидкой',

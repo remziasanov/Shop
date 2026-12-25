@@ -532,5 +532,86 @@ it('shows a companion with variants by the cheapest one that gets the discount (
 
     $html = (string) $this->get('/product/'.$phone->slug)->getContent();
 
-    expect($html)->toContain('от '.Money::format(300000), 'от '.Money::format(240000), 'Выгода: '.Money::format(60000));
+    expect($html)->toContain('от '.Money::format(300000), 'от '.Money::format(240000), 'Выгода: от '.Money::format(60000));
+});
+
+it('keeps the card within three queries with bundle companions, for a group with own prices and under the floor (BT-09)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'glass' => $glass] = phoneSet();
+    bundlesOn();
+    $opt = CustomerGroup::query()->where('code', 'opt')->firstOrFail();
+    $all = [$opt->id, CustomerGroup::guest()->id, CustomerGroup::retail()->id];
+    $bundles = [];
+
+    foreach ([0, 1] as $k) {
+        $parts = [];
+
+        foreach (range(0, 4) as $i) {
+            $part = sellable(['name' => "Часть $k $i", 'base_price' => '500.00', 'cost_price' => '100.00', 'stock_qty' => 50]);
+            gpTier($part, $opt, 1, '450.00');
+            $parts[] = [$part, 1];
+        }
+
+        $bundles[] = makeBundle($parts, attributes: ['name' => 'Набор '.$k, 'sku' => 'NBW'.$k]);
+    }
+
+    $small = makeBundle([[$case, 1], [$glass, 1], [sellable(['base_price' => '300.00']), 1]], attributes: ['name' => 'Набор защиты', 'sku' => 'NBZ']);
+    $colour = optionWith('Цвет', ['a', 'b']);
+    $variants = variantCard(['name' => 'Чехол V'], $colour);
+    variantOf($variants, [$colour->values[0]], ['stock_qty' => 9, 'base_price' => '700.00']);
+    variantOf($variants, [$colour->values[1]], ['stock_qty' => 9, 'base_price' => '800.00']);
+    DiscountRule::query()->get()->each->delete();
+    $count = function () use ($phone): int {
+        $this->get('/product/'.$phone->slug);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get('/product/'.$phone->slug)->assertOk();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    foreach (['one bundle' => [$small], 'worst' => [...$bundles, $variants->refresh()]] as $name => $companions) {
+        foreach ([DiscountFloor::None, DiscountFloor::Cost] as $floor) {
+            foreach ([null, $opt] as $group) {
+                $this->flushSession();
+                nextRequest();
+
+                if ($group !== null) {
+                    gpSignInAs($this, $group);
+                    nextRequest();
+                }
+
+                DiscountRule::query()->get()->each->delete();
+                discountsOn($floor);
+                app(DiscountRuleRepository::class)->bump();
+                $plain = $count();
+                togetherRule($phone, $companions, ['applies_to_discounted' => true])->groups()->sync($all);
+                app(DiscountRuleRepository::class)->bump();
+                $label = $name.' '.$floor->value.' '.($group->code ?? 'guest');
+
+                expect($count() - $plain)->toBeLessThanOrEqual(3, $label)
+                    ->and(substr_count((string) $this->get('/product/'.$phone->slug)->getContent(), 'data-together-offer='))->toBe(count($companions), $label);
+            }
+        }
+    }
+});
+
+it('counts a bundle companion at the group prices of its parts as the cart does (BN-21)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'glass' => $glass] = phoneSet();
+    bundlesOn(['bundle_counts_as_discounted' => true]);
+    $opt = CustomerGroup::query()->where('code', 'opt')->firstOrFail();
+    // Retail: 1 620 ₽ against parts of 1 800 ₽ — «on promotion». The group pays 1 500 ₽ for the parts: not for it.
+    $bundle = makeBundle([[$case, 1], [$glass, 1]], attributes: ['name' => 'Набор F', 'sku' => 'NBF']);
+    gpTier($case, $opt, 1, '1000.00');
+    gpTier($glass, $opt, 1, '500.00');
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($phone, [$bundle->refresh()])->groups()->sync([$opt->id, CustomerGroup::guest()->id]);
+    app(DiscountRuleRepository::class)->bump();
+
+    expect(cardOffer($phone, $bundle))->toBeNull();
+
+    gpSignInAs($this, $opt);
+    nextRequest();
+
+    expect(cardOffer($phone, $bundle)['benefit'])->toBe(Money::format(32400))->and(togetherInCart($phone, $bundle))->toBe(32400);
 });

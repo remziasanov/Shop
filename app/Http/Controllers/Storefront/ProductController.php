@@ -60,7 +60,7 @@ class ProductController extends Controller
         $companions = $together->companions($product, $request);
         // The variant the page opens with is among those looked up, whatever its place.
         $inBundles = $upsell->find($product, $picker === null ? null : array_values(array_unique([$picker->selectedId, ...array_column($picker->variants, 'id')])));
-        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...array_merge([], ...array_values($companions['variants'])), ...$inBundles['products']]);
+        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...array_merge([], ...array_values($companions['variants'])), ...$together->units($companions['parts']), ...$inBundles['products']]);
         // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
         $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
         $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
@@ -91,7 +91,7 @@ class ProductController extends Controller
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
         $cards = $presenter->many($blockProducts, book: $book);
-        $offers = $together->block($product, $view, $companions, $book, $picker);
+        $offers = $together->block($product, $view, $companions, $book, $picker, $parts);
         $boughtTogether = array_slice($cards, 0, count($blocks['bought_together']));
 
         // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают».
