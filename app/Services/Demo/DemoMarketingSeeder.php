@@ -81,9 +81,10 @@ final class DemoMarketingSeeder
 
     public function fresh(): void
     {
-        Mailing::query()->where('code', 'like', self::PREFIX.'-%')->get()->each->delete();
+        // Only the demo's own records: staff may use the same prefix for real ones.
+        Mailing::query()->whereIn('code', [self::DRAFT_CODE, self::SENT_CODE])->get()->each->delete();
 
-        foreach (CustomerSegment::query()->where('name', 'like', self::PREFIX.'%')->get() as $segment) {
+        foreach (CustomerSegment::query()->where('name', 'like', self::PREFIX.' · %')->get() as $segment) {
             try {
                 $segment->delete();
             } catch (Throwable) {
@@ -91,7 +92,7 @@ final class DemoMarketingSeeder
             }
         }
 
-        MailTemplate::query()->where('subject', 'like', self::PREFIX.':%')->delete();
+        MailTemplate::query()->where('subject', self::TEMPLATE_SUBJECT)->delete();
 
         foreach (Customer::query()->where('email', 'like', str_replace('%d', '%', self::EMAIL))->get() as $customer) {
             try {

@@ -619,6 +619,21 @@ it('seeds demo data that switches nothing on and queues nothing, repeatably (NF-
     expect(Mailing::query()->pluck('created_by')->unique()->all())->toBe([$admin->id]);
 });
 
+it('removes only its own records with --fresh, not real ones with the same prefix (NF-125)', function (): void {
+    marketingSettings(['consent_enabled' => false]);
+    $seeder = app(DemoMarketingSeeder::class);
+    $seeder->run();
+    $real = Mailing::query()->where('code', DemoMarketingSeeder::DRAFT_CODE)->sole()->replicate()->fill(['code' => 'demo-day-2027', 'name' => 'День скидок']);
+    $real->save();
+    $segment = CustomerSegment::query()->where('name', 'like', 'demo · %')->firstOrFail()->replicate()->fill(['name' => 'demo-покупатели']);
+    $segment->save();
+
+    $seeder->fresh();
+
+    expect(Mailing::query()->pluck('code')->all())->toBe(['demo-day-2027'])
+        ->and(CustomerSegment::query()->pluck('name')->all())->toBe(['demo-покупатели']);
+});
+
 it('gives no demo customer and no consent to a shop with real customers (NF-125)', function (): void {
     marketingSettings(['consent_enabled' => false]);
     Customer::factory()->create(['email' => 'real@shop-customer.ru']);
