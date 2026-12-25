@@ -176,8 +176,8 @@ final class AttributeMigrationState
      */
     public function finish(): void
     {
-        $this->settings->attributes_migrated_at = now()->toIso8601String();
-        $this->settings->save();
+        // This field only: the object here can be older than the stored settings (a worker runs up to 50 s).
+        app(CatalogState::class)->write(['attributes_migrated_at' => now()->toIso8601String()]);
         $this->pending = null;
         Cache::forget(self::CACHE_KEY);
     }

@@ -9,7 +9,7 @@ use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * BN-34: reads the compositions before a transaction. Nothing is queried while bundles are off or none exists.
+ * BN-34: reads the compositions before a transaction. A checkout queries nothing while bundles are off or none exists.
  */
 final class BundleExpander
 {
@@ -32,7 +32,8 @@ final class BundleExpander
 
     public function forProduct(Product $product): BundleExpansion
     {
-        if (! $product->isBundle() || ! $this->features->active()) {
+        // Whatever the switches say: a bundle is never prepared for sale without its composition.
+        if (! $product->isBundle()) {
             return new BundleExpansion;
         }
 

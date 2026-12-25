@@ -6,13 +6,12 @@ namespace App\Filament\Resources\Products\Pages;
 
 use App\Enums\ProductKind;
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Resources\Products\Support\BundleFields;
 use App\Filament\Resources\Products\Support\MapsProductFormData;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Models\Product;
-use App\Services\Bundles\BundleFeatures;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Locked;
 
 class CreateProduct extends CreateRecord
@@ -39,9 +38,10 @@ class CreateProduct extends CreateRecord
         parent::mount();
     }
 
-    public function creatingBundle(): bool
+    /** Not public: every public method of a Livewire page can be called from the browser. */
+    protected function creatingBundle(): bool
     {
-        return $this->bundle && app(BundleFeatures::class)->enabled() && Gate::allows('create', Product::class);
+        return BundleFields::mayCreate($this->bundle);
     }
 
     protected function mutateFormDataBeforeCreate(array $data): array

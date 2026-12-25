@@ -190,7 +190,24 @@ final class ProductsTable
                 ->wrap(),
             ToggleColumn::make('is_active')
                 ->label(__('admin_products.fields.is_active'))
-                ->disabled(fn (Product $record): bool => ! Gate::allows('update', $record)),
+                ->disabled(fn (Product $record): bool => ! Gate::allows('update', $record))
+                // BN-07: an inline switch cannot ask, so a component is switched off where the question can be asked.
+                ->updateStateUsing(function (Product $record, mixed $state): bool {
+                    abort_unless(Gate::allows('update', $record), 403);
+
+                    $warning = $state ? null : BundleTable::warning([$record->id]);
+
+                    if ($warning !== null) {
+                        Notification::make()->warning()->title($warning)->body(__('bundles.admin.deactivate_in_card'))->send();
+
+                        return true;
+                    }
+
+                    $record->is_active = (bool) $state;
+                    $record->save();
+
+                    return $record->is_active;
+                }),
             // WL-10: signed-in customers only; never who.
             TextColumn::make('wishlist_items_count')
                 ->label(__('wishlist.admin.column'))
@@ -534,6 +551,10 @@ final class ProductsTable
             ->schema($form)
             ->chunkSelectedRecords(self::CHUNK)
             ->deselectRecordsAfterCompletion()
+            // BN-07: switching a component off is confirmed with the bundles it breaks named.
+            ->modalDescription(fn (BulkAction $action): string => ($name === 'deactivate'
+                ? BundleTable::warning(array_values($action->getSelectedRecords()->map(fn (mixed $record): int => (int) $record->getKey())->all()))
+                : null) ?? __('filament-actions::modal.confirmation'))
             ->action(function (Enumerable $records, array $data) use ($changes, $affectsPrice): void {
                 abort_unless(Gate::allows('bulk', Product::class), 403);
 

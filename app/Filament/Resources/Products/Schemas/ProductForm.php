@@ -169,18 +169,14 @@ final class ProductForm
         return $bundles === [] ? null : __('bundles.admin.used_in').': '.BundleGuard::text($bundles);
     }
 
+    /** BN-19: the explanation line of a saved bundle. */
     private static function bundlePriceLine(?Model $record): string
     {
         if (! $record instanceof Product || $record->bundle_parts_price === null) {
             return __('bundles.admin.calculated_hint');
         }
 
-        $sum = Money::fromRubles($record->bundle_parts_price);
-        $price = Money::fromRubles($record->base_price);
-
-        return $record->bundle_price_mode === BundlePriceMode::Fixed
-            ? __('bundles.admin.price_line_fixed', ['price' => Money::format($price), 'sum' => Money::format($sum)])
-            : __('bundles.admin.price_line', ['sum' => Money::format($sum), 'discount' => Money::format(max($sum - $price, 0)), 'price' => Money::format($price)]);
+        return implode(' ', app(ProductPriceUpdater::class)->explain($record)->explanation->toLines());
     }
 
     private static function priceTab(): Tab

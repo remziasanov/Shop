@@ -32,6 +32,9 @@ class EditProduct extends EditRecord
 
     protected static string $resource = ProductResource::class;
 
+    /** BN-07: set by the confirmation, for the save it starts. */
+    private bool $deactivationConfirmed = false;
+
     protected function getHeaderActions(): array
     {
         return [
@@ -105,7 +108,41 @@ class EditProduct extends EditRecord
         /** @var Product $product */
         $product = $this->getRecord();
 
+        $this->confirmDeactivationOfComponent($product);
         $this->validateGroupPrices($product);
+    }
+
+    /**
+     * BN-07: the save that switches a component off stops and asks first.
+     */
+    private function confirmDeactivationOfComponent(Product $product): void
+    {
+        if ($this->deactivationConfirmed || ! $product->is_active || (bool) ($this->data['is_active'] ?? true)) {
+            return;
+        }
+
+        if (BundleTable::warning([$product->id]) === null) {
+            return;
+        }
+
+        $this->mountAction('confirmDeactivation');
+        $this->halt();
+    }
+
+    public function confirmDeactivationAction(): Action
+    {
+        return Action::make('confirmDeactivation')
+            ->requiresConfirmation()
+            ->modalDescription(function (): ?string {
+                /** @var Product $product */
+                $product = $this->getRecord();
+
+                return BundleTable::warning([$product->id]);
+            })
+            ->action(function (): void {
+                $this->deactivationConfirmed = true;
+                $this->save();
+            });
     }
 
     protected function afterSave(): void

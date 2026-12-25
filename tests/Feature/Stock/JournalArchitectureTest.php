@@ -157,7 +157,7 @@ it('lets the bundle cache touch bundle rows only (SJ-08, BN-13)', function (): v
 
     // Every write of the file goes through one query constrained to bundles.
     expect(substr_count($source, '->update('))->toBe(1)
-        ->and($source)->toContain('DB::table(\'products\')->where(\'id\', $id)->where(\'kind\', \'bundle\')->update($wanted);');
+        ->and($source)->toContain('DB::table(\'products\')->where(\'id\', $id)->where(\'kind\', ProductKind::Bundle->value)->update($wanted);');
 });
 
 it('writes compositions and their snapshots from their own services only (NF-147)', function (): void {

@@ -96,9 +96,10 @@ final class BundleShowcase
             $rows[] = [
                 'name' => $part->name(),
                 'qty' => $part->qty,
-                'price' => $sum === null ? null : Money::format($this->prices->for($unit, $this->viewer->group(), $book)->unit),
+                // BN-08, NF-143: of a card closed to the viewer only the name and the quantity are told.
+                'price' => ! $linkable || $sum === null ? null : Money::format($this->prices->for($unit, $this->viewer->group(), $book)->unit),
                 'url' => $linkable ? route('product.show', array_filter(['slug' => $product->slug, 'variant' => $part->variantId])) : null,
-                'image' => $image instanceof ProductImage ? ['src' => $image->urlSmall(), 'alt' => $image->alt ?: $product->name] : null,
+                'image' => $linkable && $image instanceof ProductImage ? ['src' => $image->urlSmall(), 'alt' => $image->alt ?: $product->name] : null,
             ];
         }
 

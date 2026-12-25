@@ -31,6 +31,11 @@ final class BundleReconciler
      */
     public function run(?float $deadline = null): array
     {
+        // A lost mark would leave existing bundles unsellable and unprotected: restore it while a bundle card exists.
+        if (! $this->features->used() && Product::withTrashed()->where('kind', ProductKind::Bundle->value)->exists()) {
+            $this->features->markUsed();
+        }
+
         if (! $this->features->active()) {
             return ['enabled' => false, 'checked' => 0, 'changed' => 0];
         }

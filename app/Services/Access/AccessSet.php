@@ -121,8 +121,8 @@ final class AccessSet
     public function canSeeProduct(Product $product): bool
     {
         return $this->allowsSection(StorefrontSection::Catalog) && $this->canSeeProductsIn($product->category_id)
-            // BN-01: with bundles off a bundle is nowhere.
-            && ! ($product->isBundle() && app(BundleFeatures::class)->hidesBundles());
+            // BN-01: a bundle may be shown and bought only while bundles work; it never passes as an ordinary product.
+            && ! ($product->isBundle() && ! app(BundleFeatures::class)->active());
     }
 
     /**

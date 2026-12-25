@@ -111,6 +111,13 @@ trait MapsProductFormData
                     }
                 }
 
+                // NF-142: the locks of the composition come before the card is written.
+                if ($this->bundleInput !== null && $existing instanceof Product && $existing->isBundle()) {
+                    /** @var list<array{unit: string|null, qty: int|string|null}> $rows */
+                    $rows = array_values($this->bundleInput['rows']);
+                    app(BundleEditor::class)->lock($existing->id, $rows);
+                }
+
                 $record = $save();
 
                 if ($this->bundleInput !== null && $record instanceof Product) {

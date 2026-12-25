@@ -13,4 +13,6 @@ enum PriceStepType: string
     case Fixed = 'fixed';
     case Floor = 'floor';
     case GroupDiscount = 'group_discount';
+    /** BN-19: the price of a bundle from its composition. */
+    case Bundle = 'bundle';
 }

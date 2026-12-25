@@ -19,12 +19,14 @@ use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * BN-04, BN-05: the only writer of `bundle_items`. The form, and later the import and the copy, pass the rows through
- * the same checks. One transaction which locks the bundle row only (no other product lock, D-329) and raises the
- * composition version; the caches are recomputed after the commit.
+ * the same checks. One transaction which locks the bundle and the products of its new composition in one ascending
+ * query (D-329) and raises the composition version; the caches are recomputed after the commit.
  */
 final class BundleEditor
 {
@@ -56,10 +58,12 @@ final class BundleEditor
             throw new AuthorizationException;
         }
 
-        DB::transaction(function () use ($bundle, $rows, $mode, $discount, $actor): void {
-            $locked = Product::query()->whereKey($bundle->id)->lockForUpdate()->first();
+        $componentIds = $this->componentIds($rows);
 
-            if ($locked === null || ! $locked->isBundle() || $locked->has_variants) {
+        DB::transaction(function () use ($bundle, $rows, $componentIds, $mode, $discount, $actor): void {
+            $locked = $this->lockProducts($bundle->id, $componentIds)->firstWhere('id', $bundle->id);
+
+            if ($locked === null || $locked->trashed() || ! $locked->isBundle() || $locked->has_variants) {
                 throw BundleException::of('not_bundle');
             }
 
@@ -93,6 +97,8 @@ final class BundleEditor
                 $locked->base_price = Money::toRubles($price);
             }
 
+            // The mark is a row of its own, written in this transaction: a bundle never exists without it.
+            $this->features->markUsed();
             $this->context->run($price === null ? $this->context->source() : PriceChangeSource::Bundle, $this->context->importId(), fn (): bool => $locked->save());
 
             if ($was !== $now) {
@@ -106,15 +112,70 @@ final class BundleEditor
             $id = $locked->id;
 
             DB::afterCommit(function () use ($id): void {
-                // The settings are saved only once the rows exist: a rollback leaves no mark behind.
-                $this->features->markUsed();
-                app(BundleAggregator::class)->refresh([$id]);
-                HomePageRenderer::forget();
+                // The composition is saved: a failing cache refresh is reported, `shop:bundles` repeats it (R3).
+                try {
+                    app(BundleAggregator::class)->refresh([$id]);
+                    HomePageRenderer::forget();
+                } catch (Throwable $e) {
+                    report($e);
+                }
             });
         });
 
         $bundle->refresh();
         $bundle->unsetRelation('bundleItems');
+    }
+
+    /**
+     * Takes the locks of a save ahead of it, for a caller that writes the bundle card in the same transaction first
+     * (the product form). Must be the first locks of that transaction.
+     *
+     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     */
+    public function lock(int $bundleId, array $rows): void
+    {
+        $this->lockProducts($bundleId, $this->componentIds($rows));
+    }
+
+    /**
+     * NF-142: the bundle and the products of the new composition in one ascending query, the order of checkout. The
+     * insert of the rows takes shared locks on them through the foreign keys, so locking the bundle alone could deadlock
+     * with a checkout that holds a component and waits for the bundle.
+     *
+     * @param  list<int>  $componentIds
+     * @return Collection<int, Product>
+     */
+    private function lockProducts(int $bundleId, array $componentIds): Collection
+    {
+        return Product::withTrashed()->whereIn('id', [$bundleId, ...$componentIds])->orderBy('id')->lockForUpdate()->get();
+    }
+
+    /**
+     * Products named by the form rows (of a variant: its card); rows that name nothing are refused later.
+     *
+     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @return list<int>
+     */
+    private function componentIds(array $rows): array
+    {
+        $products = [];
+        $variants = [];
+
+        foreach (array_slice($rows, 0, BundleFeatures::MAX_ITEMS_LIMIT) as $row) {
+            if (preg_match('/^([pv]):(\d+)$/', (string) ($row['unit'] ?? ''), $match) === 1) {
+                if ($match[1] === 'p') {
+                    $products[] = (int) $match[2];
+                } else {
+                    $variants[] = (int) $match[2];
+                }
+            }
+        }
+
+        foreach ($this->loader->variants($variants) as $variant) {
+            $products[] = $variant->product_id;
+        }
+
+        return array_values(array_unique($products));
     }
 
     /**

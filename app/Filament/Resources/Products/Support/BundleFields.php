@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
@@ -41,7 +42,15 @@ final class BundleFields
             return $record->isBundle();
         }
 
-        return $livewire instanceof CreateProduct && $livewire->creatingBundle();
+        return $livewire instanceof CreateProduct && self::mayCreate($livewire->bundle);
+    }
+
+    /**
+     * Whether a page opened as «Создать комплект» may make one; checked on every use, whatever the property says.
+     */
+    public static function mayCreate(bool $asked): bool
+    {
+        return $asked && app(BundleFeatures::class)->enabled() && Gate::allows('create', Product::class);
     }
 
     public static function mode(Get $get): BundlePriceMode

@@ -37,6 +37,8 @@ use App\Services\Warehouse\StocktakeException;
 use App\Services\Warehouse\StocktakePoster;
 use App\Services\Warehouse\StocktakeService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Support\Facades\Event;
 
 require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
@@ -63,6 +65,14 @@ try {
         'deduct' => app(StockService::class)->deductForOrder(Order::query()->findOrFail((int) $id)),
         'hide' => app(VariantService::class)->update(ProductVariant::query()->findOrFail((int) $id), ['is_active' => false]),
         'checkout' => app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData()),
+        // bundle-checkout <cartId>: a checkout that also tells how many of its attempts were rolled back (a deadlock
+        // would be retried silently, NF-142).
+        'bundle-checkout' => (function () use ($id): void {
+            Event::listen(TransactionRolledBack::class, function (): void {
+                echo 'ROLLBACK ';
+            });
+            app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData());
+        })(),
         // pay <orderId> <expectedVersion> <userId>: «Отметить оплаченным» (PS-04).
         'pay' => app(PaymentLedger::class)->markPaid((int) $id, (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
         // manual <userId> <productId> <qty>: one manual order of that staff member (DO-09).

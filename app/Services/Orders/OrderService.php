@@ -1420,6 +1420,12 @@ final class OrderService
 
         foreach ($lines as $line) {
             $bundle = $line['bundle'] ?? null;
+
+            // The last guard of every sale path: an order or a reservation never takes a bundle without its snapshot.
+            if ($bundle === null && $type !== OrderType::Inquiry && $line['product']->isBundle()) {
+                throw new SalesException(__('sales.errors.product_unavailable'));
+            }
+
             // VR-12: the snapshot keeps the article, barcode and label of the variant even when it is deleted later.
             $item = $order->items()->make($this->snapshots->for($line['product'], $line['variant']) + [
                 'price' => $line['price'] === null ? null : Money::toRubles($line['price']),
@@ -1496,7 +1502,9 @@ final class OrderService
         foreach ($cartProductIds as $id) {
             $product = $products->get($id);
 
-            if ($product !== null && $product->isBundle() && $this->bundleFeatures->active()) {
+            // A bundle that cannot be sold is dropped by the ordinary check of the row; every other one must have the
+            // composition that was read.
+            if ($product !== null && $product->isBundle() && $this->isSellable($product)) {
                 if (! $expansion->isCurrent($product->id, $product->bundle_version)) {
                     throw new StaleBundleException;
                 }
@@ -1649,10 +1657,14 @@ final class OrderService
      */
     private function lockForReservation(Product $product, ?int $variantId, int $qty, BundleExpansion $expansion): array
     {
-        if (! $product->isBundle() || $expansion->versions === []) {
+        if (! $product->isBundle()) {
             [$locked, $variant] = $this->lockSellable($product, $variantId);
 
             return [$locked, $variant, null];
+        }
+
+        if ($expansion->versions === []) {
+            throw new SalesException(__('sales.errors.product_unavailable'));
         }
 
         // NF-142: the bundle and the products of its components in one query, then the variants.

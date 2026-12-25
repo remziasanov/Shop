@@ -14,6 +14,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ProductVariantValue;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundleGuard;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
@@ -217,6 +218,11 @@ final class VariantService
      */
     private function assertNoVariantInBundles(Product $card): void
     {
+        // No query while no bundle exists (BN-14).
+        if (! app(BundleFeatures::class)->used()) {
+            return;
+        }
+
         $guard = app(BundleGuard::class);
         $ids = ProductVariant::withTrashed()->where('product_id', $card->id)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
         $bundles = $guard->bundlesOfVariants($ids);

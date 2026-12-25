@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Pricing;
 
+use App\Enums\BundlePriceMode;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleAggregator;
@@ -99,13 +100,21 @@ final class ProductPriceUpdater
     public function explain(Product|PriceInput $subject, ?CarbonInterface $now = null): PriceResult
     {
         $input = $subject instanceof Product ? $this->inputFor($subject) : $subject;
-
-        return $this->calculator->calculate(
+        $result = $this->calculator->calculate(
             $input,
             $this->rules->activeRules(),
             $now ?? now(),
             PricingConfig::fromSettings(app(PricingSettings::class)),
         );
+
+        if (! $subject instanceof Product || ! $subject->isBundle() || $subject->bundle_parts_price === null) {
+            return $result;
+        }
+
+        // BN-19: the explanation of a bundle names its composition, not a «fixed price».
+        $step = PriceStep::bundle(Money::fromRubles($subject->bundle_parts_price), $result->finalPrice, $subject->bundle_price_mode === BundlePriceMode::Fixed);
+
+        return new PriceResult($result->finalPrice, $result->displayOldPrice, $result->appliedRuleIds, new PriceExplanation([$step]));
     }
 
     /**

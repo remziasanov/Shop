@@ -6,11 +6,13 @@ namespace App\Services\Bundles;
 
 use App\Enums\BundleIssue;
 use App\Enums\PriceChangeSource;
+use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Pricing\PriceChangeContext;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * BN-13, BN-18, D-327: the cache of the bundle cards («can be assembled», the reason, the sum of the parts and the
@@ -52,7 +54,15 @@ final class BundleAggregator
         }
 
         if ($this->pending !== []) {
-            DB::afterCommit(fn () => $this->flush());
+            // The operation is committed already: a failure here must not look like a failed order. The exception
+            // handler reports it without query values and addresses.
+            DB::afterCommit(function (): void {
+                try {
+                    $this->flush();
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
         }
     }
 
@@ -119,7 +129,7 @@ final class BundleAggregator
                 && ($bundle->bundle_parts_price === null ? $sum === null : $sum !== null && Money::fromRubles($bundle->bundle_parts_price) === $sum);
 
             if (! $same) {
-                DB::table('products')->where('id', $id)->where('kind', 'bundle')->update($wanted);
+                DB::table('products')->where('id', $id)->where('kind', ProductKind::Bundle->value)->update($wanted);
                 $stockChanged = true;
             }
 

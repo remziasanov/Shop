@@ -1344,6 +1344,7 @@ final class OrderEditor
             $itemsChanged = $itemsChanged || $line->isNew() || $line->qty !== $line->oldQty || $line->priceChanged();
         }
 
+        $this->assertBundleDiscountsKept($order, $data, $plan, $itemsChanged);
         $this->planAutoDiscounts($order, $data, $plan, $group, $canPrices, $itemsChanged);
         $discountsChanged = $itemsChanged || $plan->autoToggled;
 
@@ -1380,6 +1381,31 @@ final class OrderEditor
         }
 
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+    }
+
+    /**
+     * Part 1 of stage 33: a recalculation does not know the composition of a bundle line (BN-21, BN-22: whether it is
+     * discounted and what it cost), so an order with such a line and a promo code or discount rules is not recalculated.
+     *
+     * @throws SalesException
+     */
+    private function assertBundleDiscountsKept(Order $order, EditData $data, EditPlan $plan, bool $itemsChanged): void
+    {
+        $toggled = $data->autoDiscounts !== null && $data->autoDiscounts === (bool) $order->auto_discount_disabled;
+
+        if (! $itemsChanged && ! $toggled) {
+            return;
+        }
+
+        foreach ($plan->lines as $line) {
+            if ($line->item?->is_bundle) {
+                if ($order->promo_code_id !== null || ($this->mayHaveDiscounts($order) && $order->discounts()->exists())) {
+                    throw new SalesException(__('bundles.errors.editor_discounts'));
+                }
+
+                return;
+            }
+        }
     }
 
     /**

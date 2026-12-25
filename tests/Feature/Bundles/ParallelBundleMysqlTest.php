@@ -36,8 +36,11 @@ function parallelCart(Product $product): Cart
     return $cart;
 }
 
-/** Commits the fixtures, runs `$parent` in an open transaction and the checkout of `$cart` beside it. */
-function raceCheckout(object $test, Closure $parent, Cart $cart): string
+/**
+ * Commits the fixtures, runs `$parent` in an open transaction and the checkout of `$cart` beside it; `$then` runs in the
+ * same transaction once the checkout is waiting.
+ */
+function raceCheckout(object $test, Closure $parent, Cart $cart, ?Closure $then = null, string $action = 'checkout'): string
 {
     DB::commit();
     $test->committedFixtures = true;
@@ -45,12 +48,16 @@ function raceCheckout(object $test, Closure $parent, Cart $cart): string
     DB::beginTransaction();
     $parent();
 
-    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'checkout', (string) $cart->id], base_path());
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $cart->id], base_path());
     $child->setTimeout(60);
     $child->start();
     usleep(1_500_000);
 
     expect($child->isRunning())->toBeTrue();
+
+    if ($then !== null) {
+        $then();
+    }
 
     DB::commit();
     $child->wait();
@@ -111,4 +118,27 @@ it('creates the order by one whole composition when it is edited meanwhile (BN-3
     }
 
     expect(Product::query()->find($turka->id)->stock_qty)->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('does not deadlock an editor that has locked and a checkout that arrives before the rows are written (D-329, NF-142)', function (): void {
+    [$turka, $spoon, $bundle] = parallelFixtures();
+    $cart = parallelCart($bundle);
+    $rows = [['unit' => 'p:'.$spoon->id, 'qty' => 2], ['unit' => 'p:'.$turka->id, 'qty' => 1]];
+    $editor = app(BundleEditor::class);
+
+    $output = raceCheckout(
+        $this,
+        fn () => $editor->lock($bundle->id, $rows),
+        $cart,
+        // The insert takes shared locks on the components: with the bundle row alone locked this would deadlock.
+        fn () => $editor->save($bundle->refresh(), $rows, BundlePriceMode::Fixed, null),
+        'bundle-checkout',
+    );
+
+    // One rolled back attempt: the composition read before the lock was the old one. A deadlock would add another.
+    expect($output)->toBe('ROLLBACK OK')
+        ->and(Order::query()->count())->toBe(1)
+        ->and(OrderItemComponent::query()->pluck('qty', 'product_id')->all())->toBe([$spoon->id => 2, $turka->id => 1])
+        ->and(Product::query()->find($spoon->id)->stock_qty)->toBe(3)
+        ->and(Product::query()->find($turka->id)->stock_qty)->toBe(0);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

@@ -6,6 +6,7 @@ namespace App\Services\Bundles;
 
 use App\Enums\ProductKind;
 use App\Models\Product;
+use App\Services\Catalog\CatalogState;
 use App\Settings\CatalogSettings;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -45,7 +46,8 @@ final class BundleFeatures
     }
 
     /**
-     * Whether caches and lists of bundles have to be maintained.
+     * Whether bundles work: caches are maintained and, above all, a bundle may be sold. A bundle card is never sold
+     * the way an ordinary product is: while this is false it is not sold at all.
      */
     public function active(): bool
     {
@@ -88,13 +90,13 @@ final class BundleFeatures
         }
     }
 
+    /**
+     * Writes the mark alone; called inside the transaction that saves the first bundle, so both commit together.
+     */
     public function markUsed(): void
     {
-        if ($this->settings->bundles_used_at !== null) {
-            return;
+        if ($this->settings->bundles_used_at === null) {
+            app(CatalogState::class)->write(['bundles_used_at' => now()->toIso8601String()]);
         }
-
-        $this->settings->bundles_used_at = now()->toIso8601String();
-        $this->settings->save();
     }
 }

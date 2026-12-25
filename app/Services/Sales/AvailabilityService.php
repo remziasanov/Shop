@@ -7,6 +7,7 @@ namespace App\Services\Sales;
 use App\Enums\SalesMode;
 use App\Services\Access\AccessSet;
 use App\Services\Access\ViewerContext;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Stock\Stockable;
 use App\Settings\SalesSettings;
 
@@ -52,7 +53,7 @@ final class AvailabilityService
         }
 
         // BN-06: a bundle with a broken component is out of stock, never «под заказ», whatever the stock switch says.
-        if ($product->isBundle() && $product->bundle_issue !== null) {
+        if ($product->isBundle() && ($product->bundle_issue !== null || ! app(BundleFeatures::class)->active())) {
             return new ProductActions($mode, false, false, true, false, true, 0, $showPrice, 0);
         }
 
