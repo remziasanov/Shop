@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 /**
  * Builds the members of segments (SG-05, SG-06): a new build is written next to the current one and becomes current in
  * one short transaction. Every start gets a new token, so an older chain of jobs stops as soon as a newer one begins.
+ * The next build number is the same for all chains, so the rows of a running build are removed by its own chain only.
  */
 final class SegmentBuilder
 {
@@ -104,19 +105,20 @@ final class SegmentBuilder
         }
 
         // Rows of a build that never finished must not get into this one.
-        if ($afterId === 0 && ! $this->purge($segmentId, $deadline)) {
+        if ($afterId === 0 && ! $this->purge($segmentId, $deadline, ownToken: $token)) {
             return 0;
         }
 
         $this->references->forget();
 
         do {
-            $next = DB::transaction(function () use ($segmentId, $token, $afterId): ?int {
+            // The id to continue after; `true` when this chain has ended its build, `false` when it lost the segment.
+            $next = DB::transaction(function () use ($segmentId, $token, $afterId): int|bool {
                 $segment = CustomerSegment::query()->whereKey($segmentId)->lockForUpdate()->first();
 
                 if ($segment === null || $segment->build_state !== SegmentBuildState::Building
                     || DB::table('customer_segments')->where('id', $segmentId)->value('build_token') !== $token) {
-                    return null;
+                    return false;
                 }
 
                 $conditions = $this->conditions($segment);
@@ -124,7 +126,7 @@ final class SegmentBuilder
                 if ($conditions === null) {
                     $this->release($segmentId, $token, SegmentBuildState::Failed);
 
-                    return null;
+                    return true;
                 }
 
                 $target = $segment->build_no + 1;
@@ -132,7 +134,7 @@ final class SegmentBuilder
                 if ($afterId >= (int) Customer::query()->max('id')) {
                     $this->publish($segmentId, $target);
 
-                    return null;
+                    return true;
                 }
 
                 $select = $this->query->customers($conditions)
@@ -149,8 +151,11 @@ final class SegmentBuilder
                 // INSERT … SELECT reads requests that staff may be changing: a deadlock is tried again.
             }, 3);
 
-            if ($next === null) {
-                $this->purge($segmentId, $deadline);
+            // A superseded chain touches nothing: the rows next to the current build belong to the newer one.
+            if (is_bool($next)) {
+                if ($next) {
+                    $this->purge($segmentId, $deadline);
+                }
 
                 return null;
             }
@@ -199,23 +204,41 @@ final class SegmentBuilder
     }
 
     /**
-     * Deletes the rows of builds other than the current one, in chunks by primary key.
+     * Deletes the rows of builds other than the current one, in chunks by primary key. Every chunk locks the segment and
+     * reads its state again: while a build runs, the rows next to the current one are left alone, unless the caller is
+     * that build (it clears what a dead chain left in its number).
      *
-     * @return bool whether none are left
+     * @return bool whether nothing the caller may remove is left
      */
-    private function purge(int $segmentId, float $deadline, int &$removed = 0): bool
+    private function purge(int $segmentId, float $deadline, int &$removed = 0, ?string $ownToken = null): bool
     {
         do {
-            $current = (int) DB::table('customer_segments')->where('id', $segmentId)->value('build_no');
-            $members = DB::table('customer_segment_members')->where('segment_id', $segmentId);
-            $old = (clone $members)->where('build_no', '!=', $current)->value('build_no');
+            $done = DB::transaction(function () use ($segmentId, $ownToken, &$removed): bool {
+                $segment = DB::table('customer_segments')->where('id', $segmentId)->lockForUpdate()
+                    ->first(['build_no', 'build_state', 'build_token']);
 
-            if ($old === null) {
+                if ($segment === null) {
+                    return true;
+                }
+
+                $spare = $segment->build_state === SegmentBuildState::Building->value
+                    && ($ownToken === null || $segment->build_token !== $ownToken);
+                $members = DB::table('customer_segment_members')->where('segment_id', $segmentId);
+                $old = (clone $members)->where('build_no', $spare ? '<' : '!=', (int) $segment->build_no)->value('build_no');
+
+                if ($old === null) {
+                    return true;
+                }
+
+                $ids = (clone $members)->where('build_no', $old)->limit(self::DELETE_CHUNK)->pluck('customer_id')->all();
+                $removed += (clone $members)->where('build_no', $old)->whereIn('customer_id', $ids)->delete();
+
+                return false;
+            }, 3);
+
+            if ($done) {
                 return true;
             }
-
-            $ids = (clone $members)->where('build_no', $old)->limit(self::DELETE_CHUNK)->pluck('customer_id')->all();
-            $removed += (clone $members)->where('build_no', $old)->whereIn('customer_id', $ids)->delete();
         } while (microtime(true) < $deadline);
 
         return false;

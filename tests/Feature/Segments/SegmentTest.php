@@ -36,6 +36,7 @@ use App\Services\Segments\SegmentQuery;
 use App\Services\Segments\SegmentService;
 use App\Settings\ReengagementSettings;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
@@ -254,25 +255,114 @@ it('builds the members, shows the same number as the preview and keeps the forme
         ->and(app(SegmentMembers::class)->contains($segment->id, $customers[0]->id))->toBeFalse();
 });
 
-it('lets a newer build supersede an older one and marks a silent one failed (SG-05, SG-06)', function (): void {
-    Customer::factory()->count(2)->create();
+it('lets a newer build supersede an older one without losing its rows, and marks a silent one failed (SG-05, SG-06)', function (): void {
+    // Three ranges of ids, so that a chain has a continuation.
+    $ids = [1, 1500, 3000];
+
+    foreach ($ids as $id) {
+        Customer::factory()->create(['id' => $id]);
+    }
+
     $segment = builtSegment([['type' => 'consent', 'value' => 'none']]);
     Queue::fake();
     $builder = app(SegmentBuilder::class);
 
+    // A inserts its first range, B starts and inserts its own.
     $builder->start($segment);
     $first = DB::table('customer_segments')->value('build_token');
+    $nextFirst = $builder->step($segment->id, $first, 0, microtime(true));
     $builder->start($segment->refresh());
+    $second = DB::table('customer_segments')->value('build_token');
+    $next = $builder->step($segment->id, $second, 0, microtime(true));
 
-    expect($builder->step($segment->id, $first, 0, microtime(true) + 5))->toBeNull()
-        ->and($segment->refresh()->build_no)->toBe(1)
-        ->and($segment->build_state)->toBe(SegmentBuildState::Building)
-        ->and($builder->markStale())->toBe(0);
+    while ($next === 0) {
+        $next = $builder->step($segment->id, $second, $next, microtime(true));
+    }
+
+    // The stale continuation of A writes and removes nothing.
+    $rows = DB::table('customer_segment_members')->count();
+
+    expect($builder->step($segment->id, $first, $nextFirst, microtime(true) + 5))->toBeNull()
+        ->and($builder->step($segment->id, $first, 0, microtime(true) + 5))->toBeNull()
+        ->and(DB::table('customer_segment_members')->count())->toBe($rows)
+        ->and($segment->refresh()->build_state)->toBe(SegmentBuildState::Building);
+
+    while ($next !== null) {
+        $next = $builder->step($segment->id, $second, $next, microtime(true) + 5);
+    }
+
+    expect($segment->refresh()->members_count)->toBe(3)
+        ->and(memberIds($segment))->toBe($ids)
+        ->and(DB::table('customer_segment_members')->count())->toBe(3);
+
+    $builder->start($segment);
+
+    expect($builder->markStale())->toBe(0);
 
     $this->travel(31)->minutes();
 
     expect($builder->markStale())->toBe(1)->and($segment->refresh()->build_state)->toBe(SegmentBuildState::Failed)
-        ->and(memberIds($segment))->toHaveCount(2);
+        ->and(memberIds($segment))->toBe($ids);
+});
+
+it('publishes every member after a stale chain ran between the steps of the newer one (SG-05)', function (): void {
+    Customer::factory()->count(30)->create();
+    DB::table('customers')->where('id', '>', 10)->where('id', '<=', 20)->update(['id' => DB::raw('id + 1500')]);
+    DB::table('customers')->where('id', '>', 20)->where('id', '<=', 30)->update(['id' => DB::raw('id + 3000')]);
+    $segment = CustomerSegment::factory()->create(['conditions' => [['type' => 'consent', 'value' => 'none']]]);
+    $builder = app(SegmentBuilder::class);
+    Queue::fake();
+
+    $builder->start($segment);
+    $first = DB::table('customer_segments')->value('build_token');
+    $nextFirst = $builder->step($segment->id, $first, 0, microtime(true));
+    $builder->start($segment);
+    $second = DB::table('customer_segments')->value('build_token');
+    $next = $builder->step($segment->id, $second, 0, microtime(true));
+    $next = $builder->step($segment->id, $second, (int) $next, microtime(true));
+    $builder->step($segment->id, $first, (int) $nextFirst, microtime(true) + 5);
+
+    while ($next !== null) {
+        $next = $builder->step($segment->id, $second, $next, microtime(true) + 5);
+    }
+
+    $expected = app(SegmentQuery::class)->customers(SegmentConditions::fromArray($segment->refresh()->conditions))->count();
+
+    expect($segment->members_count)->toBe($expected)->and(memberIds($segment))->toHaveCount($expected);
+});
+
+it('leaves the rows of a build that started while the cleanup was running (SG-05, NF-117)', function (): void {
+    Customer::factory()->create(['id' => 1]);
+    Customer::factory()->create(['id' => 1500]);
+    $segment = builtSegment([['type' => 'consent', 'value' => 'none']]);
+    Queue::fake();
+    $builder = app(SegmentBuilder::class);
+    $next = null;
+    $started = false;
+
+    // The cleanup has read its list of idle segments; a build starts and inserts before the rows are removed.
+    DB::listen(function (QueryExecuted $query) use ($builder, $segment, &$next, &$started): void {
+        if ($started || ! str_contains($query->sql, 'customer_segments') || ! str_contains($query->sql, 'build_state') || ! str_contains($query->sql, '!=')) {
+            return;
+        }
+
+        $started = true;
+        $builder->start($segment);
+        $next = $builder->step($segment->id, DB::table('customer_segments')->value('build_token'), 0, microtime(true));
+    });
+
+    $removed = $builder->purgeOldBuilds(microtime(true) + 5);
+
+    expect($started)->toBeTrue()->and($removed)->toBe(0)
+        ->and(DB::table('customer_segment_members')->where('build_no', $segment->build_no + 1)->count())->toBe(1);
+
+    $token = DB::table('customer_segments')->value('build_token');
+
+    while ($next !== null) {
+        $next = $builder->step($segment->id, $token, $next, microtime(true) + 5);
+    }
+
+    expect(memberIds($segment))->toBe([1, 1500]);
 });
 
 it('continues a build over ranges of ids in separate steps (SG-05)', function (): void {
@@ -425,6 +515,31 @@ it('counts a large base in the queue (SG-07)', function (): void {
     });
 
     expect($preview->result($admin, $key)['count'])->toBe(SegmentPreview::SYNC_LIMIT + 1);
+});
+
+it('limits the queued counts of one staff member (SG-07, NF-120)', function (): void {
+    $group = Customer::factory()->create()->customer_group_id;
+    DB::table('customers')->insert(array_map(fn (int $i): array => [
+        'uuid' => 'bulk-'.$i, 'customer_group_id' => $group, 'name' => 'n', 'email' => "bulk{$i}@example.test", 'password' => 'x',
+        'email_verified_at' => now(), 'consent_at' => now(), 'created_at' => now(),
+    ], range(1, SegmentPreview::SYNC_LIMIT)));
+    Queue::fake();
+    $admin = User::factory()->admin()->create();
+    $preview = app(SegmentPreview::class);
+    $conditions = SegmentConditions::fromArray([['type' => 'consent', 'value' => 'none']]);
+    $statuses = [];
+
+    foreach (range(1, SegmentPreview::QUEUED_PER_MINUTE + 3) as $click) {
+        $statuses[] = $preview->result($admin, $preview->start($admin, $conditions))['status'];
+    }
+
+    Queue::assertPushed(CountSegmentPreview::class, SegmentPreview::QUEUED_PER_MINUTE);
+    expect(array_count_values($statuses))->toBe(['pending' => SegmentPreview::QUEUED_PER_MINUTE, 'throttled' => 3]);
+
+    // Another staff member has a limit of their own.
+    $other = User::factory()->admin()->create();
+
+    expect($preview->result($other, $preview->start($other, $conditions))['status'])->toBe('pending');
 });
 
 it('removes rows of former builds in the nightly cleanup (NF-117)', function (): void {

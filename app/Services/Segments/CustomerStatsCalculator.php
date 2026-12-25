@@ -89,7 +89,9 @@ final class CustomerStatsCalculator
     }
 
     /**
-     * The next batch of customers whose requests changed since the moment (SG-06), deleted requests included.
+     * The next batch of customers whose requests changed since the moment (SG-06), soft-deleted requests included. A
+     * request removed from the table for good leaves no trace here: the figures of its customer stay until a full
+     * recalculation or the next change of another of their requests.
      *
      * @return list<int>
      */
