@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Marketing;
 
 use App\Enums\AuditAction;
+use App\Enums\MarketingPauseReason;
 use App\Models\User;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -23,10 +24,6 @@ use Throwable;
 final class MarketingPause
 {
     public const ERRORS_BEFORE_PAUSE = 5;
-
-    public const REASON_ERRORS = 'errors';
-
-    public const REASON_LIMIT = 'limit';
 
     public function __construct(
         private readonly ReengagementState $state,
@@ -49,7 +46,7 @@ final class MarketingPause
         $streak = app(ReengagementSettings::class)->email_error_streak + 1;
 
         if ($streak >= self::ERRORS_BEFORE_PAUSE) {
-            $this->pauseEmail(self::REASON_ERRORS);
+            $this->pauseEmail(MarketingPauseReason::Errors);
 
             return;
         }
@@ -64,7 +61,7 @@ final class MarketingPause
         }
     }
 
-    public function pauseEmail(string $reason): void
+    public function pauseEmail(MarketingPauseReason $reason): void
     {
         if ($this->emailPausedUntil() !== null) {
             return;
@@ -76,7 +73,7 @@ final class MarketingPause
 
         $this->state->write([
             'email_paused_until' => $until->toIso8601String(),
-            'email_pause_reason' => $reason,
+            'email_pause_reason' => $reason->value,
             'email_last_paused_at' => now()->toIso8601String(),
             'email_error_streak' => 0,
         ]);

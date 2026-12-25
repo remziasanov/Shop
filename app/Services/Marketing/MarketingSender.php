@@ -7,6 +7,7 @@ namespace App\Services\Marketing;
 use App\Enums\MarketingChannel;
 use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingMessageStatus;
+use App\Enums\MarketingPauseReason;
 use App\Enums\MarketingSkipReason;
 use App\Enums\TelegramMessageKind;
 use App\Enums\TelegramMessageStatus;
@@ -166,8 +167,12 @@ final class MarketingSender
 
     private function limited(MarketingMessage $message, string $error): void
     {
-        $this->pause->pauseEmail(MarketingPause::REASON_LIMIT);
-        $this->release($message, now()->addMinutes(self::RETRY_MINUTES), $error);
+        $this->pause->pauseEmail(MarketingPauseReason::Limit);
+
+        // The row counts an attempt and comes back only after the pause, behind the rows that wait meanwhile: one
+        // recipient cannot hold the queue (ML-07).
+        $resume = $this->pause->emailPausedUntil() ?? now();
+        $this->retry($message, $error, $resume->copy()->addMinutes(self::RETRY_MINUTES));
     }
 
     private function rejected(MarketingMessage $message, Customer $customer, string $error): void
@@ -236,7 +241,8 @@ final class MarketingSender
             $error = mb_substr($e->getMessage(), 0, 255);
             $row->forceFill(['status' => TelegramMessageStatus::Failed, 'error' => mb_substr($error, 0, 250)])->save();
 
-            if ($e->isPermanent()) {
+            // TG-10: the client has already marked the account of a permanent error; only a real block is named so.
+            if ($e->isForbidden()) {
                 $this->skip($message, MarketingSkipReason::BotBlocked);
             } elseif ($e->status === null) {
                 // A lost answer: the message may have arrived.
@@ -300,7 +306,7 @@ final class MarketingSender
         $this->abandon($message);
     }
 
-    private function retry(MarketingMessage $message, string $error): void
+    private function retry(MarketingMessage $message, string $error, ?CarbonInterface $notBefore = null): void
     {
         $attempts = $message->attempts + 1;
 
@@ -311,7 +317,7 @@ final class MarketingSender
             return;
         }
 
-        $this->release($message, now()->addMinutes(self::RETRY_MINUTES), $error, $attempts);
+        $this->release($message, $notBefore ?? now()->addMinutes(self::RETRY_MINUTES), $error, $attempts);
     }
 
     private function release(MarketingMessage $message, ?CarbonInterface $notBefore = null, ?string $error = null, ?int $attempts = null): void

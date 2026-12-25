@@ -74,6 +74,8 @@ return new class extends Migration
 
             $table->index(['status', 'priority', 'id']);
             $table->index(['channel', 'sent_at']);
+            // ML-03: the limits count from the moment sending started.
+            $table->index(['channel', 'send_started_at']);
             $table->index(['customer_id', 'sent_at']);
             $table->index(['mailing_id', 'status']);
             $table->index(['kind', 'created_at']);

@@ -40,9 +40,12 @@ final class MarketingLimits
         return max(0, $perMinute * self::RUN_MINUTES - $this->sentSince(MarketingChannel::Telegram, self::RUN_MINUTES) - $this->sending(MarketingChannel::Telegram));
     }
 
+    /**
+     * Messages handed to the server in the window, whatever came of it: an `unknown` one may well have arrived.
+     */
     public function sentSince(MarketingChannel $channel, int $minutes): int
     {
-        return MarketingMessage::query()->where('channel', $channel->value)->where('sent_at', '>', now()->subMinutes($minutes))->count();
+        return MarketingMessage::query()->where('channel', $channel->value)->where('send_started_at', '>', now()->subMinutes($minutes))->count();
     }
 
     /**
@@ -64,9 +67,11 @@ final class MarketingLimits
         ];
     }
 
+    /** Claimed rows whose job has not started sending yet (the started ones are counted by their time). */
     private function sending(MarketingChannel $channel): int
     {
-        return MarketingMessage::query()->where('status', MarketingMessageStatus::Sending->value)->where('channel', $channel->value)->count();
+        return MarketingMessage::query()->where('status', MarketingMessageStatus::Sending->value)->where('channel', $channel->value)
+            ->whereNull('send_started_at')->count();
     }
 
     private function windowHours(): int

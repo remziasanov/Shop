@@ -6,11 +6,13 @@ use App\Enums\MarketingChannel;
 use App\Enums\MarketingConsentSource;
 use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingMessageStatus;
+use App\Enums\MarketingPauseReason;
 use App\Enums\MarketingSkipReason;
 use App\Filament\Pages\Settings\ManageReengagementSettings;
 use App\Filament\Resources\MarketingMessages\MarketingMessageResource;
 use App\Filament\Resources\MarketingMessages\Pages\ListMarketingMessages;
 use App\Filament\Widgets\MarketingPauseWidget;
+use App\Jobs\SendMailNotification;
 use App\Jobs\SendMarketingMessage;
 use App\Mail\MarketingMail;
 use App\Mail\MarketingTestMail;
@@ -20,7 +22,9 @@ use App\Models\Order;
 use App\Models\PromoLink;
 use App\Models\TelegramMessage;
 use App\Models\User;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Home\HomePageRenderer;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\FrequencyCap;
 use App\Services\Marketing\MailFailure;
@@ -38,6 +42,7 @@ use App\Services\Promo\PromoLinkSaver;
 use App\Settings\LegalSettings;
 use App\Settings\ReengagementSettings;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -155,7 +160,7 @@ it('takes no more than the hourly and daily limits allow, by priority (ML-02, ML
         ->and(app(MarketingDispatcher::class)->run())->toBe(0);
 
     // Sent rows of the last day count, older ones do not.
-    MarketingMessage::query()->where('status', 'sending')->update(['status' => 'sent', 'sent_at' => now()]);
+    MarketingMessage::query()->where('status', 'sending')->update(['status' => 'sent', 'send_started_at' => now(), 'sent_at' => now()]);
     expect(app(MarketingDispatcher::class)->run())->toBe(0);
     $this->travelTo('2026-12-24 12:01:00');
     expect(app(MarketingDispatcher::class)->run())->toBe(2);
@@ -193,29 +198,134 @@ it('returns a stuck row to the queue and fails it the third time (ML-02)', funct
 });
 
 it('never exceeds the limit with two runs at once (ML-03, ML-12)', function (): void {
-    // The child process runs on the real clock: the window is all day.
+    $this->travelBack();
+    $real = now();
+    // This process runs two days behind; the child works on the real clock.
+    $this->travelTo($real->copy()->subDays(2)->setTime(12, 0));
     marketingSettings(['email_per_hour' => 500, 'email_per_day' => 5, 'send_from' => '00:00', 'send_to' => '23:59']);
     Queue::fake();
 
-    foreach (range(1, 20) as $i) {
+    foreach (range(1, 5) as $i) {
         queuedMessage(consenting());
+    }
+
+    // Due only for the child, and ahead of the others: without the mutex it takes these five on top of ours.
+    foreach (range(1, 5) as $i) {
+        queuedMessage(consenting(), extra: ['priority' => 1, 'not_before' => $real->copy()->subDay()]);
     }
 
     DB::commit();
     $this->committedFixtures = true;
     DB::beginTransaction();
-    app(MarketingDispatcher::class)->run();
+
     $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'mailings', '0'], base_path(), ['QUEUE_CONNECTION' => 'database']);
     $child->setTimeout(60);
-    $child->start();
-    usleep(1_500_000);
-    expect($child->isRunning())->toBeTrue();
 
+    // The child starts after this run has counted what is left and before it has claimed anything.
+    DB::listen(function ($query) use ($child): void {
+        if (! $child->isStarted() && str_contains($query->sql, 'count(*)') && str_contains($query->sql, 'marketing_messages')) {
+            $child->start();
+
+            for ($i = 0; $i < 60 && $child->isRunning(); $i++) {
+                usleep(100_000);
+            }
+        }
+    });
+
+    expect(app(MarketingDispatcher::class)->run())->toBe(5);
     DB::commit();
     $child->wait();
 
     expect($child->getOutput())->toBe('OK')->and(MarketingMessage::query()->where('status', 'sending')->count())->toBe(5);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('lets the healthy rows pass a recipient that keeps answering «too many» (ML-07, R1)', function (): void {
+    marketingSettings(['email_per_hour' => 500]);
+    fakeComposer();
+    $poisoned = consenting();
+    $poison = queuedMessage($poisoned);
+    $healthy = queuedMessage(consenting());
+    $to = null;
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnUsing(function (string $address) use (&$to) {
+        $to = $address;
+
+        return Mail::getFacadeRoot();
+    });
+    Mail::shouldReceive('send')->andReturnUsing(function () use (&$to, $poisoned): void {
+        if ($to === $poisoned->email) {
+            throw smtpError(451, '4.7.1 Rate limit exceeded', '"250/251/252"');
+        }
+    });
+    $admin = User::factory()->admin()->create();
+    Queue::fake();
+    $history = [];
+
+    foreach (range(1, 6) as $cycle) {
+        app(MarketingDispatcher::class)->run();
+
+        foreach (MarketingMessage::query()->where('status', 'sending')->orderBy('id')->pluck('id') as $id) {
+            app()->call([new SendMarketingMessage((int) $id), 'handle']);
+        }
+
+        $history[] = $healthy->fresh()->status->value;
+        app(MarketingPause::class)->resume($admin);
+        // The first run follows soon after the pause; the later ones on the next days.
+        $this->travelTo($cycle === 1 ? now()->addMinutes(10) : now()->addDay()->setTime(12, 0));
+    }
+
+    expect($history[1])->toBe('sent')
+        ->and($poison->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and($poison->fresh()->attempts)->toBe(MarketingDispatcher::MAX_ATTEMPTS);
+});
+
+it('counts every started message against the limits, unknown ones too (ML-03, R8)', function (): void {
+    marketingSettings(['email_per_hour' => 500, 'email_per_day' => 3]);
+    Queue::fake();
+    queuedMessage(consenting())->forceFill(['status' => 'unknown', 'send_started_at' => now()->subMinutes(5)])->save();
+    queuedMessage(consenting())->forceFill(['status' => 'sent', 'send_started_at' => now()->subHours(2), 'sent_at' => now()->subHours(2)])->save();
+
+    foreach (range(1, 4) as $i) {
+        queuedMessage(consenting());
+    }
+
+    expect(app(MarketingDispatcher::class)->run())->toBe(1);
+});
+
+it('writes its own state without dropping the storefront caches or the settings of an admin (R2)', function (): void {
+    marketingSettings();
+    $this->withoutVite();
+    $this->get('/')->assertOk();
+    $key = HomePageRenderer::cacheKey();
+    $version = CatalogVersion::current();
+    expect(Cache::has($key))->toBeTrue();
+    Queue::fake();
+    queuedMessage(consenting());
+    // Saved by an admin after this process read its copy of the settings.
+    app(ReengagementSettings::class)->refresh();
+    DB::table('settings')->where('group', 'reengagement')->where('name', 'email_per_day')->update(['payload' => '77']);
+
+    Artisan::call('shop:mailings');
+
+    expect(CatalogVersion::current())->toBe($version)->and(Cache::has($key))->toBeTrue()
+        ->and(app(ReengagementSettings::class)->refresh()->email_per_day)->toBe(77)
+        ->and(app(ReengagementSettings::class)->mailings_last_run_at)->not->toBeNull();
+});
+
+it('calls a Telegram account blocked only for a real block (ML-06, R9)', function (int $status, string $description, MarketingMessageStatus $expected, ?MarketingSkipReason $reason): void {
+    marketingSettings();
+    connectTelegramBot();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => false, 'error_code' => $status, 'description' => $description], $status)]);
+    fakeComposer();
+
+    $message = sendOne(queuedMessage(consenting(email: false, telegram: true), MarketingChannel::Telegram));
+
+    expect($message->status)->toBe($expected)->and($message->skip_reason)->toBe($reason);
+})->with([
+    'blocked' => [403, 'Forbidden: bot was blocked by the user', MarketingMessageStatus::Skipped, MarketingSkipReason::BotBlocked],
+    'no chat' => [400, 'Bad Request: chat not found', MarketingMessageStatus::Failed, null],
+    'bad request' => [400, 'Bad Request: message is too long', MarketingMessageStatus::Failed, null],
+]);
 
 it('sends the mail with the refusal headers, the footer and the mark, never any raw HTML (ML-09, SB-07)', function (): void {
     marketingSettings(['ad_label' => 'Реклама. ООО «Ромашка»', 'reply_to' => 'reply@example.test']);
@@ -322,7 +432,7 @@ it('waits outside the hours, while paused and while mailings are off, and expire
     expect(sendOne($message)->status)->toBe(MarketingMessageStatus::Queued);
 
     marketingSettings(['mailings_enabled' => true]);
-    app(MarketingPause::class)->pauseEmail(MarketingPause::REASON_ERRORS);
+    app(MarketingPause::class)->pauseEmail(MarketingPauseReason::Errors);
     expect(sendOne($message)->status)->toBe(MarketingMessageStatus::Queued);
 
     app(MarketingPause::class)->resume(User::factory()->admin()->create());
@@ -406,11 +516,14 @@ it('pauses advertising mail after five server errors, then for a day (ML-07)', f
 
 it('leaves service mail alone while paused (ML-07)', function (): void {
     marketingSettings();
-    app(MarketingPause::class)->pauseEmail(MarketingPause::REASON_LIMIT);
+    app(MarketingPause::class)->pauseEmail(MarketingPauseReason::Limit);
+    expect(app(MarketingPause::class)->emailPausedUntil())->not->toBeNull();
+    $order = Order::factory()->create(['customer_email' => 'buyer@example.test']);
 
-    Mail::to('a@example.test')->send(new MarketingTestMail);
+    // The path of an order confirmation: the queued notification job.
+    SendMailNotification::dispatch($order->id, SendMailNotification::CUSTOMER_PLACED);
 
-    Mail::assertSent(MarketingTestMail::class);
+    Mail::assertSent(OrderPlacedCustomerMail::class, fn (OrderPlacedCustomerMail $mail): bool => $mail->hasTo('buyer@example.test'));
 });
 
 it('reads the replies of a mail server (ML-07)', function (Throwable $error, MailFailure $expected): void {
@@ -421,6 +534,12 @@ it('reads the replies of a mail server (ML-07)', function (Throwable $error, Mai
     [smtpError(550, 'Blocked by policy: spam'), MailFailure::Limit],
     [smtpError(554, 'Too many messages'), MailFailure::Limit],
     [smtpError(550, 'No such user', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.2.2 Mailbox is over quota', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.7.1 Recipient address rejected: Access denied by policy', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.1.1 Mailbox unavailable for a separate domain', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, 'Sender rate limit exceeded', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(554, 'Relay access denied', '"250/251/252"'), MailFailure::Server],
+    [smtpError(451, 'Separate queue, try later'), MailFailure::Server],
     [smtpError(451, 'Try later'), MailFailure::Server],
     [smtpError(554, 'Transaction failed'), MailFailure::Server],
     [new TransportException('Connection could not be established with host "x".'), MailFailure::Temporary],

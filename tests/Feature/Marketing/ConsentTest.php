@@ -13,7 +13,10 @@ use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Models\CartItem;
 use App\Models\Customer;
+use App\Models\CustomerVerificationCode;
 use App\Models\MarketingConsent;
+use App\Models\MarketingConsentText;
+use App\Models\Order;
 use App\Models\Page;
 use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
@@ -404,4 +407,69 @@ it('deletes the journal at once with a term of zero (NF-122)', function (): void
     app(CustomerAnonymizer::class)->anonymize($customer);
 
     expect(MarketingConsent::query()->count())->toBe(0);
+});
+
+it('places the request even when recording the consent fails (SB-04, R4)', function (): void {
+    marketingSettings();
+    sales(['stock_tracking' => true, 'min_order_amount' => 0]);
+    resetFormGuard();
+    $customer = Customer::factory()->create();
+    signInCustomer($this, $customer);
+    $this->get(route('account'))->assertOk();
+    $cart = cartWith(sellable(['stock_qty' => 5]));
+    $cart->forceFill(['customer_id' => $customer->id])->save();
+    $component = livewireWithCart(CheckoutForm::class, $cart);
+    $this->travel(5)->seconds();
+    // The journal cannot be written.
+    DB::statement('DROP TABLE marketing_consents');
+
+    fillCheckout($component)->set('marketingConsent', true)->call('submit')->assertHasNoErrors()->assertRedirect();
+
+    expect(Order::query()->count())->toBe(1)->and($customer->fresh()->marketing_email_at)->toBeNull();
+})->skip(fn (): bool => DB::getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL.');
+
+it('keeps a forged tick of the registration out while consent is off (SB-04, R5)', function (): void {
+    $this->post(route('customer.register.store'), registrationBody(['marketing' => '1']))->assertRedirect(route('customer.confirm'));
+
+    $payload = CustomerVerificationCode::query()->latest('id')->firstOrFail()->payload;
+    expect($payload)->not->toHaveKey('marketing')->not->toHaveKey('user_agent');
+
+    marketingSettings();
+    $this->post(route('customer.confirm.store'), ['code' => lastSentCode()]);
+    expect(Customer::query()->where('email', 'ivan.test@example.com')->firstOrFail()->marketing_email_at)->toBeNull();
+});
+
+it('makes a new version when the consent page itself is edited (SB-08, R6)', function (): void {
+    $page = Page::factory()->create(['content' => '<p>Один</p>']);
+    $other = Page::factory()->create();
+    marketingSettings(['consent_page_id' => $page->id]);
+    $first = app(ConsentTexts::class)->currentId();
+
+    $other->update(['content' => '<p>Другое</p>']);
+    $page->update(['meta_title' => 'Заголовок']);
+    expect(MarketingConsentText::query()->count())->toBe(1);
+
+    $page->update(['content' => '<p>Два</p>']);
+
+    expect(MarketingConsentText::query()->count())->toBe(2)
+        ->and(app(ConsentTexts::class)->currentId())->not->toBe($first);
+});
+
+it('adds no query to a change of e-mail without consent (NF-115, R7)', function (): void {
+    $customer = Customer::factory()->create();
+    DB::enableQueryLog();
+
+    app(ConsentService::class)->recordEmailChange($customer);
+
+    expect(DB::getQueryLog())->toBe([]);
+    DB::disableQueryLog();
+});
+
+it('offers the address check in the customer list to a manager while consent is on (SB-10, R13)', function (): void {
+    $this->actingAs(User::factory()->manager()->create());
+    Livewire::test(ListCustomers::class)->assertActionHidden('checkAddress');
+
+    marketingSettings();
+    Livewire::test(ListCustomers::class)->assertActionVisible('checkAddress')
+        ->callAction('checkAddress', ['email' => 'nobody@example.test'])->assertNotified(__('consent.admin.nothing_found'));
 });

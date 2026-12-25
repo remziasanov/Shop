@@ -18,6 +18,7 @@ use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
 use App\Services\Marketing\ConsentService;
+use App\Services\Marketing\MarketingFeatures;
 use App\Services\Reviews\ReviewLinker;
 use App\Services\Wishlist\WishlistMerger;
 use App\Settings\CustomerSettings;
@@ -851,7 +852,7 @@ final class CustomerAuthService
             ];
 
             // SB-04: the separate checkbox travels with the code and counts only when the address is confirmed.
-            if ($data->marketing) {
+            if ($data->marketing && app(MarketingFeatures::class)->consent()) {
                 $payload['marketing'] = true;
                 $payload['user_agent'] = mb_substr((string) $data->userAgent, 0, 255);
             }

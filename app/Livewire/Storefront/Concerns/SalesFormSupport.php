@@ -17,6 +17,7 @@ use App\Services\Content\MenuService;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Marketing\ConsentPage;
 use App\Services\Marketing\ConsentService;
+use App\Services\Notifications\MailDeliveryException;
 use App\Services\Orders\OrderChannelResolver;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Sales\FormGuard;
@@ -24,6 +25,7 @@ use App\Settings\LegalSettings;
 use App\Support\TelegramMode;
 use Closure;
 use Livewire\Attributes\Locked;
+use Throwable;
 
 /**
  * Shared parts of the checkout, reservation and inquiry forms: spam protection (SF-48, D-048), contact field
@@ -242,8 +244,15 @@ trait SalesFormSupport
     {
         $customer = app(ViewerContext::class)->customer();
 
-        if ($this->marketingConsent && $customer !== null) {
+        if (! $this->marketingConsent || $customer === null) {
+            return;
+        }
+
+        try {
             app(ConsentService::class)->grantAtCheckout($customer, $this->clientIp(), $this->clientUserAgent());
+        } catch (Throwable $e) {
+            // The request is placed already: the customer must get to «Спасибо», consent can be given in the cabinet.
+            report(MailDeliveryException::sanitize($e, anyAddress: true));
         }
     }
 

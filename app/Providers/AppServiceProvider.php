@@ -16,6 +16,7 @@ use App\Listeners\MarkReportDayDirty;
 use App\Models\Category;
 use App\Models\DiscountRule;
 use App\Models\DiscountRuleTarget;
+use App\Models\Page;
 use App\Models\Product;
 use App\Services\Blog\BlogPosts;
 use App\Services\Blog\Contracts\BlogPosts as BlogPostsContract;
@@ -27,6 +28,7 @@ use App\Services\Content\MenuService;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
+use App\Services\Marketing\ConsentTexts;
 use App\Services\Marketing\MarketingComposers;
 use App\Services\Media\ImageProcessor;
 use App\Services\Notifications\MailRecipients;
@@ -44,6 +46,7 @@ use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\DiscountSettings;
 use App\Settings\PhoneVerificationSettings;
+use App\Settings\ReengagementSettings;
 use App\Settings\TelegramSettings;
 use App\Support\ClientIpKey;
 use App\Support\SanitizingFailedJobProvider;
@@ -196,6 +199,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->forgetCartFlagOnChanges();
         $this->keepDiscountRulesFresh();
+        $this->versionConsentPage();
 
         // NF-12: passwords of at least 10 characters everywhere (user form, password reset).
         Password::defaults(fn () => Password::min(10));
@@ -262,6 +266,18 @@ class AppServiceProvider extends ServiceProvider
 
         Category::deleted(fn (Category $category) => $drop(PromoTargetType::Category, (int) $category->id));
         Product::forceDeleted(fn (Product $product) => $drop(PromoTargetType::Product, (int) $product->id));
+    }
+
+    /**
+     * SB-08: editing the text of the consent page makes a new version of the consent wording at once.
+     */
+    private function versionConsentPage(): void
+    {
+        Page::updated(function (Page $page): void {
+            if ($page->wasChanged(['title', 'content', 'blocks']) && app(ReengagementSettings::class)->consent_page_id === $page->id) {
+                app(ConsentTexts::class)->sync();
+            }
+        });
     }
 
     /**

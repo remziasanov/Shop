@@ -123,6 +123,11 @@ final class ConsentService
      */
     public function recordEmailChange(Customer $customer, ?string $ip = null, ?string $userAgent = null): void
     {
+        // Nothing to record and nothing to clear: no query (NF-115).
+        if ($customer->marketing_email_at === null && $customer->marketing_email_failed_at === null && (int) $customer->marketing_email_failures === 0) {
+            return;
+        }
+
         DB::transaction(function () use ($customer, $ip, $userAgent): void {
             $locked = $this->lock($customer);
 

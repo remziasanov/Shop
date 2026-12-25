@@ -13,19 +13,17 @@ use App\Filament\Pages\Settings\Sections\Reengagement\MailingsTab;
 use App\Filament\Pages\Settings\Sections\Reengagement\SegmentsTab;
 use App\Filament\Pages\Settings\Sections\Reengagement\SendingTab;
 use App\Filament\Pages\Settings\Sections\Reengagement\TemplatesTab;
-use App\Models\MarketingConsent;
+use App\Filament\Support\CheckConsentAddressAction;
 use App\Models\User;
-use App\Services\Marketing\ConsentAdmin;
 use App\Services\Marketing\ConsentSummary;
 use App\Services\Marketing\ConsentTexts;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\Marketing\MarketingPause;
+use App\Services\Notifications\MailDeliveryException;
 use App\Services\Users\AuditLogger;
-use App\Services\Users\PermissionService;
 use App\Settings\ReengagementSettings;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Tabs;
@@ -79,38 +77,7 @@ class ManageReengagementSettings extends SettingsPage
 
     protected function getHeaderActions(): array
     {
-        return [$this->checkAddressAction(), $this->testMailboxAction(), $this->resumeAction()];
-    }
-
-    /**
-     * SB-10: the journal rows of the address of a complaint.
-     */
-    private function checkAddressAction(): Action
-    {
-        return Action::make('checkAddress')
-            ->label(__('consent.admin.check_address'))
-            ->color('gray')
-            ->visible(fn (): bool => $this->may('customers.view'))
-            ->schema([
-                TextInput::make('email')->label(__('consent.admin.email'))->email()->required()->maxLength(190),
-            ])
-            ->action(function (array $data): void {
-                $this->guarded(function (User $actor) use ($data): void {
-                    $rows = app(ConsentAdmin::class)->lookup($actor, (string) $data['email']);
-                    $lines = $rows->map(fn (MarketingConsent $row): string => e(implode(' · ', array_filter([
-                        $row->created_at?->format('d.m.Y H:i'),
-                        $row->channel->label(),
-                        $row->action->label(),
-                        $row->source->label(),
-                        $row->consentText?->label,
-                    ]))))->implode('<br>');
-
-                    Notification::make()->persistent()
-                        ->title(__($rows->isEmpty() ? 'consent.admin.nothing_found' : 'consent.admin.found'))
-                        ->body($lines)
-                        ->send();
-                });
-            });
+        return [CheckConsentAddressAction::make(), $this->testMailboxAction(), $this->resumeAction()];
     }
 
     private function testMailboxAction(): Action
@@ -126,7 +93,7 @@ class ManageReengagementSettings extends SettingsPage
                     } catch (AuthorizationException $e) {
                         throw $e;
                     } catch (Throwable $e) {
-                        report($e);
+                        report(MailDeliveryException::sanitize($e, anyAddress: true));
                         Notification::make()->danger()->title(__('reengagement.mailbox.test_failed'))->send();
 
                         return;
@@ -147,13 +114,6 @@ class ManageReengagementSettings extends SettingsPage
                 app(MarketingPause::class)->resume($actor);
                 Notification::make()->success()->title(__('reengagement.pause.resumed'))->send();
             }));
-    }
-
-    private function may(string $permission): bool
-    {
-        $user = auth()->user();
-
-        return $user instanceof User && app(PermissionService::class)->allows($user, $permission);
     }
 
     /**
