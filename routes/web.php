@@ -45,6 +45,7 @@ use App\Http\Controllers\Storefront\LlmsTxtController;
 use App\Http\Controllers\Storefront\ManifestController;
 use App\Http\Controllers\Storefront\OrderThanksController;
 use App\Http\Controllers\Storefront\PageController;
+use App\Http\Controllers\Storefront\PickupPointsController;
 use App\Http\Controllers\Storefront\PriceListController;
 use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
@@ -314,6 +315,8 @@ Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->nam
 Route::get('/cart', [CartController::class, 'show'])->name('cart');
 Route::post('/cart/add', [CartController::class, 'add'])->middleware('throttle:60,1')->name('cart.add');
 Route::get('/checkout', CheckoutController::class)->name('checkout');
+// PP-08: the points of the pickup map; 404 while the map is off or was not opened.
+Route::get('/checkout/pickup-points', PickupPointsController::class)->name('checkout.pickup-points');
 // AN-10: the address the «Спасибо» page replaces its own with; declared before the UUID route.
 Route::get('/order/thanks', [OrderThanksController::class, 'remembered'])->middleware('throttle:30,1')->name('order.thanks.session');
 Route::get('/order/{uuid}', OrderThanksController::class)->middleware('throttle:30,1')->name('order.thanks');

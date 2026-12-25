@@ -36,6 +36,8 @@ final readonly class EditData
         public ?Destination $destination = null,
         /** DL-13: the staff member confirms the delivery price as it is in the form, 0 included. */
         public bool $confirmDelivery = false,
+        /** DL-13: the chosen pickup point; null = keep what the order has. */
+        public ?int $pickupPointId = null,
     ) {}
 
     /**
@@ -80,6 +82,7 @@ final readonly class EditData
             'autoDiscounts' => $this->autoDiscounts,
             'destination' => $this->destination,
             'confirmDelivery' => $this->confirmDelivery,
+            'pickupPointId' => $this->pickupPointId,
         ], $changes));
     }
 }

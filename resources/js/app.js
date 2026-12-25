@@ -9,6 +9,16 @@ import './analytics';
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;
 
+    /** PP-08: the map module and the script of the provider load only when the buyer opened the map. */
+    Alpine.data('pickupMap', () => ({
+        async init() {
+            const { mount } = await import('./pickup-map.js');
+            const wire = this.$wire;
+
+            mount(this.$root, (id) => wire.set('pickupPointId', String(id)));
+        },
+    }));
+
     /**
      * Age gate overlay (AG-10). CSS already hides it for a visitor whose cookie is enough (html[data-age-ok], set by an
      * inline script before the first paint); this only traps the focus and locks the background scroll while it is

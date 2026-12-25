@@ -76,6 +76,8 @@ final class CustomerAnonymizer
             }
 
             $oldEmail = $locked->email;
+            // NF-133: the remembered pickup point (PP-11) says where the customer lives.
+            $locked->forceFill(['last_pickup_point_id' => null])->saveQuietly();
 
             // Guest requests placed with the verified address that were not linked yet (the customer has not signed in
             // since) are the customer's data too: link them first so the wipe below reaches them.

@@ -23,6 +23,9 @@
 @if (filled($order->delivery_address))
 {{ __('notifications.mail.address') }}: @mdi($order->delivery_address)  
 @endif
+@if (app(\App\Services\Delivery\DeliveryNotice::class)->preliminary($order))
+{{ __('delivery.order.preliminary') }}  
+@endif
 @if (filled($order->payment_method))
 {{ __('notifications.mail.payment') }}: @mdi($order->payment_method)
 @endif

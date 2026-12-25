@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Orders;
 
+use App\Enums\CarrierService;
 use App\Enums\DeliveryKind;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\OrderChangeKind;
+use App\Enums\QuoteMode;
 use App\Exceptions\SalesException;
 use App\Models\Order;
 use App\Models\OrderDelivery;
+use App\Models\PickupPoint;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
@@ -20,6 +23,7 @@ use App\Services\Delivery\Measure;
 use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Delivery\Parcel;
 use App\Services\Delivery\ParcelEstimator;
+use App\Services\Delivery\PickupPointSearch;
 use App\Services\Delivery\Regions;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\DeliveryOption;
@@ -27,8 +31,9 @@ use App\Support\Money;
 
 /**
  * The delivery data part of the order editor and of manual orders (DL-13): what a save writes to `order_deliveries`,
- * the «Регион и город» row of the change journal and the warning about a changed weight. The price stays the one of the
- * form; while zones are off nothing is read or written.
+ * the «Регион и город» and «Пункт выдачи» rows of the change journal and the warning about a changed weight. The price
+ * stays the one of the form; while zones and services are off nothing is read or written. A save never asks a delivery
+ * service (it runs inside a transaction): «Рассчитать» does, before it.
  */
 final class OrderDeliveryEditor
 {
@@ -39,6 +44,7 @@ final class OrderDeliveryEditor
         private readonly ParcelEstimator $parcels,
         private readonly OrderDeliveryRecorder $recorder,
         private readonly CheckoutMethods $methods,
+        private readonly PickupPointSearch $points,
     ) {}
 
     /**
@@ -46,7 +52,7 @@ final class OrderDeliveryEditor
      */
     public function quote(DeliveryOption $option, ?Destination $destination, EditPlan $plan): DeliveryPrice
     {
-        return $this->pricing->price($option, $destination, $this->parcel($plan), $plan->newItemsTotal);
+        return $this->pricing->price($option, $destination, $this->parcel($plan), $plan->newItemsTotal, null, QuoteMode::Stored);
     }
 
     public function plan(Order $order, EditData $data, EditPlan $plan, bool $creating): void
@@ -54,7 +60,7 @@ final class OrderDeliveryEditor
         $method = array_key_exists('delivery_method', $plan->orderFields) ? $plan->orderFields['delivery_method'] : $order->delivery_method;
         $methodChanged = $creating || $method !== $order->delivery_method;
 
-        if (! $this->features->zones()) {
+        if (! $this->features->addressPriced()) {
             // The row of a zones order must not outlive a change to another method.
             $plan->deliveryForgotten = ! $creating && $methodChanged;
 
@@ -70,7 +76,7 @@ final class OrderDeliveryEditor
             $plan->changes[] = new PlannedChange(OrderChangeKind::Delivery, 'delivery_confirmed', null, null, __('export.no'), __('export.yes'));
         }
 
-        if ($option === null || $option->kind !== DeliveryKind::Zones) {
+        if ($option === null || $option->kind === DeliveryKind::Fixed || ! $this->features->allows($option->kind)) {
             $plan->deliveryForgotten = $row !== null && $methodChanged;
 
             return;
@@ -90,8 +96,10 @@ final class OrderDeliveryEditor
             || $row->city !== $destination->city || $row->postal_code !== $destination->postalCode;
         $priceChanged = $creating || $plan->deliveryPrice !== Money::fromRubles($order->delivery_price);
         $parcel = $this->parcel($plan);
+        $point = $this->point($option, $destination, $data, $row, $methodChanged, $parcel);
+        $pointChanged = $point !== null && $point->id !== $row?->pickup_point_id;
 
-        if (! $methodChanged && ! $destinationChanged && ! $priceChanged) {
+        if (! $methodChanged && ! $destinationChanged && ! $priceChanged && ! $pointChanged) {
             if ($row->weight_g !== null && $parcel !== null && $row->weight_g !== $parcel->weightG) {
                 $plan->warnings[] = __('delivery.editor.weight_changed', ['old' => Measure::formatWeight($row->weight_g), 'new' => Measure::formatWeight($parcel->weightG)]);
             }
@@ -99,7 +107,7 @@ final class OrderDeliveryEditor
             return;
         }
 
-        $quote = $this->pricing->price($option, $destination, $parcel, $plan->newItemsTotal);
+        $quote = $this->pricing->price($option, $destination, $parcel, $plan->newItemsTotal, null, QuoteMode::Stored);
 
         if ($plan->promo?->freeDelivery && $quote->known()) {
             $quote = $quote->free();
@@ -112,7 +120,16 @@ final class OrderDeliveryEditor
             default => [DeliveryPriceSource::Manager, true],
         };
 
-        $plan->delivery = new DeliveryPlan($option, $destination, $quote, $parcel, $source, $confirmed);
+        $plan->delivery = new DeliveryPlan($option, $destination, $quote, $parcel, $source, $confirmed, $point);
+
+        if ($pointChanged) {
+            // PP-09: mails, PDF and exports show the point through the address of the order.
+            $plan->orderFields['delivery_address'] = $this->points->addressLine($point);
+
+            if (! $creating) {
+                $plan->changes[] = new PlannedChange(OrderChangeKind::Delivery, 'pickup_point', null, null, $row?->pickup_point['address'] ?? null, $point->address);
+            }
+        }
 
         if (! $creating && $destinationChanged) {
             $plan->changes[] = new PlannedChange(
@@ -132,13 +149,48 @@ final class OrderDeliveryEditor
             $this->recorder->forget($order);
         } elseif ($plan->delivery !== null) {
             $delivery = $plan->delivery;
-            $this->recorder->record($order, $delivery->option, $delivery->destination, $delivery->quote, $delivery->parcel, $delivery->source, $delivery->confirmed);
+            $this->recorder->record($order, $delivery->option, $delivery->destination, $delivery->quote, $delivery->parcel, $delivery->source, $delivery->confirmed, $delivery->point);
         }
 
         // After the row is written: the confirmation stands whatever else changed in the same save.
         if ($plan->deliveryConfirmed && ! $plan->deliveryForgotten) {
             $this->recorder->confirm($order);
         }
+    }
+
+    /**
+     * DL-13: the pickup point the save writes. A newly chosen one, or the one of the order checked again when the method
+     * or the city changed; null keeps what the order has (also a point that closed meanwhile).
+     *
+     * @throws SalesException
+     */
+    private function point(DeliveryOption $option, Destination $destination, EditData $data, ?OrderDelivery $row, bool $methodChanged, ?Parcel $parcel): ?PickupPoint
+    {
+        $rule = $option->carrier;
+
+        if ($rule === null || $rule->service !== CarrierService::Pickup) {
+            return null;
+        }
+
+        $current = $row?->pickup_point_id;
+        $moved = $methodChanged || $row === null || $row->city_key !== $destination->cityKey || $row->region_code !== $destination->regionCode;
+        $id = $data->pickupPointId ?? $current;
+
+        if (! $moved && $id === $current) {
+            return null;
+        }
+
+        if ($id === null) {
+            throw new SalesException(__('delivery.errors.pickup_required'));
+        }
+
+        $point = $this->points->find($id, $rule->carrier, $destination);
+
+        if ($point === null || $this->points->unfit($point, $parcel) !== null) {
+            throw new SalesException(__('delivery.errors.pickup_unavailable'));
+        }
+
+        return $point;
     }
 
     /** The method with this name; orders store the name, not the code. */

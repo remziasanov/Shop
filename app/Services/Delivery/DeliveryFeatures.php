@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Delivery;
 
+use App\Enums\CarrierCode;
 use App\Enums\DeliveryKind;
+use App\Services\Delivery\Carriers\CarrierManager;
 use App\Settings\DeliverySettings;
 
 /**
@@ -13,7 +15,10 @@ use App\Settings\DeliverySettings;
  */
 final class DeliveryFeatures
 {
-    public function __construct(private readonly DeliverySettings $settings) {}
+    public function __construct(
+        private readonly DeliverySettings $settings,
+        private readonly CarrierManager $manager,
+    ) {}
 
     /** WD-01: weight and dimensions. */
     public function dimensions(): bool
@@ -33,14 +38,37 @@ final class DeliveryFeatures
         return $this->settings->carriers_enabled && $this->dimensions();
     }
 
+    /** DL-01, DL-04, DL-05: this service is switched on and can act. */
+    public function carrier(CarrierCode $code): bool
+    {
+        return $this->carriers() && $this->manager->enabled($code);
+    }
+
+    /** PP-01: pickup points; needs the services. */
+    public function pickup(): bool
+    {
+        return $this->settings->pickup_enabled && $this->carriers();
+    }
+
+    /** PP-08: the map behind the list of points; needs a key. */
+    public function pickupMap(): bool
+    {
+        return $this->pickup() && $this->settings->pickup_map_enabled && filled($this->settings->pickup_map_key);
+    }
+
+    /** DZ-03, DL-11: orders may be priced by an address (zones or delivery services). */
+    public function addressPriced(): bool
+    {
+        return $this->zones() || $this->carriers();
+    }
+
     /** A delivery method of this kind can be offered and accepted. */
     public function allows(DeliveryKind $kind): bool
     {
         return match ($kind) {
             DeliveryKind::Fixed => true,
             DeliveryKind::Zones => $this->zones(),
-            // Carrier methods are offered from part 2 on (DL-06).
-            DeliveryKind::Carrier => false,
+            DeliveryKind::Carrier => $this->carriers(),
         };
     }
 }

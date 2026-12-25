@@ -50,7 +50,7 @@
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="phone" type="tel" :label="__('account.addresses.fields.phone')" :value="$item->phone" autocomplete="tel" inputmode="tel"
                                                  x-data="phoneMask" x-on:input="format($event)" />
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="address" :label="__('account.addresses.fields.address')" :value="$item->address" autocomplete="street-address" maxlength="500" />
-<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->zones()): ?>
+<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->addressPriced()): ?>
 @include('storefront.account.partials.address-region', ['prefix' => 'ae'.$item->id, 'form' => 'edit-'.$item->id, 'item' => $item])
 <?php endif; ?>
                                 <label class="flex items-center gap-2 text-sm">
@@ -76,7 +76,7 @@
                     <x-account.field prefix="an" form="new" name="phone" type="tel" :label="__('account.addresses.fields.phone')" autocomplete="tel" inputmode="tel"
                                      x-data="phoneMask" x-on:input="format($event)" />
                     <x-account.field prefix="an" form="new" name="address" :label="__('account.addresses.fields.address')" autocomplete="street-address" maxlength="500" />
-<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->zones()): ?>
+<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->addressPriced()): ?>
 @include('storefront.account.partials.address-region', ['prefix' => 'an', 'form' => 'new', 'item' => null])
 <?php endif; ?>
                     <label class="flex items-center gap-2 text-sm">

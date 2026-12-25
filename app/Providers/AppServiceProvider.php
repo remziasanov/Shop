@@ -25,6 +25,7 @@ use App\Services\Collections\CollectionScope as CollectionScopeService;
 use App\Services\Collections\Contracts\CollectionScope;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Content\MenuService;
+use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
@@ -103,6 +104,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(CategoryTree::class);
+        // DL-02: one registry of drivers.
+        $this->app->singleton(CarrierManager::class);
         $this->app->singleton(MailRecipients::class);
         // NF-15, D-206: the failed-jobs table keeps no bound values of a QueryException (APP_DEBUG off).
         $this->app->extend('queue.failer', fn ($failer, $app) => $failer::class === DatabaseUuidFailedJobProvider::class

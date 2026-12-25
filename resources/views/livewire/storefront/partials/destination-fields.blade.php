@@ -14,7 +14,14 @@
     </div>
     <div>
         <label for="co-city" class="mb-1 block text-sm font-medium">{{ __('delivery.checkout.city') }}</label>
-        <input id="co-city" type="text" wire:model.live.blur="destination.city" maxlength="100" autocomplete="address-level2" class="min-h-11 w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+        <input id="co-city" type="text" wire:model.live.blur="destination.city" maxlength="100" autocomplete="address-level2" @if ($cities !== null) list="co-city-list" x-on:input.debounce.400ms="$wire.set('cityQuery', $event.target.value)" @endif class="min-h-11 w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+<?php if ($cities !== null): ?>
+        <datalist id="co-city-list">
+            @foreach ($cities as $cityName)
+                <option value="{{ $cityName }}"></option>
+            @endforeach
+        </datalist>
+<?php endif; ?>
         @error('destination.city')
             <p class="mt-1 text-sm text-danger" data-field-error>{{ $message }}</p>
         @enderror

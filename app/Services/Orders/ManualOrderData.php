@@ -51,6 +51,8 @@ final readonly class ManualOrderData
         public bool $reviewRequest = false,
         /** DO-06, DL-13: region and city of a zones method. */
         public ?Destination $destination = null,
+        /** DO-06, DL-13: the pickup point of a pickup method. */
+        public ?int $pickupPointId = null,
     ) {}
 
     /**

@@ -279,6 +279,7 @@ class CheckoutForm extends Component
 
     private function placeRequests(): void
     {
+        $this->beforePlacing();
         $cart = app(CartService::class)->current(request());
         $orders = app(OrderService::class);
 
@@ -320,6 +321,7 @@ class CheckoutForm extends Component
                 reviewRequest: $this->reviewRequest,
                 destination: $hasOrder ? $this->chosenDestination() : null,
                 shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
+                pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
             ));
         } catch (CartChangedException $e) {
             // SF-46: the cart was already corrected; the customer re-checks it and confirms again.
@@ -389,7 +391,7 @@ class CheckoutForm extends Component
         ] + $destination);
     }
 
-    // DZ-03, DZ-08: what {@see CheckoutDestinationForm} adds when a zones method is offered; nothing here, so the
+    // DZ-03, DZ-08: what {@see CheckoutDestinationForm} adds when a zones or carrier method is offered; nothing here, so the
     // state and the page of a shop with fixed prices only are what they always were.
 
     /**
@@ -413,6 +415,14 @@ class CheckoutForm extends Component
     {
         return null;
     }
+
+    protected function chosenPickupPoint(): ?int
+    {
+        return null;
+    }
+
+    /** DL-11: from here on no delivery service is asked. */
+    protected function beforePlacing(): void {}
 
     protected function showsDiscountHint(): bool
     {

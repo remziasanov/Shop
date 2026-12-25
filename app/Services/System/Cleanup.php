@@ -11,6 +11,7 @@ use App\Models\Review;
 use App\Models\Stocktake;
 use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerNotificationService;
+use App\Services\Delivery\DeliveryRetention;
 use App\Services\Export\CustomerExportService;
 use App\Services\Export\ExportManager;
 use App\Services\Feeds\YmlFeedBuilder;
@@ -54,11 +55,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -94,6 +95,8 @@ final class Cleanup
             'stocktake_files' => fn (): int => $this->purgeStocktakeFiles($deadline),
             // Expired files of the file cache are never read again, so Laravel never removes them itself.
             'file_cache' => fn (): int => $this->fileCache->purge($deadline),
+            // NF-128: delivery journal, gone pickup points, old synchronisation reports.
+            'delivery' => fn (): int => app(DeliveryRetention::class)->purge($deadline),
             // ML-11: the log of advertising messages older than the retention term.
             'marketing_messages' => fn (): int => app(MarketingRetention::class)->messages($deadline),
             // NF-122: the consent journal of customers anonymized longer ago than the term.

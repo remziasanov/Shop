@@ -13,6 +13,9 @@
 @if (filled($order->delivery_method))
 {{ __('notifications.mail.delivery') }}: @mdi($order->delivery_method)@if (filled($order->delivery_address)), @mdi($order->delivery_address)@endif  
 @endif
+@if (app(\App\Services\Delivery\DeliveryNotice::class)->preliminary($order))
+{{ __('delivery.order.unconfirmed') }}  
+@endif
 @if (filled($order->customer_comment))
 {{ __('notifications.mail.comment') }}: @md($order->customer_comment)
 @endif
