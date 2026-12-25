@@ -17,6 +17,8 @@ use App\Jobs\SendMarketingMessage;
 use App\Mail\MarketingMail;
 use App\Mail\MarketingTestMail;
 use App\Mail\OrderPlacedCustomerMail;
+use App\Models\Customer;
+use App\Models\MarketingConsent;
 use App\Models\MarketingMessage;
 use App\Models\Order;
 use App\Models\PromoLink;
@@ -36,6 +38,7 @@ use App\Services\Marketing\MarketingOutbox;
 use App\Services\Marketing\MarketingPause;
 use App\Services\Marketing\MarketingRetention;
 use App\Services\Marketing\MessageAttribution;
+use App\Services\Marketing\ReengagementState;
 use App\Services\Marketing\SystemLinks;
 use App\Services\Marketing\TelegramMarketingMessage;
 use App\Services\Promo\PromoLinkSaver;
@@ -257,7 +260,6 @@ it('lets the healthy rows pass a recipient that keeps answering «too many» (ML
             throw smtpError(451, '4.7.1 Rate limit exceeded', '"250/251/252"');
         }
     });
-    $admin = User::factory()->admin()->create();
     Queue::fake();
     $history = [];
 
@@ -269,9 +271,8 @@ it('lets the healthy rows pass a recipient that keeps answering «too many» (ML
         }
 
         $history[] = $healthy->fresh()->status->value;
-        app(MarketingPause::class)->resume($admin);
-        // The first run follows soon after the pause; the later ones on the next days.
-        $this->travelTo($cycle === 1 ? now()->addMinutes(10) : now()->addDay()->setTime(12, 0));
+        // Nobody presses anything: the next run comes soon after the pause, the later ones days apart.
+        $this->travelTo($cycle === 1 ? now()->addMinutes(65) : now()->addDays(2)->setTime(12, 0));
     }
 
     expect($history[1])->toBe('sent')
@@ -467,19 +468,160 @@ it('retries a temporary failure at most three times (ML-06)', function (): void 
     expect(sendOne($message)->status)->toBe(MarketingMessageStatus::Failed);
 });
 
-it('marks a refused recipient without the address in the error (ML-06, SB-12)', function (): void {
+it('holds a refusal against the address once a delivery confirms it (ML-07, SB-12)', function (): void {
     marketingSettings();
     fakeComposer();
     $customer = consenting();
-    failMail(smtpError(550, 'User '.$customer->email.' unknown', '"250/251/252"'));
+    $refused = false;
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnUsing(function (string $address) use (&$refused, $customer) {
+        $refused = $address === $customer->email;
 
-    $message = sendOne(queuedMessage($customer));
-    sendOne(queuedMessage($customer));
+        return Mail::getFacadeRoot();
+    });
+    Mail::shouldReceive('send')->andReturnUsing(function () use (&$refused, $customer): void {
+        if ($refused) {
+            throw smtpError(550, 'User '.$customer->email.' unknown', '"250/251/252"');
+        }
+    });
 
-    expect($message->status)->toBe(MarketingMessageStatus::Failed)
-        ->and($message->skip_reason)->toBe(MarketingSkipReason::RecipientRejected)
-        ->and($message->error)->not->toContain($customer->email)
+    $first = sendOne(queuedMessage($customer));
+
+    expect($first->status)->toBe(MarketingMessageStatus::Queued)
+        ->and($first->skip_reason)->toBe(MarketingSkipReason::RecipientRejected)
+        ->and($first->attempts)->toBe(1)
+        ->and($first->error)->not->toContain($customer->email)
+        ->and($customer->fresh()->marketing_email_failures)->toBe(0);
+
+    sendOne(queuedMessage(consenting()));
+
+    expect($first->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and($customer->fresh()->marketing_email_failures)->toBe(1)
+        ->and($customer->fresh()->marketing_email_failed_at)->toBeNull();
+
+    $second = queuedMessage($customer);
+    sendOne($second);
+    sendOne(queuedMessage(consenting()));
+
+    expect($second->fresh()->status)->toBe(MarketingMessageStatus::Failed)
         ->and($customer->fresh()->marketing_email_failed_at)->not->toBeNull();
+});
+
+it('fails a lone refused row after its attempts without marking the customer (ML-07)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    $customer = consenting();
+    failMail(smtpError(550, 'User unknown', '"250/251/252"'));
+    $message = queuedMessage($customer);
+
+    foreach (range(1, MarketingDispatcher::MAX_ATTEMPTS) as $attempt) {
+        sendOne($message);
+    }
+
+    expect($message->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and($message->fresh()->skip_reason)->toBe(MarketingSkipReason::RecipientRejected)
+        ->and($customer->fresh()->marketing_email_failures)->toBe(0);
+});
+
+it('pauses and suspends nobody when the provider refuses every recipient (ML-07)', function (string $reply): void {
+    marketingSettings(['email_per_hour' => 500, 'email_per_day' => 5000, 'send_from' => '00:00', 'send_to' => '23:59', 'send_weekdays' => [1, 2, 3, 4, 5, 6, 7]]);
+    fakeComposer();
+    $left = 3;
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnSelf();
+    Mail::shouldReceive('send')->andReturnUsing(function () use (&$left, $reply): void {
+        if ($left-- <= 0) {
+            throw smtpError(550, $reply, '"250/251/252"');
+        }
+    });
+    Queue::fake();
+
+    foreach (range(1, 15) as $i) {
+        $customer = consenting();
+        queuedMessage($customer);
+        queuedMessage($customer);
+    }
+
+    $start = now();
+
+    foreach (range(0, 30, 5) as $minute) {
+        $this->travelTo($start->copy()->addMinutes($minute));
+        app(MarketingDispatcher::class)->run();
+
+        foreach (MarketingMessage::query()->where('status', 'sending')->orderBy('id')->pluck('id') as $id) {
+            app()->call([new SendMarketingMessage((int) $id), 'handle']);
+        }
+    }
+
+    expect(app(MarketingPause::class)->emailPausedUntil())->not->toBeNull()
+        ->and(MarketingMessage::query()->where('status', 'failed')->count())->toBe(0)
+        ->and(MarketingMessage::query()->where('status', 'sent')->count())->toBe(3)
+        ->and(MarketingMessage::query()->whereNotNull('skip_reason')->count())->toBe(0)
+        ->and(Customer::query()->whereNotNull('marketing_email_failed_at')->count())->toBe(0)
+        ->and(Customer::query()->sum('marketing_email_failures'))->toEqual(0)
+        ->and(MarketingConsent::query()->count())->toBe(0);
+})->with([
+    'Слишком много сообщений',
+    'Hourly limit exceeded',
+    'Domain example.test has exceeded the max emails per hour (100/100 (100%)) allowed. Message discarded.',
+    'Sender rate limit exceeded',
+    // Wording nobody can foresee: only the breaker stops it.
+    'Requested action not taken (ref 17)',
+]);
+
+it('makes the rows held by a pause due again on «Возобновить сейчас» (ML-07)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    failMail(smtpError(451, 'Rate limit exceeded'));
+    $message = sendOne(queuedMessage(consenting()));
+    $scheduled = queuedMessage(consenting(), extra: ['not_before' => now()->addDays(2)]);
+    expect($message->not_before->isFuture())->toBeTrue();
+
+    app(MarketingPause::class)->resume(User::factory()->admin()->create());
+
+    expect($message->fresh()->not_before)->toBeNull()->and($scheduled->fresh()->not_before)->not->toBeNull();
+});
+
+it('retries a greylisted mailbox without pausing (ML-07)', function (): void {
+    marketingSettings();
+    fakeComposer();
+    failMail(smtpError(450, '4.2.2 Mailbox quota exceeded, try again later', '"250/251/252"'));
+    $message = queuedMessage(consenting());
+
+    foreach (range(1, MarketingDispatcher::MAX_ATTEMPTS) as $attempt) {
+        sendOne($message);
+    }
+
+    expect($message->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and(app(MarketingPause::class)->emailPausedUntil())->toBeNull();
+});
+
+it('does not let deferred rows fill every run (ML-02, ML-22)', function (): void {
+    marketingSettings(['email_per_hour' => 12, 'email_per_day' => 100]);
+    Queue::fake();
+    $composer = fakeComposer();
+    $composer->result = new MarketingDeferred;
+    $paused = queuedMessage(consenting());
+    $other = queuedMessage(consenting());
+
+    app(MarketingDispatcher::class)->run();
+    app()->call([new SendMarketingMessage($paused->id), 'handle']);
+
+    expect($paused->fresh()->not_before->isFuture())->toBeTrue()
+        ->and(app(MarketingDispatcher::class)->run())->toBe(1)
+        ->and($other->fresh()->status)->toBe(MarketingMessageStatus::Sending);
+});
+
+it('forgets the cache of its own settings group only (R2, N5)', function (): void {
+    marketingSettings();
+    config(['settings.cache.enabled' => true]);
+    Cache::put('settings.'.ReengagementSettings::cacheKey(), 'old', 60);
+    Cache::put('settings.'.LegalSettings::cacheKey(), 'kept', 60);
+
+    app(ReengagementState::class)->write(['mailings_last_run_at' => now()->toIso8601String()]);
+
+    expect(Cache::get('settings.'.ReengagementSettings::cacheKey()))->toBeNull()
+        ->and(Cache::get('settings.'.LegalSettings::cacheKey()))->toBe('kept');
 });
 
 it('pauses advertising mail after five server errors, then for a day (ML-07)', function (): void {
@@ -529,21 +671,60 @@ it('leaves service mail alone while paused (ML-07)', function (): void {
 it('reads the replies of a mail server (ML-07)', function (Throwable $error, MailFailure $expected): void {
     expect(app(MailFailureClassifier::class)->classify($error))->toBe($expected);
 })->with([
-    [smtpError(421, 'Too many connections'), MailFailure::Limit],
-    [smtpError(450, 'Message limit exceeded'), MailFailure::Limit],
-    [smtpError(550, 'Blocked by policy: spam'), MailFailure::Limit],
-    [smtpError(554, 'Too many messages'), MailFailure::Limit],
-    [smtpError(550, 'No such user', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.1.1 User unknown', '"250/251/252"'), MailFailure::Recipient],
     [smtpError(550, '5.2.2 Mailbox is over quota', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(552, '5.2.2 Mailbox full, quota exceeded', '"250/251/252"'), MailFailure::Recipient],
     [smtpError(550, '5.7.1 Recipient address rejected: Access denied by policy', '"250/251/252"'), MailFailure::Recipient],
-    [smtpError(550, '5.1.1 Mailbox unavailable for a separate domain', '"250/251/252"'), MailFailure::Recipient],
-    [smtpError(550, 'Sender rate limit exceeded', '"250/251/252"'), MailFailure::Limit],
-    [smtpError(554, 'Relay access denied', '"250/251/252"'), MailFailure::Server],
-    [smtpError(451, 'Separate queue, try later'), MailFailure::Server],
-    [smtpError(451, 'Try later'), MailFailure::Server],
-    [smtpError(554, 'Transaction failed'), MailFailure::Server],
+    [smtpError(550, 'Message was not accepted -- invalid mailbox. Local mailbox is unavailable: user is terminated', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.2.1 The email account that you tried to reach is disabled', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.2.1 The user you are trying to contact is receiving mail at a rate that prevents additional messages from being delivered', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(450, '4.2.2 Mailbox quota exceeded, try again later', '"250/251/252"'), MailFailure::Server],
+    [smtpError(450, '4.2.1 The recipient has exceeded message rate limit. Try again later', '"250/251/252"'), MailFailure::Server],
+    [smtpError(451, '4.7.1 Greylisted, please try again later', '"250/251/252"'), MailFailure::Server],
+    [smtpError(451, '4.7.1 Greylisting in action, policy restriction, try again later', '"250/251/252"'), MailFailure::Server],
+    [smtpError(452, '4.2.2 The email account that you tried to reach is over quota', '"250/251/252"'), MailFailure::Server],
+    [smtpError(452, '4.5.3 Too many recipients', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(421, '4.7.0 Too many connections from your host', '"250"'), MailFailure::Limit],
+    [smtpError(421, '4.7.0 Try again later, closing connection', '"250"'), MailFailure::Server],
+    [smtpError(451, '4.7.1 Rate limit exceeded', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(451, 'Ratelimit exceeded for mailbox x. Try again later.', '"250/251/252"'), MailFailure::Server],
+    [smtpError(550, '5.4.5 Daily user sending limit exceeded', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.4.5 Daily SMTP relay limit exceeded for customer', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Daily limit exceeded', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Hourly limit exceeded', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Domain example.test has exceeded the max emails per hour (100/100 (100%)) allowed. Message discarded.', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Message quota exceeded for this mailbox, try again later', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(554, '5.7.1 You have exceeded the limit of messages per hour', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.0 Outgoing mail limit reached', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Too many messages', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Too many emails sent, try again later', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Sender reputation is too low', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(554, '5.7.1 Service unavailable; Client host [1.2.3.4] blocked using zen.spamhaus.org', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Message rejected under suspicion of SPAM', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Message rejected under suspicion of SPAM', '"250"'), MailFailure::Limit],
+    [smtpError(554, '5.7.1 Message rejected as spam by Content Filtering', '"250"'), MailFailure::Limit],
+    [smtpError(550, 'spam message rejected', '"250"'), MailFailure::Limit],
+    [smtpError(550, '5.7.1 Policy rejection on the target address', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, '5.7.1 Rejected by policy', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(554, '5.7.1 Relay access denied', '"250/251/252"'), MailFailure::Server],
+    [smtpError(550, 'Превышен лимит отправки писем', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Лимит писем в час превышен', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Превышено количество писем в час', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Слишком много писем, попробуйте позже', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Слишком много сообщений', '"250"'), MailFailure::Limit],
+    [smtpError(451, 'Слишком много сообщений, попробуйте позже', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(550, 'Почтовый ящик получателя переполнен: превышена квота', '"250/251/252"'), MailFailure::Recipient],
+    [smtpError(550, 'Отправка писем заблокирована: подозрение на спам', '"250/251/252"'), MailFailure::Limit],
+    [smtpError(552, '5.3.4 Message size exceeds fixed limit', '"250"'), MailFailure::Server],
+    [smtpError(552, '5.2.3 Message size exceeds fixed maximum message size', '"354"'), MailFailure::Server],
+    [smtpError(550, '5.7.1 Unauthenticated email is not accepted due to domain DMARC policy', '"354"'), MailFailure::Limit],
+    [smtpError(550, '5.7.26 This mail is unauthenticated, which poses a security risk to the sender', '"354"'), MailFailure::Limit],
+    [smtpError(554, '5.7.1 Message contains a separate attachment', '"354"'), MailFailure::Server],
+    [smtpError(451, '4.3.0 Temporary system failure, integrate later', '"250"'), MailFailure::Server],
+    [smtpError(250, 'OK', '"250"'), MailFailure::Ambiguous],
     [new TransportException('Connection could not be established with host "x".'), MailFailure::Temporary],
     [new TransportException('Connection to "x" timed out.'), MailFailure::Ambiguous],
+    [smtpError(550, 'Requested action not taken', '"250/251/252"'), MailFailure::Recipient],
 ]);
 
 it('sends a Telegram message with the buttons once and records it (ML-09, SB-09)', function (): void {

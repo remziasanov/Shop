@@ -113,7 +113,8 @@ final class MarketingSender
         }
 
         if ($content instanceof MarketingDeferred) {
-            $this->release($message);
+            // Later, so that deferred rows do not fill every run.
+            $this->release($message, now()->addMinutes(self::RETRY_MINUTES));
 
             return;
         }
@@ -150,6 +151,12 @@ final class MarketingSender
 
         $this->sent($message);
         $this->failures->delivered($customer->id);
+
+        // A delivery shows that the server accepts us, so the refusals before it were about their addresses.
+        if (app(ReengagementSettings::class)->email_refusal_streak > 0) {
+            $this->confirmRefusals($customer->id);
+        }
+
         $this->pause->delivered();
     }
 
@@ -159,7 +166,7 @@ final class MarketingSender
 
         match ($this->classifier->classify($e)) {
             MailFailure::Limit => $this->limited($message, $error),
-            MailFailure::Recipient => $this->rejected($message, $customer, $error),
+            MailFailure::Recipient => $this->rejected($message, $error),
             MailFailure::Temporary, MailFailure::Server => $this->serverError($message, $error),
             MailFailure::Ambiguous => $this->ambiguous($message, $error),
         };
@@ -175,11 +182,51 @@ final class MarketingSender
         $this->retry($message, $error, $resume->copy()->addMinutes(self::RETRY_MINUTES));
     }
 
-    private function rejected(MarketingMessage $message, Customer $customer, string $error): void
+    /**
+     * ML-07, SB-12: a refusal of the recipient is not held against the address at once: the same words may be the
+     * server refusing us. The row waits with `recipient_rejected` and an attempt counted. The next delivery confirms it
+     * ({@see confirmRefusals()}); a run of refusals without one pauses the mail and is forgotten. A row that runs out of
+     * attempts unconfirmed fails without marking the customer.
+     */
+    private function rejected(MarketingMessage $message, string $error): void
     {
-        $this->set($message, ['status' => MarketingMessageStatus::Failed->value, 'skip_reason' => MarketingSkipReason::RecipientRejected->value, 'error' => $error]);
-        $this->abandon($message);
-        $this->failures->rejected($customer->id);
+        $attempts = $message->attempts + 1;
+
+        if ($attempts >= MarketingDispatcher::MAX_ATTEMPTS) {
+            $this->set($message, [
+                'status' => MarketingMessageStatus::Failed->value,
+                'skip_reason' => MarketingSkipReason::RecipientRejected->value,
+                'attempts' => $attempts,
+                'error' => $error,
+            ]);
+            $this->abandon($message);
+        } else {
+            $this->release($message, now()->addMinutes(self::RETRY_MINUTES), $error, $attempts, MarketingSkipReason::RecipientRejected);
+        }
+
+        $this->pause->recipientRefused();
+    }
+
+    /** Refused rows of other customers fail for good and count against their addresses (SB-12). */
+    private function confirmRefusals(int $deliveredTo): void
+    {
+        $waiting = MarketingMessage::query()
+            ->where('status', MarketingMessageStatus::Queued->value)
+            ->where('skip_reason', MarketingSkipReason::RecipientRejected->value)
+            ->orderBy('id')->limit(MarketingPause::REFUSALS_BEFORE_PAUSE * 2)->get();
+
+        foreach ($waiting as $row) {
+            // The address of this delivery works: nothing to hold against it.
+            if ($row->customer_id === $deliveredTo) {
+                $this->set($row, ['skip_reason' => null]);
+
+                continue;
+            }
+
+            $this->set($row, ['status' => MarketingMessageStatus::Failed->value]);
+            $this->abandon($row);
+            $this->failures->rejected($row->customer_id);
+        }
     }
 
     private function serverError(MarketingMessage $message, string $error): void
@@ -297,7 +344,7 @@ final class MarketingSender
 
     private function sent(MarketingMessage $message): void
     {
-        $this->set($message, ['status' => MarketingMessageStatus::Sent->value, 'sent_at' => now(), 'error' => null]);
+        $this->set($message, ['status' => MarketingMessageStatus::Sent->value, 'skip_reason' => null, 'sent_at' => now(), 'error' => null]);
     }
 
     private function skip(MarketingMessage $message, MarketingSkipReason $reason): void
@@ -320,10 +367,11 @@ final class MarketingSender
         $this->release($message, $notBefore ?? now()->addMinutes(self::RETRY_MINUTES), $error, $attempts);
     }
 
-    private function release(MarketingMessage $message, ?CarbonInterface $notBefore = null, ?string $error = null, ?int $attempts = null): void
+    private function release(MarketingMessage $message, ?CarbonInterface $notBefore = null, ?string $error = null, ?int $attempts = null, ?MarketingSkipReason $reason = null): void
     {
         $this->set($message, [
             'status' => MarketingMessageStatus::Queued->value,
+            'skip_reason' => $reason?->value,
             'claimed_at' => null,
             'send_started_at' => null,
             'not_before' => $notBefore ?? $message->not_before,

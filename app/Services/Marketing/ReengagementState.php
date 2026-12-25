@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Marketing;
 
 use App\Settings\ReengagementSettings;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 
 /**
  * Writes the settings fields only services write (NF-115), after the commit of the surrounding transaction.
@@ -27,8 +27,11 @@ final class ReengagementState
             $settings = app(ReengagementSettings::class);
             $settings->getRepository()->updatePropertiesPayload(ReengagementSettings::group(), $fields);
             $settings->refresh();
-            // After refresh(), which may cache what it has read. There is no per-class forget.
-            app(SettingsCacheFactory::class)->build(ReengagementSettings::repository())->clear();
+            // After refresh(), which may cache what it has read. The package forgets all groups at once only, so this
+            // one key is forgotten by hand (its form is `SettingsCache::resolveCacheKey()`).
+            $prefix = config('settings.cache.prefix');
+            Cache::store(config('settings.cache.store'))
+                ->forget(($prefix ? $prefix.'.' : '').'settings.'.ReengagementSettings::cacheKey());
         });
     }
 }

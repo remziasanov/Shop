@@ -65,6 +65,7 @@ return new class extends SettingsMigration
             'email_pause_reason' => null,
             'email_last_paused_at' => null,
             'email_error_streak' => 0,
+            'email_refusal_streak' => 0,
             'telegram_paused_until' => null,
             'chain_enabled_at' => [],
             'mailings_last_run_at' => null,

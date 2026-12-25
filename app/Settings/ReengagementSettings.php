@@ -143,6 +143,9 @@ class ReengagementSettings extends Settings
     /** ML-07: consecutive mail server errors. */
     public int $email_error_streak;
 
+    /** ML-07: consecutive refusals of recipients with no delivery in between. */
+    public int $email_refusal_streak;
+
     public ?string $telegram_paused_until;
 
     /** @var array<string, string> TC-01: chain => ISO time it was switched on. */
