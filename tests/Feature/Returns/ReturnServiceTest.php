@@ -274,6 +274,12 @@ it('gives the last unit the remaining kopecks and adds up to the goods of the or
         ->and($order->return_state)->toBe(ReturnState::Full);
 });
 
+it('refuses an amount that is not a single value, without an error page', function (): void {
+    $order = soldOrder([[sellable(), 2, '1000.00']]);
+
+    expect(fn () => draftReturn($order, [0 => ['qty' => 1, 'amount' => ['900']]]))->toThrow(ReturnException::class);
+});
+
 it('lowers an amount only with orders.edit_prices, never raises it and does not carry the cut over (RT-10)', function (): void {
     $order = soldOrder([[sellable(), 2, '1000.00']]);
     $without = staffWith(['orders.view', 'returns.view', 'returns.create']);

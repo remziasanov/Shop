@@ -953,6 +953,10 @@ final class ReturnService
             return null;
         }
 
+        if (! is_scalar($value)) {
+            throw ReturnException::make('amount');
+        }
+
         $text = is_string($value) ? trim($value) : (string) $value;
 
         // A third decimal place is refused, not rounded.

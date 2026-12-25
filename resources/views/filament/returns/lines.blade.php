@@ -16,7 +16,7 @@
 
         const value = returned + qty >= sold ? Math.max(0, net - used) : Math.floor(net * qty / sold);
 
-        return (value / 100).toLocaleString('ru-RU', { minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₽';
+        return (value / 100).toLocaleString('ru-RU', { minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }).replace(/\u00a0/g, '\u202f') + '\u00a0₽';
     },
 }">
     <style>
@@ -34,6 +34,7 @@
     @endif
 
     @foreach ($lines as $index => $line)
+        @continue(! is_int($index))
         @php $state = $states[(int) ($line['order_item_id'] ?? 0)] ?? null; @endphp
         @continue($state === null)
         <div class="rl-line" wire:key="return-line-{{ $state->item->id }}" x-data="{ qty: {{ (int) ($line['qty'] ?? 0) }} }">
