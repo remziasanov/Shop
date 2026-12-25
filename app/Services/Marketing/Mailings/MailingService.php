@@ -25,9 +25,11 @@ use App\Services\Segments\SegmentReferences;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Settings\ReengagementSettings;
+use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * What staff do with a mailing after it is written (ML-16, ML-22): start, pause, resume, cancel, delete, copy. The
@@ -141,6 +143,16 @@ final class MailingService
         }
 
         return $warnings;
+    }
+
+    /** «3 ч» while one day is enough for the letters, «2 дн.» beyond that (ML-16). */
+    public function estimate(int $emails): string
+    {
+        if ($emails > $this->limits->emailsPerDay()) {
+            return __('mailings.estimate.days', ['count' => $this->days($emails)]);
+        }
+
+        return __('mailings.estimate.hours', ['count' => max(1, (int) ceil($emails / max(1, app(ReengagementSettings::class)->email_per_hour)))]);
     }
 
     /** Days the letters need at the current limits. */
@@ -294,6 +306,26 @@ final class MailingService
         $copy->forceFill(['status' => MailingStatus::Draft, 'version' => 1])->save();
 
         return $copy;
+    }
+
+    /**
+     * Closes the finished demonstration mailing whose rows `shop:demo` wrote in their final states (NF-125): nothing is
+     * prepared, queued or sent, so no switch is asked. Only `demo` drafts.
+     */
+    public function closeDemo(Mailing $mailing, CarbonInterface $startedAt, ?User $author): void
+    {
+        if ($mailing->status !== MailingStatus::Draft || ! str_starts_with($mailing->code, MailingSaver::DEMO_PREFIX)) {
+            throw new InvalidArgumentException('Only demonstration mailings.');
+        }
+
+        $mailing->forceFill([
+            'status' => MailingStatus::Sent,
+            'recipients_count' => MarketingMessage::query()->where('mailing_id', $mailing->id)->count(),
+            'started_by' => $author?->id,
+            'started_at' => $startedAt,
+            'finished_at' => $startedAt->copy()->addHour(),
+        ]);
+        $mailing->forceFill(['totals' => $this->figures->journal($mailing)])->save();
     }
 
     private function freeCode(string $code): string

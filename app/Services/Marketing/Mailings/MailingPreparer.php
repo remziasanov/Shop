@@ -104,8 +104,9 @@ final class MailingPreparer
                 return $delay;
             }
 
+            // Out of time and still preparing: the next job goes on.
             if (microtime(true) >= $deadline) {
-                return 0;
+                return $this->live($mailingId, $token) === null ? null : 0;
             }
         }
 

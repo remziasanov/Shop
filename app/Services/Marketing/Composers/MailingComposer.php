@@ -9,7 +9,6 @@ use App\Enums\MailingStatus;
 use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingSkipReason;
 use App\Models\Customer;
-use App\Models\Mailing;
 use App\Models\MarketingMessage;
 use App\Models\PromoCode;
 use App\Services\Marketing\Contracts\MarketingComposer;
@@ -40,7 +39,8 @@ final class MailingComposer implements MarketingComposer
 
     public function compose(MarketingMessage $message, Customer $customer): MarketingContent|MarketingSkipReason|MarketingDeferred
     {
-        $mailing = $message->mailing_id === null ? null : Mailing::query()->find($message->mailing_id);
+        // The row the sender has just read to check the term of sending, not a second query (NF-118).
+        $mailing = $message->mailing;
 
         if ($mailing === null) {
             return MarketingSkipReason::NoContent;

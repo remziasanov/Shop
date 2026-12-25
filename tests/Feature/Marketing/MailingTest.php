@@ -13,6 +13,7 @@ use App\Filament\Pages\Settings\ManageReengagementSettings;
 use App\Filament\Resources\Mailings\MailingResource;
 use App\Filament\Resources\Mailings\Pages\CreateMailing;
 use App\Filament\Resources\Mailings\Pages\EditMailing;
+use App\Filament\Resources\Mailings\Pages\ListMailings;
 use App\Filament\Resources\Mailings\Pages\ViewMailing;
 use App\Jobs\PrepareMailing;
 use App\Jobs\SendMarketingMessage;
@@ -25,6 +26,7 @@ use App\Models\Mailing;
 use App\Models\MailTemplate;
 use App\Models\MarketingMessage;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Models\Role;
@@ -46,6 +48,7 @@ use App\Settings\ReengagementSettings;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -53,6 +56,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../../Support/telegram_staff.php';
+require_once __DIR__.'/../../Support/variants.php';
 
 /*
  * ML-13…ML-23: one-off mailings, from the draft to the figures.
@@ -603,10 +607,16 @@ it('seeds demo data that switches nothing on and queues nothing, repeatably (NF-
         ->and(MarketingMessage::query()->count())->toBe(3)
         ->and(MailTemplate::query()->count())->toBe(1);
     Mail::assertNothingSent();
+    // The demo mailings belong to the administrator when there is one.
+    expect(Mailing::query()->whereNotNull('created_by')->count())->toBe(0);
 
     $seeder->fresh();
     expect(Customer::query()->count())->toBe(0)->and(Mailing::query()->count())->toBe(0)->and(CustomerSegment::query()->count())->toBe(0)
         ->and(MailTemplate::query()->count())->toBe(0)->and(MarketingMessage::query()->count())->toBe(0);
+
+    $admin = mailingAdmin();
+    $seeder->run();
+    expect(Mailing::query()->pluck('created_by')->unique()->all())->toBe([$admin->id]);
 });
 
 it('gives no demo customer and no consent to a shop with real customers (NF-125)', function (): void {
@@ -666,4 +676,159 @@ it('gives the second channel no second code when the shared one is used up (ML-1
 
     expect($rows[1]->fresh()->skip_reason)->toBe(MarketingSkipReason::PromoUnavailable)
         ->and(PromoCode::query()->whereNotNull('customer_id')->count())->toBe(1);
+});
+
+/** A product on sale with two modifications. */
+function productWithSizes(string $axisName): Product
+{
+    $axis = optionWith($axisName, ['S', 'M']);
+    $product = variantCard(['base_price' => '700.00'], $axis);
+
+    foreach ($axis->values as $value) {
+        variantOf($product, [$value], ['stock_qty' => 5]);
+    }
+
+    return $product->fresh();
+}
+
+/** @return int queries of the send job of one queued row */
+function sendJobQueries(MarketingMessage $row): int
+{
+    DB::table('marketing_messages')->where('id', $row->id)->update(['status' => 'sending', 'claimed_at' => now()]);
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    app()->call([new SendMarketingMessage($row->id), 'handle']);
+    DB::disableQueryLog();
+    $count = count(DB::getQueryLog());
+
+    return $count;
+}
+
+it('keeps the send job of a mailing with six products within its query budget (NF-118)', function (bool $personal, int $budget): void {
+    staffBot();
+    fakeTelegramSend();
+    marketingSettings(['customer_interval_days' => 0, 'telegram_per_minute' => 600]);
+    $products = collect(range(1, 4))->map(fn (): Product => sellable(['stock_qty' => 5]))
+        ->concat(collect(range(1, 2))->map(fn (int $i): Product => productWithSizes('Размер '.$i)));
+    consenting(telegram: true);
+    consenting(telegram: true);
+    Queue::fake([SendMarketingMessage::class]);
+    $mailing = startedMailing([
+        'channels' => ['email', 'telegram'], 'telegram_body' => 'Новинки для {name}', 'body' => 'Привет, {name}! [каталог](/catalog)',
+        'product_ids' => $products->pluck('id')->all(), 'button_text' => 'Смотреть', 'button_url' => '/catalog',
+    ] + ($personal ? ['promo_mode' => 'personal', 'promo_params' => ['type' => 'percent', 'value' => '10', 'days' => 14]] : []));
+
+    foreach (MarketingMessage::query()->where('mailing_id', $mailing->id)->orderBy('id')->get() as $row) {
+        expect(sendJobQueries($row))->toBeLessThanOrEqual($budget, $row->channel->value);
+    }
+
+    Mail::assertSent(MarketingMail::class, fn (MarketingMail $mail): bool => count($mail->marketing->products) === 6);
+})->with(['without a code' => [false, 15], 'with a personal code' => [true, 25]]);
+
+/** @return int queries of one rendering of an admin page */
+function pageQueries(string $page, array $parameters = []): int
+{
+    Cache::flush();
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    Livewire::test($page, $parameters)->assertOk();
+    DB::disableQueryLog();
+
+    return count(DB::getQueryLog());
+}
+
+it('counts the figures of the card once, sending and sent, within the page budgets (NF-118)', function (): void {
+    marketingSettings(['segments_enabled' => true, 'customer_interval_days' => 0]);
+    $admin = mailingAdmin();
+    consenting(telegram: true);
+    consenting();
+    $segment = app(SegmentService::class)->save($admin, null, ['name' => 'Все', 'conditions' => [['type' => 'orders_count', 'from' => 0, 'to' => 0]]]);
+    Queue::fake([SendMarketingMessage::class]);
+    $mailing = startedMailing(['audience' => 'segment', 'segment_id' => $segment->id, 'body' => 'Код {promo_code}',
+        'promo_mode' => 'personal', 'promo_params' => ['type' => 'percent', 'value' => '10', 'days' => 14]], $admin);
+    $draft = draftMailing([], $admin);
+    $this->actingAs($admin);
+
+    expect(pageQueries(ViewMailing::class, ['record' => $mailing->id]))->toBeLessThanOrEqual(10);
+    sendMailingRows($mailing);
+    app(MailingMaintenance::class)->complete();
+
+    expect($mailing->fresh()->status)->toBe(MailingStatus::Sent)
+        ->and(pageQueries(ViewMailing::class, ['record' => $mailing->id]))->toBeLessThanOrEqual(10)
+        ->and(pageQueries(ViewMailing::class, ['record' => $draft->id]))->toBeLessThanOrEqual(10)
+        ->and(pageQueries(ListMailings::class))->toBeLessThanOrEqual(8)
+        ->and(pageQueries(CreateMailing::class))->toBeLessThanOrEqual(8)
+        ->and(pageQueries(EditMailing::class, ['record' => $draft->id]))->toBeLessThanOrEqual(8);
+});
+
+it('does not count newer content as tested (ML-20)', function (): void {
+    $admin = mailingAdmin();
+    $mailing = draftMailing([], $admin);
+    // A colleague saves while the letter is on its way.
+    Mail::shouldReceive('mailer')->andReturnSelf();
+    Mail::shouldReceive('to')->andReturnSelf();
+    Mail::shouldReceive('send')->andReturnUsing(function () use ($mailing): void {
+        DB::table('mailings')->where('id', $mailing->id)->update(['version' => $mailing->version + 1]);
+    });
+
+    expect(fn () => app(MailingTester::class)->send($admin, $mailing))->toThrow(MailingException::class)
+        ->and($mailing->fresh()->test_sent_at)->toBeNull();
+});
+
+it('refuses variables in the button and addresses that lead elsewhere in disguise (ML-15, ML-18)', function (array $data, string $field): void {
+    try {
+        draftMailing($data);
+        $this->fail('Saved.');
+    } catch (ValidationException $e) {
+        expect($e->errors())->toHaveKey($field);
+    }
+})->with([
+    'variable in the button' => [['button_text' => 'Для {name}', 'button_url' => '/catalog'], 'button_text'],
+    'backslash link' => [['body' => '[a](/\\evil.example)'], 'body'],
+    'encoded backslash link' => [['body' => '[a](/%5cevil.example)'], 'body'],
+    'encoded backslash button' => [['button_text' => 'Да', 'button_url' => '/%5Cevil.example'], 'button_url'],
+    'own host with two slashes' => [['body' => '[a](http://localhost//evil.example)'], 'body'],
+]);
+
+it('finishes a paused mailing whose rows have all expired (ML-04, ML-21)', function (): void {
+    consenting();
+    $admin = mailingAdmin();
+    Queue::fake([SendMarketingMessage::class]);
+    $mailing = startedMailing([], $admin);
+    app(MailingService::class)->pause($admin, $mailing);
+    app(MarketingDispatcher::class)->run();
+    expect($mailing->fresh()->status)->toBe(MailingStatus::Paused);
+
+    $this->travel(8)->days();
+    app(MarketingDispatcher::class)->run();
+
+    expect($mailing->fresh()->status)->toBe(MailingStatus::Sent)
+        ->and($mailing->fresh()->totals['reasons'])->toBe(['expired' => 1]);
+});
+
+it('prepares in chained jobs of bounded steps (ML-16, NF-117)', function (): void {
+    // A step that runs out of time at once: one part of the work per job, as with a very large base.
+    config(['shop.mailing_step_seconds' => 0]);
+    Queue::fake([PrepareMailing::class, SendMarketingMessage::class]);
+    marketingSettings(['customer_interval_days' => 0]);
+    // Ids spread over several ranges of 1000.
+    foreach ([1, 1500, 2600, 3700, 4800] as $id) {
+        consenting(attributes: ['id' => $id]);
+    }
+
+    $mailing = startedMailing();
+    $jobs = 0;
+
+    while ($mailing->fresh()->status === MailingStatus::Preparing && $jobs < 50) {
+        $job = Queue::pushed(PrepareMailing::class)->last();
+        app()->call([$job, 'handle']);
+        $jobs++;
+    }
+
+    expect($mailing->fresh()->status)->toBe(MailingStatus::Sending)
+        ->and($jobs)->toBeGreaterThanOrEqual(5)
+        ->and(Queue::pushed(PrepareMailing::class))->toHaveCount($jobs)
+        ->and(MarketingMessage::query()->where('mailing_id', $mailing->id)->count())->toBe(5);
 });

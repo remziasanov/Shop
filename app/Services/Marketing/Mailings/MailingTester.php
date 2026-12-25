@@ -25,6 +25,7 @@ use App\Services\Users\AuditLogger;
 use App\Settings\ReengagementSettings;
 use App\Support\AtomicRateLimiter;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -121,7 +122,18 @@ final class MailingTester
             ]);
         }
 
-        $mailing->forceFill(['test_sent_at' => now()])->save();
+        // Only the content that was sent counts as tested: an edit saved meanwhile has a newer version (ML-20).
+        // Compared under the row lock, not by the count of changed rows: MySQL counts none for a repeat in one second.
+        DB::transaction(function () use ($mailing): void {
+            $current = Mailing::query()->whereKey($mailing->id)->lockForUpdate()->first();
+
+            if ($current === null || $current->version !== $mailing->version) {
+                throw new MailingException(__('mailings.errors.conflict'));
+            }
+
+            $current->forceFill(['test_sent_at' => now()])->save();
+        });
+
         $this->audit->record(AuditAction::MailingTestSent, $actor, $mailing, ['code' => $mailing->code, 'recipients' => 1]);
 
         return ['email' => $byEmail, 'telegram' => $byTelegram];

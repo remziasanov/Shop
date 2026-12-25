@@ -7,7 +7,7 @@
         <p>{{ __('mailings.start.recent', ['count' => $summary['recent']]) }}</p>
     @endif
     @if (($summary['channels'][\App\Enums\MarketingChannel::Email->value] ?? 0) > 0)
-        <p>{{ __('mailings.start.estimate', ['hour' => $perHour, 'day' => $perDay, 'days' => $days]) }}</p>
+        <p>{{ __('mailings.start.estimate', ['hour' => $perHour, 'day' => $perDay, 'time' => $estimate]) }}</p>
     @endif
     @foreach ($warnings as $warning)
         <p class="text-warning-600 dark:text-warning-400">{{ $warning }}</p>

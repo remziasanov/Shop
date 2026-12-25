@@ -40,6 +40,12 @@ return [
     'sitemap_lock_seconds' => 300,
 
     /*
+    | How long one job of the preparation of a mailing works before it queues its continuation (ML-16, NF-117); the job
+    | itself times out after 40 s. Tests set 0 to see the chain.
+    */
+    'mailing_step_seconds' => 25,
+
+    /*
     | Queue a sitemap rebuild when a change decides what a guest sees (groups, categories, pages, products; CG-15).
     | Switched off in phpunit.xml: the sync queue would rebuild the file on every model save.
     */

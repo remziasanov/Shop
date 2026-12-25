@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Demo;
 
-use App\Enums\MailingStatus;
 use App\Enums\MailTemplateKey;
 use App\Enums\MarketingChannel;
 use App\Enums\MarketingMessageKind;
@@ -16,12 +15,15 @@ use App\Models\CustomerSegment;
 use App\Models\Mailing;
 use App\Models\MailTemplate;
 use App\Models\MarketingMessage;
+use App\Models\User;
 use App\Services\Marketing\ConsentService;
-use App\Services\Marketing\Mailings\MailingFigures;
 use App\Services\Marketing\Mailings\MailingPreparer;
+use App\Services\Marketing\Mailings\MailingSaver;
+use App\Services\Marketing\Mailings\MailingService;
 use App\Services\Segments\CustomerStatsCalculator;
 use App\Services\Segments\SegmentConditions;
 use App\Services\Segments\SegmentService;
+use App\Services\Users\PermissionService;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -50,7 +52,9 @@ final class DemoMarketingSeeder
     public function __construct(
         private readonly ConsentService $consent,
         private readonly CustomerStatsCalculator $figures,
-        private readonly MailingFigures $mailingFigures,
+        private readonly MailingSaver $saver,
+        private readonly MailingService $mailings,
+        private readonly PermissionService $permissions,
     ) {}
 
     public function run(): void
@@ -153,7 +157,7 @@ final class DemoMarketingSeeder
             return;
         }
 
-        Mailing::query()->create([
+        $this->saver->createDemo([
             'name' => 'demo · Новинки недели',
             'code' => self::DRAFT_CODE,
             'channels' => [MarketingChannel::Email->value],
@@ -161,8 +165,7 @@ final class DemoMarketingSeeder
             'body' => "Здравствуйте, {name}!\n\nЗагляните в [каталог](/catalog): мы добавили новые товары.",
             'button_text' => 'В каталог',
             'button_url' => '/catalog',
-            'exclude_recent_days' => 7,
-        ]);
+        ], $this->author());
     }
 
     /**
@@ -177,14 +180,14 @@ final class DemoMarketingSeeder
         }
 
         $when = now()->subDays(5);
-        $mailing = Mailing::query()->create([
+        $author = $this->author();
+        $mailing = $this->saver->createDemo([
             'name' => 'demo · Распродажа',
             'code' => self::SENT_CODE,
             'channels' => [MarketingChannel::Email->value],
             'subject' => 'Распродажа в {shop_name}',
             'body' => 'Здравствуйте, {name}! Скидки всю неделю.',
-        ]);
-        $sent = $skipped = 0;
+        ], $author);
 
         foreach ($customers as $index => $customer) {
             if ($index % 3 !== 0) {
@@ -208,16 +211,16 @@ final class DemoMarketingSeeder
                 'sent_at' => $skip ? null : $when,
                 'created_at' => $when,
             ])->save();
-            $skip ? $skipped++ : $sent++;
         }
 
-        $mailing->forceFill([
-            'status' => MailingStatus::Sent,
-            'recipients_count' => $sent + $skipped,
-            'started_at' => $when,
-            'finished_at' => $when->copy()->addHour(),
-        ]);
-        $mailing->forceFill(['totals' => $this->mailingFigures->journal($mailing)])->save();
+        $this->mailings->closeDemo($mailing, $when, $author);
+    }
+
+    /** The first staff account that may send mailings (the administrator); none on an empty installation. */
+    private function author(): ?User
+    {
+        return User::query()->where('is_active', true)->orderBy('id')->limit(100)->get()
+            ->first(fn (User $user): bool => $this->permissions->allows($user, 'mailings.send'));
     }
 
     private function template(): void

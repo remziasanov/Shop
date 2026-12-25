@@ -371,3 +371,31 @@ it('sends the second channel without a promo line when the shared code is over, 
 
     Http::assertSent(fn ($request): bool => isset($request['text']) && ! str_contains((string) $request['text'], $code->code));
 });
+
+it('keeps the send job of a reminder with several products within its query budget (NF-118)', function (bool $promo, int $budget): void {
+    reminderOn(['abandoned_cart_promo_enabled' => $promo, 'customer_interval_days' => 0, 'abandoned_cart_promo_interval_days' => 7]);
+    $send = function (): int {
+        $cart = leftCart();
+
+        foreach (range(1, 4) as $i) {
+            CartItem::factory()->create(['cart_id' => $cart->id, 'product_id' => Product::factory()->create()->id, 'qty' => 1]);
+        }
+
+        DB::table('carts')->where('id', $cart->id)->update(['updated_at' => now()->subHours(4)]);
+        reengage();
+        $message = MarketingMessage::query()->latest('id')->first();
+        $message->forceFill(['status' => MarketingMessageStatus::Sending, 'claimed_at' => now()])->save();
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(MarketingSender::class)->send($message->id);
+        DB::disableQueryLog();
+        expect($message->fresh()->status)->toBe(MarketingMessageStatus::Sent);
+
+        return count(DB::getQueryLog());
+    };
+    // The first send of all also creates the system link (and the batch of the month).
+    $send();
+
+    expect($send())->toBeLessThanOrEqual($budget);
+})->with(['without a code' => [false, 15], 'with a personal code' => [true, 25]]);

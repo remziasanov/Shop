@@ -83,7 +83,7 @@ final class AvailablePositions
             $settings = app(SalesSettings::class);
             $labels = app(VariantLabel::class)->forMany($items->pluck('variant')->filter());
             $group = $this->viewer->group();
-            $positions = [];
+            $wanted = [];
 
             foreach ($items as $item) {
                 $product = $item->product;
@@ -103,13 +103,21 @@ final class AvailablePositions
                     continue;
                 }
 
-                $price = $resolver->resolve($unit, $group, $item->qty)->unitPrice;
+                $wanted[] = ['item' => $item, 'product' => $product, 'variant' => $variant, 'unit' => $unit, 'showPrice' => $actions->showPrice];
+            }
+
+            // The prices of all positions in one load (NF-118).
+            $book = $resolver->preload(array_column($wanted, 'unit'), $group);
+            $positions = [];
+
+            foreach ($wanted as ['item' => $item, 'product' => $product, 'variant' => $variant, 'unit' => $unit, 'showPrice' => $showPrice]) {
+                $price = $resolver->resolve($unit, $group, $item->qty, $book)->unitPrice;
                 $positions[] = [
                     'product' => $product,
                     'variant' => $variant,
                     'label' => $variant !== null ? ($labels[$variant->id] ?? null) : null,
                     'qty' => $item->qty,
-                    'price' => $actions->showPrice ? $price : null,
+                    'price' => $showPrice ? $price : null,
                     'total' => $price * $item->qty,
                 ];
             }
@@ -134,7 +142,7 @@ final class AvailablePositions
             $products = Product::query()->whereKey($productIds)->with(['variants', 'mainImage'])->get()->keyBy('id');
             $resolver = app(PriceResolver::class);
             $group = $this->viewer->group();
-            $rows = [];
+            $wanted = [];
 
             foreach ($productIds as $id) {
                 $product = $products->get($id);
@@ -151,14 +159,17 @@ final class AvailablePositions
                 }
 
                 $unit = $variant !== null ? $variant->setRelation('product', $product) : $product;
-                $actions = $this->availability->actionsFor($unit);
-                $price = null;
+                $wanted[] = ['product' => $product, 'unit' => $unit, 'showPrice' => $this->availability->actionsFor($unit)->showPrice];
+            }
 
-                if ($actions->showPrice) {
-                    $price = $resolver->resolve($unit, $group, 1)->unitPrice;
-                }
+            // The prices of all products in one load (NF-118).
+            $book = $resolver->preload(array_column($wanted, 'unit'), $group);
+            $rows = [];
 
-                $rows[] = ['product' => $product, 'price' => $price === null ? __('notifications.mail.price_on_request') : Money::format($price)];
+            foreach ($wanted as ['product' => $product, 'unit' => $unit, 'showPrice' => $showPrice]) {
+                $rows[] = ['product' => $product, 'price' => $showPrice
+                    ? Money::format($resolver->resolve($unit, $group, 1, $book)->unitPrice)
+                    : __('notifications.mail.price_on_request')];
             }
 
             return $rows;

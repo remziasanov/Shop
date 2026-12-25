@@ -43,7 +43,7 @@ final class MailingActions
 
                 return view('filament.mailings.start', [
                     'summary' => $summary,
-                    'days' => $service->days($summary['channels'][MarketingChannel::Email->value] ?? 0),
+                    'estimate' => $service->estimate($summary['channels'][MarketingChannel::Email->value] ?? 0),
                     'perHour' => $settings->email_per_hour,
                     'perDay' => $settings->email_per_day,
                     'problems' => $service->startProblems($record),

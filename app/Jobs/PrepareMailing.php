@@ -16,8 +16,6 @@ class PrepareMailing implements ShouldQueue
 {
     use Queueable;
 
-    public const STEP_SECONDS = 25;
-
     public int $tries = 1;
 
     public int $timeout = 40;
@@ -26,7 +24,8 @@ class PrepareMailing implements ShouldQueue
 
     public function handle(MailingPreparer $preparer): void
     {
-        $delay = $preparer->step($this->mailingId, $this->token, microtime(true) + self::STEP_SECONDS);
+        $budget = (int) config('shop.mailing_step_seconds');
+        $delay = $preparer->step($this->mailingId, $this->token, microtime(true) + $budget);
 
         if ($delay !== null) {
             self::dispatch($this->mailingId, $this->token)->delay($delay > 0 ? now()->addSeconds($delay) : null);

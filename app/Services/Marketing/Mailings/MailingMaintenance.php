@@ -61,21 +61,26 @@ final class MailingMaintenance
         return $revived;
     }
 
-    /** @return int mailings finished */
+    /**
+     * A paused mailing is finished too once nothing waits: its rows have expired, so there is nothing to resume.
+     *
+     * @return int mailings finished
+     */
     public function complete(): int
     {
         $finished = 0;
-        $over = Mailing::query()->where('status', MailingStatus::Sending->value)
+        $open = [MailingStatus::Sending, MailingStatus::Paused];
+        $over = Mailing::query()->whereIn('status', array_map(fn (MailingStatus $status): string => $status->value, $open))
             ->whereNotExists(fn ($query) => $query->select(DB::raw('1'))->from('marketing_messages')
                 ->whereColumn('marketing_messages.mailing_id', 'mailings.id')
                 ->whereIn('marketing_messages.status', [MarketingMessageStatus::Queued->value, MarketingMessageStatus::Sending->value]))
             ->get();
 
         foreach ($over as $mailing) {
-            $finished += DB::transaction(function () use ($mailing): int {
+            $finished += DB::transaction(function () use ($mailing, $open): int {
                 $locked = Mailing::query()->whereKey($mailing->id)->lockForUpdate()->first();
 
-                if ($locked === null || $locked->status !== MailingStatus::Sending
+                if ($locked === null || ! in_array($locked->status, $open, true)
                     || MarketingMessage::query()->where('mailing_id', $locked->id)
                         ->whereIn('status', [MarketingMessageStatus::Queued->value, MarketingMessageStatus::Sending->value])->exists()) {
                     return 0;

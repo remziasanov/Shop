@@ -48,9 +48,16 @@ final class MailingFigures
     public function journal(Mailing $mailing): array
     {
         $rows = fn (): Builder => DB::table('marketing_messages')->where('mailing_id', $mailing->id);
-        $statuses = $rows()->groupBy('status')->selectRaw('status, COUNT(*) as n')->pluck('n', 'status')->map(fn (mixed $n): int => (int) $n)->all();
-        $reasons = $rows()->where('status', MarketingMessageStatus::Skipped->value)->whereNotNull('skip_reason')
-            ->groupBy('skip_reason')->selectRaw('skip_reason, COUNT(*) as n')->pluck('n', 'skip_reason')->map(fn (mixed $n): int => (int) $n)->all();
+        $statuses = $reasons = [];
+
+        foreach ($rows()->groupBy('status', 'skip_reason')->selectRaw('status, skip_reason, COUNT(*) as n')->get() as $row) {
+            $statuses[$row->status] = ($statuses[$row->status] ?? 0) + (int) $row->n;
+
+            if ($row->status === MarketingMessageStatus::Skipped->value && $row->skip_reason !== null) {
+                $reasons[$row->skip_reason] = (int) $row->n;
+            }
+        }
+
         $unsubscribed = DB::table('marketing_consents')->where('action', MarketingConsentAction::Revoked->value)
             ->whereIn('marketing_message_id', $rows()->select('id'))->distinct()->count('customer_id');
         $after = $this->orders(DB::table('orders')->whereIn('id', $rows()->whereNotNull('order_id')->select('order_id')));

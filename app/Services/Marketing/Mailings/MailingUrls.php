@@ -23,7 +23,7 @@ final class MailingUrls
         }
 
         if ($url[0] === '/') {
-            return PromoLinkResolver::isInternalPath($url) ? $url : null;
+            return $this->isPage($url) ? $url : null;
         }
 
         $parts = $this->parts($url);
@@ -50,10 +50,16 @@ final class MailingUrls
 
             $path = ($path === '' ? '/' : $path).$parts['rest'];
 
-            return PromoLinkResolver::isInternalPath($path) ? $path : null;
+            return $this->isPage($path) ? $path : null;
         }
 
         return $this->isAllowedExternal($url) ? $url : null;
+    }
+
+    /** A path of the shop; `/%5c…` is the written form of `/\…`, which leads to another host (NF-120). */
+    private function isPage(string $path): bool
+    {
+        return PromoLinkResolver::isInternalPath($path) && preg_match('~^/(?:%5c|%2f)~i', $path) !== 1;
     }
 
     public function isAllowedExternal(string $url): bool

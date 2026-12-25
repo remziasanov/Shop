@@ -27,6 +27,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -46,6 +47,8 @@ final class MailingSaver
     public const BUTTON_LENGTH = 64;
 
     public const MAX_PRODUCTS = 6;
+
+    public const DEMO_PREFIX = 'demo-';
 
     /** Fields whose change needs a new test send. */
     private const CONTENT = ['channels', 'subject', 'preheader', 'body', 'telegram_body', 'button_text', 'button_url', 'product_ids', 'promo_mode', 'promo_code_id', 'promo_params'];
@@ -108,6 +111,34 @@ final class MailingSaver
 
             return $subject;
         });
+    }
+
+    /**
+     * The draft of the demonstration data (NF-125): `shop:demo` switches nothing on and may run before there is a staff
+     * account, so neither the switch nor a right is asked; the rules of the content are the same. Only `demo` codes.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    public function createDemo(array $data, ?User $author): Mailing
+    {
+        $mailing = new Mailing(['created_by' => $author?->id]);
+        $mailing->fill($this->normalize($data));
+
+        if (! str_starts_with((string) $mailing->code, self::DEMO_PREFIX)) {
+            throw new InvalidArgumentException('Only demonstration mailings.');
+        }
+
+        $problems = $this->problems($mailing, complete: true);
+
+        if ($problems !== []) {
+            throw ValidationException::withMessages($problems);
+        }
+
+        $mailing->save();
+
+        return $mailing;
     }
 
     /**
@@ -180,6 +211,11 @@ final class MailingSaver
 
         if (filled($mailing->button_url) && $this->urls->normalize((string) $mailing->button_url) === null) {
             $add('button_url', __('mailings.errors.link', ['url' => mb_substr((string) $mailing->button_url, 0, 80)]));
+        }
+
+        // The button is a plain label: nothing is substituted in it (ML-15).
+        if (preg_match('/\{[A-Za-z_]+\}/', (string) $mailing->button_text) === 1) {
+            $add('button_text', __('mailings.errors.button_variables'));
         }
 
         if (filled($mailing->button_url) !== filled($mailing->button_text)) {

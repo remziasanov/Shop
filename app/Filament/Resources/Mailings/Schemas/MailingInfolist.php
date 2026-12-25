@@ -25,7 +25,11 @@ final class MailingInfolist
     public static function configure(Schema $schema): Schema
     {
         $started = fn (Mailing $record): bool => ! in_array($record->status, [MailingStatus::Draft, MailingStatus::Preparing], true);
-        $figures = fn (Mailing $record): array => app(MailingFigures::class)->for($record);
+        // Every entry asks for the figures: they are counted once per card (NF-118).
+        $counted = new \WeakMap;
+        $figures = function (Mailing $record) use ($counted): array {
+            return $counted[$record] ??= app(MailingFigures::class)->for($record);
+        };
         $entry = fn (string $name, \Closure $state): TextEntry => TextEntry::make($name)->label(__('mailings.stats.'.$name))->state($state);
         $status = fn (MarketingMessageStatus $status): \Closure => fn (Mailing $record): int => $figures($record)['statuses'][$status->value] ?? 0;
 
@@ -57,7 +61,7 @@ final class MailingInfolist
                         $left = ($figures($record)['statuses'][MarketingMessageStatus::Queued->value] ?? 0) + ($figures($record)['statuses'][MarketingMessageStatus::Sending->value] ?? 0);
 
                         return $record->status === MailingStatus::Sending && $left > 0
-                            ? __('mailings.stats.days', ['days' => app(MailingService::class)->days($left)])
+                            ? __('mailings.stats.left', ['time' => app(MailingService::class)->estimate($left)])
                             : ($record->finished_at?->format('d.m.Y H:i') ?? '—');
                     }),
                     $entry('queued', fn (Mailing $record): int => $status(MarketingMessageStatus::Queued)($record) + $status(MarketingMessageStatus::Sending)($record)),

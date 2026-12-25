@@ -25,6 +25,7 @@ use App\Filament\Pages\Settings\ManageReengagementSettings;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Mailings\Pages\CreateMailing;
 use App\Filament\Resources\Mailings\Pages\ViewMailing;
+use App\Filament\Widgets\MarketingPauseWidget;
 use App\Jobs\SendMailNotification;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Mail\OrderPlacedCustomerMail;
@@ -46,6 +47,7 @@ use App\Models\PromoCode;
 use App\Models\PromoLink;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Export\ExportManager;
 use App\Services\Marketing\ConsentAdmin;
@@ -56,6 +58,7 @@ use App\Services\Marketing\Mailings\MailingService;
 use App\Services\Marketing\MarketingPause;
 use App\Services\Marketing\UnsubscribeLinks;
 use App\Services\Notifications\Templates\MailTemplateSaver;
+use App\Services\Promo\PromoCartService;
 use App\Services\Promo\PromoService;
 use App\Services\Promo\PromoViewer;
 use App\Services\Segments\SegmentService;
@@ -367,6 +370,15 @@ it('runs scenario 44: a mailing to a segment within the limit of the mail server
         ->and($evaluate(null)->failure)->toBeIn([PromoFailure::GroupNotAllowed, PromoFailure::OnlyRegistered])
         ->and(fn () => $segments->delete($admin, $segment))->toThrow(SegmentException::class);
 
+    // With coffee in the cart the member gets the discount, the others are refused.
+    $lines = app(PromoCartService::class)->lines(app(CartService::class)->summary(cartWith($arabica)));
+    $apply = fn (?Customer $customer) => app(PromoService::class)->evaluate($lines, 'COFFEE15', new PromoViewer($group, $customer?->id, $customer !== null));
+    expect($apply($members[0])->failure)->toBeNull()
+        ->and($apply($members[0])->discount)->toBe(15000)
+        ->and($apply($outsider)->failure)->toBe(PromoFailure::GroupNotAllowed)
+        ->and($apply($outsider)->discount)->toBe(0)
+        ->and($apply(null)->discount)->toBe(0);
+
     // The manager writes the draft and tests it, but cannot start.
     $this->actingAs($manager);
     $form = [
@@ -389,6 +401,10 @@ it('runs scenario 44: a mailing to a segment within the limit of the mail server
     Livewire::test(ViewMailing::class, ['record' => $mailing->id])->assertActionHidden('start')->callAction('test')->assertNotified(__('mailings.notifications.test_sent'));
     expect(v33Mails($transport, $manager->email))->toHaveCount(1)
         ->and(fn () => app(MailingService::class)->start($manager, $mailing->fresh(), true))->toThrow(AuthorizationException::class);
+    // A direct request of the page: the hidden action is not mounted, so nothing starts.
+    Livewire::test(ViewMailing::class, ['record' => $mailing->id])
+        ->call('mountAction', 'start')->set('mountedActions.0.data.tested', true)->call('callMountedAction');
+    expect($mailing->fresh()->status)->toBe(MailingStatus::Draft)->and(MarketingMessage::query()->count())->toBe(0);
 
     // The administrator sees the numbers, ticks the box and starts.
     $this->actingAs($admin);
@@ -396,7 +412,7 @@ it('runs scenario 44: a mailing to a segment within the limit of the mail server
     Livewire::test(ViewMailing::class, ['record' => $mailing->id])
         ->mountAction('start')
         ->assertMountedActionModalSee(__('mailings.start.recipients', ['count' => 31, 'audience' => 40, 'without' => 9]))
-        ->assertMountedActionModalSee(__('mailings.start.estimate', ['hour' => 12, 'day' => 200, 'days' => 1]))
+        ->assertMountedActionModalSee(__('mailings.start.estimate', ['hour' => 12, 'day' => 200, 'time' => __('mailings.estimate.hours', ['count' => 3])]))
         ->setActionData(['tested' => true])->callMountedAction()->assertHasNoActionErrors();
 
     $mailing->refresh();
@@ -415,6 +431,7 @@ it('runs scenario 44: a mailing to a segment within the limit of the mail server
         $run();
     }
 
+    // Two commands at once within the limit: tests/Feature/Marketing/SendingTest.php (ML-12, MySQL).
     Artisan::call('shop:mailings');
     expect($sent())->toBe(12);
 
@@ -442,7 +459,10 @@ it('runs scenario 44: a mailing to a segment within the limit of the mail server
     }
 
     expect(app(MarketingPause::class)->emailPausedUntil())->not->toBeNull();
-    $this->actingAs($admin)->get('/admin/settings/reengagement')->assertNotFound();
+    // The warning of the settings page and of the dashboard.
+    $this->actingAs($admin);
+    expect(MarketingPauseWidget::canView())->toBeTrue();
+    Livewire::test(MarketingPauseWidget::class)->assertSee(__('reengagement.pause.widget'));
     Livewire::test(ManageReengagementSettings::class)->assertSee(__('reengagement.pause.title', ['time' => app(MarketingPause::class)->emailPausedUntil()->format('d.m.Y H:i')]));
     $order = Order::factory()->create(['customer_email' => 'other@example.test']);
     SendMailNotification::dispatch($order->id, SendMailNotification::CUSTOMER_PLACED);

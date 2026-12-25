@@ -154,7 +154,10 @@ final class MarketingSender
         }
 
         $this->sent($message);
-        $this->failures->delivered($customer->id);
+        // Nothing to reset for almost every address: no query then (NF-118).
+        if ($customer->marketing_email_failures > 0) {
+            $this->failures->delivered($customer->id);
+        }
 
         // A delivery shows that the server accepts us, so refusals before it may be about their addresses.
         $this->confirmRefusals($customer->id);
@@ -284,8 +287,8 @@ final class MarketingSender
             return;
         }
 
-        // TN-07: the row of the Telegram log, keyed as the outbox row.
-        $row = TelegramMessage::query()->firstOrCreate(['dedupe_key' => $message->dedupe_key], [
+        // TN-07: the row of the Telegram log, keyed as the outbox row. Inserted first, read only after a repeat (NF-118).
+        $row = TelegramMessage::query()->createOrFirst(['dedupe_key' => $message->dedupe_key], [
             'telegram_account_id' => $account->id,
             'kind' => TelegramMessageKind::Marketing,
             'status' => TelegramMessageStatus::Queued,
