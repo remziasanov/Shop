@@ -21,6 +21,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
+use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Export\CustomerExportService;
 use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
@@ -49,7 +50,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment', 'destination'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -57,6 +58,7 @@ final class CustomerAnonymizer
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly OrderLinker $linker,
+        private readonly OrderDeliveryRecorder $deliveries,
     ) {}
 
     /**
@@ -111,6 +113,9 @@ final class CustomerAnonymizer
                     ->whereIn('field', self::JOURNAL_PERSONAL_FIELDS)
                     ->whereIn('order_id', $chunk)
                     ->update(['old_value' => null, 'new_value' => null]);
+
+                // NF-133.
+                $this->deliveries->anonymize(array_map(intval(...), $chunk));
 
                 // RT-24: the free text of returns goes; amounts, quantities and reason codes stay.
                 OrderReturn::query()->whereIn('order_id', $chunk)

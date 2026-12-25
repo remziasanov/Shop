@@ -28,6 +28,10 @@ final class CategoryNode
         public readonly string $path,
         public readonly ?string $imagePath = null,
         public readonly ?AgeRestriction $ageRestriction = null,
+        /** WD-03: default weight of the category, grams. */
+        public readonly ?int $defaultWeightG = null,
+        /** @var array{int, int, int}|null WD-03: default length, width and height in millimetres, all three or none. */
+        public readonly ?array $defaultDimensions = null,
     ) {}
 
     /**
@@ -47,6 +51,10 @@ final class CategoryNode
             path: (string) $row['path'],
             imagePath: $row['image_path'] !== null ? (string) $row['image_path'] : null,
             ageRestriction: AgeRestriction::fromAge($row['age_restriction'] ?? null),
+            defaultWeightG: isset($row['default_weight_g']) ? (int) $row['default_weight_g'] : null,
+            defaultDimensions: isset($row['default_length_mm'], $row['default_width_mm'], $row['default_height_mm'])
+                ? [(int) $row['default_length_mm'], (int) $row['default_width_mm'], (int) $row['default_height_mm']]
+                : null,
         );
     }
 

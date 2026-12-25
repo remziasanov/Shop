@@ -39,7 +39,11 @@
         <div class="rounded-card border border-line p-4" x-data="{ addressSheet: false }">
         <x-storefront.collapse id="co-delivery" :title="__('storefront_sales.checkout.delivery')" :open="true" :required="true">
         <div class="space-y-3">
-            @foreach ($deliveries as $option)
+<?php if ($quotes !== null): ?>
+@include('livewire.storefront.partials.destination-fields')
+@include('livewire.storefront.partials.delivery-quotes')
+<?php endif; ?>
+            @foreach ($quotes === null ? $deliveries : [] as $option)
                 @php($method = $option['method'])
                 <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
                     <input type="radio" name="delivery" value="{{ $method->key }}" wire:model.live="delivery" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
@@ -183,7 +187,7 @@
                 @if ($promo['applied'] && $promo['discount'] > 0)
                     <div class="flex justify-between text-success-ink" data-promo-discount><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
                 @endif
-                <div class="flex justify-between"><dt>{{ __('storefront_sales.checkout.delivery_price') }}</dt><dd data-delivery-price>{{ $deliveryPrice === 0 ? __('storefront_sales.checkout.free') : \App\Support\Money::format($deliveryPrice) }}</dd></div>
+                <div class="flex justify-between"><dt>{{ __('storefront_sales.checkout.delivery_price') }}</dt><dd data-delivery-price>{{ $deliveryLabel ?? ($deliveryPrice === 0 ? __('storefront_sales.checkout.free') : \App\Support\Money::format($deliveryPrice)) }}</dd></div>
             @endif
             @if ($hasReservation)
                 <div class="flex justify-between" data-reservation-total><dt>{{ __('storefront_sales.checkout.reservation_total') }}</dt><dd>{{ \App\Support\Money::format($summary->reservationTotal) }}</dd></div>

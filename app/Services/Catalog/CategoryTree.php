@@ -468,7 +468,7 @@ final class CategoryTree
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->orderBy('id')
-                ->get(['id', 'parent_id', 'name', 'slug', 'is_active', 'sales_mode', 'sort_order', 'depth', 'path', 'image_path', 'age_restriction'])
+                ->get(['id', 'parent_id', 'name', 'slug', 'is_active', 'sales_mode', 'sort_order', 'depth', 'path', 'image_path', 'age_restriction', 'default_weight_g', 'default_length_mm', 'default_width_mm', 'default_height_mm'])
                 ->map(fn (Category $category): array => $category->getAttributes())
                 ->all();
         });

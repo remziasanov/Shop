@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -61,6 +61,10 @@ final class PermissionRegistry
         // NF-116, D-302: the Manager prepares mailings; starting, export and templates stay with the administrator.
         'segments.view',
         'mailings.view', 'mailings.create', 'mailings.update',
+        // NF-127: the Manager sees zones and pickup points and works with shipments; keys and tariffs stay with the administrator.
+        'delivery_zones.view',
+        'shipments.view', 'shipments.create',
+        'pickup_points.view',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -115,6 +119,9 @@ final class PermissionRegistry
             'segments' => [...self::CRUD, 'export'],
             'mailings' => [...self::CRUD, 'send'],
             'mail_templates' => ['view', 'update'],
+            'delivery_zones' => self::CRUD,
+            'shipments' => ['view', 'create'],
+            'pickup_points' => ['view'],
         ];
 
         foreach (self::SETTINGS_PAGES as $page) {

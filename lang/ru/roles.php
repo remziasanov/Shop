@@ -98,6 +98,9 @@ return [
         'segments' => 'Сегменты покупателей',
         'mailings' => 'Рассылки',
         'mail_templates' => 'Шаблоны писем',
+        'delivery_zones' => 'Зоны доставки',
+        'shipments' => 'Отправления',
+        'pickup_points' => 'Пункты выдачи',
         'search_synonyms' => 'Поиск: синонимы',
         'search_misses' => 'Поиск: искали — не нашли',
         'imports' => 'Импорт',
@@ -136,6 +139,7 @@ return [
         'settings__content' => 'Настройки: блог и подборки',
         'settings__warehouse' => 'Настройки: склад и возвраты',
         'settings__reengagement' => 'Настройки: рассылки',
+        'settings__delivery' => 'Настройки: доставка',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -143,6 +147,9 @@ return [
     ],
 
     'permission_labels' => [
+        'shipments' => [
+            'create' => 'Создание и отмена отправлений',
+        ],
         'segments' => [
             'export' => 'Выгрузка покупателей сегмента',
         ],
@@ -228,6 +235,10 @@ return [
             'mailing.cancelled' => 'Рассылка отменена',
             'mailing.test_sent' => 'Отправлено пробное сообщение рассылки',
             'mailing.deleted' => 'Удалён черновик рассылки',
+            'delivery.settings_changed' => 'Изменены настройки доставки',
+            'delivery_zone.saved' => 'Сохранена зона доставки',
+            'delivery_zone.deleted' => 'Удалена зона доставки',
+            'delivery_zones.imported' => 'Зоны доставки загружены из Excel',
             'segment.created' => 'Создан сегмент покупателей',
             'segment.updated' => 'Изменён сегмент покупателей',
             'segment.deleted' => 'Удалён сегмент покупателей',

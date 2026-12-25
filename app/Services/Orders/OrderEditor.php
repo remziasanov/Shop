@@ -107,6 +107,7 @@ final class OrderEditor
         private readonly PromoRedemptionService $redemptions,
         private readonly AgeGate $age,
         private readonly OrderDeskSettings $desk,
+        private readonly OrderDeliveryEditor $deliveryEditor,
     ) {}
 
     /**
@@ -662,6 +663,7 @@ final class OrderEditor
             $data->customerComment,
             $data->managerComment,
             $data->notifyCustomer,
+            destination: $data->destination,
         );
     }
 
@@ -748,7 +750,7 @@ final class OrderEditor
         $code = trim((string) $data->promoCode);
 
         return function (EditPlan $plan, CustomerGroup $group, ?PromoResult $claimed = null) use ($data, $context, $viewer, $code): void {
-            $plan->deliveryPrice = $data->deliveryPrice ?? $context->delivery?->priceFor($plan->newItemsTotal) ?? 0;
+            $plan->deliveryPrice = $data->deliveryPrice ?? $this->ruleDeliveryPrice($context, $data, $plan);
 
             // The claimed result already stands on the discounts calculated before the claim.
             $evaluated = $claimed === null ? $this->manualDiscounts($data, $context, $plan, $group, $code, $viewer) : null;
@@ -781,6 +783,26 @@ final class OrderEditor
                 $plan->deliveryPrice = 0;
             }
         };
+    }
+
+    /**
+     * The price by the rules of the method (DO-05); a method that cannot deliver the order needs a typed price.
+     *
+     * @throws SalesException
+     */
+    private function ruleDeliveryPrice(ManualOrderContext $context, ManualOrderData $data, EditPlan $plan): int
+    {
+        if ($context->delivery === null) {
+            return 0;
+        }
+
+        $quote = $this->deliveryEditor->quote($context->delivery, $data->destination, $plan);
+
+        if ($quote->unavailable !== null) {
+            throw new SalesException($quote->unavailable->message());
+        }
+
+        return $quote->price;
     }
 
     /**
@@ -1029,6 +1051,7 @@ final class OrderEditor
         $this->planStock($plan);
         $this->planTotals($order, $data, $plan, $group, $canPrices, $pricing);
         $this->planFields($order, $data, $plan, $canPrices, $creating);
+        $this->deliveryEditor->plan($order, $data, $plan, $creating);
 
         if (! $creating) {
             $this->planItemChanges($plan);
@@ -1671,7 +1694,8 @@ final class OrderEditor
             $item = $line->item ?? new OrderItem;
 
             if ($line->isNew()) {
-                $item->forceFill($this->snapshots->for($line->product ?? throw new SalesException(__('order_edit.errors.product_missing')), $line->variant) + ['order_id' => $order->id]);
+                $product = $line->product ?? throw new SalesException(__('order_edit.errors.product_missing'));
+                $item->forceFill($this->snapshots->for($product, $line->variant) + $this->snapshots->measures($product, $line->variant) + ['order_id' => $order->id]);
             }
 
             $item->forceFill([
@@ -1688,6 +1712,7 @@ final class OrderEditor
         }
 
         $order->forceFill($plan->orderFields)->save();
+        $this->deliveryEditor->apply($order, $plan);
 
         foreach ($plan->discountRows as $rowId => $row) {
             $values = ['amount' => Money::toRubles($row['amount'])];

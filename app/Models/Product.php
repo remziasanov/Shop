@@ -63,6 +63,10 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property int $rating_sum RV-15: sum of their ratings
  * @property int|null $stock_qty with variants: an aggregate over the active variants (VR-06)
  * @property int $reserved_qty with variants: an aggregate over the active variants (VR-06)
+ * @property int|null $weight_g WD-02: grams; null = inherited
+ * @property int|null $length_mm WD-02: millimetres
+ * @property int|null $width_mm
+ * @property int|null $height_mm
  * @property int|null $low_stock_threshold LS-02: own «low stock» threshold; null = the shop-wide one, 0 = do not watch
  * @property string $unit
  * @property SalesMode|null $sales_mode
@@ -106,6 +110,10 @@ class Product extends Model implements Priceable, Stockable
         'fixed_price',
         'price_on_request',
         'low_stock_threshold',
+        'weight_g',
+        'length_mm',
+        'width_mm',
+        'height_mm',
         'unit',
         'sales_mode',
         'age_restriction',
@@ -136,6 +144,10 @@ class Product extends Model implements Priceable, Stockable
             'price_calculated_at' => 'datetime',
             'stock_qty' => 'integer',
             'low_stock_threshold' => 'integer',
+            'weight_g' => 'integer',
+            'length_mm' => 'integer',
+            'width_mm' => 'integer',
+            'height_mm' => 'integer',
             'reserved_qty' => 'integer',
             'reviews_count' => 'integer',
             'rating_sum' => 'integer',

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Sales;
 
+use App\Enums\DeliveryKind;
+use App\Enums\ZoneMiss;
 use App\Services\Access\ViewerContext;
+use App\Services\Delivery\DeliveryFeatures;
 use App\Settings\SalesSettings;
 
 /**
@@ -21,6 +24,7 @@ final class CheckoutMethods
     public function __construct(
         private readonly SalesSettings $settings,
         private readonly ViewerContext $viewer,
+        private readonly DeliveryFeatures $features,
     ) {}
 
     /**
@@ -33,7 +37,7 @@ final class CheckoutMethods
         $options = [];
 
         foreach (array_values($this->settings->delivery_methods) as $index => $row) {
-            if (! ($row['is_active'] ?? false) || ! $access->allowsDelivery($keys[$index])) {
+            if (! ($row['is_active'] ?? false) || ! $access->allowsDelivery($keys[$index]) || ! $this->features->allows(self::kindOf($row))) {
                 continue;
             }
 
@@ -54,7 +58,7 @@ final class CheckoutMethods
         $options = [];
 
         foreach (array_values($this->settings->delivery_methods) as $index => $row) {
-            if ($row['is_active'] ?? false) {
+            if (($row['is_active'] ?? false) && $this->features->allows(self::kindOf($row))) {
                 $options[] = $this->deliveryOption($keys[$index], $row);
             }
         }
@@ -133,7 +137,19 @@ final class CheckoutMethods
             (int) ($row['price'] ?? 0),
             isset($row['free_from']) ? (int) $row['free_from'] : null,
             (bool) ($row['requires_address'] ?? false),
+            self::kindOf($row),
+            ZoneMiss::tryFrom((string) ($row['zone_miss'] ?? '')) ?? ZoneMiss::Hide,
         );
+    }
+
+    /**
+     * DZ-02: a row without a kind (every row made before the feature) is `fixed`.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    public static function kindOf(array $row): DeliveryKind
+    {
+        return DeliveryKind::tryFrom((string) ($row['kind'] ?? '')) ?? DeliveryKind::Fixed;
     }
 
     /**

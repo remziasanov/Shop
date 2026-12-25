@@ -1,0 +1,171 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\DeliveryPriceSource;
+use App\Enums\ZoneMiss;
+use App\Exceptions\DeliveryZoneException;
+use App\Filament\Resources\Categories\Pages\EditCategory;
+use App\Filament\Resources\DeliveryZones\DeliveryZoneResource;
+use App\Filament\Resources\DeliveryZones\Pages\ListDeliveryZones;
+use App\Filament\Resources\Products\Pages\EditProduct;
+use App\Livewire\Storefront\CheckoutDestinationForm;
+use App\Models\Category;
+use App\Models\CustomerGroup;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\Delivery\OrderWeight;
+use App\Services\Delivery\ZoneCatalog;
+use App\Services\Delivery\ZoneSaver;
+use App\Services\Orders\ManualOrderData;
+use App\Settings\SalesSettings;
+use App\Support\Money;
+use Filament\Notifications\Notification;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\Support\ImportFiles;
+use Tests\Support\ImportHarness;
+
+/*
+ * Acceptance scenario 45 of version 3.4 (TZ section 42): weight and zones, with no external request at all. Scenario 46
+ * (delivery services) belongs to the later parts of the stage; what needs a browser is in the manual check list of
+ * docs/PROGRESS.md.
+ */
+
+beforeEach(function (): void {
+    $this->withoutVite();
+    Storage::fake('local');
+    Http::preventStrayRequests();
+});
+
+it('45. counts the delivery by weight and zones without a single external request', function (): void {
+    sales(['stock_tracking' => true, 'min_order_amount' => 0, 'delivery_methods' => [
+        ['code' => 'kurer', 'name' => 'Курьер', 'description' => null, 'price' => 30000, 'free_from' => null, 'requires_address' => true, 'is_active' => true],
+    ]]);
+    $category = Category::factory()->create(['name' => 'Футболки']);
+    $shirt = Product::factory()->inCategory($category)->create(['sku' => 'TS-1', 'name' => 'Футболка', 'base_price' => '1200.00', 'stock_qty' => 50]);
+    $dumbbell = Product::factory()->inCategory(Category::factory()->create())->create(['sku' => 'GN-5', 'name' => 'Гантель 5 кг', 'base_price' => '2500.00', 'stock_qty' => 50]);
+    $others = Product::factory()->inCategory($category)->count(9)->sequence(fn ($s): array => ['sku' => 'X-'.$s->index])->create();
+    $admin = User::factory()->admin()->create();
+
+    // After the update: nothing new anywhere, the fixed method is priced as before.
+    $this->actingAs($admin);
+    Livewire::test(EditProduct::class, ['record' => $shirt->getRouteKey()])->assertFormFieldIsHidden('weight_g');
+    Livewire::test(EditCategory::class, ['record' => $category->getRouteKey()])->assertFormFieldIsHidden('default_weight_g');
+    $this->get(DeliveryZoneResource::getUrl())->assertForbidden();
+    $this->get('/admin')->assertDontSee(__('delivery_zones.plural'))->assertDontSee('Пункты выдачи')->assertDontSee('Отправления');
+    $old = createManual(manualDataFor($shirt, 'kurer'), $admin);
+    expect($old->delivery_price)->toBe('300.00')->and($old->delivery)->toBeNull();
+
+    // Weight: the category default, the dumbbell of its own, an Excel file for ten products.
+    deliverySettings(['dimensions_enabled' => true]);
+    Livewire::test(EditCategory::class, ['record' => $category->getRouteKey()])->fillForm(['default_weight_g' => '0,25'])->call('save')->assertHasNoFormErrors();
+    Livewire::test(EditProduct::class, ['record' => $dumbbell->getRouteKey()])
+        ->fillForm(['weight_g' => '5,2', 'length_mm' => '30', 'width_mm' => '15', 'height_mm' => '15'])->call('save')->assertHasNoFormErrors();
+
+    Queue::fake();
+    $rows = [['Артикул', 'Вес'], ...$others->map(fn (Product $p, int $i): array => [$p->sku, $i === 0 ? '-1' : '0,3'])->all(), [$shirt->sku, '']];
+    $import = ImportHarness::run(ImportHarness::analyzed(ImportFiles::csv($rows)));
+    expect($import->error_count)->toBe(1)->and(Product::query()->where('weight_g', 300)->count())->toBe(8)
+        ->and($shirt->fresh()->weight_g)->toBeNull();
+
+    Livewire::test(EditProduct::class, ['record' => $shirt->getRouteKey()])->assertSee('Сейчас используется: 250 г (из категории „Футболки“)');
+    Livewire::test(EditProduct::class, ['record' => $shirt->getRouteKey()])->fillForm(['length_mm' => '30'])->call('save')->assertHasFormErrors(['width_mm']);
+
+    // Zones, a zones method, «free from» 10 000 ₽.
+    deliverySettings(['zones_enabled' => true]);
+    sales(['delivery_methods' => [
+        ...app(SalesSettings::class)->delivery_methods,
+        ['code' => 'zones', 'name' => 'Курьерская доставка', 'description' => null, 'kind' => 'zones', 'price' => 0, 'free_from' => 1_000_000, 'requires_address' => false, 'is_active' => true],
+    ]]);
+    $samara = makeZone('Самара', [['city', '63', 'Самара']], [['1', '200', 1, 1], ['5', '300', 1, 1], ['20', '500', 1, 1]]);
+    makeZone('Самарская область', [['region', '63', '']], [['5', '450', 2, 3], ['20', '700', 2, 3]]);
+    $rest = makeZone('Остальная Россия', rates: [['5', '650', 4, 8, '60']], data: ['is_default' => true]);
+
+    expect(fn () => makeZone('Ещё', [['city', '63', 'г. Самара']]))->toThrow(DeliveryZoneException::class, '«Самара»');
+    Livewire::test(ListDeliveryZones::class)
+        ->callAction('checkAddress', ['region' => '63', 'city' => 'Тольятти', 'weight' => '3'])
+        ->assertNotified(Notification::make()->info()->persistent()->title('Тольятти')
+            ->body('Зона: Самарская область<br>Курьерская доставка: '.Money::format(45000).', 2–3 дня'));
+
+    // A guest with two shirts and the dumbbell (5.7 kg).
+    $this->flushSession();
+    nextRequest();
+    $cart = cartWith($shirt, $dumbbell);
+    $cart->items()->where('product_id', $shirt->id)->update(['qty' => 2]);
+    resetFormGuard();
+    $checkout = livewireWithCart(CheckoutDestinationForm::class, $cart);
+    fillCheckout($checkout, 'zones', ['address' => '']);
+    $checkout->set('destination.region', '63')->set('destination.city', 'г. Самара')->assertSee(Money::format(50000))->assertSee('1 день');
+    $checkout->set('destination.region', '16')->set('destination.city', 'Казань')->assertSee(Money::format(71000))->assertSee('4–8 дней');
+
+    // Over 10 000 ₽ the delivery is free.
+    $cart->items()->where('product_id', $dumbbell->id)->update(['qty' => 4]);
+    $big = livewireWithCart(CheckoutDestinationForm::class, $cart);
+    $big->set('delivery', 'zones')->set('destination.region', '16')->set('destination.city', 'Казань')->assertSee(__('storefront_sales.checkout.free'));
+    $cart->items()->where('product_id', $dumbbell->id)->update(['qty' => 1]);
+
+    // A forged price and zone do not reach the order; a changed tariff has to be confirmed.
+    $checkout = livewireWithCart(CheckoutDestinationForm::class, $cart);
+    fillCheckout($checkout, 'zones', ['address' => '']);
+    $checkout->set('destination.region', '16')->set('destination.city', 'Казань')->set('destination.zone_id', $samara->id);
+    expect(fn () => $checkout->set('shownDelivery.price', 100))->toThrow(Exception::class);
+
+    DB::table('delivery_zone_rates')->where('zone_id', $rest->id)->update(['price' => '700.00']);
+    app(ZoneCatalog::class)->flush();
+    sendOrder($checkout)->assertHasErrors(['form'])->assertSee(Money::format(76000));
+    expect(Order::query()->where('channel', '!=', 'manual')->count())->toBe(0);
+    sendOrder($checkout)->assertHasNoErrors();
+
+    $order = Order::query()->where('channel', '!=', 'manual')->sole();
+    expect($order->delivery_method)->toBe('Курьерская доставка')->and($order->delivery_price)->toBe('760.00')
+        ->and($order->delivery->zone_name)->toBe('Остальная Россия')->and($order->delivery->city)->toBe('Казань')
+        ->and($order->delivery->weight_g)->toBe(5700)->and($order->delivery->price_source)->toBe(DeliveryPriceSource::Zone)
+        ->and($order->items()->pluck('weight_g', 'sku')->all())->toBe(['TS-1' => 250, 'GN-5' => 5200]);
+
+    $dumbbell->update(['weight_g' => 6000]);
+    expect(app(OrderWeight::class)->of($order->fresh())['parcel']->weightG)->toBe(5700);
+
+    // Outside every zone: hidden, or priced by the manager.
+    app(ZoneSaver::class)->save($rest, ['name' => $rest->name, 'is_active' => false, 'rates' => [['method_code' => 'zones', 'weight_to' => '5', 'price' => '700']]], $admin);
+    $outside = fn (): Testable => livewireWithCart(CheckoutDestinationForm::class, cartWith($shirt))
+        ->set('destination.region', '16')->set('destination.city', 'Казань');
+    $outside()->assertDontSee('Курьерская доставка');
+
+    sales(['delivery_methods' => array_map(
+        fn (array $row): array => $row['code'] === 'zones' ? ['zone_miss' => ZoneMiss::Manager->value] + $row : $row,
+        app(SalesSettings::class)->delivery_methods,
+    )]);
+    $outside()->assertSee('Курьерская доставка')->assertSee(__('delivery.checkout.manager_price'));
+
+    // A group that may not use the method does not get it.
+    $wholesale = CustomerGroup::factory()->create(['allowed_delivery_codes' => ['kurer']]);
+    $customer = makeCustomer(['customer_group_id' => $wholesale->id]);
+    signInCustomer($this, $customer);
+    cartWith($shirt)->forceFill(['customer_id' => $customer->id])->save();
+    $this->get('/checkout')->assertOk()->assertDontSee('Курьерская доставка');
+    Http::assertNothingSent();
+});
+
+/** A manual order of one position with the given method. */
+function manualDataFor(Product $product, string $method): ManualOrderData
+{
+    manualOrders();
+
+    return manualData([manualItem($product)], ['deliveryMethod' => $method, 'deliveryAddress' => 'ул. Примерная, 1']);
+}
+
+/** Submits a checkout after the minimum time of the spam guard. */
+function sendOrder(Testable $checkout): Testable
+{
+    resetFormGuard();
+    Carbon::setTestNow(now()->addSeconds(5));
+
+    return $checkout->call('submit');
+}

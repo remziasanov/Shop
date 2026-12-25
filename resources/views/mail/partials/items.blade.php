@@ -9,13 +9,17 @@
 
 @if ($order->total !== null)
 @php($discountLines = \App\Support\OrderDiscountLines::for($order))
-@if ((float) $order->delivery_price > 0 || $discountLines !== [])
+@php($pendingDelivery = \App\Services\Delivery\DeliveryPriceText::pending($order))
+@if ((float) $order->delivery_price > 0 || $discountLines !== [] || $pendingDelivery !== null)
 {{ __('notifications.mail.items_total') }}: {{ $money($order->items_total) }}  
 @foreach ($discountLines as $discountLine)
 {{ $discountLine['label'] }}: {{ $discountLine['value'] }}  
 @endforeach
 @if ((float) $order->delivery_price > 0)
 {{ __('notifications.mail.delivery_price') }}: {{ $money($order->delivery_price) }}  
+@endif
+@if ($pendingDelivery !== null)
+{{ __('notifications.mail.delivery_price') }}: {{ $pendingDelivery }}  
 @endif
 @endif
 **{{ __('notifications.mail.total') }}: {{ $money($order->total) }}**

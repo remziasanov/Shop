@@ -14,6 +14,7 @@ use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Filament\Resources\Categories\Support\CategoryFiltersTab;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Filament\Support\HomeBlocksSchema;
+use App\Filament\Support\MeasureFields;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
@@ -156,6 +157,11 @@ class CategoryResource extends Resource
                             ->maxSize(intdiv(PhotoUpload::effectiveMaxBytes(), 1024))
                             ->columnSpanFull(),
                     ])->columns(2),
+                    Section::make(__('delivery.fields.category_section'))
+                        ->description(__('delivery.fields.category_hint'))
+                        ->visible(fn (): bool => MeasureFields::visible())
+                        ->columns(['default' => 1, 'md' => 4])
+                        ->schema([MeasureFields::weight('default_weight_g'), ...MeasureFields::dimensions('default_')]),
                     Section::make(__('admin_categories.sections.seo'))->schema([
                         TextInput::make('meta_title')
                             ->label(__('admin_categories.fields.meta_title'))

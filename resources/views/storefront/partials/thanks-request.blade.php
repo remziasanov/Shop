@@ -31,7 +31,7 @@
                 <div class="flex justify-between gap-3"><dt class="text-ink-mid">{{ __('storefront_sales.thanks.payment') }}</dt><dd>{{ $order->payment_method }}</dd></div>
             @endif
             @if ($order->type === \App\Enums\OrderType::Order)
-                <div class="flex justify-between gap-3"><dt class="text-ink-mid">{{ __('storefront_sales.thanks.delivery_price') }}</dt><dd>{{ \App\Support\Money::format(\App\Support\Money::fromRubles($order->delivery_price)) }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-ink-mid">{{ __('storefront_sales.thanks.delivery_price') }}</dt><dd>{{ \App\Services\Delivery\DeliveryPriceText::for($order) }}</dd></div>
             @endif
             @foreach (\App\Support\OrderDiscountLines::for($order) as $discountLine)
                 <div class="flex justify-between gap-3 text-success-ink" data-discount-line><dt>{{ $discountLine['label'] }}</dt><dd>{{ $discountLine['value'] }}</dd></div>

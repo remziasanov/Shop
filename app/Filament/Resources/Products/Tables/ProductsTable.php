@@ -13,12 +13,17 @@ use App\Filament\Resources\Products\Support\ExportSelectedAction;
 use App\Filament\Resources\Products\Support\GroupPriceBulkAction;
 use App\Filament\Resources\Products\Support\RemoveAttributeBulkAction;
 use App\Filament\Resources\Products\Support\SetAttributeBulkAction;
+use App\Filament\Resources\Products\Support\SetMeasuresBulkAction;
+use App\Filament\Support\MeasureFields;
 use App\Models\Product;
 use App\Models\StockSubscription;
 use App\Services\Age\AgeGate;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductDuplicator;
+use App\Services\Delivery\DimensionSummary;
+use App\Services\Delivery\ItemMeasures;
+use App\Services\Delivery\Measure;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Media\ImageProcessor;
 use App\Services\Pricing\PriceRuleRecalculator;
@@ -195,6 +200,13 @@ final class ProductsTable
                 ->alignEnd()
                 ->toggleable(isToggledHiddenByDefault: true)
                 ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled),
+            // WD-08: the weight used for a unit of the card.
+            TextColumn::make('weight_g')
+                ->label(__('delivery.fields.column'))
+                ->state(fn (Product $record): string => Measure::formatWeight(app(ItemMeasures::class)->for($record)->weightG))
+                ->alignEnd()
+                ->toggleable(isToggledHiddenByDefault: true)
+                ->visible(fn (): bool => MeasureFields::visible()),
             // BS-10: waiting «back in stock» requests.
             TextColumn::make('stock_subscriptions_count')
                 ->label(__('back_in_stock.admin.column'))
@@ -248,6 +260,16 @@ final class ProductsTable
                     'reorder' => app(WarehouseSettings::class)->low_stock_enabled ? self::lowStock($query, andOut: true) : $query,
                     default => $query,
                 }),
+            // WD-08.
+            SelectFilter::make('weight')
+                ->label(__('delivery.fields.column'))
+                ->options(fn (): array => [
+                    DimensionSummary::OWN => __('delivery.filter.own'),
+                    DimensionSummary::CATEGORY => __('delivery.filter.category'),
+                    DimensionSummary::NONE => __('delivery.filter.none'),
+                ])
+                ->query(fn (Builder $query, array $data): Builder => app(DimensionSummary::class)->filter($query, $data['value'] ?? null))
+                ->visible(fn (): bool => MeasureFields::visible()),
             // Filters on the mode set on the product itself, not on the effective (inherited) one.
             SelectFilter::make('sales_mode')
                 ->label(__('admin_products.filters.sales_mode'))
@@ -469,6 +491,7 @@ final class ProductsTable
                 affectsPrice: true,
             ),
             SetAttributeBulkAction::make(),
+            SetMeasuresBulkAction::make(),
             RemoveAttributeBulkAction::make(),
             BulkPriceChangeAction::make(),
             GroupPriceBulkAction::make(),

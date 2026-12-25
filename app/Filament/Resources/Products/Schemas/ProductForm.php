@@ -11,6 +11,7 @@ use App\Filament\Resources\PriceHistory\PriceHistoryResource;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\PhotoUpload;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
+use App\Filament\Support\MeasureFields;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\User;
@@ -21,6 +22,8 @@ use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Catalog\AttributeService;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductAttributeEditor;
+use App\Services\Delivery\ItemMeasures;
+use App\Services\Delivery\Measure;
 use App\Services\Pricing\PriceResult;
 use App\Services\Pricing\ProductPriceUpdater;
 use App\Services\Sales\SalesModeResolver;
@@ -254,7 +257,27 @@ final class ProductForm
                             }),
                         ]),
                 ]),
+                // WD-08: the packed unit, what goes into a parcel.
+                Section::make(__('delivery.fields.section'))
+                    ->description(__('delivery.fields.section_hint'))
+                    ->visible(fn (): bool => MeasureFields::visible())
+                    ->columns(['default' => 1, 'md' => 4])
+                    ->schema([
+                        MeasureFields::weight('weight_g')->helperText(fn (?Model $record): string => self::measureHint($record)),
+                        ...MeasureFields::dimensions(),
+                    ]),
             ]);
+    }
+
+    /** WD-03: «Сейчас используется: 250 г (из категории „Футболки“)». */
+    private static function measureHint(?Model $record): string
+    {
+        $measure = app(ItemMeasures::class)->for($record instanceof Product ? $record : null);
+
+        return __('delivery.fields.in_use.'.$measure->weightSource->value, [
+            'weight' => Measure::formatWeight($measure->weightG),
+            'category' => (string) $measure->weightCategory,
+        ]);
     }
 
     /**

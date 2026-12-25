@@ -8,6 +8,7 @@ use App\Exceptions\VariantException;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\StockMovements\Actions\AdjustStockAction;
+use App\Filament\Support\MeasureFields;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -149,6 +150,7 @@ class VariantsRelationManager extends RelationManager
             ->recordActions([
                 $this->pricesAction(),
                 $this->groupPricesAction(),
+                $this->measuresAction(),
                 $this->duplicateAction(),
                 AdjustStockAction::make(fn (?Model $record): ?ProductVariant => $record instanceof ProductVariant ? $record->setRelation('product', $this->product()) : null),
                 $this->historyAction(),
@@ -164,6 +166,25 @@ class VariantsRelationManager extends RelationManager
                 ]),
             ])
             ->paginated([25, 50, 100]);
+    }
+
+    /**
+     * WD-08: the own weight and dimensions of a variant; empty = the card's.
+     */
+    private function measuresAction(): Action
+    {
+        return Action::make('measures')
+            ->label(__('delivery.fields.section'))
+            ->icon(Heroicon::OutlinedScale)
+            ->color('gray')
+            ->visible(fn (): bool => $this->mayEdit() && MeasureFields::visible())
+            ->fillForm(fn (ProductVariant $record): array => $record->only(['weight_g', 'length_mm', 'width_mm', 'height_mm']))
+            ->schema([MeasureFields::weight('weight_g'), ...MeasureFields::dimensions()])
+            ->action(function (ProductVariant $record, array $data): void {
+                abort_unless($this->mayEdit() && MeasureFields::visible(), 403);
+
+                app(VariantService::class)->update($record, $data);
+            });
     }
 
     /**

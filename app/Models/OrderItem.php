@@ -32,6 +32,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $auto_discount DS-18: this line's share of the automatic discounts (decimal string)
  * @property string|null $cost_price RP-05: purchase price of a unit when the position was added (null for older rows)
  * @property int $stock_applied_qty
+ * @property int|null $weight_g WD-05: weight of a unit when the position was added (not mass assignable)
+ * @property int|null $length_mm WD-05
+ * @property int|null $width_mm
+ * @property int|null $height_mm
  * @property int $returned_qty RT-05: units of this position in posted returns (written by the return service)
  * @property-read Order $order
  * @property-read Product|null $product
@@ -69,6 +73,10 @@ class OrderItem extends Model
             'cost_price' => 'decimal:2',
             'stock_applied_qty' => 'integer',
             'returned_qty' => 'integer',
+            'weight_g' => 'integer',
+            'length_mm' => 'integer',
+            'width_mm' => 'integer',
+            'height_mm' => 'integer',
         ];
     }
 

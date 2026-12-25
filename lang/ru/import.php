@@ -96,6 +96,11 @@ return [
         'parent_sku' => 'Артикул карточки',
         'barcode' => 'Штрихкод',
         'low_stock' => 'Порог остатка',
+        'weight' => 'Вес',
+        'length' => 'Длина',
+        'width' => 'Ширина',
+        'height' => 'Высота',
+        'dimensions' => 'Габариты',
     ],
 
     'category_fields' => [

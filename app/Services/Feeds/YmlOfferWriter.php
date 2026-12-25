@@ -59,7 +59,7 @@ final class YmlOfferWriter
      *     id: string, group_id: ?string, available: bool, name: string, vendor: string, vendorCode: string, barcode: ?string,
      *     url: string, price: string, oldprice: ?string, categoryId: int, pictures: list<string>, delivery: bool, pickup: bool,
      *     description: string, sales_notes: string, params: list<array{name: string, unit: ?string, value: string}>,
-     *     adult: bool, age: ?int
+     *     adult: bool, age: ?int, weight?: string, dimensions?: string
      * }  $offer  texts are cleaned here; empty elements are not written
      */
     public function write(XMLWriter $writer, array $offer): void
@@ -91,6 +91,8 @@ final class YmlOfferWriter
         $this->element($writer, 'pickup', $offer['pickup'] ? 'true' : 'false');
         $this->element($writer, 'description', $offer['description']);
         $this->element($writer, 'sales_notes', self::clean($offer['sales_notes']));
+        $this->element($writer, 'weight', $offer['weight'] ?? '');
+        $this->element($writer, 'dimensions', $offer['dimensions'] ?? '');
 
         foreach ($offer['params'] as $param) {
             $name = self::clean($param['name']);

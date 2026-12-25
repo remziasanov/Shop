@@ -89,7 +89,8 @@ final class ColumnMapper
         foreach ($mapping as $index => $field) {
             $index = (int) $index;
 
-            if ($field === null || $field === '') {
+            // WD-06: a column of a switched off feature (also from a remembered mapping) is not used.
+            if ($field === null || $field === '' || ImportField::tryFrom($field)?->isAvailable() === false) {
                 $result[$index] = null;
 
                 continue;
@@ -292,7 +293,9 @@ final class ColumnMapper
             return ImportField::attributeKey($name);
         }
 
-        return $this->productLookup()[HeaderNormalizer::normalize($header)] ?? null;
+        $field = $this->productLookup()[HeaderNormalizer::normalize($header)] ?? null;
+
+        return $field !== null && ImportField::tryFrom($field)?->isAvailable() === false ? null : $field;
     }
 
     /**

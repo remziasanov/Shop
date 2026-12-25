@@ -113,6 +113,10 @@ enum AuditAction: string
     case MailingCancelled = 'mailing.cancelled';
     case MailingTestSent = 'mailing.test_sent';
     case MailingDeleted = 'mailing.deleted';
+    case DeliverySettingsChanged = 'delivery.settings_changed';
+    case DeliveryZoneSaved = 'delivery_zone.saved';
+    case DeliveryZoneDeleted = 'delivery_zone.deleted';
+    case DeliveryZonesImported = 'delivery_zones.imported';
 
     public function label(): string
     {

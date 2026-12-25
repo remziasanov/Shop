@@ -7,6 +7,7 @@ namespace App\Services\Orders;
 use App\Enums\AgeRestriction;
 use App\Enums\AuditAction;
 use App\Enums\CheckoutChoice;
+use App\Enums\DeliveryKind;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
@@ -19,6 +20,7 @@ use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\ConcurrentEditException;
+use App\Exceptions\DeliveryPriceChangedException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\InvalidOrderTransitionException;
 use App\Exceptions\SalesException;
@@ -36,6 +38,14 @@ use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Delivery\CheckoutQuotes;
+use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Delivery\DeliveryPrice;
+use App\Services\Delivery\DeliveryPricing;
+use App\Services\Delivery\Destination;
+use App\Services\Delivery\OrderDeliveryRecorder;
+use App\Services\Delivery\Parcel;
+use App\Services\Delivery\ParcelEstimator;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountResult;
@@ -52,6 +62,7 @@ use App\Services\Promo\PromoViewer;
 use App\Services\Returns\ReturnService;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\CheckoutMethods;
+use App\Services\Sales\DeliveryOption;
 use App\Services\Stock\Stockable;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
@@ -100,6 +111,11 @@ final class OrderService
         private readonly ShippingCarriers $carriers,
         private readonly AutoDiscounts $autoDiscounts,
         private readonly PromoCombiner $combiner,
+        private readonly DeliveryPricing $deliveryPricing,
+        private readonly DeliveryFeatures $deliveryFeatures,
+        private readonly ParcelEstimator $parcels,
+        private readonly OrderDeliveryRecorder $deliveries,
+        private readonly CheckoutQuotes $quotes,
     ) {}
 
     /**
@@ -454,8 +470,24 @@ final class OrderService
         if ($data->shownDiscount !== null && $autoDiscount + $promoDiscount < $data->shownDiscount) {
             throw new CartChangedException([__('discounts.cart.changed')]);
         }
-        // PM-02: the free-delivery code zeroes the price over the «free from» rule of the method (SF-45).
-        $deliveryPrice = $promo?->freeDelivery ? 0 : $delivery->priceFor($itemsTotal);
+        // PM-02: the free-delivery code zeroes the price over the «free from» rule of the method (SF-45). A zones method
+        // is priced again here from the locked rows; the form sends no price (DZ-08).
+        [$quote, $destination, $parcel] = $this->quoteDelivery($delivery, $data, $lines, $itemsTotal);
+
+        if ($promo?->freeDelivery) {
+            $quote = $quote->free();
+        }
+
+        $deliveryPrice = $quote->price;
+
+        // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
+        // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of
+        // the promo code is rolled back.
+        if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryPrice !== $deliveryPrice) {
+            throw new DeliveryPriceChangedException(__($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed', [
+                'price' => $this->quotes->label($quote),
+            ]));
+        }
 
         $order = $this->createRecord(OrderType::Order, [
             'customer_name' => trim($data->name),
@@ -485,9 +517,41 @@ final class OrderService
             $this->promos->record($order, $promo, $promoViewer);
         }
 
+        // DL-12: delivery data of a zones method, in the same transaction.
+        if ($destination !== null && $quote->source !== null) {
+            $this->deliveries->record($order, $delivery, $destination, $quote, $parcel, $quote->source, $quote->confirmed());
+        }
+
         $this->stock->deductForOrder($order, StockContext::customer());
 
         return $this->finishCreate($order);
+    }
+
+    /**
+     * The price of the chosen method for these rows, with the address and the parcel of a zones method.
+     *
+     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice}>  $lines
+     * @return array{DeliveryPrice, Destination|null, Parcel|null}
+     *
+     * @throws SalesException
+     */
+    private function quoteDelivery(DeliveryOption $delivery, CheckoutData $data, array $lines, int $itemsTotal): array
+    {
+        if ($delivery->kind === DeliveryKind::Fixed) {
+            return [$this->deliveryPricing->price($delivery, null, null, $itemsTotal), null, null];
+        }
+
+        $destination = $data->destination ?? throw new SalesException(__('delivery.errors.destination_required'));
+        $parcel = $this->deliveryFeatures->dimensions()
+            ? $this->parcels->estimate(array_map(fn (array $line): array => ['product' => $line['product'], 'variant' => $line['variant'], 'qty' => $line['qty']], $lines))
+            : null;
+        $quote = $this->deliveryPricing->price($delivery, $destination, $parcel, $itemsTotal);
+
+        if ($quote->unavailable !== null) {
+            throw new SalesException($quote->unavailable->message());
+        }
+
+        return [$quote, $destination, $parcel];
     }
 
     /**
@@ -1186,7 +1250,11 @@ final class OrderService
                 'promo_discount' => Money::toRubles($promo?->discountFor(self::promoKey($line['product'], $line['variant'])) ?? 0),
             ]);
             // DS-18: not mass assignable.
-            $item->forceFill(['auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'])) ?? 0)])->save();
+            $item->forceFill([
+                'auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'])) ?? 0),
+                // WD-05: not mass assignable.
+                ...$this->snapshots->measures($line['product'], $line['variant']),
+            ])->save();
         }
 
         // DS-18: the snapshot of the rules that gave a discount.

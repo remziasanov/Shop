@@ -72,6 +72,15 @@ final class EditPlan
 
     public int $deliveryPrice = 0;
 
+    /** DL-13: the delivery data to write; null = leave the stored row as it is. */
+    public ?DeliveryPlan $delivery = null;
+
+    /** DL-13: the staff member confirmed the unconfirmed delivery price. */
+    public bool $deliveryConfirmed = false;
+
+    /** DL-13: the method no longer has delivery data: delete the row. */
+    public bool $deliveryForgotten = false;
+
     public int $manualDiscount = 0;
 
     /** The order has a promo code whose row is gone: its stored discount is kept as it is (capped by the items total). */
