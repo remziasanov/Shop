@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Products\Pages;
 
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Resources\Products\Support\BundleTable;
 use App\Filament\Resources\Products\Support\GroupPricesEditor;
 use App\Filament\Resources\Products\Support\MapsProductFormData;
 use App\Filament\Resources\Products\Support\RelatedProductsEditor;
@@ -30,6 +31,9 @@ class EditProduct extends EditRecord
     use MapsProductFormData;
 
     protected static string $resource = ProductResource::class;
+
+    /** BN-07: set by the confirmation, for the save it starts. */
+    private bool $deactivationConfirmed = false;
 
     protected function getHeaderActions(): array
     {
@@ -58,9 +62,11 @@ class EditProduct extends EditRecord
 
                     $this->redirect(ProductResource::getUrl('edit', ['record' => $copy]));
                 }),
-            DeleteAction::make(),
+            DeleteAction::make()
+                // BN-07: a component may be deleted softly, but the staff member is told what it breaks.
+                ->modalDescription(fn (Product $record): string => BundleTable::warning([$record->id]) ?? __('filament-actions::delete.single.modal.description')),
             RestoreAction::make(),
-            ForceDeleteAction::make(),
+            BundleTable::guardForceDelete(ForceDeleteAction::make()),
         ];
     }
 
@@ -90,6 +96,7 @@ class EditProduct extends EditRecord
         $this->rememberLoadedStock($product);
 
         $data = $this->fillSpecs($product, $data);
+        $data = $this->fillBundle($product, $data);
 
         $data += RelatedProductsEditor::fillState($product);
 
@@ -101,7 +108,41 @@ class EditProduct extends EditRecord
         /** @var Product $product */
         $product = $this->getRecord();
 
+        $this->confirmDeactivationOfComponent($product);
         $this->validateGroupPrices($product);
+    }
+
+    /**
+     * BN-07: the save that switches a component off stops and asks first.
+     */
+    private function confirmDeactivationOfComponent(Product $product): void
+    {
+        if ($this->deactivationConfirmed || ! $product->is_active || (bool) ($this->data['is_active'] ?? true)) {
+            return;
+        }
+
+        if (BundleTable::warning([$product->id]) === null) {
+            return;
+        }
+
+        $this->mountAction('confirmDeactivation');
+        $this->halt();
+    }
+
+    public function confirmDeactivationAction(): Action
+    {
+        return Action::make('confirmDeactivation')
+            ->requiresConfirmation()
+            ->modalDescription(function (): ?string {
+                /** @var Product $product */
+                $product = $this->getRecord();
+
+                return BundleTable::warning([$product->id]);
+            })
+            ->action(function (): void {
+                $this->deactivationConfirmed = true;
+                $this->save();
+            });
     }
 
     protected function afterSave(): void

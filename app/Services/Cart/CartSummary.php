@@ -36,6 +36,8 @@ final readonly class CartSummary
         public bool $hasOrder = false,
         public bool $hasReservation = false,
         public bool $hasFlexible = false,
+        /** BN-28: a unit is asked for both alone and in a bundle beyond what there is: no checkout until it is fixed. */
+        public bool $demandShortage = false,
     ) {}
 
     public function isEmpty(): bool
@@ -48,6 +50,6 @@ final readonly class CartSummary
      */
     public function canProceed(): bool
     {
-        return $this->lines !== [] && ($this->minOrderMissing === 0 || $this->hasFlexible || ! $this->hasOrder);
+        return $this->lines !== [] && ! $this->demandShortage && ($this->minOrderMissing === 0 || $this->hasFlexible || ! $this->hasOrder);
     }
 }

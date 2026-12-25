@@ -10,6 +10,7 @@ use App\Enums\PriceDisplayMode;
 use App\Enums\SalesMode;
 use App\Enums\StorefrontSection;
 use App\Models\Product;
+use App\Services\Bundles\BundleFeatures;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -119,7 +120,9 @@ final class AccessSet
      */
     public function canSeeProduct(Product $product): bool
     {
-        return $this->allowsSection(StorefrontSection::Catalog) && $this->canSeeProductsIn($product->category_id);
+        return $this->allowsSection(StorefrontSection::Catalog) && $this->canSeeProductsIn($product->category_id)
+            // BN-01: a bundle may be shown and bought only while bundles work; it never passes as an ordinary product.
+            && ! ($product->isBundle() && ! app(BundleFeatures::class)->active());
     }
 
     /**

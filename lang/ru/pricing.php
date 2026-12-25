@@ -36,6 +36,7 @@ return [
         'import' => 'Импорт',
         'bulk' => 'Массовое действие',
         'receiving' => 'Приёмка',
+        'bundle' => 'Комплект',
     ],
 
     'rounding_directions' => [
@@ -47,6 +48,8 @@ return [
     // Price explanation lines (PR-03). :price is a formatted amount, :label is "name +20 %".
     'explanation' => [
         'base' => 'База :price',
+        'bundle' => 'Комплект: сумма состава :sum − :discount = :price',
+        'bundle_own' => 'Комплект: своя цена :price, сумма состава :sum',
         'markup' => 'Наценка “:label” → :price',
         'discount' => 'Акция “:label” → :price',
         'skipped' => 'Пропущено “:name”: :reason',

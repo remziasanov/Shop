@@ -28,6 +28,7 @@ use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\OrderDiscount;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\OrderStatusHistory;
@@ -210,7 +211,7 @@ final class OrderInfolist
                                     ->formatStateUsing(function (string $state, OrderItem $record): string {
                                         $lines = array_filter([self::variantLine($record), self::priceSourceLine($record)]);
 
-                                        return e($state).($lines === [] ? '' : '<br><span class="text-sm text-gray-500">'.e(implode(' · ', $lines)).'</span>');
+                                        return e($state).($lines === [] ? '' : '<br><span class="text-sm text-gray-500">'.e(implode(' · ', $lines)).'</span>').self::bundleLines($record);
                                     })
                                     ->url(fn (OrderItem $record): ?string => $record->product !== null && ! $record->product->trashed()
                                         ? ProductResource::getUrl('edit', ['record' => $record->product])
@@ -632,6 +633,28 @@ final class OrderInfolist
         }
 
         return $label;
+    }
+
+    /**
+     * BN-37: under a bundle line its components with their share of the total and what was taken from stock and
+     * returned. Escaped here: the column is HTML.
+     */
+    public static function bundleLines(OrderItem $item): string
+    {
+        if (! $item->is_bundle) {
+            return '';
+        }
+
+        $item->loadMissing('components');
+
+        return implode('', $item->components->map(fn (OrderItemComponent $part): string => '<br><span class="text-sm text-gray-500">'.e(__('bundles.admin.order_part', [
+            'name' => $part->displayName(),
+            'sku' => $part->sku,
+            'qty' => $part->qty,
+            'amount' => Money::format(Money::fromRubles($part->amount)),
+            'applied' => $part->stock_applied_qty,
+            'returned' => $part->returned_qty,
+        ])).'</span>')->all());
     }
 
     /**

@@ -13,6 +13,7 @@ use App\Jobs\ProcessImportChunk;
 use App\Models\Import;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Pricing\PriceRuleRecalculator;
 use App\Services\Users\PermissionService;
@@ -825,6 +826,7 @@ final class ImportRunner
             }
 
             DB::table('products')->whereIn('id', $ids)->update(['is_active' => false, 'updated_at' => now()]);
+            app(BundleAggregator::class)->touch(array_map(intval(...), $ids));
             $cards += count($ids);
 
             $variantIds = DB::table('product_variants')->whereIn('product_id', $ids)->whereNull('deleted_at')->where('is_active', true)->pluck('id', 'id')->all();
@@ -886,6 +888,8 @@ final class ImportRunner
         foreach ($cardIds as $cardId) {
             $aggregator->refresh($cardId);
         }
+
+        app(BundleAggregator::class)->touch($cardIds);
 
         return $changed;
     }

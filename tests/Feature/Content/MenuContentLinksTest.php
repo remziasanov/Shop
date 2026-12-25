@@ -12,6 +12,7 @@ use App\Models\MenuItem;
 use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Content\MenuService;
+use App\Settings\CatalogSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -88,6 +89,8 @@ it('adds at most two queries for items of all four new types on a cold menu and 
 
     $count = function (): int {
         CatalogVersion::bump();
+        // Settings are cached on a server; `Product::scopeActive()` reads the bundle switch from them.
+        app(CatalogSettings::class)->bundles_enabled;
         DB::flushQueryLog();
         DB::enableQueryLog();
         app(MenuService::class)->all();

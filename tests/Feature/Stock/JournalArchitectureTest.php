@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\File;
  * SJ-08: the journal is complete only while nothing else writes `stock_qty` / `reserved_qty`.
  */
 
-/** Files that are the writers: the service and the card aggregate. */
-const STOCK_WRITERS = ['Services/Stock/StockService.php', 'Services/Variants/VariantAggregator.php'];
+/** Files that are the writers: the service, the card aggregate and the «can be assembled» cache of bundles. */
+const STOCK_WRITERS = ['Services/Stock/StockService.php', 'Services/Variants/VariantAggregator.php', 'Services/Bundles/BundleAggregator.php'];
 
 /**
  * Every other line of app/ that names a stock column as an array key or writes it, with the reason it is no database
@@ -23,6 +23,10 @@ const STOCK_ALLOWED = [
     'Models/Product.php' => [
         '\'stock_qty\' => \'integer\',' => 'cast',
         '\'reserved_qty\' => \'integer\',' => 'cast',
+    ],
+    'Services/Bundles/BundleAvailability.php' => [
+        '\'stock_qty\' => $quote->qty,' => 'live figure put on the loaded model, synced, never saved (BN-12)',
+        '\'reserved_qty\' => 0,' => 'the same',
     ],
     'Models/ProductVariant.php' => [
         '\'stock_qty\' => \'integer\',' => 'cast',
@@ -99,7 +103,7 @@ function stockColumnLines(): array
     return $found;
 }
 
-it('writes the stock columns only in StockService and VariantAggregator (SJ-08)', function (): void {
+it('writes the stock columns only in StockService and the two aggregates (SJ-08)', function (): void {
     $unexplained = [];
 
     foreach (stockColumnLines() as $path => $lines) {
@@ -146,4 +150,28 @@ it('has a reason for every public method of StockService that changes stock (SJ-
     foreach ($reasons as $reason) {
         expect($source)->toContain('StockMovementReason::'.$reason->name);
     }
+});
+
+it('lets the bundle cache touch bundle rows only (SJ-08, BN-13)', function (): void {
+    $source = File::get(app_path('Services/Bundles/BundleAggregator.php'));
+
+    // Every write of the file goes through one query constrained to bundles.
+    expect(substr_count($source, '->update('))->toBe(1)
+        ->and($source)->toContain('DB::table(\'products\')->where(\'id\', $id)->where(\'kind\', ProductKind::Bundle->value)->update($wanted);');
+});
+
+it('writes compositions and their snapshots from their own services only (NF-147)', function (): void {
+    $writes = fn (string $model): array => collect(File::allFiles(app_path()))
+        ->filter(fn (SplFileInfo $file): bool => preg_match('/(new '.$model.'\\b|'.$model.'::query\\(\\)->(delete|insert|update|create|where[^;]*->(delete|update))|'.$model.'::(insert|create))/', $file->getContents()) === 1)
+        ->map(fn (SplFileInfo $file): string => str_replace('\\', '/', $file->getRelativePathname()))
+        ->values()
+        ->all();
+
+    // The preview builds rows in memory and never saves them.
+    expect($writes('BundleItem'))->toEqualCanonicalizing(['Services/Bundles/BundleEditor.php', 'Services/Bundles/BundlePreview.php'])
+        ->and(array_diff($writes('OrderItemComponent'), ['Services/Orders/OrderService.php', 'Services/Stock/StockService.php']))->toBe([]);
+});
+
+it('never saves the composition rows of the preview', function (): void {
+    expect(File::get(app_path('Services/Bundles/BundlePreview.php')))->not->toContain('->save(', '->delete(', '->insert(');
 });

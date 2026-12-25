@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Observers;
 
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Pricing\PriceHistoryRecorder;
 use App\Services\Pricing\ProductPriceUpdater;
 use App\Services\Variants\VariantAggregator;
@@ -38,17 +39,23 @@ final class ProductVariantObserver
         if ($variant->wasRecentlyCreated || $variant->wasChanged(['is_active', 'final_price', 'display_old_price', 'stock_qty', 'reserved_qty', 'deleted_at'])) {
             $this->aggregator->refresh($variant->product_id);
         }
+
+        if ($variant->wasChanged(['is_active', 'final_price', 'cost_price', 'deleted_at'])) {
+            app(BundleAggregator::class)->touch([$variant->product_id]);
+        }
     }
 
     public function deleted(ProductVariant $variant): void
     {
         if (! $variant->isForceDeleting()) {
             $this->aggregator->refresh($variant->product_id);
+            app(BundleAggregator::class)->touch([$variant->product_id]);
         }
     }
 
     public function restored(ProductVariant $variant): void
     {
         $this->aggregator->refresh($variant->product_id);
+        app(BundleAggregator::class)->touch([$variant->product_id]);
     }
 }

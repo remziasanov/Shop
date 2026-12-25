@@ -69,6 +69,8 @@ final class StockMovementsTable
             TextColumn::make('reason')
                 ->label(__('stock_journal.table.reason'))
                 ->formatStateUsing(fn (StockMovement $record): string => $record->reason->label())
+                // BN-36.
+                ->description(fn (StockMovement $record): ?string => $record->bundle_qty === null ? null : __('bundles.journal.in_bundle', ['qty' => $record->bundle_qty, 'skus' => $record->bundle_skus]))
                 ->wrap(),
             TextColumn::make('source_number')
                 ->label(__('stock_journal.table.document'))

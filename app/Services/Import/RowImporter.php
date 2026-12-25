@@ -550,6 +550,10 @@ final class RowImporter
             }
 
             foreach (['active' => 'is_active', 'featured' => 'is_featured', 'new' => 'is_new', 'price_on_request' => 'price_on_request'] as $key => $column) {
+                if ($column === 'price_on_request' && $product->isBundle()) {
+                    continue;
+                }
+
                 if (isset($values[$key]) && is_bool($values[$key])) {
                     $changes[$column] = $values[$key];
                 }
@@ -631,7 +635,8 @@ final class RowImporter
         $changed = $product->isDirty() || $stockChanged;
         $product->save();
 
-        if ($stockChanged) {
+        // BN-10: a bundle has no stock of its own.
+        if ($stockChanged && ! $product->isBundle()) {
             $this->stock->setStock($product, $newStock);
         }
 

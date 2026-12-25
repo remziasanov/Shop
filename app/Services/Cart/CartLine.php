@@ -10,6 +10,7 @@ use App\Enums\PriceSource;
 use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleCartLine;
 use App\Services\Pricing\TierHint;
 
 /**
@@ -40,5 +41,20 @@ final readonly class CartLine
         public ?CheckoutChoice $target = null,
         /** MR-07: the quantity a reservation of the row can hold now (null = stock not tracked). */
         public ?int $maxReserveQty = null,
+        /** BN-27: set for a bundle row. */
+        public ?BundleCartLine $bundle = null,
     ) {}
+
+    /**
+     * BN-28: the same row with a warning about a unit it shares with another row, and a lower limit.
+     */
+    public function withShortage(int $limit, string $issue): self
+    {
+        return new self(
+            $this->item, $this->product, $this->qty, $this->priceAtAdd, $this->currentPrice, $this->lineTotal, $this->priceChanged,
+            $this->unavailable, $this->maxQty === null ? $limit : min($this->maxQty, $limit), $issue, $this->variant, $this->variantLabel,
+            $this->tierHint, $this->priceSource, $this->tierMinQty, $this->promoOldPrice, $this->kind, $this->target,
+            $this->maxReserveQty === null ? null : min($this->maxReserveQty, $limit), $this->bundle,
+        );
+    }
 }

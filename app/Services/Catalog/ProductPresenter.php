@@ -14,6 +14,7 @@ use App\Models\ProductVariant;
 use App\Services\Access\AccessSet;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Pricing\Priceable;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\ViewerPrice;
 use App\Services\Pricing\ViewerPrices;
@@ -82,7 +83,7 @@ final class ProductPresenter
      * The viewer's group prices of several products in one load (GP-09), for a page that presents them in more than one
      * call; null when the group sees no prices or has none of its own.
      *
-     * @param  list<Product>  $products
+     * @param  list<Priceable>  $products  products, and the variants a bundle is made of
      */
     public function priceBook(array $products): ?PriceBook
     {
@@ -96,8 +97,10 @@ final class ProductPresenter
      * @param  int|null  $linkVariantId  the card URL gets `?variant=` (VR-10, VR-21)
      * @param  PriceBook|null  $book  the preloaded group prices of the page (GP-09); loaded for this one card when missing
      * @param  array<int, array{min: int, max: int}>|null  $ranges  group price range of cards with variants by card id; read for this card when missing
+     * @param  int|null  $partsSum  BN-20: the viewer's sum of a bundle's components, 0 for none; null (a list) uses the
+     *                              retail sum of the card where it may be shown
      */
-    public function present(Product $product, bool $absolute = true, ?ProductVariant $variant = null, ?int $linkVariantId = null, ?PriceBook $book = null, ?array $ranges = null): ProductView
+    public function present(Product $product, bool $absolute = true, ?ProductVariant $variant = null, ?int $linkVariantId = null, ?PriceBook $book = null, ?array $ranges = null, ?int $partsSum = null): ProductView
     {
         $access = $this->viewer->access();
         // CG-06: a group that sees no prices gets a replacement text; nothing price-related is rendered.
@@ -122,13 +125,26 @@ final class ProductPresenter
         }
 
         $final = $range['min'] ?? ($viewerPrice !== null ? $viewerPrice->unit : 0);
-        $discount = $viewerPrice === null || ! $access->allowsSection(StorefrontSection::Promotions) ? null : $this->discount($final, $viewerPrice->oldPrice);
-        $oldPrice = $viewerPrice !== null && $discount !== null && $viewerPrice->oldPrice !== null ? Money::format($viewerPrice->oldPrice) : null;
+        $old = $viewerPrice?->oldPrice;
+
+        // BN-20: the struck price of a bundle is what its parts cost. The sum cached on the card is the retail one of all
+        // parts, so a list shows it only to a viewer without own prices and, since it cannot tell which parts are closed
+        // (NF-143), without closed categories.
+        if ($viewerPrice !== null && $product->isBundle()) {
+            $cached = $product->bundle_parts_price === null || $product->bundle_issue !== null
+                || $access->restrictsCategories() || $this->prices->hasData($group) ? null : Money::fromRubles($product->bundle_parts_price);
+            $old = $partsSum ?? $cached;
+        }
+
+        $discount = $viewerPrice === null || ! $access->allowsSection(StorefrontSection::Promotions) ? null : $this->discount($final, $old);
+        $oldPrice = $viewerPrice !== null && $discount !== null && $old !== null ? Money::format($old) : null;
         $retailPrice = $viewerPrice !== null && $viewerPrice->retailStrike !== null ? Money::format($viewerPrice->retailStrike) : null;
         $tiers = $viewerPrice !== null && ! $listOfVariants ? $this->tierRows($viewerPrice) : [];
         $loginPrice = $priceHidden && $access->priceDisplay === PriceDisplayMode::Login;
 
         $productActions = $this->availability->actionsFor($unit);
+        // BN-16: nobody waits for a bundle to come back in stock.
+        $waitable = ! $product->isBundle();
         $image = $product->relationLoaded('mainImage') ? $product->mainImage : null;
         $url = route('product.show', $linkVariantId !== null ? ['slug' => $product->slug, 'variant' => $linkVariantId] : $product->slug, $absolute);
 
@@ -147,7 +163,7 @@ final class ProductPresenter
             labels: $this->labels($product, $oldPrice !== null, $access),
             availability: $this->availability($unit, $access),
             mode: $productActions->mode,
-            actions: $listOfVariants ? $this->listActions($productActions) : $this->actions($productActions),
+            actions: $listOfVariants ? $this->listActions($productActions) : $this->actions($productActions, $waitable),
             productActions: $productActions,
             image: $image !== null ? $this->image($image, $product) : null,
             placeholderUrl: $this->placeholderUrl(),
@@ -289,6 +305,10 @@ final class ProductPresenter
         $labels = [];
         $featured = $access->allowsSection(StorefrontSection::Featured);
 
+        if ($product->isBundle()) {
+            $labels[] = ['key' => 'bundle', 'text' => __('bundles.storefront.label')];
+        }
+
         if ($featured && $product->is_featured) {
             $labels[] = ['key' => 'hit', 'text' => __('storefront.labels.hit')];
         }
@@ -341,14 +361,14 @@ final class ProductPresenter
      *
      * @return list<array{key: string, label: string, primary: bool, disabled: bool, single?: bool, reserve?: bool}>
      */
-    private function actions(ProductActions $actions): array
+    private function actions(ProductActions $actions, bool $waitable = true): array
     {
         $buttons = [];
 
         if ($actions->outOfStock) {
             // Cart / reservation buttons are replaced by «Сообщить о поступлении» (BS-01) or are inactive with the
             // «Нет в наличии» caption (one is enough).
-            $buttons[] = $this->outOfStockAction($actions);
+            $buttons[] = $this->outOfStockAction($actions, $waitable);
         } else {
             // MR-03: with «Резерв через корзину» a reservation product gets «В резерв» (adds to the cart) as its main button.
             $kind = $actions->cartKind($this->sales->reservation_via_cart);
@@ -380,9 +400,9 @@ final class ProductPresenter
     /**
      * @return array{key: string, label: string, primary: bool, disabled: bool}
      */
-    private function outOfStockAction(ProductActions $actions): array
+    private function outOfStockAction(ProductActions $actions, bool $waitable = true): array
     {
-        return $this->backInStock->shows($actions)
+        return $waitable && $this->backInStock->shows($actions)
             ? ['key' => 'notify', 'label' => __('back_in_stock.button'), 'primary' => true, 'disabled' => false]
             : ['key' => 'unavailable', 'label' => __('sales.actions.out_of_stock'), 'primary' => true, 'disabled' => true];
     }

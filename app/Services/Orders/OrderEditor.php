@@ -1020,6 +1020,8 @@ final class OrderEditor
             throw new SalesException(__('order_edit.errors.empty'));
         }
 
+        $this->assertBundleLinesUntouched($requests, $stored);
+
         $products = Product::withTrashed()->whereIn('id', array_values(array_filter(array_unique(array_map(fn (array $r): ?int => $r['productId'], $requests)))))->get()->keyBy('id');
         $variantIds = array_values(array_filter(array_unique(array_map(fn (array $r): ?int => $r['variantId'], $requests))));
         $variants = $variantIds === [] ? new Collection : ProductVariant::withTrashed()->whereIn('id', $variantIds)->get()->keyBy('id');
@@ -1037,6 +1039,12 @@ final class OrderEditor
 
         foreach ($requests as $key => $request) {
             $units[$key] = $this->unit($request, $products, $variants);
+        }
+
+        foreach ($requests as $request) {
+            if ($request['item'] === null && $products->get($request['productId'] ?? 0)?->isBundle()) {
+                throw new SalesException(__('bundles.errors.editor'));
+            }
         }
 
         $priceables = array_values(array_filter($units));
@@ -1059,6 +1067,40 @@ final class OrderEditor
         }
 
         return $plan;
+    }
+
+    /**
+     * Part 1 of stage 33: the editor does not know the composition snapshot yet, so a bundle line stays as it is.
+     *
+     * @param  array<string, array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool}>  $requests
+     * @param  Collection<int, OrderItem>  $stored
+     *
+     * @throws SalesException
+     */
+    private function assertBundleLinesUntouched(array $requests, Collection $stored): void
+    {
+        $kept = [];
+
+        foreach ($requests as $request) {
+            $item = $request['item'];
+
+            if ($item === null || ! $item->is_bundle) {
+                continue;
+            }
+
+            $kept[$item->id] = true;
+
+            if ($request['qty'] !== $item->qty || $request['recalculate']
+                || ($request['price'] !== null && $request['price'] !== Money::fromRubles((string) $item->price))) {
+                throw new SalesException(__('bundles.errors.editor'));
+            }
+        }
+
+        foreach ($stored as $item) {
+            if ($item->is_bundle && ! isset($kept[$item->id])) {
+                throw new SalesException(__('bundles.errors.editor'));
+            }
+        }
     }
 
     /**
@@ -1302,6 +1344,7 @@ final class OrderEditor
             $itemsChanged = $itemsChanged || $line->isNew() || $line->qty !== $line->oldQty || $line->priceChanged();
         }
 
+        $this->assertBundleDiscountsKept($order, $data, $plan, $itemsChanged);
         $this->planAutoDiscounts($order, $data, $plan, $group, $canPrices, $itemsChanged);
         $discountsChanged = $itemsChanged || $plan->autoToggled;
 
@@ -1338,6 +1381,31 @@ final class OrderEditor
         }
 
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+    }
+
+    /**
+     * Part 1 of stage 33: a recalculation does not know the composition of a bundle line (BN-21, BN-22: whether it is
+     * discounted and what it cost), so an order with such a line and a promo code or discount rules is not recalculated.
+     *
+     * @throws SalesException
+     */
+    private function assertBundleDiscountsKept(Order $order, EditData $data, EditPlan $plan, bool $itemsChanged): void
+    {
+        $toggled = $data->autoDiscounts !== null && $data->autoDiscounts === (bool) $order->auto_discount_disabled;
+
+        if (! $itemsChanged && ! $toggled) {
+            return;
+        }
+
+        foreach ($plan->lines as $line) {
+            if ($line->item?->is_bundle) {
+                if ($order->promo_code_id !== null || ($this->mayHaveDiscounts($order) && $order->discounts()->exists())) {
+                    throw new SalesException(__('bundles.errors.editor_discounts'));
+                }
+
+                return;
+            }
+        }
     }
 
     /**

@@ -61,6 +61,14 @@ final readonly class PriceStep
         return new self(PriceStepType::GroupDiscount, '', $after - $before, $after, null, null, $percent);
     }
 
+    /**
+     * BN-19: `delta` is the difference from the sum of the parts, `value` is «1» for a price typed by hand.
+     */
+    public static function bundle(int $partsSum, int $price, bool $own): self
+    {
+        return new self(PriceStepType::Bundle, '', $price - $partsSum, $price, value: $own ? '1' : null);
+    }
+
     public static function floor(int $before, int $after): self
     {
         return new self(PriceStepType::Floor, '', $after - $before, $after);

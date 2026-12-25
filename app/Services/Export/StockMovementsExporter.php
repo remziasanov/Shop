@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Models\StockMovement;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Stock\StockMovementQuery;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -116,7 +117,11 @@ final class StockMovementsExporter
             $book->sheet(__('stock_journal.export.sheet'), [1 => 11, 2 => 8, 3 => 18, 4 => 36, 5 => 24, 6 => 28, 7 => 20, 16 => 40]);
             $book->header(array_map(
                 fn (string $column): string => __('stock_journal.export.columns.'.$column),
-                ['date', 'time', 'sku', 'product', 'variant', 'reason', 'document', 'before', 'delta', 'after', 'reserved_before', 'reserved_after', 'available', 'user', 'actor', 'comment'],
+                [
+                    'date', 'time', 'sku', 'product', 'variant', 'reason', 'document', 'before', 'delta', 'after', 'reserved_before', 'reserved_after', 'available', 'user', 'actor', 'comment',
+                    // BN-36: only once a bundle exists.
+                    ...(app(BundleFeatures::class)->used() ? ['bundle_qty', 'bundle_skus'] : []),
+                ],
             ));
 
             if (is_file($lines)) {
@@ -158,6 +163,7 @@ final class StockMovementsExporter
             $this->escape($movement->user?->name),
             $movement->actor->label(),
             $this->escape($movement->comment),
+            ...(app(BundleFeatures::class)->used() ? [$movement->bundle_qty, $this->escape($movement->bundle_skus)] : []),
         ];
     }
 

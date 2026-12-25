@@ -107,6 +107,11 @@ final class BackInStockService
      */
     public function subscribe(Product $product, ?ProductVariant $variant, StockSubscriptionChannel $channel, ?Customer $customer, ?string $email, ?TelegramAccount $account, string $ip): void
     {
+        // BN-16: nothing to wait for with a bundle.
+        if ($product->isBundle()) {
+            throw new FormGuardException(__('sales.guard.generic'));
+        }
+
         if ($channel === StockSubscriptionChannel::Telegram) {
             $key = StockSubscription::telegramKey((int) $account?->id);
             $email = null;

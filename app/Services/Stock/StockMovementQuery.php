@@ -16,7 +16,7 @@ use Throwable;
  * @phpstan-type Params array{
  *     preset?: string|null, from?: string|null, until?: string|null, reasons?: list<string>|null,
  *     document_type?: string|null, user_id?: int|string|null, actor?: string|null, change?: string|null,
- *     direction?: string|null, search?: string|null, product_id?: int|string|null, variant_id?: int|string|null,
+ *     direction?: string|null, bundle?: string|null, search?: string|null, product_id?: int|string|null, variant_id?: int|string|null,
  * }
  */
 final class StockMovementQuery
@@ -76,6 +76,7 @@ final class StockMovementQuery
             ->when(($params['reasons'] ?? []) !== [], fn (Builder $q) => $q->whereIn('reason', (array) ($params['reasons'] ?? [])))
             ->when(filled($params['document_type'] ?? null), fn (Builder $q) => $q->where('source_type', $params['document_type']))
             ->when(filled($params['user_id'] ?? null), fn (Builder $q) => $q->where('user_id', (int) $params['user_id']))
+            ->when(filled($params['bundle'] ?? null), fn (Builder $q) => $q->whereNotNull('bundle_qty'))
             ->when(filled($params['actor'] ?? null), fn (Builder $q) => $q->where('actor', $params['actor']))
             ->when(filled($params['product_id'] ?? null), fn (Builder $q) => $q->where('product_id', (int) $params['product_id']))
             ->when(filled($params['variant_id'] ?? null), fn (Builder $q) => $q->where('variant_id', (int) $params['variant_id']));

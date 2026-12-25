@@ -211,7 +211,7 @@
                 </div>
             @endif
 
-            @include('storefront.product.sticky-bar', ['picker' => $picker])
+            {{ $bundle !== null ? view('storefront.product.bundle-parts', ['bundle' => $bundle]) : '' }}@include('storefront.product.sticky-bar', ['picker' => $picker])
         </div>
     </div>
 

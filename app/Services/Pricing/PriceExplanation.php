@@ -45,6 +45,13 @@ final readonly class PriceExplanation
                     'price' => $price,
                 ]);
 
+            case PriceStepType::Bundle:
+                return __($step->value === null ? 'pricing.explanation.bundle' : 'pricing.explanation.bundle_own', [
+                    'sum' => Money::format($step->priceAfter - $step->delta),
+                    'discount' => Money::format(max(-$step->delta, 0)),
+                    'price' => $price,
+                ]);
+
             case PriceStepType::Floor:
                 return __('pricing.explanation.floor', ['price' => $price]);
 

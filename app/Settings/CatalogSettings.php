@@ -63,6 +63,33 @@ class CatalogSettings extends Settings
     /** BS-11: messages per run of the sweep (10…500). */
     public int $stock_subscription_run_limit;
 
+    /** BN-01: bundles (locked in the admin panel until the order editor and returns support them). */
+    public bool $bundles_enabled;
+
+    /** BT-01: «Купите вместе». */
+    public bool $together_enabled;
+
+    /** BN-03: the most rows one bundle may have (2…20). */
+    public int $bundle_max_items;
+
+    /** BN-25: the «В комплекте» block of the bundle page. */
+    public bool $bundle_show_parts;
+
+    /** BN-26: the bundles on the pages of their products. */
+    public bool $bundle_show_on_parts;
+
+    /** BN-21: a bundle with a benefit counts as a discounted product for promo codes and automatic discounts. */
+    public bool $bundle_counts_as_discounted;
+
+    /** BN-30: bundles in the product feed. */
+    public bool $bundle_feed_enabled;
+
+    /** BT-04: offers of the «Вместе дешевле» block (1…6). */
+    public int $together_card_limit;
+
+    /** BN-14: when the first bundle was saved (ISO 8601); while null nothing looks for bundles. Not edited by hand. */
+    public ?string $bundles_used_at;
+
     public static function group(): string
     {
         return 'catalog';

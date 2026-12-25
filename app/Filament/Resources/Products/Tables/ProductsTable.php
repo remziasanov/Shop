@@ -9,6 +9,7 @@ use App\Enums\SalesMode;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\Products\Support\AddToCollectionBulkAction;
 use App\Filament\Resources\Products\Support\BulkPriceChangeAction;
+use App\Filament\Resources\Products\Support\BundleTable;
 use App\Filament\Resources\Products\Support\ExportSelectedAction;
 use App\Filament\Resources\Products\Support\GroupPriceBulkAction;
 use App\Filament\Resources\Products\Support\RemoveAttributeBulkAction;
@@ -19,6 +20,8 @@ use App\Models\Product;
 use App\Models\StockSubscription;
 use App\Services\Age\AgeGate;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\Bundles\BundleAggregator;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductDuplicator;
 use App\Services\Delivery\DimensionSummary;
@@ -141,7 +144,8 @@ final class ProductsTable
                 ->searchable()
                 ->sortable()
                 ->limit(60)
-                ->wrap(),
+                ->wrap()
+                ->description(fn (Product $record): ?string => BundleTable::nameNote($record)),
             TextColumn::make('sku')
                 ->label(__('admin_products.fields.sku'))
                 ->searchable()
@@ -168,9 +172,11 @@ final class ProductsTable
             TextColumn::make('stock_qty')
                 ->label(__('admin_products.table.stock'))
                 ->sortable()
-                ->state(fn (Product $record): string => $record->stock_qty === null
-                    ? __('admin_products.table.stock_untracked')
-                    : $record->availableQty().' / '.$record->stock_qty),
+                ->state(fn (Product $record): string => match (true) {
+                    $record->isBundle() => BundleTable::stockState($record),
+                    $record->stock_qty === null => __('admin_products.table.stock_untracked'),
+                    default => $record->availableQty().' / '.$record->stock_qty,
+                }),
             // AG-12: red = the product's own level, gray = inherited from its category.
             TextColumn::make('age_restriction')
                 ->label(__('age_gate.admin.column'))
@@ -184,7 +190,24 @@ final class ProductsTable
                 ->wrap(),
             ToggleColumn::make('is_active')
                 ->label(__('admin_products.fields.is_active'))
-                ->disabled(fn (Product $record): bool => ! Gate::allows('update', $record)),
+                ->disabled(fn (Product $record): bool => ! Gate::allows('update', $record))
+                // BN-07: an inline switch cannot ask, so a component is switched off where the question can be asked.
+                ->updateStateUsing(function (Product $record, mixed $state): bool {
+                    abort_unless(Gate::allows('update', $record), 403);
+
+                    $warning = $state ? null : BundleTable::warning([$record->id]);
+
+                    if ($warning !== null) {
+                        Notification::make()->warning()->title($warning)->body(__('bundles.admin.deactivate_in_card'))->send();
+
+                        return true;
+                    }
+
+                    $record->is_active = (bool) $state;
+                    $record->save();
+
+                    return $record->is_active;
+                }),
             // WL-10: signed-in customers only; never who.
             TextColumn::make('wishlist_items_count')
                 ->label(__('wishlist.admin.column'))
@@ -378,6 +401,7 @@ final class ProductsTable
                     ->limit(500)
                     ->pluck('brand', 'brand')
                     ->all()),
+            ...BundleTable::filters(),
             TrashedFilter::make(),
         ];
     }
@@ -406,7 +430,11 @@ final class ProductsTable
         $variantBound = $own ? 'coalesce(product_variants.low_stock_threshold, products.low_stock_threshold, ?)' : '?';
 
         return $query->where(fn (Builder $query) => $query
-            ->where(fn (Builder $query) => $condition($query->where('products.has_variants', false), 'products', $productBound))
+            ->where(function (Builder $query) use ($condition, $productBound): void {
+                $condition($query->where('products.has_variants', false), 'products', $productBound);
+                // LS: a bundle has no threshold of its own (BN-16).
+                app(BundleFeatures::class)->excludeBundles($query, 'products.kind');
+            })
             ->orWhere(fn (Builder $query) => $query->where('products.has_variants', true)
                 ->whereHas('variants', fn (Builder $variants) => $condition($variants->where('product_variants.is_active', true), 'product_variants', $variantBound))));
     }
@@ -496,10 +524,12 @@ final class ProductsTable
             BulkPriceChangeAction::make(),
             GroupPriceBulkAction::make(),
             ExportSelectedAction::make(),
-            DeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK),
+            DeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)
+                ->modalDescription(fn (DeleteBulkAction $action): string => BundleTable::selectionWarning($action)
+                    ?? __('filament-actions::delete.multiple.modal.description')),
             RestoreBulkAction::make()->chunkSelectedRecords(self::CHUNK),
             // Force deletion fires the model event that removes the photo files (AD-44).
-            ForceDeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK),
+            BundleTable::guardForceDeleteBulk(ForceDeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)),
         ];
     }
 
@@ -521,6 +551,9 @@ final class ProductsTable
             ->schema($form)
             ->chunkSelectedRecords(self::CHUNK)
             ->deselectRecordsAfterCompletion()
+            // BN-07: switching a component off is confirmed with the bundles it breaks named.
+            ->modalDescription(fn (BulkAction $action): string => ($name === 'deactivate' ? BundleTable::selectionWarning($action) : null)
+                ?? __('filament-actions::modal.confirmation'))
             ->action(function (Enumerable $records, array $data) use ($changes, $affectsPrice): void {
                 abort_unless(Gate::allows('bulk', Product::class), 403);
 
@@ -534,6 +567,8 @@ final class ProductsTable
                 $ids = $records->map(fn (Model $record): mixed => $record->getKey())->values()->all();
 
                 Product::withTrashed()->whereKey($ids)->update($values);
+                // No model events: the bundles of these components follow (BN-14).
+                app(BundleAggregator::class)->touch(array_map(intval(...), $ids));
                 HomePageRenderer::forget();
                 AgeGate::forgetCache();
 

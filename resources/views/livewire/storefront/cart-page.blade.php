@@ -95,7 +95,7 @@
                             @if ($line->variantLabel)
                                 <p class="mt-0.5 text-sm text-ink-mid" data-variant-label>{{ $line->variantLabel }}</p>
                             @endif
-                            @if ($line->kind === \App\Enums\CartLineKind::Reservation)
+                            {{ $line->bundle !== null ? view('storefront.partials.bundle-line', ['bundle' => $line->bundle]) : '' }}@if ($line->kind === \App\Enums\CartLineKind::Reservation)
                                 <p class="mt-1"><span class="rounded-btn bg-success-wash-2 px-2 py-0.5 text-xs font-medium text-success-deep" data-line-kind="reservation">{{ __('storefront_sales.cart.kind_reservation') }}</span></p>
                             @elseif ($line->kind === \App\Enums\CartLineKind::Flexible)
                                 <p class="mt-1"><span class="rounded-btn bg-surface-3 px-2 py-0.5 text-xs font-medium text-ink-soft" data-line-kind="flexible">{{ __('storefront_sales.cart.kind_flexible') }}</span></p>

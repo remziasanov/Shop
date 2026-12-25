@@ -1,0 +1,100 @@
+<main id="content" class="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        
+                    <h1 class="mb-6 text-2xl font-bold md:text-3xl">Корзина</h1>
+    <div wire:key="lw" wire:snapshot="" wire:effects="" wire:id="" wire:name="storefront.cart-page" x-on:card-added.window="$wire.$refresh()">
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]-->        
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+        <div aria-live="assertive" role="alert">
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
+
+        <div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+                        <div class="space-y-4">
+            <!--[if BLOCK]><![endif]-->            <section data-cart-block="all">
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <ul class="divide-y divide-line rounded-card border border-line" aria-label="Корзина">
+                <!--[if BLOCK]><![endif]-->                                                            <li wire:key="line-9301_0" class="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap sm:gap-4 sm:p-4 " data-cart-line>
+                                                <div class="age-media h-20 w-20 flex-none overflow-hidden rounded-tile bg-tile" >
+                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        </div>
+                        <div class="min-w-0 flex-1 basis-40">
+                            <!--[if BLOCK]><![endif]-->                                <a href="http://localhost/product/tovar" class="font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар</a>
+                            <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]-->                                <p class="mt-1"><span class="rounded-btn bg-surface-3 px-2 py-0.5 text-xs font-medium text-ink-soft" data-line-kind="flexible">Заказ или резерв</span></p>
+                            <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]-->                                <p class="mt-1 text-sm text-ink-mid">1 000 ₽</p>
+                            <!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        </div>
+                        <!--[if BLOCK]><![endif]-->                            <div>
+                                <label for="cart-qty-9301_0" class="sr-only">Количество товара «Товар»</label>
+                                <input id="cart-qty-9301_0" type="number" inputmode="numeric" min="1"  max="10"                                        wire:model.live.debounce.600ms="qtys.9301_0"
+                                       class="w-20 rounded-btn border border-line-strong px-2 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                            </div>
+                                                        <p class="w-28 text-right font-semibold" data-line-total>
+                                <!--[if BLOCK]><![endif]-->                                    1 000 ₽
+                                <!--[if ENDBLOCK]><![endif]-->                            </p>
+                        <!--[if ENDBLOCK]><![endif]-->                        <button type="button" wire:click="remove(9301, 0)" class="flex h-11 w-11 items-center justify-center rounded-btn text-muted hover:bg-surface-3 hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                                aria-label="Удалить из корзины: Товар">
+                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
+                        </button>
+                    </li>
+                <!--[if ENDBLOCK]><![endif]-->            </ul>
+            </section>
+            <!--[if ENDBLOCK]><![endif]-->            </div>
+
+            <aside class="h-fit rounded-card border border-line p-4" aria-label="Ваш заказ">
+                                                                                <p class="flex justify-between text-lg font-semibold"><span>Товары</span> <span data-items-total>1 000 ₽</span></p>
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]-->                    <p class="mt-1 text-sm text-muted">Стоимость доставки рассчитывается при оформлении.</p>
+                <!--[if ENDBLOCK]><![endif]-->
+                <div class="mt-3">
+                    <div class="rounded-btn border border-line p-3 text-sm" data-promo-box>
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <details wire:ignore.self class="" >
+        <summary class="cursor-pointer select-none font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Есть промокод?</summary>
+        <div class="mt-2 flex gap-2">
+            <label for="promo-input" class="sr-only">Промокод</label>
+            <input id="promo-input" type="text" wire:model="promoInput" wire:keydown.enter.prevent="applyPromo" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input>
+            <button type="button" wire:click="applyPromo" wire:loading.attr="disabled" wire:target="applyPromo" class="flex-none rounded-btn bg-ink-high px-4 py-2 font-medium text-bg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-high disabled:opacity-60" data-promo-apply>Применить</button>
+        </div>
+        <div aria-live="assertive" role="alert">
+            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
+    </details>
+</div>
+                </div>
+
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+                <!--[if BLOCK]><![endif]-->                    <a href="http://localhost/checkout" class="mt-4 block rounded-btn bg-primary px-4 py-3 text-center font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-md:hidden" data-tg-main data-checkout>Оформить заказ</a>
+                <!--[if ENDBLOCK]><![endif]-->
+                <a href="http://localhost/catalog" class="mt-3 flex min-h-11 items-center justify-center text-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Продолжить покупки</a>
+            </aside>
+        </div>
+
+        
+        <div class="shop-sticky-bar md:hidden" data-sticky-cart>
+            <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
+                <p class="min-w-0 flex-1">
+                    <span class="block text-xs text-muted">Итого</span>
+                    <span class="block truncate text-lg font-bold leading-tight" data-sticky-total>1 000 ₽</span>
+                </p>
+                <!--[if BLOCK]><![endif]-->                    <a href="http://localhost/checkout" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 text-center font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" data-tg-main data-sticky-checkout>Оформить заказ</a>
+                <!--[if ENDBLOCK]><![endif]-->            </div>
+        </div>
+
+        
+        <!--[if BLOCK]><![endif]-->            <div wire:key="cart-related-42ba513c42a0fd6558aa44b1de658140" wire:snapshot="" wire:effects="" wire:id="" wire:name="storefront.cart-related">
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
+        <!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]--></div>
+    
+            <section data-rv data-rv-url="/products/cards"  aria-labelledby="recently-viewed-heading">
+    <div data-rv-sentinel class="h-px" aria-hidden="true"></div>
+    <div data-rv-body class="mt-10" hidden>
+        <h2 id="recently-viewed-heading" class="mb-4 text-xl font-semibold">Вы недавно смотрели</h2>
+        <div data-rv-cards></div>
+    </div>
+</section>
+        
+storefront.cart-page: qtys,channel,promoInput,promoError,promoNotice
+storefront.cart-related: productIds

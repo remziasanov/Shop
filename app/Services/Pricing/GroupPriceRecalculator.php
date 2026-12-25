@@ -177,7 +177,7 @@ class GroupPriceRecalculator
         $groupIds = array_keys($contexts);
 
         $products = Product::withTrashed()->whereIn('id', $productIds)->get([
-            'id', 'category_id', 'brand', 'is_featured', 'is_new', 'has_variants',
+            'id', 'category_id', 'brand', 'is_featured', 'is_new', 'has_variants', 'kind',
             'base_price', 'cost_price', 'compare_at_price', 'fixed_price', 'final_price', 'display_old_price', 'deleted_at',
         ]);
 

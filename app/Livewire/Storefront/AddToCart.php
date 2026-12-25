@@ -13,6 +13,7 @@ use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
+use App\Services\Bundles\BundleAvailability;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Sales\AvailabilityService;
@@ -120,6 +121,12 @@ class AddToCart extends Component
 
     private function product(): ?Product
     {
-        return Product::query()->storefront()->find($this->productId);
+        $product = Product::query()->storefront()->find($this->productId);
+
+        if ($product !== null) {
+            app(BundleAvailability::class)->forView($product);
+        }
+
+        return $product;
     }
 }

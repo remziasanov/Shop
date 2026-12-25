@@ -19,6 +19,12 @@ final class VariantException extends RuntimeException
         parent::__construct($message);
     }
 
+    /** BN-07: the change would break a bundle. */
+    public static function bundle(string $message): self
+    {
+        return new self($message);
+    }
+
     public static function axesCount(): self
     {
         return new self(__('variants.errors.axes_count'));

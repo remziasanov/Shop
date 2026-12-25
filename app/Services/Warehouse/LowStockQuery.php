@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Warehouse;
 
+use App\Services\Bundles\BundleFeatures;
 use App\Settings\SalesSettings;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,8 @@ final class LowStockQuery
             ->where('p.has_variants', false)->where('p.is_active', true)->whereNull('p.deleted_at')->whereNotNull('p.stock_qty')
             ->whereRaw('coalesce(p.low_stock_threshold, ?) > 0', [$global])
             ->when($productIds !== null, fn (Builder $query) => $query->whereIn('p.id', (array) $productIds))
-            ->selectRaw('p.id as product_id, null as variant_id, p.sku as sku, p.name as name, p.stock_qty - p.reserved_qty as available, coalesce(p.low_stock_threshold, ?) as threshold', [$global]);
+            ->selectRaw('p.id as product_id, null as variant_id, p.sku as sku, p.name as name, p.stock_qty - p.reserved_qty as available, coalesce(p.low_stock_threshold, ?) as threshold', [$global])
+            ->tap(fn ($query) => app(BundleFeatures::class)->excludeBundles($query, 'p.kind'));
 
         $variants = DB::table('product_variants as v')
             ->join('products as c', 'c.id', '=', 'v.product_id')

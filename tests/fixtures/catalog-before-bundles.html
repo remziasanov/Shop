@@ -1,0 +1,233 @@
+<main id="content" class="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        
+                    <nav aria-label="Навигационная цепочка" class="mb-4 text-sm text-muted">
+    <ol class="flex flex-wrap items-center gap-x-2 gap-y-1" itemscope itemtype="https://schema.org/BreadcrumbList">
+                    <li class="flex items-center gap-2" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                                    <a href="http://localhost" class="inline-flex min-h-11 items-center rounded-btn hover:text-primary hover:underline max-md:px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" itemprop="item"><span itemprop="name">Главная</span></a>
+                    <span aria-hidden="true">/</span>
+                                <meta itemprop="position" content="1">
+            </li>
+                    <li class="flex items-center gap-2" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                                    <span itemprop="name" class="text-ink-high" aria-current="page">Каталог</span>
+                                <meta itemprop="position" content="2">
+            </li>
+            </ol>
+</nav>
+
+    <h1 class="mb-4 text-2xl font-bold md:text-3xl">Каталог</h1>
+
+    <section aria-labelledby="root-categories" class="mb-8">
+        <h2 id="root-categories" class="sr-only">Категории</h2>
+        <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+                            <li>
+                    <a href="http://localhost/catalog/kategoriya" class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                        <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+                                                            <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  aria-hidden="true" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                                                    </span>
+                        <span class="min-w-0 max-w-full break-words">
+                            <span class="block font-medium leading-snug">Категория</span>
+                            <span class="block text-xs text-muted">1 товар</span>
+                        </span>
+                    </a>
+                </li>
+                    </ul>
+    </section>
+
+    <h2 class="mb-3 text-xl font-semibold">Товары</h2>
+    <div  class="md:flex md:items-start md:gap-6"  x-data="{ filtersOpen: false, sortOpen: false, panelOpen: (() => { try { return sessionStorage.getItem('shop-filters-panel') === '1' } catch (e) { return false } })(), isDesktop() { return window.matchMedia('(min-width: 768px)').matches } }" x-init="$watch('panelOpen', (open) => { try { sessionStorage.setItem('shop-filters-panel', open ? '1' : '0') } catch (e) {} })" @keydown.escape.window="filtersOpen = false; panelOpen = false" data-listing="L1">
+    <aside class="mb-4 md:mb-0 md:w-64 md:flex-none" aria-label="Фильтры">
+        
+        <div class="flex gap-2 md:hidden">
+            <button type="button" x-cloak class="flex min-h-11 flex-1 items-center justify-between rounded-btn border border-line-strong px-3 py-2 text-sm font-medium"
+                    aria-haspopup="dialog" aria-controls="filters-panel" :aria-expanded="filtersOpen.toString()" @click="filtersOpen = true" data-open-filters>
+                Фильтры (0)
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M6 12h12M10 19h4"/></svg>
+            </button>
+            <button type="button" x-cloak class="flex min-h-11 flex-1 items-center justify-between rounded-btn border border-line-strong px-3 py-2 text-sm font-medium"
+                    aria-haspopup="dialog" aria-controls="sort-sheet" :aria-expanded="sortOpen.toString()" @click="sortOpen = true" data-open-sort>
+                <span class="truncate">Сортировка</span>
+                <svg class="h-4 w-4 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3"/></svg>
+            </button>
+        </div>
+                <div x-cloak x-show="filtersOpen" class="fixed inset-0 z-40 bg-ink/50 md:hidden" aria-hidden="true" @click="filtersOpen = false"></div>
+
+        
+        <form id="filters-panel" method="get" action="http://localhost/catalog" class="space-y-5 rounded-card border border-line p-4 max-md:mt-2"  x-overlay="filtersOpen" x-trap.noscroll="filtersOpen"
+              :class="filtersOpen ? 'max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:mt-0 max-md:w-[88%] max-md:max-w-sm max-md:overflow-y-auto max-md:rounded-none max-md:border-0 max-md:bg-surface max-md:shadow-xl' : 'max-md:hidden'"
+              :role="filtersOpen ? 'dialog' : null" :aria-modal="filtersOpen ? 'true' : null" aria-label="Фильтры"
+              @change.debounce.400ms="isDesktop() && $el.requestSubmit()">
+            <div x-cloak class="flex items-center justify-between md:hidden">
+                <span class="text-base font-semibold">Фильтры</span>
+                <button type="button" class="flex h-11 w-11 items-center justify-center rounded-btn text-ink-mid hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="Закрыть фильтры" @click="filtersOpen = false">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+            </div>
+
+            
+            
+            <div x-bind:class="'max-md:hidden'">
+                <label for="sort" class="mb-1 block text-sm font-semibold">Сортировка</label>
+                <select id="sort" name="sort" x-ref="sortSelect" class="w-full rounded-btn border border-line-strong px-2 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" @change="$el.form.requestSubmit()">
+                                            <option value="default" selected>По умолчанию</option>
+                                            <option value="price_asc" >Сначала дешевле</option>
+                                            <option value="price_desc" >Сначала дороже</option>
+                                            <option value="name" >По названию</option>
+                                            <option value="new" >Новинки</option>
+                                    </select>
+            </div>
+
+                        <fieldset>
+                <legend class="mb-1 text-sm font-semibold">Цена, ₽</legend>
+                <div class="flex items-center gap-2">
+                    <label for="price_from" class="sr-only">От</label>
+                    <input id="price_from" name="price_from" type="text" inputmode="decimal" value="" placeholder="От"
+                           class="w-full rounded-btn border border-line-strong px-2 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <span aria-hidden="true">–</span>
+                    <label for="price_to" class="sr-only">До</label>
+                    <input id="price_to" name="price_to" type="text" inputmode="decimal" value="" placeholder="До"
+                           class="w-full rounded-btn border border-line-strong px-2 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                </div>
+            </fieldset>
+            
+            <label class="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="in_stock" value="1"  class="h-4 w-4 rounded-btn border-line-strong accent-primary">
+                Только в наличии
+            </label>
+
+            
+                        <fieldset>
+                <legend class="mb-1 text-sm font-semibold">Метки</legend>
+                <div class="space-y-1">
+                                            <label class="flex items-center gap-2 text-sm">
+                            <input type="checkbox" name="flags[]" value="hit"  class="h-4 w-4 rounded-btn border-line-strong accent-primary">
+                            Хит
+                        </label>
+                                            <label class="flex items-center gap-2 text-sm">
+                            <input type="checkbox" name="flags[]" value="new"  class="h-4 w-4 rounded-btn border-line-strong accent-primary">
+                            Новинка
+                        </label>
+                                            <label class="flex items-center gap-2 text-sm">
+                            <input type="checkbox" name="flags[]" value="sale"  class="h-4 w-4 rounded-btn border-line-strong accent-primary">
+                            Скидка
+                        </label>
+                                    </div>
+            </fieldset>
+            
+            
+            
+            <div class="flex gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-4 max-md:-mb-4 max-md:bg-surface max-md:p-4 max-md:pb-[calc(1rem+var(--shop-safe-bottom))] max-md:shadow-[0_-1px_0_0_var(--shop-line)]">
+                <button type="submit" class="min-h-11 flex-1 rounded-btn bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                    <span class="md:hidden">Показать 1 товар</span>
+                    <span class="max-md:hidden">Применить</span>
+                </button>
+                            </div>
+        </form>
+    </aside>
+
+    <div class="min-w-0 flex-1">
+        
+        <p class="mb-3 text-sm text-muted" aria-live="polite">1 товар</p>
+
+                    
+            <div x-data="loadMore(JSON.parse('{\u0022loaded\u0022:\u0022Загружено товаров: :count\u0022}'))">
+                <ul class="grid grid-cols-2 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4" data-listing-grid="data-listing-grid" data-card-grid="C1"><li><article class="group flex h-full flex-col rounded-card border border-line bg-surface p-3 transition hover:shadow-md focus-within:shadow-md" data-card="C1" >
+    <div class="relative">
+    <a href="http://localhost/product/tovar" class="age-media relative block overflow-hidden aspect-square rounded-tile bg-tile focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-tile data-tile-index="0">
+                    <svg class="h-full w-full text-line-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"  role="img" aria-label="Товар" >
+        <rect x="3" y="4" width="18" height="16" rx="2"/>
+        <circle cx="9" cy="10" r="1.5"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 3-3 6 6"/>
+    </svg>
+                    </a>
+            <button type="button" data-wl-id="9301" aria-pressed="false" hidden
+        aria-label="В избранное: Товар"
+        class="group/wl z-10 flex h-11 w-11 flex-none items-center justify-center rounded-full text-ink aria-pressed:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary absolute right-0 top-0">
+    <span class="flex items-center justify-center rounded-full border border-line bg-surface shadow-sm group-hover/wl:bg-surface-2 h-9 w-9">
+        <svg class="h-5 w-5 fill-none group-aria-pressed/wl:fill-current" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20s-7.5-4.6-9-9.3C2 7.6 4.1 4.8 7.2 4.8c2 0 3.7 1.1 4.8 2.8 1.1-1.7 2.8-2.8 4.8-2.8 3.1 0 5.2 2.8 4.2 5.9-1.5 4.7-9 9.3-9 9.3z"/></svg>
+    </span>
+</button>
+    </div>
+    
+    <h3 class="mt-2 flex-1 font-body text-sm font-medium leading-snug">
+        <a href="http://localhost/product/tovar" class="flex min-h-11 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Товар</a>
+    </h3>
+    
+    <div class="mt-2">
+            <p class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-lg font-bold">1 000 ₽</span>
+                                </p>
+    </div>
+        <div class="mt-1 min-h-5"><p class="flex items-center gap-1.5 text-sm text-success">
+        <span class="h-2 w-2 rounded-full bg-success-solid" aria-hidden="true"></span>
+        В наличии
+    </p>
+</div>
+
+            <div class="mt-3 flex flex-col gap-2">
+            <form method="post" action="/cart/add" x-data="cardAdd" @submit.prevent="submit($event)" data-error="Не удалось отправить форму. Обновите страницу и попробуйте ещё раз." class="">
+            <input type="hidden" name="_token" value="" autocomplete="off">            <input type="hidden" name="product_id" value="9301">
+            <button type="submit" data-action="cart" :disabled="busy" :aria-busy="busy.toString()" class="w-full rounded-btn bg-primary px-3 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " >
+                                    В корзину<span class="sr-only">: Товар</span>
+                            </button>
+        </form>
+                <a href="http://localhost/product/tovar?reserve=1" data-action="reservation" class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-primary text-primary hover:bg-surface-2 active:bg-surface-3">Зарезервировать<span class="sr-only">: Товар</span></a>
+            </div>
+    </article>
+</li></ul>
+
+                                <p class="sr-only" role="status" aria-live="polite" x-text="status"></p>
+
+                
+                <div  data-pagination>
+                    
+                </div>
+            </div>
+            </div>
+
+    
+    <div id="sort-sheet" x-cloak x-show="sortOpen" x-overlay="sortOpen" x-trap.noscroll.inert="sortOpen" @keydown.escape.window="sortOpen = false"
+     class="fixed inset-0 z-50 flex items-end bg-scrim/50 md:hidden" role="dialog" aria-modal="true" aria-labelledby="sort-sheet-title" @click.self="sortOpen = false">
+    <div class="shop-sheet-pad max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-4 pt-3 shadow-xl">
+        <div class="mb-2 flex items-center justify-between gap-3">
+            <h2 id="sort-sheet-title" class="text-lg font-semibold">Сортировать</h2>
+            <button type="button" @click="sortOpen = false" class="flex h-11 w-11 items-center justify-center rounded-btn text-ink-mid hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="Закрыть">
+                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+        </div>
+        <ul class="divide-y divide-hairline">
+                                            <li>
+                    <a href="http://localhost/catalog?"  aria-current="true"                        class="flex min-h-12 items-center justify-between gap-3 px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary font-semibold text-primary" data-sort-option="default">
+                        По умолчанию
+                                                    <svg class="h-5 w-5 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                            </a>
+                </li>
+                                            <li>
+                    <a href="http://localhost/catalog?sort=price_asc"                        class="flex min-h-12 items-center justify-between gap-3 px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " data-sort-option="price_asc">
+                        Сначала дешевле
+                                            </a>
+                </li>
+                                            <li>
+                    <a href="http://localhost/catalog?sort=price_desc"                        class="flex min-h-12 items-center justify-between gap-3 px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " data-sort-option="price_desc">
+                        Сначала дороже
+                                            </a>
+                </li>
+                                            <li>
+                    <a href="http://localhost/catalog?sort=name"                        class="flex min-h-12 items-center justify-between gap-3 px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " data-sort-option="name">
+                        По названию
+                                            </a>
+                </li>
+                                            <li>
+                    <a href="http://localhost/catalog?sort=new"                        class="flex min-h-12 items-center justify-between gap-3 px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " data-sort-option="new">
+                        Новинки
+                                            </a>
+                </li>
+                    </ul>
+    </div>
+</div>
+</div>
+    
+

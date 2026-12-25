@@ -11,6 +11,10 @@ use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
+use App\Services\Bundles\BundleAvailability;
+use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundlePart;
+use App\Services\Bundles\BundleShowcase;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\RelatedProducts;
@@ -28,7 +32,7 @@ class ProductController extends Controller
      * SF-30…SF-32, SF-34…SF-36. Inactive or soft-deleted products and products of invisible
      * categories are 404 (SF-16); the redirect handler may still turn that into a 301 (SF-80).
      */
-    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog, ProductDiscountHints $discountHints): View
+    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog, ProductDiscountHints $discountHints, BundleAvailability $availability, BundleShowcase $showcase, BundleFeatures $bundles): View
     {
         $viewer->requireSection(StorefrontSection::Catalog);
 
@@ -43,11 +47,24 @@ class ProductController extends Controller
         // canonical URL below is always the card itself; the sitemap lists no `?variant=` URLs (VR-10).
         $requested = $request->query('variant');
         $picker = $product->has_variants ? $variants->build($product, is_string($requested) && ctype_digit($requested) ? (int) $requested : null) : null;
+        // BN-12: a bundle is shown with what can be assembled now.
+        $quote = $availability->forView($product);
+        $parts = $quote === null ? [] : $quote->parts;
         // RL-01, NF-67: the group prices of the product and of the cards of both blocks are loaded at once.
         $blocks = $related->forProduct($product);
         $blockProducts = [...$blocks['bought_together'], ...$blocks['similar']];
-        $book = $presenter->priceBook([$product, ...$blockProducts]);
-        $view = $presenter->present($product, true, $picker?->selected, null, $book);
+        $partUnits = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
+        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits]);
+        // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
+        $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
+        $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
+        $bundle = null;
+
+        if ($quote !== null && $bundles->showParts()) {
+            $showcase->loadImages($parts);
+            $bundle = $showcase->view($product, $parts, $view->unitKopecks, $book);
+        }
+
         $gallery = $presenter->gallery($product);
 
         // AN-05: the product object of the `detail` event, from data that is already calculated.
@@ -73,6 +90,7 @@ class ProductController extends Controller
             'product' => $product,
             'ecDetail' => $ecDetail,
             'view' => $view,
+            'bundle' => $bundle,
             // DS-16: 0 queries with the rules cached.
             'discountHints' => $discountHints->for($product, $view),
             'gallery' => $gallery,

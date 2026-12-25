@@ -16,6 +16,8 @@ use App\Models\ProductVariant;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Rules\RublesAmount;
+use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundleGuard;
 use App\Services\Pricing\GroupPriceEditor;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\CombinationGenerator;
@@ -232,6 +234,15 @@ class VariantsRelationManager extends RelationManager
         }
 
         $this->labels = null;
+
+        // BN-07: the staff member is told which bundles a switched-off variant stops.
+        if ($field === 'is_active' && ! $state && app(BundleFeatures::class)->enabled()) {
+            $bundles = app(BundleGuard::class)->bundlesOfVariants([$variant->id]);
+
+            if ($bundles !== []) {
+                Notification::make()->warning()->title(__('bundles.admin.used_in_confirm', ['bundles' => BundleGuard::text($bundles)]))->send();
+            }
+        }
 
         return $fresh->getAttribute($field);
     }

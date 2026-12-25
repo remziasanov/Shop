@@ -76,8 +76,10 @@ final class StockJournal
      * Record the watched units whose stock or reserved figure changed, in one INSERT (chunks of 500).
      *
      * @param  bool  $countStartedTracking  a receipt that starts tracking brought the goods: its delta is the new stock
+     * @param  array<string, array{qty: int, skus: list<string>}>  $bundles  BN-36: by unit key («p:5», «v:7»), how much
+     *                                                                       of the movement went in bundles and which
      */
-    public function record(StockWatch $watch, StockContext $context, bool $countStartedTracking = false): void
+    public function record(StockWatch $watch, StockContext $context, bool $countStartedTracking = false, array $bundles = []): void
     {
         $changed = [];
 
@@ -102,6 +104,7 @@ final class StockJournal
             $reserved = (int) $unit->reserved_qty;
             $variantId = $unit instanceof ProductVariant ? $unit->id : null;
             $label = $variantId === null ? null : ($labels[$variantId] ?? '');
+            $inBundles = $bundles[$variantId === null ? 'p:'.$unit->id : 'v:'.$variantId] ?? null;
 
             $rows[] = [
                 'product_id' => $unit instanceof ProductVariant ? $unit->product_id : $unit->id,
@@ -123,6 +126,8 @@ final class StockJournal
                 'actor' => ($context->actor ?? StatusChangeSource::System)->value,
                 'comment' => $context->comment === null || $context->comment === '' ? null : mb_substr($context->comment, 0, 255),
                 'created_at' => $now,
+                'bundle_qty' => $inBundles['qty'] ?? null,
+                'bundle_skus' => $inBundles === null ? null : mb_substr(implode(', ', $inBundles['skus']), 0, 150),
             ];
         }
 

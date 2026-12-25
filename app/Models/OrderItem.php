@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\PriceSource;
+use App\Services\Stock\StockRow;
 use Database\Factories\OrderItemFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Snapshot of a product in a request. `stock_applied_qty` is technical (D-046).
@@ -37,17 +40,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $width_mm
  * @property int|null $height_mm
  * @property int $returned_qty RT-05: units of this position in posted returns (written by the return service)
+ * @property bool $is_bundle BN-32: the line is a bundle; its snapshot is in `components`, it has no stock of its own
+ * @property-read Collection<int, OrderItemComponent> $components
  * @property-read Order $order
  * @property-read Product|null $product
  * @property-read ProductVariant|null $variant
  */
-class OrderItem extends Model
+class OrderItem extends Model implements StockRow
 {
     /** @use HasFactory<OrderItemFactory> */
     use HasFactory;
 
     /** Column default, so a new model reads it before it is reloaded. */
-    protected $attributes = ['auto_discount' => '0.00', 'returned_qty' => 0];
+    protected $attributes = ['auto_discount' => '0.00', 'returned_qty' => 0, 'is_bundle' => false];
 
     protected $fillable = ['order_id', 'product_id', 'variant_id', 'sku', 'variant_label', 'barcode', 'name', 'unit', 'price', 'qty', 'total',
         'price_source', 'tier_min_qty', 'retail_price', 'promo_discount', 'cost_price',
@@ -72,6 +77,7 @@ class OrderItem extends Model
             'promo_discount' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'stock_applied_qty' => 'integer',
+            'is_bundle' => 'boolean',
             'returned_qty' => 'integer',
             'weight_g' => 'integer',
             'length_mm' => 'integer',
@@ -102,6 +108,47 @@ class OrderItem extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class)->withTrashed();
+    }
+
+    /**
+     * BN-32: the composition snapshot of a bundle line.
+     *
+     * @return HasMany<OrderItemComponent, $this>
+     */
+    public function components(): HasMany
+    {
+        return $this->hasMany(OrderItemComponent::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function stockRowProductId(): ?int
+    {
+        return $this->product_id;
+    }
+
+    public function stockRowVariantId(): ?int
+    {
+        return $this->variant_id;
+    }
+
+    public function stockRowVariantLabel(): ?string
+    {
+        return $this->variant_label;
+    }
+
+    public function stockRowQty(): int
+    {
+        return (int) $this->qty;
+    }
+
+    public function stockRowApplied(): int
+    {
+        return (int) $this->stock_applied_qty;
+    }
+
+    public function markStockApplied(int $qty): void
+    {
+        $this->stock_applied_qty = $qty;
+        $this->save();
     }
 
     /**

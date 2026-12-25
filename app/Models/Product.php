@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\AgeRestriction;
+use App\Enums\BundleIssue;
+use App\Enums\BundlePriceMode;
+use App\Enums\ProductKind;
 use App\Enums\SalesMode;
 use App\Observers\ProductObserver;
 use App\Services\Access\AccessSet;
 use App\Services\Access\ViewerContext;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Pricing\Priceable;
@@ -69,6 +73,12 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property int|null $height_mm
  * @property int|null $low_stock_threshold LS-02: own «low stock» threshold; null = the shop-wide one, 0 = do not watch
  * @property string $unit
+ * @property ProductKind $kind BN-02: set at creation, never changed
+ * @property BundlePriceMode|null $bundle_price_mode
+ * @property string|null $bundle_discount percent or rubles, by the mode
+ * @property string|null $bundle_parts_price BN-18: retail sum of the parts
+ * @property int $bundle_version BN-05: grows with every change of the composition
+ * @property BundleIssue|null $bundle_issue BN-06 (a cache; decisions use BundleAvailability)
  * @property SalesMode|null $sales_mode
  * @property AgeRestriction|null $age_restriction own level only; the effective one comes from AgeRestrictionResolver
  * @property bool $is_active
@@ -93,7 +103,7 @@ class Product extends Model implements Priceable, Stockable
     use HasFactory, SoftDeletes;
 
     /** New products work without variants (VR-02); written through VariantService. */
-    protected $attributes = ['has_variants' => false, 'reviews_count' => 0, 'rating_sum' => 0];
+    protected $attributes = ['has_variants' => false, 'reviews_count' => 0, 'rating_sum' => 0, 'kind' => 'simple', 'bundle_version' => 0];
 
     protected $fillable = [
         'category_id',
@@ -123,6 +133,8 @@ class Product extends Model implements Priceable, Stockable
         'sort_order',
         'meta_title',
         'meta_description',
+        // BN-02: only a new card takes it (the observer refuses a change).
+        'kind',
     ];
 
     /**
@@ -132,6 +144,12 @@ class Product extends Model implements Priceable, Stockable
     {
         return [
             'attributes' => 'array',
+            'kind' => ProductKind::class,
+            'bundle_price_mode' => BundlePriceMode::class,
+            'bundle_discount' => 'decimal:2',
+            'bundle_parts_price' => 'decimal:2',
+            'bundle_version' => 'integer',
+            'bundle_issue' => BundleIssue::class,
             'base_price' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'compare_at_price' => 'decimal:2',
@@ -270,6 +288,21 @@ class Product extends Model implements Priceable, Stockable
         return $this->hasMany(StockMovement::class);
     }
 
+    public function isBundle(): bool
+    {
+        return $this->kind === ProductKind::Bundle;
+    }
+
+    /**
+     * BN-03: the composition of a bundle in its order.
+     *
+     * @return HasMany<BundleItem, $this>
+     */
+    public function bundleItems(): HasMany
+    {
+        return $this->hasMany(BundleItem::class, 'bundle_id')->orderBy('sort_order')->orderBy('id');
+    }
+
     /**
      * Products visible on the storefront: the product is active and so is its category together with
      * all ancestors (SF-16). Uses the cached category tree, no extra query.
@@ -280,6 +313,11 @@ class Product extends Model implements Priceable, Stockable
     {
         $query->where($query->qualifyColumn('is_active'), true)
             ->whereIn($query->qualifyColumn('category_id'), app(CategoryTree::class)->visibleCategoryIds());
+
+        // BN-01: with bundles off the existing ones behave like switched-off products.
+        if (app(BundleFeatures::class)->hidesBundles()) {
+            $query->where($query->qualifyColumn('kind'), '!=', ProductKind::Bundle->value);
+        }
     }
 
     /**

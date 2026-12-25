@@ -34,7 +34,7 @@
         <ul class="mt-2 divide-y divide-line text-sm">
             @foreach ($order->items as $item)
                 <li class="flex justify-between gap-3 py-2">
-                    <span>{{ $item->displayName() }} × {{ $item->qty }}</span>
+                    <span>{{ $item->displayName() }} × {{ $item->qty }}{{ $item->is_bundle ? view('storefront.partials.bundle-order-lines', ['lines' => $order->partLines($item)]) : '' }}</span>
                     @if ($item->total !== null)
                         <span class="shrink-0">{{ \App\Support\Money::format(\App\Support\Money::fromRubles($item->total)) }}</span>
                     @endif

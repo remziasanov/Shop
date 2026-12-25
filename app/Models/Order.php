@@ -335,6 +335,29 @@ class Order extends Model
     }
 
     /**
+     * BN-37: the composition of a bundle line from its snapshot, «Name × qty» per component; empty for any other line.
+     * The first bundle line loads the snapshots of all lines of the request at once; a request without a bundle costs
+     * nothing.
+     *
+     * @return list<string>
+     */
+    public function partLines(OrderItem $item): array
+    {
+        if (! $item->is_bundle) {
+            return [];
+        }
+
+        if ($this->relationLoaded('items')) {
+            $this->items->loadMissing('components');
+            $item = $this->items->firstWhere('id', $item->id) ?? $item;
+        }
+
+        $item->loadMissing('components');
+
+        return array_values($item->components->map(fn (OrderItemComponent $part): string => __('bundles.part_line', ['name' => $part->displayName(), 'qty' => $part->qty]))->all());
+    }
+
+    /**
      * DS-18: the automatic discount rules applied to the order, in display order.
      *
      * @return HasMany<OrderDiscount, $this>

@@ -3,7 +3,7 @@
 | {{ __('notifications.mail.item_name') }} | {{ __('notifications.mail.item_qty') }} | {{ __('notifications.mail.item_total') }} |
 | :-- | :-: | --: |
 @foreach ($order->items as $item)
-| @mdi($item->displayName()) | {{ $item->qty }} | {{ $money($item->total) }} |
+| @mdi($item->displayName()){{ $item->is_bundle ? ' — '.\App\Support\MarkdownEscaper::inline(implode(', ', $order->partLines($item))) : '' }} | {{ $item->qty }} | {{ $money($item->total) }} |
 @endforeach
 </x-mail::table>
 

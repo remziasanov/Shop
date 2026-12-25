@@ -15,6 +15,13 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
+use App\Services\Bundles\BundleAvailability;
+use App\Services\Bundles\BundleCartLine;
+use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundlePart;
+use App\Services\Bundles\BundlePricer;
+use App\Services\Bundles\BundleQuote;
+use App\Services\Bundles\CartDemand;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Pricing\Priceable;
@@ -56,6 +63,10 @@ final class CartService
         private readonly ViewerContext $viewer,
         private readonly VariantLabel $labels,
         private readonly PriceResolver $resolver,
+        private readonly BundleAvailability $bundles,
+        private readonly BundleFeatures $bundleFeatures,
+        private readonly BundlePricer $bundlePricer,
+        private readonly CartDemand $demand,
     ) {}
 
     /**
@@ -225,6 +236,9 @@ final class CartService
     private function lockUnit(Product $locked, ?int $variantId, bool $lock = true): ?Stockable
     {
         if (! $locked->has_variants) {
+            // BN-12: a bundle is sold by what can be assembled now.
+            $this->bundles->hydrateAll([$locked]);
+
             return $variantId === null ? $locked : null;
         }
 
@@ -465,10 +479,11 @@ final class CartService
      * The group prices of all rows of the cart in one load (GP-03).
      *
      * @param  iterable<CartItem>  $items  with `product` and `variant` loaded
+     * @param  array<int, BundleQuote>  $quotes  the components of bundle rows are priced in the same load
      */
-    private function bookOf(iterable $items): PriceBook
+    private function bookOf(iterable $items, array $quotes = []): PriceBook
     {
-        $units = [];
+        $units = array_values($this->bundles->units($quotes));
 
         foreach ($items as $item) {
             if ($item->product !== null) {
@@ -494,7 +509,9 @@ final class CartService
         $changes = false;
         $items = $cart->items()->with(['product', 'variant'])->get();
         $labels = $this->labels->forMany($items->pluck('variant')->filter());
-        $book = $this->bookOf($items);
+        // BN-12, BN-27: the compositions of all bundle rows in one go; nothing is read without one.
+        $quotes = $this->bundles->hydrateAll($items->pluck('product')->filter()->unique('id')->values());
+        $book = $this->bookOf($items, $quotes);
         $group = $this->viewer->group();
 
         foreach ($items as $item) {
@@ -531,6 +548,13 @@ final class CartService
                 $issue = __('sales.cart.issue_exceeds', ['max' => $limit]);
             }
 
+            $bundle = $product->isBundle() ? $this->bundleLine($quotes[$product->id]->parts, $book) : null;
+
+            if ($bundle !== null && $product->bundle_issue !== null) {
+                $issue = __('bundles.cart.unavailable');
+            }
+
+            $oldPrice = $bundle !== null ? $bundle->oldPrice($current, $this->bundleFeatures->countsAsDiscounted()) : PromoLine::oldPriceOf($resolved);
             $target = $kind?->target($choice);
             $lineTotal = $unavailable ? 0 : $current * $item->qty;
 
@@ -542,8 +566,11 @@ final class CartService
 
             $changes = $changes || $priceChanged || $issue !== null;
 
-            $lines[] = new CartLine($item, $product, $item->qty, $atAdd, $current, $lineTotal, $priceChanged, $unavailable, $limit, $issue, $variant, $label, $unavailable ? null : $this->resolver->tierHint($resolved, $item->qty), $resolved->source, $resolved->tierMinQty, PromoLine::oldPriceOf($resolved), $kind, $target, $actions->maxReserveQty);
+            $lines[] = new CartLine($item, $product, $item->qty, $atAdd, $current, $lineTotal, $priceChanged, $unavailable, $limit, $issue, $variant, $label, $unavailable ? null : $this->resolver->tierHint($resolved, $item->qty), $resolved->source, $resolved->tierMinQty, $oldPrice, $kind, $target, $actions->maxReserveQty, $bundle);
         }
+
+        $demandShortage = $quotes !== [] && $this->limitSharedUnits($lines, $quotes);
+        $changes = $changes || $demandShortage;
 
         $hasOrder = false;
         $hasReservation = false;
@@ -568,7 +595,82 @@ final class CartService
         // MR-08: the minimum belongs to the order part; a reservation has none.
         $missing = $min > 0 && ($hasOrder || ! $hasReservation) ? max($min - $total, 0) : 0;
 
-        return new CartSummary($lines, $total, $deliveries, $min, $missing, $changes, $lines !== [] && $missing === 0, $reservationTotal, $hasOrder, $hasReservation, $hasFlexible);
+        return new CartSummary($lines, $total, $deliveries, $min, $missing, $changes, $lines !== [] && $missing === 0 && ! $demandShortage, $reservationTotal, $hasOrder, $hasReservation, $hasFlexible, $demandShortage);
+    }
+
+    /**
+     * @param  list<BundlePart>  $parts
+     */
+    private function bundleLine(array $parts, ?PriceBook $book): BundleCartLine
+    {
+        $group = $this->viewer->group();
+        $sum = 0;
+        $prices = [];
+
+        foreach ($parts as $part) {
+            $unit = $part->unit();
+            $price = $unit === null ? 0 : $this->resolver->resolve($unit, $group, 1, $book)->unitPrice;
+            $prices[] = $price;
+            $sum += $price * $part->qty;
+        }
+
+        return new BundleCartLine($parts, $prices, $sum, $this->bundlePricer->cost($parts));
+    }
+
+    /**
+     * BN-28: a unit that is in the cart alone and in bundles; rows that do not fit get a warning and a lower limit.
+     * With «под заказ» allowed only reservation rows are limited.
+     *
+     * @param  list<CartLine>  $lines  changed in place
+     * @param  array<int, BundleQuote>  $quotes
+     * @return bool whether any row is short
+     */
+    private function limitSharedUnits(array &$lines, array $quotes): bool
+    {
+        if (! $this->settings->stock_tracking) {
+            return false;
+        }
+
+        $rows = [];
+        $units = $this->bundles->units($quotes);
+
+        foreach ($lines as $line) {
+            if ($line->unavailable || $line->product === null || ($this->settings->allow_backorder && $line->target !== CheckoutChoice::Reservation)) {
+                continue;
+            }
+
+            if ($line->bundle !== null) {
+                $uses = [];
+
+                foreach ($line->bundle->parts as $part) {
+                    $uses[$part->unitKey()] = $part->qty;
+                }
+            } else {
+                $key = $line->variant !== null ? 'v:'.$line->variant->id : 'p:'.$line->product->id;
+                $uses = [$key => 1];
+                $units[$key] ??= $line->variant ?? $line->product;
+            }
+
+            $rows[] = ['id' => $line->item->id, 'qty' => $line->qty, 'uses' => $uses];
+        }
+
+        $tracked = [];
+
+        foreach ($units as $key => $unit) {
+            if ($unit->stock_qty !== null) {
+                $tracked[$key] = ['available' => $unit->stock_qty - $unit->reserved_qty, 'name' => $unit->stockProduct()->name];
+            }
+        }
+
+        $short = $this->demand->shortages($rows, $tracked);
+
+        foreach ($lines as $index => $line) {
+            if (isset($short[$line->item->id])) {
+                $lines[$index] = $line->withShortage($short[$line->item->id]['limit'], __('bundles.cart.shared_shortage', ['name' => $short[$line->item->id]['unit']]));
+            }
+        }
+
+        return $short !== [];
     }
 
     /**

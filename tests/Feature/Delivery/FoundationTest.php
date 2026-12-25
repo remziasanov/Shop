@@ -126,7 +126,7 @@ it('keeps money and state out of mass assignment (NF-134)', function (): void {
 });
 
 it('rolls the stage back and forward (NF-134)', function (): void {
-    $this->artisan('migrate:rollback', ['--step' => 8, '--force' => true])->assertSuccessful();
+    $this->artisan('migrate:rollback', ['--step' => 11, '--force' => true])->assertSuccessful();
     expect(Schema::hasTable('shipments'))->toBeFalse()->and(Schema::hasColumn('products', 'weight_g'))->toBeFalse()
         ->and(Schema::hasColumn('customers', 'last_pickup_point_id'))->toBeFalse();
 

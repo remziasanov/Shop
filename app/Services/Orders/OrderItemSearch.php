@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Orders;
 
+use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Variants\VariantLabel;
 
 /**
@@ -28,7 +30,10 @@ final class OrderItemSearch
             return [];
         }
 
-        $products = Product::query()->where('is_active', true)->search($term)->limit($limit)->get();
+        // Part 1 of stage 33: the editor and the manual order refuse bundles, so they are not offered.
+        $products = Product::query()->where('is_active', true)
+            ->when(app(BundleFeatures::class)->used(), fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value))
+            ->search($term)->limit($limit)->get();
         $variants = ProductVariant::query()
             ->where('is_active', true)
             ->whereIn('product_id', $products->where('has_variants', true)->pluck('id')->all())
