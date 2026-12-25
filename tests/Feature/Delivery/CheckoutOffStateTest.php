@@ -50,5 +50,10 @@ it('renders the checkout page of before the stage while everything is off (NF-12
         file_put_contents(CHECKOUT_FIXTURE, $html);
     }
 
-    expect($html)->toContain('data-total', 'storefront.checkout-form: ')->toBe((string) file_get_contents(CHECKOUT_FIXTURE));
+    // Livewire builds loop keys from a per-process counter and the view path, so the same page renders other
+    // keys after other tests ran in this process (lw-global-search.field.input-35): compare them as one token.
+    $keys = fn (string $text): string => (string) preg_replace('/wire:key="lw[^"]*"/', 'wire:key="lw"', $text);
+
+    expect($html)->toContain('data-total', 'storefront.checkout-form: ')
+        ->and($keys($html))->toBe($keys((string) file_get_contents(CHECKOUT_FIXTURE)));
 });
