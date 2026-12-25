@@ -18,6 +18,7 @@ use App\Enums\QuoteMode;
 use App\Enums\ShipmentEnvironment;
 use App\Enums\ShipmentProblem;
 use App\Enums\ShipmentState;
+use App\Exceptions\CancellationRunning;
 use App\Exceptions\CarrierFailure;
 use App\Exceptions\CarrierRefusal;
 use App\Exceptions\SalesException;
@@ -235,7 +236,7 @@ final class ShipmentService
 
         if ($data->codAmount < 0 || $data->codAmount > $total) {
             $errors['cod'] = __('shipments.errors.cod_amount');
-        } elseif ($data->codAmount > 0 && (! $this->carriers->driver($data->carrier)->capabilities()->cashOnDelivery || ! $config->cashOnDelivery)) {
+        } elseif ($data->codAmount > 0 && ! $this->takesCod($data->carrier)) {
             $errors['cod'] = __('shipments.errors.cod_off');
         }
 
@@ -263,7 +264,7 @@ final class ShipmentService
             $errors = $this->errors($order, $data);
 
             // SH-07: the sum is the unpaid rest (nothing where cash on delivery is off) unless the staff member may change money.
-            $expected = $this->carriers->implemented($data->carrier) && $this->takesCod($data->carrier) ? $this->defaultCod($order) : 0;
+            $expected = $this->takesCod($data->carrier) ? $this->defaultCod($order) : 0;
 
             if ($data->codAmount !== $expected && ! $this->permissions->allows($actor, 'orders.payment')) {
                 $errors['cod'] = __('shipments.errors.cod_rights');
@@ -281,10 +282,6 @@ final class ShipmentService
             if ($row === null || $this->typesDestination($row)) {
                 $row = $this->recorder->forShipment($order, $destination, $data->carrier, $data->service);
             }
-
-            // SH-06: the number typed by hand gives way; its row is no longer followed.
-            Shipment::query()->where('order_id', $order->id)->where('is_manual', true)->where('state', ShipmentState::Registered->value)
-                ->update(['state' => ShipmentState::Cancelled->value, 'cancelled_at' => now(), 'tracking_stopped_at' => now(), 'next_check_at' => null]);
 
             if ($point !== null && $point->id !== $row->pickup_point_id) {
                 $this->changePoint($order, $row, $point, $actor);
@@ -510,7 +507,7 @@ final class ShipmentService
             ->update(['cancelled_at' => now()]);
 
         if ($claimed !== 1) {
-            throw new SalesException(__('shipments.errors.cancel_running'));
+            throw new CancellationRunning(__('shipments.errors.cancel_running'));
         }
 
         $release = fn () => Shipment::query()->whereKey($shipment->id)->where('state', ShipmentState::Registered->value)->update(['cancelled_at' => null]);
@@ -560,13 +557,16 @@ final class ShipmentService
     {
         $shipment = $this->activeFor($order);
 
-        if ($shipment === null || $order->isErased()) {
+        if ($shipment === null || $shipment->is_manual || $order->isErased()) {
             return true;
         }
 
         try {
             $this->cancel($shipment, $actor);
 
+            return true;
+        } catch (CancellationRunning) {
+            // The other request reports its own outcome.
             return true;
         } catch (SalesException|AuthorizationException) {
             $this->notifier->problem($shipment, ShipmentProblem::CancelFailed);
@@ -607,7 +607,9 @@ final class ShipmentService
      */
     public function anonymize(array $orderIds): void
     {
-        foreach (Shipment::query()->whereIn('order_id', $orderIds)->get() as $shipment) {
+        // A locking read: under REPEATABLE READ a plain one would not see what a registration committed while the
+        // anonymization waited for the order.
+        foreach (Shipment::query()->whereIn('order_id', $orderIds)->lockForUpdate()->get() as $shipment) {
             $shipment->events()->delete();
             $this->labels->delete($shipment);
             $shipment->forceFill([
@@ -709,6 +711,11 @@ final class ShipmentService
                 'next_check_at' => now()->addMinutes(10), 'error_text' => null, 'error_code' => null,
             ])->save();
 
+            // SH-06: only now the number typed by hand gives way; a refused registration leaves its row as it was.
+            Shipment::query()->where('order_id', $order->id)->where('is_manual', true)->where('state', ShipmentState::Registered->value)
+                ->whereKeyNot($locked->id)
+                ->update(['state' => ShipmentState::Cancelled->value, 'cancelled_at' => now(), 'tracking_stopped_at' => now(), 'next_check_at' => null]);
+
             $actor = $locked->getAttribute('created_by') === null ? null : User::query()->find($locked->getAttribute('created_by'));
             // A parcel of the test contour does not exist: the order does not get its number (SH-11).
             if ($locked->environment === ShipmentEnvironment::Production && app(OrderDeskSettings::class)->tracking_enabled) {
@@ -756,9 +763,11 @@ final class ShipmentService
         return $row === null || $this->typesDestination($row) ? $data->destination : Destination::make($row->region_code, $row->city, $row->postal_code);
     }
 
-    private function takesCod(CarrierCode $code): bool
+    /** SH-07: cash on delivery with this service — the driver can and the setting allows; the form and the checks ask here. */
+    public function takesCod(CarrierCode $code): bool
     {
-        return $this->carriers->driver($code)->capabilities()->cashOnDelivery && $this->carriers->config($code)->cashOnDelivery;
+        return $this->carriers->implemented($code) && $this->carriers->driver($code)->capabilities()->cashOnDelivery
+            && $this->carriers->config($code)->cashOnDelivery;
     }
 
     private function point(?OrderDelivery $row, ShipmentData $data, Destination $destination): ?PickupPoint

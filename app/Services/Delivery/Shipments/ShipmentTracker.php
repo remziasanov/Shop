@@ -185,7 +185,7 @@ final class ShipmentTracker
             ->where('customer_phone', '!=', '')
             ->where('updated_at', '>', now()->subDays($this->maxDays()))
             ->whereNotIn('id', Shipment::query()->select('order_id')->whereIn('state', ShipmentState::activeValues()))
-            // In the order of the index (type, status, updated_at): only the open orders of the last weeks are read.
+            // The window on `updated_at` is served by the index of stage 30; the oldest touched orders go first.
             ->orderBy('updated_at')->limit($limit)->get(['id', 'shipping_carrier', 'tracking_number']);
 
         foreach ($orders as $order) {

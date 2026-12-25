@@ -274,7 +274,7 @@ trait ShipmentActions
                 ->visible(function (Get $get) use ($carrierOf): bool {
                     $code = $carrierOf($get);
 
-                    return $code !== null && app(DeliveryFeatures::class)->shipmentsWith($code) && app(CarrierManager::class)->config($code)->cashOnDelivery;
+                    return $code !== null && app(ShipmentService::class)->takesCod($code);
                 }),
             Text::make(function (Get $get) use ($order, $carrierOf): string {
                 $code = $carrierOf($get);

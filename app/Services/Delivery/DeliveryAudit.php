@@ -18,7 +18,8 @@ final class DeliveryAudit
     /** @return list<string> */
     public function run(): array
     {
-        $double = Shipment::query()->whereIn('state', ShipmentState::activeValues())->select('order_id')
+        // A row following a number typed by hand may stand next to a shipment being registered (SH-06).
+        $double = Shipment::query()->where('is_manual', false)->whereIn('state', ShipmentState::activeValues())->select('order_id')
             ->groupBy('order_id')->havingRaw('count(*) > 1')->pluck('order_id')->all();
         $mismatch = Shipment::query()->toBase()->join('orders', 'orders.id', '=', 'shipments.order_id')
             ->where('shipments.state', ShipmentState::Registered->value)->where('shipments.environment', ShipmentEnvironment::Production->value)

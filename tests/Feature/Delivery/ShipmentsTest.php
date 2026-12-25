@@ -526,3 +526,73 @@ it('seeds demo delivery data with every switch off, and removes it again (NF-136
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
     expect(DeliveryZone::query()->count())->toBe(3)->and(Shipment::query()->count())->toBe(2)->and(PickupPoint::query()->count())->toBe(12);
 });
+
+it('refuses the label of an anonymized order even while the file is still there (NF-133)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $shipment = createShipment($order, $admin);
+    FetchShipmentLabel::dispatchSync($shipment->id);
+    $this->actingAs($admin)->get(route('admin.shipments.label', $shipment))->assertOk();
+
+    Order::query()->whereKey($order->id)->update(['customer_phone' => '']);
+    $this->get(route('admin.shipments.label', $shipment))->assertNotFound();
+});
+
+it('keeps the manual number until the shipment is registered (SH-06)', function (): void {
+    shipmentShop(['track_manual' => true]);
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    Order::query()->whereKey($order->id)->update(['shipping_carrier' => 'fake', 'tracking_number' => 'HAND0001']);
+    $this->artisan('shop:delivery');
+    $manual = Shipment::query()->sole();
+    $manual->forceFill(['arrived_notified_at' => now()])->save();
+
+    config()->set('shop.fake_carrier', ['create' => 'refusal']);
+    expect(createShipment($order->refresh(), $admin)->state)->toBe(ShipmentState::Failed);
+    $this->artisan('shop:delivery');
+
+    expect($manual->refresh()->state)->toBe(ShipmentState::Registered)->and($manual->getAttribute('arrived_notified_at'))->not->toBeNull()
+        ->and(Shipment::query()->where('is_manual', true)->count())->toBe(1)
+        ->and($order->refresh()->tracking_number)->toBe('HAND0001');
+});
+
+it('raises no problem when the cancellation is already running (SH-09)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $shipment = createShipment($order, $admin);
+    Shipment::query()->whereKey($shipment->id)->update(['cancelled_at' => now()]);
+
+    expect(app(ShipmentService::class)->cancelWithOrder($order->refresh(), $admin))->toBeTrue()
+        ->and($shipment->refresh()->problem)->toBeNull();
+});
+
+it('marks a cancellation the service did and the shop could not write down (SH-09)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $shipment = createShipment($order, $admin);
+    // Erasing the number from the order fails.
+    OrderChange::creating(fn () => throw new RuntimeException('write failed'));
+
+    try {
+        expect(fn () => app(ShipmentService::class)->cancel($shipment, $admin))->toThrow(SalesException::class, __('shipments.errors.cancel_not_saved'));
+    } finally {
+        OrderChange::flushEventListeners();
+    }
+
+    expect($shipment->refresh()->state)->toBe(ShipmentState::Registered)->and($shipment->problem)->toBe(ShipmentProblem::CancelFailed)
+        ->and($shipment->getAttribute('cancelled_at'))->toBeNull()->and($order->refresh()->tracking_number)->toBe($shipment->tracking_number);
+});
+
+it('offers cash on delivery in the form exactly when the service takes it (SH-07)', function (bool $on): void {
+    shipmentShop(config: ['cod' => $on]);
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $this->actingAs($admin);
+    $page = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->mountAction('create_shipment');
+
+    expect(app(ShipmentService::class)->takesCod(CarrierCode::Fake))->toBe($on);
+    $on ? $page->assertFormFieldVisible('cod') : $page->assertFormFieldHidden('cod');
+})->with([true, false]);
