@@ -123,6 +123,12 @@ class ManageWarehouseSettings extends SettingsPage
             ), fn (string $email): bool => $email !== '')));
         }
 
+        foreach (['stocktaking_enabled', 'stocktaking_include_open_orders'] as $flag) {
+            if (array_key_exists($flag, $data)) {
+                $data[$flag] = (bool) $data[$flag];
+            }
+        }
+
         return $data;
     }
 

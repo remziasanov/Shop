@@ -4,17 +4,18 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
 /**
- * «Инвентаризация» (IV-01). Part 3 of stage 29 adds the fields and makes the tab live.
+ * «Инвентаризация» (IV-01, IV-05).
  */
 final class StocktakingTab
 {
     /** Whether the feature exists. */
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -22,6 +23,13 @@ final class StocktakingTab
         return Tab::make('stocktaking')
             ->label(__('warehouse.settings.tabs.stocktaking'))
             ->hidden(! self::isLive())
-            ->schema([]);
+            ->schema([
+                Toggle::make('stocktaking_enabled')
+                    ->label(__('stocktaking.settings.enabled'))
+                    ->helperText(__('stocktaking.settings.enabled_hint')),
+                Toggle::make('stocktaking_include_open_orders')
+                    ->label(__('stocktaking.settings.include_open_orders'))
+                    ->helperText(__('stocktaking.settings.include_open_orders_hint')),
+            ]);
     }
 }

@@ -632,7 +632,7 @@ final class StockService
 
     /**
      * A stocktake is posted (IV-09): stock_qty = max(stock_qty + delta, 0), `stocktaking`. Reservations are not
-     * touched. `applied` of a result is the difference really applied; an untracked or missing unit gets 0.
+     * touched. `applied` of a result is the difference really applied; an untracked, deleted or missing unit gets 0.
      *
      * @param  list<StockDelta>  $lines
      * @return list<StockApplied>
@@ -647,7 +647,7 @@ final class StockService
                 $before = $unit?->stock_qty;
                 $applied = 0;
 
-                if ($unit !== null && $before !== null) {
+                if ($unit !== null && ! $this->isDeleted($unit) && $before !== null) {
                     $unit->stock_qty = max($before + $line->delta, 0);
                     $applied = $unit->stock_qty - $before;
                 }
