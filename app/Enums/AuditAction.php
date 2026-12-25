@@ -107,6 +107,12 @@ enum AuditAction: string
     case SegmentExported = 'segment.exported';
     case MailTemplateUpdated = 'mail_template.updated';
     case MailTemplateReset = 'mail_template.reset';
+    case MailingStarted = 'mailing.started';
+    case MailingPaused = 'mailing.paused';
+    case MailingResumed = 'mailing.resumed';
+    case MailingCancelled = 'mailing.cancelled';
+    case MailingTestSent = 'mailing.test_sent';
+    case MailingDeleted = 'mailing.deleted';
 
     public function label(): string
     {

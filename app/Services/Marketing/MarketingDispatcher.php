@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Marketing;
 
+use App\Enums\MailingStatus;
 use App\Enums\MarketingChannel;
 use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingMessageStatus;
@@ -11,6 +12,8 @@ use App\Enums\MarketingSkipReason;
 use App\Jobs\SendMarketingMessage;
 use App\Models\Mailing;
 use App\Models\MarketingMessage;
+use App\Services\Marketing\Mailings\MailingCodes;
+use App\Services\Marketing\Mailings\MailingMaintenance;
 use App\Settings\ReengagementSettings;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +34,8 @@ final class MarketingDispatcher
         private readonly MarketingLimits $limits,
         private readonly MarketingPause $pause,
         private readonly ReengagementState $state,
+        private readonly MailingMaintenance $mailings,
+        private readonly MailingCodes $mailingCodes,
     ) {}
 
     /** @return int jobs queued */
@@ -38,7 +43,18 @@ final class MarketingDispatcher
     {
         $kinds = $this->features->enabledKinds();
 
-        if ($kinds === [] || ! $this->schedule->isOpen()) {
+        if ($kinds === []) {
+            return 0;
+        }
+
+        $mailings = in_array(MarketingMessageKind::Mailing, $kinds, true);
+
+        // A preparation that lost its job starts again at any hour (ML-16).
+        if ($mailings) {
+            $this->mailings->revive();
+        }
+
+        if (! $this->schedule->isOpen()) {
             return 0;
         }
 
@@ -55,6 +71,11 @@ final class MarketingDispatcher
 
         foreach ($this->delayed($taken) as [$id, $minutes]) {
             SendMarketingMessage::dispatch($id)->delay($minutes > 0 ? now()->addMinutes($minutes) : null);
+        }
+
+        // ML-21: a mailing with nothing left in the queue is over.
+        if ($mailings) {
+            $this->mailings->complete();
         }
 
         $this->state->write(['mailings_last_run_at' => now()->toIso8601String()]);
@@ -107,6 +128,7 @@ final class MarketingDispatcher
 
             if ($from !== null && $from->copy()->addDays($mailing->send_days)->isPast()) {
                 MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('mailing_id', $mailing->id)->update($skip);
+                $this->mailingCodes->deactivateUnsent($mailing->id);
             }
         }
     }
@@ -135,6 +157,9 @@ final class MarketingDispatcher
                 ->where('channel', $channel)
                 ->whereIn('kind', array_map(fn (MarketingMessageKind $kind): string => $kind->value, $kinds))
                 ->where(fn ($query) => $query->whereNull('not_before')->orWhere('not_before', '<=', now()))
+                // ML-22: rows of a mailing that is paused or still being prepared do not take a place in the run.
+                ->where(fn ($query) => $query->whereNull('mailing_id')->orWhereIn('mailing_id', Mailing::query()
+                    ->where('status', MailingStatus::Sending->value)->select('id')))
                 ->orderBy('priority')->orderBy('id')
                 ->limit(min($budget, MarketingLimits::MAX_PER_RUN))
                 ->get(['id', 'priority', 'channel']));

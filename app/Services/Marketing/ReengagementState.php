@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Marketing;
 
 use App\Settings\ReengagementSettings;
+use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -24,14 +25,42 @@ final class ReengagementState
     public function write(array $fields): void
     {
         DB::afterCommit(function () use ($fields): void {
-            $settings = app(ReengagementSettings::class);
-            $settings->getRepository()->updatePropertiesPayload(ReengagementSettings::group(), $fields);
-            $settings->refresh();
-            // After refresh(), which may cache what it has read. The package forgets all groups at once only, so this
-            // one key is forgotten by hand (its form is `SettingsCache::resolveCacheKey()`).
-            $prefix = config('settings.cache.prefix');
-            Cache::store(config('settings.cache.store'))
-                ->forget(($prefix ? $prefix.'.' : '').'settings.'.ReengagementSettings::cacheKey());
+            app(ReengagementSettings::class)->getRepository()->updatePropertiesPayload(ReengagementSettings::group(), $fields);
+            $this->forget();
         });
+    }
+
+    /**
+     * Reads and writes the fields under a row lock, so that overlapping workers never lose each other's change.
+     *
+     * @param  list<string>  $names
+     * @param  Closure(array<string, mixed>): array<string, mixed>  $change  current values => values to write
+     * @return array<string, mixed> what was written
+     */
+    public function modify(array $names, Closure $change): array
+    {
+        return DB::transaction(function () use ($names, $change): array {
+            $current = DB::table('settings')->where('group', ReengagementSettings::group())->whereIn('name', $names)
+                ->orderBy('name')->lockForUpdate()->pluck('payload', 'name')
+                ->map(fn (mixed $payload): mixed => json_decode((string) $payload, true))->all();
+            $changes = $change($current);
+
+            if ($changes !== []) {
+                app(ReengagementSettings::class)->getRepository()->updatePropertiesPayload(ReengagementSettings::group(), $changes);
+                DB::afterCommit(fn () => $this->forget());
+            }
+
+            return $changes;
+        }, 3);
+    }
+
+    private function forget(): void
+    {
+        app(ReengagementSettings::class)->refresh();
+        // After refresh(), which may cache what it has read. The package forgets all groups at once only, so this one
+        // key is forgotten by hand (its form is `SettingsCache::resolveCacheKey()`).
+        $prefix = config('settings.cache.prefix');
+        Cache::store(config('settings.cache.store'))
+            ->forget(($prefix ? $prefix.'.' : '').'settings.'.ReengagementSettings::cacheKey());
     }
 }

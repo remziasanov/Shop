@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Storefront;
 use App\Http\Controllers\Controller;
 use App\Models\PromoLink;
 use App\Services\Access\ViewerContext;
+use App\Services\Marketing\Mailings\MailingUrls;
 use App\Services\Promo\BotDetector;
 use App\Services\Promo\PromoLinkResolver;
 use App\Services\Promo\PromoLinkStats;
@@ -40,12 +41,16 @@ class PromoLinkController extends Controller
         $link = PromoLink::query()->with('promoCode')->where('slug', $slug)->first();
         $resolution = $link === null ? null : $resolver->resolve($link, $viewer->group());
 
-        // Belt and braces: whatever the resolver says, only a site-local path is ever used as the target.
-        if ($resolution === null || ! $resolution->ok || $resolution->url === null || ! PromoLinkResolver::isInternalPath($resolution->url)) {
+        // Belt and braces: whatever the resolver says, the target is a site-local path or, for a system link of a mailing
+        // only, an address on an allowed host (ML-18).
+        $usable = $resolution !== null && $resolution->ok && $resolution->url !== null && (PromoLinkResolver::isInternalPath($resolution->url)
+            || ($resolution->external && $link->is_system && $link->mailing_id !== null && app(MailingUrls::class)->isAllowedExternal($resolution->url)));
+
+        if (! $usable) {
             return $this->noindex(redirect()->route('catalog.index', [], 302)->with('promo_link_notice', __('promo.link_notice')));
         }
 
-        $response = redirect()->to($resolution->url, 302);
+        $response = $resolution->external ? redirect()->away($resolution->url, 302) : redirect()->to($resolution->url, 302);
         $secure = (bool) (config('session.secure') ?? $request->isSecure());
 
         $response->withCookie($this->cookie(self::LINK_COOKIE, (string) $link->id, $secure));

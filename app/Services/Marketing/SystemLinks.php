@@ -8,6 +8,7 @@ use App\Enums\MarketingChannel;
 use App\Enums\MarketingMessageKind;
 use App\Enums\PromoLinkTargetType;
 use App\Models\PromoLink;
+use App\Services\Marketing\Mailings\MailingUrls;
 use App\Services\Promo\PromoLinkResolver;
 use InvalidArgumentException;
 
@@ -38,7 +39,8 @@ final class SystemLinks
      */
     public function ensure(string $slug, string $name, string $path, array $utm, ?int $mailingId = null): PromoLink
     {
-        if (! PromoLinkResolver::isInternalPath($path)) {
+        // ML-18: only a mailing link may lead to an allowed external host.
+        if (! PromoLinkResolver::isInternalPath($path) && ($mailingId === null || ! app(MailingUrls::class)->isAllowedExternal($path))) {
             throw new InvalidArgumentException('A system link leads to a page of the shop.');
         }
 

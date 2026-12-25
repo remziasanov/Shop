@@ -75,6 +75,12 @@ final class TemplateText
     {
         $html = $this->restricted()->sanitize($this->convert($markdown));
         $html = $this->sanitizer->sanitize($html);
+        // A protocol-relative address (or its backslash form) leads to another host: the link keeps its words only.
+        $html = (string) preg_replace_callback(
+            '~\shref="([^"]*)"~',
+            fn (array $m): string => preg_match('~^[\x00-\x20]*[/\\\\](?:[/\\\\]|%5c)~i', html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')) === 1 ? '' : $m[0],
+            $html,
+        );
 
         // Relative links have no meaning in a mail.
         $base = rtrim((string) config('app.url'), '/');
@@ -149,6 +155,11 @@ final class TemplateText
 
         if ($document->getElementsByTagName('h1')->length > 0) {
             $problems[] = 'heading';
+        }
+
+        // Code is not among the allowed tags: it would be sent as nothing.
+        if ($document->getElementsByTagName('code')->length > 0 || $document->getElementsByTagName('pre')->length > 0) {
+            $problems[] = 'code_block';
         }
 
         foreach ($document->getElementsByTagName('a') as $link) {

@@ -119,6 +119,53 @@ final class AvailablePositions
     }
 
     /**
+     * The product block of a mailing (ML-15): the chosen products this customer may see, with the price of their group.
+     *
+     * @param  list<int>  $productIds
+     * @return list<array{product: Product, price: string}> in the chosen order
+     */
+    public function ofProducts(array $productIds, Customer $customer): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        return $this->asCustomer($customer, function () use ($productIds): array {
+            $products = Product::query()->whereKey($productIds)->with(['variants', 'mainImage'])->get()->keyBy('id');
+            $resolver = app(PriceResolver::class);
+            $group = $this->viewer->group();
+            $rows = [];
+
+            foreach ($productIds as $id) {
+                $product = $products->get($id);
+
+                if ($product === null || ! $product->is_active || ! $this->tree->isVisible($product->category_id)
+                    || ! $this->viewer->access()->canSeeProduct($product) || ! $this->allowed($product)) {
+                    continue;
+                }
+
+                $variant = $product->has_variants ? $product->variants->firstWhere('is_active', true) : null;
+
+                if ($product->has_variants && $variant === null) {
+                    continue;
+                }
+
+                $unit = $variant !== null ? $variant->setRelation('product', $product) : $product;
+                $actions = $this->availability->actionsFor($unit);
+                $price = null;
+
+                if ($actions->showPrice) {
+                    $price = $resolver->resolve($unit, $group, 1)->unitPrice;
+                }
+
+                $rows[] = ['product' => $product, 'price' => $price === null ? __('notifications.mail.price_on_request') : Money::format($price)];
+            }
+
+            return $rows;
+        });
+    }
+
+    /**
      * The rows of the product block: at most five, all leading to `$url`.
      *
      * @param  list<Position>  $positions

@@ -143,6 +143,10 @@ final class CartReminderComposer implements MarketingComposer
             $settings->abandoned_cart_promo_stackable,
         ));
 
+        if ($code === null) {
+            return null;
+        }
+
         // Query builder: `updated_at` is the version of the cart and stays (AC-03).
         DB::table('carts')->where('id', $cart->id)->where('promo_applied_manually', false)
             ->where(fn ($query) => $query->whereNull('promo_code')->orWhere('promo_code', ''))

@@ -14,6 +14,7 @@ use App\Models\PromoLink;
 use App\Services\Access\CatalogAccess;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Collections\Collections;
+use App\Services\Marketing\Mailings\MailingUrls;
 use Carbon\CarbonInterface;
 
 /**
@@ -65,7 +66,7 @@ final class PromoLinkResolver
             return PromoLinkResolution::stale(self::REASON_TARGET_UNAVAILABLE);
         }
 
-        return PromoLinkResolution::to($this->withUtm($path, $link));
+        return PromoLinkResolution::to($this->withUtm($path, $link), ! self::isInternalPath($path));
     }
 
     /**
@@ -83,7 +84,8 @@ final class PromoLinkResolver
 
     /**
      * The internal path (+ query) of the target without UTM labels, or null when the stored target is unusable
-     * (missing record, external or malformed address). Does not check availability for a viewer.
+     * (missing record, external or malformed address). Does not check availability for a viewer. The one external
+     * address that is returned: a system link of a mailing to a host that is still allowed (ML-18).
      */
     public function targetPath(PromoLink $link): ?string
     {
@@ -116,7 +118,11 @@ final class PromoLinkResolver
             case PromoLinkTargetType::Url:
                 $url = (string) $link->target_url;
 
-                return self::isInternalPath($url) ? $url : null;
+                if (self::isInternalPath($url)) {
+                    return $url;
+                }
+
+                return $link->is_system && $link->mailing_id !== null && app(MailingUrls::class)->isAllowedExternal($url) ? $url : null;
         }
     }
 

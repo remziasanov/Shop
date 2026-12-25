@@ -351,3 +351,23 @@ it('links orders to messages of both channels past one page of the log (ML-10)',
     expect(app(MessageAttribution::class)->run())->toBe($customers->count())
         ->and(app(MessageAttribution::class)->run())->toBe(0);
 });
+
+it('sends the second channel without a promo line when the shared code is over, and issues no other (AC-07, N1)', function (): void {
+    reminderOn(['abandoned_cart_promo_enabled' => true, 'abandoned_cart_telegram' => true, 'abandoned_cart_single_channel' => false]);
+    connectTelegramBot();
+    fakeTelegramApi();
+    leftCart(consenting(telegram: true));
+    reengage();
+    [$first, $second] = MarketingMessage::query()->orderBy('id')->get()->all();
+    sendNow($first);
+    $code = PromoCode::query()->sole();
+    $code->forceFill(['ends_at' => now()->subMinute()])->save();
+
+    $sent = sendNow($second);
+
+    expect($sent->status)->toBe(MarketingMessageStatus::Sent)
+        ->and($sent->promo_code_id)->toBe($code->id)
+        ->and(PromoCode::query()->count())->toBe(1);
+
+    Http::assertSent(fn ($request): bool => isset($request['text']) && ! str_contains((string) $request['text'], $code->code));
+});

@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Reengagement;
 
+use Filament\Forms\Components\TagsInput;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 
 /**
- * «Рассылки» — the feature of part 4; hidden (and its value not saved) until then.
+ * «Рассылки» (ML-13, ML-17, ML-18).
  */
 final class MailingsTab
 {
+    public const MAX_HOSTS = 20;
+
     public static function isLive(): bool
     {
-        return false;
+        return true;
     }
 
     public static function make(): Tab
@@ -28,7 +32,14 @@ final class MailingsTab
                     ->label(__('reengagement.settings.fields.mailings_enabled'))
                     // SB-01: not without the consent switch.
                     ->disabled(fn (Get $get): bool => ! $get('consent_enabled'))
-                    ->helperText(fn (Get $get): string => $get('consent_enabled') ? '' : __('reengagement.settings.hints.needs_consent')),
+                    ->helperText(fn (Get $get): string => $get('consent_enabled') ? __('mailings.settings.enabled_hint') : __('reengagement.settings.hints.needs_consent')),
+                TextInput::make('mailing_min_interval_days')
+                    ->label(__('mailings.settings.min_interval'))->helperText(__('mailings.settings.min_interval_hint'))
+                    ->integer()->required()->minValue(0)->maxValue(365),
+                TagsInput::make('allowed_link_hosts')
+                    ->label(__('mailings.settings.hosts'))->helperText(__('mailings.settings.hosts_hint'))
+                    ->nestedRecursiveRules(['string', 'max:253', 'regex:/^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/'])
+                    ->rule('max:'.self::MAX_HOSTS),
             ]);
     }
 }

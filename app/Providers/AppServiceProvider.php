@@ -30,8 +30,10 @@ use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
 use App\Services\Marketing\Composers\CartReminderComposer;
 use App\Services\Marketing\Composers\ChainComposer;
+use App\Services\Marketing\Composers\MailingComposer;
 use App\Services\Marketing\ConsentTexts;
 use App\Services\Marketing\MarketingComposers;
+use App\Services\Marketing\RefusalMemory;
 use App\Services\Media\ImageProcessor;
 use App\Services\Notifications\MailRecipients;
 use App\Services\PhoneVerification\GatewayFactory;
@@ -92,9 +94,12 @@ class AppServiceProvider extends ServiceProvider
     {
         // The message kinds of TZ section 41 register their composers here.
         $this->app->singleton(MarketingComposers::class);
+        // ML-07: what one queue worker run has seen refused.
+        $this->app->singleton(RefusalMemory::class);
         $this->app->afterResolving(MarketingComposers::class, function (MarketingComposers $composers, $app): void {
             $composers->register($app->make(CartReminderComposer::class));
             $composers->register($app->make(ChainComposer::class));
+            $composers->register($app->make(MailingComposer::class));
         });
 
         $this->app->singleton(CategoryTree::class);

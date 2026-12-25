@@ -29,5 +29,11 @@ final class MarketingContent
         public readonly ?string $outro = null,
         /** A plain line under the positions, added by code. */
         public readonly ?string $note = null,
+        /** Sanitised HTML without blank lines; printed instead of `body` (mailings). */
+        public readonly ?string $bodyHtml = null,
+        /** The plain form of `bodyHtml` for the text part. */
+        public readonly ?string $bodyText = null,
+        /** The Telegram button leaves the shop: an ordinary link, not a Mini App. */
+        public readonly bool $telegramExternal = false,
     ) {}
 }

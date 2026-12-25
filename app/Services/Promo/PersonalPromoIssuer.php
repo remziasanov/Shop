@@ -95,11 +95,13 @@ final class PersonalPromoIssuer
 
     /**
      * AC-07, TC-08, ML-19: the code of an outbox row. It is stored on the row before sending, so a repeated try uses the
-     * same one (NF-119), and both channels of one reason share it.
+     * same one (NF-119), and both channels of one reason share it. There is never a second code for a reason.
+     *
+     * @return PromoCode|null null when the code of the reason has expired, is used up or was switched off
      */
-    public function issueForMessage(MarketingMessage $message, Customer $customer, PersonalPromoSpec $spec): PromoCode
+    public function issueForMessage(MarketingMessage $message, Customer $customer, PersonalPromoSpec $spec): ?PromoCode
     {
-        return DB::transaction(function () use ($message, $customer, $spec): PromoCode {
+        return DB::transaction(function () use ($message, $customer, $spec): ?PromoCode {
             Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
 
             $code = $this->existing($message) ?? $this->issue($customer, $spec);
@@ -107,26 +109,30 @@ final class PersonalPromoIssuer
             MarketingMessage::query()->whereKey($message->id)->update(['promo_code_id' => $code->id]);
             $message->promo_code_id = $code->id;
 
-            return $code;
+            $usable = $code->is_active && ($code->ends_at === null || $code->ends_at->isFuture())
+                && ($code->usage_limit === null || $code->usage_count < $code->usage_limit);
+
+            return $usable ? $code : null;
         });
     }
 
     /**
-     * The message will never be sent: its code is switched off unless another message carries it or it was used.
+     * The message will never be sent: the code of its reason is switched off unless another message carries it, the
+     * other channel still waits for it, or it was used.
      */
     public function release(MarketingMessage $message): void
     {
-        $codeId = MarketingMessage::query()->whereKey($message->id)->value('promo_code_id');
+        $codeId = MarketingMessage::query()->whereKey($message->id)->value('promo_code_id')
+            ?? $this->reason($message)->whereNotNull('promo_code_id')->value('promo_code_id');
 
         if ($codeId === null) {
             return;
         }
 
+        $waiting = [MarketingMessageStatus::Queued->value, MarketingMessageStatus::Sending->value];
         $shared = MarketingMessage::query()->where('promo_code_id', $codeId)->whereKeyNot($message->id)
-            ->whereIn('status', [
-                MarketingMessageStatus::Queued->value, MarketingMessageStatus::Sending->value,
-                MarketingMessageStatus::Sent->value, MarketingMessageStatus::Unknown->value,
-            ])->exists();
+            ->whereIn('status', [...$waiting, MarketingMessageStatus::Sent->value, MarketingMessageStatus::Unknown->value])->exists()
+            || $this->reason($message)->whereKeyNot($message->id)->whereIn('status', $waiting)->exists();
         $code = PromoCode::query()->find($codeId);
 
         if ($shared || $code === null || $code->customer_id === null || $code->usage_count > 0) {
@@ -139,11 +145,21 @@ final class PersonalPromoIssuer
             ->where('promo_applied_manually', false)->update(['promo_code' => null]);
     }
 
-    /**
-     * The code of this message or of the other channel of the same reason, in one query. Rows of one reason have the same
-     * dedupe key but for the channel at its end (cart version, welcome, last order), rows of a mailing the same subject.
-     */
+    /** The code of this message or of the other channel of the same reason, whatever its state, in one query. */
     private function existing(MarketingMessage $message): ?PromoCode
+    {
+        return PromoCode::query()
+            ->whereIn('id', $this->reason($message)->whereNotNull('promo_code_id')->select('promo_code_id'))
+            ->first();
+    }
+
+    /**
+     * The rows of one reason: the same dedupe key but for the channel at its end (cart version, welcome, last order),
+     * for a mailing the same subject.
+     *
+     * @return Builder<MarketingMessage>
+     */
+    private function reason(MarketingMessage $message): Builder
     {
         $suffix = ':'.$message->channel->value;
         $keys = [$message->dedupe_key];
@@ -153,17 +169,14 @@ final class PersonalPromoIssuer
             $keys = array_map(fn (MarketingChannel $channel): string => $reason.':'.$channel->value, MarketingChannel::cases());
         }
 
-        $rows = MarketingMessage::query()->select('promo_code_id')
+        return MarketingMessage::query()
             ->where('customer_id', $message->customer_id)
             ->where('kind', $message->kind->value)
-            ->whereNotNull('promo_code_id')
             ->where(fn (Builder $query) => $query
                 ->whereIn('dedupe_key', $keys)
                 ->when($message->subject_type === 'mailing', fn (Builder $query) => $query->orWhere(fn (Builder $query) => $query
                     ->where('subject_type', $message->subject_type)
                     ->where('subject_id', $message->subject_id))));
-
-        return PromoCode::query()->where('is_active', true)->whereIn('id', $rows)->first();
     }
 
     private function batch(PersonalPromoSpec $spec, string $prefix): PromoCodeBatch
