@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\BundlePriceMode;
+use App\Enums\CategoryAccessMode;
 use App\Models\Product;
 use App\Settings\CatalogSettings;
+use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -89,4 +92,25 @@ it('has no block while bundles are off (BN-01)', function (): void {
     bundlesOn(['bundles_enabled' => false]);
 
     expect(productHtml($turka))->not->toContain('data-related="in-bundles"');
+});
+
+it('shows only bundles that save something', function (): void {
+    ['turka' => $turka] = coffeeSet();
+    upsellOn();
+    makeBundle([[$turka, 2]], BundlePriceMode::Fixed, null, ['name' => 'Без выгоды', 'base_price' => '2580.00']);
+    makeBundle([[$turka, 3]], BundlePriceMode::Fixed, null, ['name' => 'Дороже', 'base_price' => '9000.00']);
+
+    expect(productHtml($turka))->not->toContain('Без выгоды', 'Дороже');
+});
+
+it('tells a viewer nothing about a component closed to the group (NF-143)', function (): void {
+    ['turka' => $turka, 'spoon' => $spoon] = coffeeSet();
+    upsellOn();
+    configureGuest([], CategoryAccessMode::AllExcept, [$spoon->category]);
+
+    $html = productHtml($turka);
+    $block = substr($html, (int) strpos($html, 'data-related="in-bundles"'));
+    $block = substr($block, 0, (int) strpos($block, '</section>'));
+
+    expect($block)->toContain('Набор для кофе')->not->toContain('Ложка', Money::format(275000), '<s ');
 });

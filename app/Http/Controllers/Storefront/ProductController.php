@@ -90,7 +90,7 @@ class ProductController extends Controller
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
         $cards = $presenter->many($blockProducts, book: $book);
-        $offers = $together->block($product, $view, $companions, $book);
+        $offers = $together->block($product, $view, $companions, $book, $picker);
         $boughtTogether = array_slice($cards, 0, count($blocks['bought_together']));
 
         // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают».

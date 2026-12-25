@@ -215,8 +215,11 @@ it('48. offers a pair at a discount with one button', function (): void {
         ->not->toContain('data-related="bought-together"')
         ->and($queries() - $before)->toBeLessThanOrEqual(3);
 
-    // A wholesale buyer's group is not in the rule.
-    expect(CustomerGroup::query()->where('code', 'opt')->exists())->toBeTrue();
+    // A signed-in wholesale buyer's group is not in the rule: no block.
+    $wholesale = CustomerGroup::query()->where('code', 'opt')->firstOrFail();
+    signInCustomer($this, makeCustomer(['customer_group_id' => $wholesale->id]));
+    expect((string) $this->get('/product/smartfon-48')->assertOk()->getContent())->not->toContain('data-together');
+    $this->flushSession();
 
     $carts = app(CartService::class);
     $this->postJson('/cart/together', ['product_id' => $phone->id, 'companion_id' => $case->id])->assertOk();

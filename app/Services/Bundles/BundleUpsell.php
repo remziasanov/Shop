@@ -33,8 +33,8 @@ final class BundleUpsell
     }
 
     /**
-     * The sellable bundles with the product, the greatest benefit first; for a card with variants every variant gets its
-     * own first {@see LIMIT}.
+     * The sellable bundles with the product that save something, the greatest benefit first; for a card with variants
+     * every variant gets its own first {@see LIMIT}.
      *
      * @param  list<int>|null  $variantIds  the variants of the card's picker, null for a card without them
      * @return array{products: list<Product>, variants: array<int, list<int>>} `variants`: bundle id => variants of the
@@ -46,16 +46,33 @@ final class BundleUpsell
             return ['products' => [], 'variants' => []];
         }
 
-        $rows = Product::query()
-            ->storefront()
-            ->join('bundle_items', 'bundle_items.bundle_id', '=', 'products.id')
-            ->where('bundle_items.product_id', $product->id)
-            ->where('products.kind', ProductKind::Bundle->value)
-            ->whereNull('products.bundle_issue')
-            ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty'))
-            ->select('products.*', 'bundle_items.variant_id as part_variant')
-            ->with('mainImage')
-            ->get();
+        // At most LIMIT rows are read for the card, or for each of its variants, in one query.
+        $first = null;
+
+        foreach ($variantIds ?? [null] as $variantId) {
+            $query = Product::query()
+                ->storefront()
+                ->join('bundle_items', 'bundle_items.bundle_id', '=', 'products.id')
+                ->where('bundle_items.product_id', $product->id)
+                ->where('bundle_items.variant_id', $variantId)
+                ->where('products.kind', ProductKind::Bundle->value)
+                ->whereNull('products.bundle_issue')
+                ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty'))
+                // Only a bundle that saves something; the greatest retail benefit of the cached columns first.
+                ->whereColumn('products.bundle_parts_price', '>', 'products.final_price')
+                ->select('products.*', 'bundle_items.variant_id as part_variant')
+                ->orderByRaw('products.bundle_parts_price - products.final_price desc')
+                ->orderBy('products.id')
+                ->limit(self::LIMIT);
+
+            if ($first === null) {
+                $first = $query;
+            } else {
+                $first->unionAll($query->toBase());
+            }
+        }
+
+        $rows = $first?->with('mainImage')->get() ?? [];
 
         $bundles = [];
         $uses = [];
@@ -65,26 +82,17 @@ final class BundleUpsell
             $uses[$row->id][] = $row->getAttribute('part_variant') === null ? null : (int) $row->getAttribute('part_variant');
         }
 
-        // The retail benefit of the cached columns orders the tiles.
-        $benefit = fn (Product $bundle): int => $bundle->bundle_parts_price === null ? 0
-            : Money::fromRubles($bundle->bundle_parts_price) - Money::fromRubles((string) $bundle->final_price);
+        // The union keeps no order of its own.
+        $benefit = fn (Product $bundle): int => Money::fromRubles((string) $bundle->bundle_parts_price) - Money::fromRubles((string) $bundle->final_price);
         uasort($bundles, fn (Product $a, Product $b): int => $benefit($b) <=> $benefit($a) ?: $a->id <=> $b->id);
-
-        if ($variantIds === null) {
-            return ['products' => array_values(array_slice($bundles, 0, self::LIMIT, true)), 'variants' => []];
-        }
 
         $shown = [];
 
-        foreach ($variantIds as $variantId) {
-            $fitting = array_keys(array_filter($bundles, fn (Product $bundle): bool => in_array($variantId, $uses[$bundle->id], true)));
-
-            foreach (array_slice($fitting, 0, self::LIMIT) as $id) {
-                $shown[$id][] = $variantId;
-            }
+        foreach ($variantIds === null ? [] : $uses as $id => $variants) {
+            $shown[$id] = array_values(array_filter($variants, fn (?int $variant): bool => $variant !== null));
         }
 
-        return ['products' => array_values(array_intersect_key($bundles, $shown)), 'variants' => $shown];
+        return ['products' => array_values($bundles), 'variants' => $shown];
     }
 
     /**

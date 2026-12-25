@@ -28,6 +28,9 @@ final readonly class VariantPickerData
      * @param  bool  $requested  the selection comes from `?variant=` (schema.org Offer of that variant, VR-28)
      * @param  list<array{price: string, available: bool, backorder: bool, sku: string, id: int, name: string, barcode: ?string}>  $offers  for the schema.org summary, in display order
      * @param  ProductVariant  $selected  the model of the preselected variant
+     * @param  array<int, array{price: int, promo: bool, cost: int|null, cart: bool}>  $lines  by variant id, for the server only
+     *                                                                                         (not in {@see json()}): what the
+     *                                                                                         discount engine needs (BT-04)
      */
     public function __construct(
         public array $axes,
@@ -37,6 +40,7 @@ final readonly class VariantPickerData
         public array $offers,
         public ?int $colorTypeId,
         public ProductVariant $selected,
+        public array $lines = [],
     ) {}
 
     /**

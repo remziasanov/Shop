@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DiscountRuleType;
 use App\Enums\DiscountTargetRole;
 use App\Enums\OrderChannel;
+use App\Enums\PromoScope;
 use App\Filament\Pages\Settings\ManageCatalogSettings;
 use App\Filament\Resources\DiscountRules\Pages\CreateDiscountRule;
 use App\Filament\Resources\DiscountRules\Pages\ListDiscountRules;
@@ -13,10 +14,17 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
+use App\Models\Product;
 use App\Models\ProductRelation;
+use App\Models\ProductVariant;
+use App\Models\PromoCode;
 use App\Models\User;
+use App\Services\Bundles\BundleAllocator;
 use App\Services\Cart\CartPricing;
+use App\Services\Cart\CartPricingResult;
 use App\Services\Cart\CartService;
+use App\Services\Discounts\AppliedRule;
+use App\Services\Discounts\DiscountEngine;
 use App\Services\Discounts\DiscountRuleData;
 use App\Services\Discounts\DiscountRulePreview;
 use App\Services\Discounts\DiscountRuleRepository;
@@ -27,6 +35,7 @@ use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Settings\CatalogSettings;
+use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -71,7 +80,7 @@ it('has no block, hint or discount while either switch is off (BT-01)', function
     foreach ([[true, false], [false, true]] as [$together, $discounts]) {
         togetherOn($together);
         discountsOn(enabled: $discounts);
-        app(DiscountRuleRepository::class)->bump();
+        // No bump(): the switches alone must act on the cached rules.
         $summary = app(CartService::class)->summary($cart->refresh());
 
         expect((string) $this->get('/product/'.$phone->slug)->getContent())->not->toContain('data-together')
@@ -302,4 +311,126 @@ it('checks the rule on a sample cart, and not while the feature is off (BT-08)',
     expect($run()['rules'])->toHaveCount(1);
     togetherOn(false);
     expect($run()['rules'])->toBe([]);
+});
+
+/** @return array{benefit: string, together: string}|null what the card offers for a companion */
+function cardOffer(Product $main, Product $companion): ?array
+{
+    $html = (string) test()->get('/product/'.$main->slug)->assertOk()->getContent();
+    $from = strpos($html, 'data-together-offer="'.$companion->id.'"');
+
+    if ($from === false) {
+        return null;
+    }
+
+    $offer = substr($html, $from, (int) strpos($html, '</li>', $from) - $from);
+    preg_match('/data-together-benefit[^>]*>\s*Выгода: ([^<]+)</u', $offer, $benefit);
+    preg_match('/data-together-sum>.*?<span[^>]*>([^<]+)</su', $offer, $together);
+
+    return ['benefit' => trim($benefit[1]), 'together' => trim($together[1])];
+}
+
+function cartResult(Product ...$products): CartPricingResult
+{
+    $cart = cartWith(...$products);
+
+    return app(CartPricing::class)->for($cart, app(CartService::class)->summary($cart->refresh()));
+}
+
+/** Kopecks the «together» rules give in this cart. */
+function togetherInCart(Product ...$products): int
+{
+    return array_sum(array_map(
+        fn (AppliedRule $applied): int => $applied->rule->type === DiscountRuleType::Together ? $applied->amount : 0,
+        cartResult(...$products)->discounts->rules,
+    ));
+}
+
+it('offers nothing when an earlier rule that does not stack takes the companion (BT-04, DS-09)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'glass' => $glass] = phoneSet();
+    discountRule(['value' => '5.00', 'scope' => PromoScope::Products, 'priority' => 1], [$case->id]);
+
+    expect(togetherInCart($phone, $case))->toBe(0)
+        ->and(cardOffer($phone, $case))->toBeNull()
+        ->and(togetherInCart($phone, $glass))->toBe(12000)
+        ->and(cardOffer($phone, $glass)['benefit'])->toBe(Money::format(12000));
+
+    $rows = CartItem::query()->count();
+    $this->postJson('/cart/together', ['product_id' => $phone->id, 'companion_id' => $case->id])->assertStatus(422);
+    expect(CartItem::query()->count())->toBe($rows);
+});
+
+it('has no block under a «sale on everything» that does not stack (BT-04, DS-09)', function (): void {
+    ['phone' => $phone, 'case' => $case] = phoneSet();
+    discountRule(['value' => '10.00', 'scope' => PromoScope::All, 'priority' => 1]);
+
+    expect(togetherInCart($phone, $case))->toBe(0)
+        ->and((string) $this->get('/product/'.$phone->slug)->getContent())->not->toContain('data-together');
+});
+
+it('shows the amount the cart gives on the remainder when both rules stack (BT-04, DS-09)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'rule' => $rule] = phoneSet();
+    $rule->forceFill(['stackable' => true])->save();
+    discountRule(['value' => '10.00', 'scope' => PromoScope::All, 'priority' => 1, 'stackable' => true]);
+    app(DiscountRuleRepository::class)->bump();
+
+    // 20 % of the 1 080 ₽ left by the sale.
+    expect(togetherInCart($phone, $case))->toBe(21600)
+        ->and(cardOffer($phone, $case))->toBe(['benefit' => Money::format(21600), 'together' => Money::format(2499000 + 120000 - 21600)]);
+});
+
+it('calls the button «со скидкой» only while one more companion adds to the discount (BT-05)', function (): void {
+    ['phone' => $phone, 'case' => $case] = phoneSet();
+    $label = function (Cart $cart) use ($phone): string {
+        $html = (string) $this->withCookie('cart', $cart->token)->get('/product/'.$phone->slug)->getContent();
+        preg_match('/data-action="together"[^>]*>\s*([^<]+?)\s*</u', $html, $match);
+
+        return $match[1];
+    };
+
+    expect($label(cartWith($phone)))->toBe('Добавить со скидкой')
+        ->and($label(cartWith($phone, $case)))->toBe('Добавить в корзину');
+});
+
+it('combines with a promo code in both variants of DS-12 (BT-03)', function (): void {
+    ['phone' => $phone, 'case' => $case, 'rule' => $rule] = phoneSet();
+    $rule->forceFill(['combines_with_promo' => true])->save();
+    app(DiscountRuleRepository::class)->bump();
+    PromoCode::factory()->create(['code' => 'TEN', 'value' => '10']);
+    $cart = cartWith($phone, $case);
+    $cart->forceFill(['promo_code' => 'TEN'])->save();
+
+    $result = app(CartPricing::class)->for($cart, app(CartService::class)->summary($cart->refresh()));
+
+    // The pair discount stays and the code takes 10 % of what is left.
+    expect($result->autoDiscount())->toBe(24000)->and($result->promoDiscount())->toBe(259500);
+});
+
+it('decides the offer by each variant of the main product (BT-04)', function (): void {
+    ['case' => $case] = phoneSet();
+    $colour = optionWith('Цвет', ['красный', 'синий']);
+    $card = variantCard([], $colour);
+    $plain = variantOf($card, [$colour->values[0]], ['stock_qty' => 9, 'base_price' => '1000.00']);
+    $sale = variantOf($card, [$colour->values[1]], ['stock_qty' => 9, 'base_price' => '1000.00', 'compare_at_price' => '1500.00']);
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($card->refresh(), [$case]);
+    $block = function (ProductVariant $variant) use ($card): string {
+        $html = (string) $this->get('/product/'.$card->refresh()->slug.'?variant='.$variant->id)->getContent();
+
+        return substr($html, (int) strpos($html, 'data-together '), 600);
+    };
+
+    expect($block($plain))->not->toContain('display: none')
+        ->and($block($sale))->toContain('display: none');
+
+    $this->postJson('/cart/together', ['product_id' => $card->id, 'companion_id' => $case->id, 'variant_id' => $sale->id])->assertStatus(422);
+    $this->postJson('/cart/together', ['product_id' => $card->id, 'companion_id' => $case->id, 'variant_id' => $plain->id])->assertOk();
+});
+
+it('calculates pairs and shares without the database (NF-147)', function (): void {
+    foreach ([DiscountEngine::class, BundleAllocator::class] as $class) {
+        $source = (string) file_get_contents((string) (new ReflectionClass($class))->getFileName());
+
+        expect($source)->not->toContain('DB::', 'Illuminate\\Database', 'Illuminate\\Support\\Facades', 'App\\Models', '::query(');
+    }
 });

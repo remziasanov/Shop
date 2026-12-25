@@ -1,9 +1,12 @@
-{{-- BT-04: «Вместе дешевле» under the buy block. $together: {mainInCart, offers}; $product; $picker. --}}
-<section class="mt-6 rounded-card border border-line p-4" data-together aria-labelledby="together-heading">
+{{-- BT-04: «Вместе дешевле» under the buy block. $together: {offers, variantIds}; $product; $picker: the offers follow the selected variant. --}}
+@php($selected = $picker?->selectedId)
+<section class="mt-6 rounded-card border border-line p-4" data-together aria-labelledby="together-heading"
+         @if ($picker !== null) x-show="current && @js($together['variantIds']).includes(current.id)" @if (! in_array($selected, $together['variantIds'], true)) style="display: none" @endif @endif>
     <h2 id="together-heading" class="text-lg font-semibold">{{ __('discounts.together.title') }}</h2>
     <ul class="mt-2 divide-y divide-line">
         @foreach ($together['offers'] as $offer)
-            <li class="flex gap-3 py-3" data-together-offer="{{ $offer['id'] }}" @if ($offer['age']) data-age="{{ $offer['age']->value }}" @endif>
+            <li class="flex gap-3 py-3" data-together-offer="{{ $offer['id'] }}" @if ($offer['age']) data-age="{{ $offer['age']->value }}" @endif
+                @if ($picker !== null) x-data="{ offers: @js($offer['variants']) }" x-show="current && offers[current.id]" @if (! isset($offer['variants'][$selected])) style="display: none" @endif @endif>
                 <a href="{{ $offer['url'] }}" tabindex="-1" class="age-media relative block h-16 w-16 flex-none overflow-hidden rounded-tile bg-tile">
                     @if ($offer['image'])
                         <img src="{{ $offer['image']['src'] }}" alt="{{ $offer['image']['alt'] }}" width="64" height="64" loading="lazy" class="age-media-img h-full w-full object-contain">
@@ -17,19 +20,15 @@
                 <div class="min-w-0 flex-1">
                     <a href="{{ $offer['url'] }}" class="flex min-h-11 items-center break-words text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $offer['name'] }}</a>
                     <p class="flex flex-wrap items-baseline gap-x-2" data-together-price>
-                        <s class="text-sm text-muted">@if ($offer['from']){{ __('discounts.together.from') }} @endif{{ $offer['price'] }}</s>
-                        <span class="font-semibold">@if ($offer['from']){{ __('discounts.together.from') }} @endif{{ $offer['discounted'] }}</span>
+                        <s class="text-sm text-muted">{{ $offer['price'] }}</s>
+                        <span class="font-semibold" @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].discounted : ''" @endif>{{ $offer['first']['discounted'] }}</span>
                     </p>
                     @unless ($offer['from'])
                         <p class="text-sm text-ink-mid" data-together-sum>{{ __('discounts.together.together') }}
-                            @if ($picker !== null)
-                                <span x-text="current && current.k !== null && current.k !== undefined ? format(current.k + {{ $offer['discountedKopecks'] }}) : '{{ $offer['together'] }}'">{{ $offer['together'] }}</span>
-                            @else
-                                <span>{{ $offer['together'] }}</span>
-                            @endif
+                            <span @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].together : ''" @endif>{{ $offer['first']['together'] }}</span>
                         </p>
                     @endunless
-                    <p class="text-sm font-semibold text-success-ink" data-together-benefit>{{ __('discounts.together.benefit', ['sum' => $offer['benefit']]) }}</p>
+                    <p class="text-sm font-semibold text-success-ink" data-together-benefit @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].benefit : ''" @endif>{{ $offer['first']['benefit'] }}</p>
                     @if ($offer['from'])
                         <a href="{{ $offer['url'] }}" data-action="together-select" class="mt-2 inline-flex min-h-11 items-center rounded-btn border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('discounts.together.select') }}<span class="sr-only">: {{ $offer['name'] }}</span></a>
                     @else
@@ -43,7 +42,7 @@
                             @endif
                             <button type="submit" data-action="together" :disabled="busy" :aria-busy="busy.toString()"
                                     class="min-h-11 rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60">
-                                {{ __($together['mainInCart'] ? 'discounts.together.add_one' : 'discounts.together.add_both') }}<span class="sr-only">: {{ $offer['name'] }}</span>
+                                {{ __('discounts.together.'.$offer['button']) }}<span class="sr-only">: {{ $offer['name'] }}</span>
                             </button>
                         </form>
                     @endif

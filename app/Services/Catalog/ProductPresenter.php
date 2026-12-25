@@ -220,7 +220,7 @@ final class ProductPresenter
      * `kop`, `tiers` and `retail` are the viewer group's own price data (GP-10): the unit price at quantity 1 in kopecks,
      * the tiers `[min_qty, kopecks]` and the struck-through retail price; none of them exists for a group without prices.
      *
-     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null, notify: bool}
+     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null, notify: bool, promo: bool}
      */
     public function variantState(Product $product, ProductVariant $variant, ?PriceBook $book = null): array
     {
@@ -248,6 +248,8 @@ final class ProductPresenter
             'old' => $viewerPrice !== null && $discount !== null && $viewerPrice->oldPrice !== null ? Money::format($viewerPrice->oldPrice) : null,
             'discount' => $discount,
             'kop' => $viewerPrice?->unit,
+            // PM-05: whether the discount engine treats the variant as on promotion, whatever the page may show.
+            'promo' => $viewerPrice !== null && $viewerPrice->oldPrice !== null && $viewerPrice->oldPrice > $viewerPrice->unit,
             'tiers' => $viewerPrice !== null ? array_map(fn (array $tier): array => [$tier['min'], $tier['price']], $viewerPrice->tiers) : [],
             'retail' => $viewerPrice !== null && $viewerPrice->retailStrike !== null ? Money::format($viewerPrice->retailStrike) : null,
             'stock' => $this->availability($variant, $access),
