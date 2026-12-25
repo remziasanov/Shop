@@ -42,6 +42,10 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $phone_verified_at PV-08: the phone number was verified (call or SMS code, Telegram)
  * @property list<string>|null $telegram_notify_events TN-05: the switched-off Telegram events (null = all on)
  * @property bool|null $review_requests RV-27: «Напоминать оценить покупку»; null = not chosen
+ * @property CarbonInterface|null $marketing_email_at SB-03: consent to advertising e-mail; written by ConsentService only
+ * @property CarbonInterface|null $marketing_telegram_at
+ * @property CarbonInterface|null $marketing_email_failed_at SB-12: the address refuses advertising mail
+ * @property int $marketing_email_failures
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  */
@@ -79,6 +83,10 @@ class Customer extends Authenticatable
             'anonymized_at' => 'datetime',
             'phone_verified_at' => 'datetime',
             'review_requests' => 'boolean',
+            'marketing_email_at' => 'datetime',
+            'marketing_telegram_at' => 'datetime',
+            'marketing_email_failed_at' => 'datetime',
+            'marketing_email_failures' => 'integer',
         ];
     }
 
@@ -172,6 +180,26 @@ class Customer extends Authenticatable
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class);
+    }
+
+    /**
+     * SB-05.
+     *
+     * @return HasMany<MarketingConsent, $this>
+     */
+    public function marketingConsents(): HasMany
+    {
+        return $this->hasMany(MarketingConsent::class)->orderByDesc('id');
+    }
+
+    /**
+     * ML-11.
+     *
+     * @return HasMany<MarketingMessage, $this>
+     */
+    public function marketingMessages(): HasMany
+    {
+        return $this->hasMany(MarketingMessage::class)->orderByDesc('id');
     }
 
     /**

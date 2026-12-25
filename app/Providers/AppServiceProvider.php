@@ -27,6 +27,7 @@ use App\Services\Content\MenuService;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
+use App\Services\Marketing\MarketingComposers;
 use App\Services\Media\ImageProcessor;
 use App\Services\Notifications\MailRecipients;
 use App\Services\PhoneVerification\GatewayFactory;
@@ -83,6 +84,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // The message kinds of TZ section 41 register their composers here.
+        $this->app->singleton(MarketingComposers::class);
+
         $this->app->singleton(CategoryTree::class);
         $this->app->singleton(MailRecipients::class);
         // NF-15, D-206: the failed-jobs table keeps no bound values of a QueryException (APP_DEBUG off).

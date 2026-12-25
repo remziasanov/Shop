@@ -67,6 +67,10 @@ final class PromoLinksTable
                     ->sortable(),
             ])
             ->filters([
+                // ML-10: links of advertising messages are hidden by default.
+                TernaryFilter::make('is_system')
+                    ->label(__('promo_admin.links.filters.system'))
+                    ->default(false),
                 TernaryFilter::make('is_active')
                     ->label(__('promo_admin.links.filters.active')),
                 SelectFilter::make('target_type')

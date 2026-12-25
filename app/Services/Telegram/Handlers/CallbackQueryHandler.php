@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Telegram\Handlers;
 
+use App\Enums\MarketingConsentSource;
 use App\Jobs\EditTelegramMessage;
+use App\Services\Marketing\TelegramMarketingMessage;
+use App\Services\Marketing\TelegramOptOut;
 use App\Services\Telegram\CustomerTelegramMessageBuilder;
 use App\Services\Telegram\TelegramAccountService;
 use App\Services\Telegram\TelegramApiException;
@@ -38,6 +41,14 @@ class CallbackQueryHandler
 
         if ($id === '' || $from === null) {
             return null;
+        }
+
+        // SB-09: «Не присылать предложения» under every advertising message.
+        if ($data === TelegramMarketingMessage::OPT_OUT_CALLBACK) {
+            $messageId = $query['message']['message_id'] ?? null;
+            app(TelegramOptOut::class)->optOut($this->accounts->touch($from), MarketingConsentSource::TelegramButton, is_int($messageId) ? $messageId : null);
+
+            return $this->answer($id, __('consent.telegram.opted_out'), true);
         }
 
         // TN-06: «Не присылать уведомления» under every customer message; the answer is a toast with the confirmation.

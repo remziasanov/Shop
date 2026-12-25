@@ -15,6 +15,8 @@ use App\Services\Analytics\TrafficSource;
 use App\Services\Analytics\TrafficSourceResolver;
 use App\Services\Content\MenuService;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Marketing\ConsentPage;
+use App\Services\Marketing\ConsentService;
 use App\Services\Orders\OrderChannelResolver;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Sales\FormGuard;
@@ -218,6 +220,31 @@ trait SalesFormSupport
             'text' => app(LegalSettings::class)->consent_text,
             'url' => app(MenuService::class)->consentLink()['url'] ?? null,
         ];
+    }
+
+    /** SB-04: the advertising checkbox of checkout and reservation, unticked. */
+    public bool $marketingConsent = false;
+
+    /**
+     * SB-04: the checkbox is offered to a signed-in customer without consent only; null otherwise.
+     *
+     * @return array{text: string, url: string|null}|null
+     */
+    protected function marketingCheckbox(): ?array
+    {
+        $customer = app(ViewerContext::class)->customer();
+
+        return app(ConsentService::class)->mayAskAtCheckout($customer) ? app(ConsentPage::class)->checkbox() : null;
+    }
+
+    /** Records a ticked box of a placed request; the service decides whether it counts (SB-04, D-291). */
+    protected function recordMarketingConsent(): void
+    {
+        $customer = app(ViewerContext::class)->customer();
+
+        if ($this->marketingConsent && $customer !== null) {
+            app(ConsentService::class)->grantAtCheckout($customer, $this->clientIp(), $this->clientUserAgent());
+        }
     }
 
     /**

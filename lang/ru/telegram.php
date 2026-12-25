@@ -28,6 +28,7 @@ return [
         'order_returned' => 'Оформлен возврат',
         'staff_new_order' => 'Новое обращение (сотрудникам)',
         'staff_order_action' => 'Действие сотрудника',
+        'marketing' => 'Предложения и новости',
     ],
 
     'message_status' => [

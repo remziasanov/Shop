@@ -95,6 +95,12 @@ enum AuditAction: string
     case OrderReturnPosted = 'order_return.posted';
     case OrderReturnCancelled = 'order_return.cancelled';
     case OrderReturnDeleted = 'order_return.deleted';
+    case ReengagementSettingsChanged = 'reengagement.settings_changed';
+    case MarketingConsentRevokedByStaff = 'marketing_consent.revoked_by_staff';
+    case MarketingConsentAddressChecked = 'marketing_consent.address_checked';
+    case MarketingDeliveryMarkReset = 'marketing_consent.delivery_mark_reset';
+    case MarketingPauseResumed = 'reengagement.pause_resumed';
+    case MarketingMailboxTested = 'reengagement.mailbox_tested';
 
     public function label(): string
     {

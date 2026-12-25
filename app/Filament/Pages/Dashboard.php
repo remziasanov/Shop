@@ -10,6 +10,7 @@ use App\Filament\Widgets\FeedWarningWidget;
 use App\Filament\Widgets\LastImportWidget;
 use App\Filament\Widgets\LegalTemplatesWidget;
 use App\Filament\Widgets\LowStockWidget;
+use App\Filament\Widgets\MarketingPauseWidget;
 use App\Filament\Widgets\NewCustomersWidget;
 use App\Filament\Widgets\ProductsStatsWidget;
 use App\Filament\Widgets\PromoTopWidget;
@@ -71,6 +72,7 @@ class Dashboard extends BaseDashboard
     {
         return [
             CronWarningWidget::class,
+            MarketingPauseWidget::class,
             FeedWarningWidget::class,
             LegalTemplatesWidget::class,
             AttributeMigrationWidget::class,

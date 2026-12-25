@@ -38,6 +38,9 @@
                     <x-storefront.age-confirm prefix="rs" :level="$ageLevel" />
                 @endif
                 <x-storefront.consent prefix="rs" :link="$consentLink" />
+                @if ($marketingCheckbox !== null)
+                    <x-storefront.marketing-consent prefix="rs" :link="$marketingCheckbox" />
+                @endif
                 <x-storefront.guard />
 
                 <div class="flex flex-wrap justify-end gap-2">

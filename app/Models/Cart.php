@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  * @property-read Collection<int, CartItem> $items
+ * @property CarbonInterface|null $abandoned_notified_at AC-03: write it without touching `updated_at`
  */
 class Cart extends Model
 {
@@ -37,7 +38,7 @@ class Cart extends Model
      */
     protected function casts(): array
     {
-        return ['promo_applied_manually' => 'boolean'];
+        return ['promo_applied_manually' => 'boolean', 'abandoned_notified_at' => 'datetime'];
     }
 
     /**

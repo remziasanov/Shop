@@ -36,6 +36,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property bool $is_active
  * @property int|null $created_by
  * @property-read PromoCode|null $promoCode
+ * @property bool $is_system ML-10: created by the mailing services, not editable
+ * @property int|null $mailing_id
  */
 class PromoLink extends Model
 {
@@ -55,6 +57,8 @@ class PromoLink extends Model
     protected function casts(): array
     {
         return [
+            'is_system' => 'boolean',
+            'mailing_id' => 'integer',
             'target_type' => PromoLinkTargetType::class,
             'target_id' => 'integer',
             'variant_id' => 'integer',

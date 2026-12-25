@@ -25,6 +25,20 @@
                 </label>
             </div>
 
+            @if ($marketingConsent !== null)
+                {{-- SB-04: a separate checkbox, not ticked and not required. --}}
+                <div class="flex min-h-11 items-start gap-2" data-marketing-consent>
+                    <input id="rg-marketing" name="marketing" type="checkbox" value="1" @checked(old('marketing'))
+                           class="mt-1 h-4 w-4 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                    <label for="rg-marketing" class="text-sm">
+                        {{ $marketingConsent['text'] }}
+                        @if ($marketingConsent['url'])
+                            <a href="{{ $marketingConsent['url'] }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}</a>
+                        @endif
+                    </label>
+                </div>
+            @endif
+
             {{-- Spam protection (CA-02): the honeypot is hidden from people; the token proves how long the form was open. --}}
             <div class="absolute -left-[9999px] h-0 w-0 overflow-hidden" aria-hidden="true">
                 <label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>

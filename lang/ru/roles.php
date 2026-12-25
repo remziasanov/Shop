@@ -95,6 +95,9 @@ return [
         'stock_receipts' => 'Склад: приёмка',
         'stocktakes' => 'Склад: инвентаризация',
         'returns' => 'Возвраты',
+        'segments' => 'Сегменты покупателей',
+        'mailings' => 'Рассылки',
+        'mail_templates' => 'Шаблоны писем',
         'search_synonyms' => 'Поиск: синонимы',
         'search_misses' => 'Поиск: искали — не нашли',
         'imports' => 'Импорт',
@@ -132,6 +135,7 @@ return [
         'settings__discounts' => 'Настройки: автоскидки',
         'settings__content' => 'Настройки: блог и подборки',
         'settings__warehouse' => 'Настройки: склад и возвраты',
+        'settings__reengagement' => 'Настройки: рассылки',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -139,6 +143,12 @@ return [
     ],
 
     'permission_labels' => [
+        'segments' => [
+            'export' => 'Выгрузка покупателей сегмента',
+        ],
+        'mailings' => [
+            'send' => 'Запуск, пауза и отмена рассылки',
+        ],
         'orders' => [
             'update' => 'Смена статуса, продление, комментарии',
             'create' => 'Создание заказа вручную',
@@ -206,6 +216,12 @@ return [
             'order_return.posted' => 'Возврат проведён',
             'order_return.cancelled' => 'Проведение возврата отменено',
             'order_return.deleted' => 'Черновик возврата удалён',
+            'reengagement.settings_changed' => 'Изменены настройки рассылок',
+            'marketing_consent.revoked_by_staff' => 'Согласие на рекламу отозвано сотрудником',
+            'marketing_consent.address_checked' => 'Проверка адреса в журнале согласий',
+            'marketing_consent.delivery_mark_reset' => 'Сброшена отметка «адрес не принимает письма»',
+            'reengagement.pause_resumed' => 'Рекламные письма возобновлены после паузы',
+            'reengagement.mailbox_tested' => 'Отправлен тест ящика рассылок',
             'blog_post.published' => 'Статья опубликована',
             'blog_post.unpublished' => 'Статья снята с публикации',
             'blog_post.deleted' => 'Статья удалена',
