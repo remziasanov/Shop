@@ -24,12 +24,11 @@ final class BundleFeatures
     public function __construct(private readonly CatalogSettings $settings) {}
 
     /**
-     * Part 1 of stage 33: the switch cannot be turned on in the admin panel until the order editor and returns work
-     * with bundle lines (part 2 returns true).
+     * The order editor and returns work with bundle lines (stage 33, part 2): the switch may be turned on.
      */
     public static function switchAvailable(): bool
     {
-        return false;
+        return true;
     }
 
     public function enabled(): bool

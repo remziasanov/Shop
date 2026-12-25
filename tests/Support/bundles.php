@@ -11,7 +11,7 @@ use App\Services\Bundles\BundleEditor;
 use App\Settings\CatalogSettings;
 
 /**
- * Switches bundles on (the admin switch stays locked in part 1 of stage 33).
+ * Switches bundles on.
  *
  * @param  array<string, mixed>  $values
  */

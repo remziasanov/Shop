@@ -104,7 +104,9 @@ class BulkPriceChangeAction extends BulkAction
                     $actor instanceof User ? $actor : abort(403),
                 );
 
-                Notification::make()->success()->title(__('admin_pricing.bulk.queued', ['count' => $result['products']]))->send();
+                Notification::make()->success()->title(__('admin_pricing.bulk.queued', ['count' => $result['products']]))
+                    ->body($result['bundles'] === 0 ? null : __('bundles.admin.bulk_price_skipped', ['count' => $result['bundles']]))
+                    ->send();
             });
     }
 

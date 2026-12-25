@@ -7,6 +7,7 @@ namespace App\Services\Export;
 use App\Enums\StockDocumentStatus;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Returns\ReturnPresenter;
 use App\Services\Returns\ReturnQuery;
 use App\Support\Money;
@@ -36,27 +37,31 @@ final class ReturnsExporter
     {
         $book = new XlsxBook($path);
         $rows = 0;
+        // BN-45: the «Комплект» column only while bundles are on.
+        $bundles = app(BundleFeatures::class)->enabled();
 
         try {
             $book->sheet(__('returns.export.sheet'), [1 => 14, 2 => 12, 3 => 12, 4 => 18, 5 => 44, 9 => 24, 11 => 30]);
             $book->header(array_map(
                 fn (string $key): string => __('returns.export.columns.'.$key),
-                ['number', 'date', 'order', 'sku', 'item', 'qty', 'disposition', 'amount', 'reason', 'status', 'money'],
+                ['number', 'date', 'order', 'sku', 'item', 'qty', 'disposition', 'amount', 'reason', 'status', 'money', ...($bundles ? ['bundle'] : [])],
             ));
 
             $this->query($params)
-                ->with(['order:id,number', 'items.orderItem', 'refundPayment'])
-                ->chunkById(self::CHUNK, function ($returns) use ($book, &$rows): void {
+                ->with(['order:id,number', 'items.orderItem', 'items.component', 'refundPayment'])
+                ->chunkById(self::CHUNK, function ($returns) use ($book, &$rows, $bundles): void {
                     /** @var iterable<OrderReturn> $returns */
                     foreach ($returns as $return) {
                         foreach ($return->items as $item) {
-                            $book->row($this->row($return, (string) $item->orderItem?->sku, (string) $item->orderItem?->displayName(),
-                                $item->qty, $item->disposition->label(), $item->amount, $book));
+                            $book->row([
+                                ...$this->row($return, $item->articleText(), $item->titleText(), $item->qty, $item->disposition->label(), $item->amount, $book),
+                                ...($bundles ? [$item->order_item_component_id === null ? '' : CustomerOrdersExporter::safeText((string) $item->orderItem?->sku)] : []),
+                            ]);
                             $rows++;
                         }
 
                         if ($return->delivery_refund !== '0.00') {
-                            $book->row($this->row($return, '', __('returns.export.delivery'), null, '', $return->delivery_refund, $book));
+                            $book->row([...$this->row($return, '', __('returns.export.delivery'), null, '', $return->delivery_refund, $book), ...($bundles ? [''] : [])]);
                             $rows++;
                         }
                     }

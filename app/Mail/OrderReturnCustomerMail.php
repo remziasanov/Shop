@@ -43,7 +43,7 @@ class OrderReturnCustomerMail extends Mailable
 
         foreach ($this->orderReturn->items as $item) {
             $lines[] = __('returns.mail.item', [
-                'name' => MarkdownEscaper::inline((string) $item->orderItem?->displayName()),
+                'name' => MarkdownEscaper::inline($item->titleText()),
                 'qty' => $item->qty,
             ]);
         }

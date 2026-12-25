@@ -30,9 +30,11 @@ final class OrderItemSearch
             return [];
         }
 
-        // Part 1 of stage 33: the editor and the manual order refuse bundles, so they are not offered.
+        // BN-40: a bundle is offered only while bundles work and it has no reason of BN-06.
+        $features = app(BundleFeatures::class);
         $products = Product::query()->where('is_active', true)
-            ->when(app(BundleFeatures::class)->used(), fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value))
+            ->when($features->used() && ! $features->active(), fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value))
+            ->when($features->active(), fn ($query) => $query->where(fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value)->orWhereNull('bundle_issue')))
             ->search($term)->limit($limit)->get();
         $variants = ProductVariant::query()
             ->where('is_active', true)
@@ -45,7 +47,7 @@ final class OrderItemSearch
 
         foreach ($products as $product) {
             if (! $product->has_variants) {
-                $options[$product->id.':0'] = $product->name.' · '.$product->sku;
+                $options[$product->id.':0'] = $product->name.' · '.$product->sku.($product->isBundle() ? ' · '.__('bundles.kinds.bundle') : '');
 
                 continue;
             }

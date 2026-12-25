@@ -13,5 +13,7 @@ final readonly class StockQuantity
         public int $productId,
         public ?int $variantId,
         public int $qty,
+        /** BN-36, BN-44: the article of the bundle the pieces belong to, for the journal. */
+        public ?string $bundleSku = null,
     ) {}
 }

@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AttributeType;
+use App\Enums\BundlePriceMode;
 use App\Enums\EmptyCellPolicy;
 use App\Enums\ImportField;
 use App\Enums\ImportIssueLevel;
@@ -13,6 +14,7 @@ use App\Enums\ImportMode;
 use App\Enums\OptionDisplayType;
 use App\Enums\PhotoMode;
 use App\Enums\PriceChangeSource;
+use App\Enums\ProductKind;
 use App\Enums\SalesMode;
 use App\Enums\StatusChangeSource;
 use App\Enums\StockDocumentType;
@@ -87,6 +89,8 @@ use Throwable;
  */
 final class RowImporter
 {
+    use ImportsBundleRows;
+
     private const CLEARABLE_TEXT = ['brand', 'short_description', 'meta_title', 'meta_description'];
 
     private const REQUIRED_TEXT = ['name', 'unit'];
@@ -221,6 +225,7 @@ final class RowImporter
         $created = $updated = $unchanged = $skipped = $errors = $warnings = 0;
         $touched = [];
         $tasks = [];
+        $deferred = [];
 
         $products = $this->loadProducts($lines);
         $attributeColumns = $this->attributeColumns($import);
@@ -315,6 +320,18 @@ final class RowImporter
                 continue;
             }
 
+            // BN-52: compositions are applied at the end of the import, a component may stand further down.
+            if ($this->isBundleRow($values, $product, $options)) {
+                if ($product !== null && ! $product->isBundle()) {
+                    $issues->add($row, ImportIssueLevel::Error, ImportField::Composition->label(), __('bundles.errors.kind_locked'), $sku);
+                    $errors++;
+                } else {
+                    $deferred[] = $line;
+                }
+
+                continue;
+            }
+
             try {
                 DB::beginTransaction();
                 $changed = true;
@@ -344,6 +361,17 @@ final class RowImporter
             $touched[$saved->id] = $saved->id;
             $products[mb_strtolower($sku, 'UTF-8')] = $saved;
 
+            // BN-52: cells that are not taken are told of, never dropped silently.
+            if ($product?->isBundle() && is_int($values['stock'] ?? null)) {
+                $issues->add($row, ImportIssueLevel::Warning, ImportField::Stock->label(), __('import.warnings.bundle_stock'), $sku);
+                $warnings++;
+            }
+
+            if ($product !== null && ! $product->isBundle() && isset($values['bundle_discount'])) {
+                $issues->add($row, ImportIssueLevel::Warning, ImportField::BundleDiscount->label(), __('import.warnings.bundle_discount_ordinary'), $sku);
+                $warnings++;
+            }
+
             foreach ($groupWarnings as $message) {
                 $issues->add($row, ImportIssueLevel::Warning, null, $message, $sku);
                 $warnings++;
@@ -370,6 +398,8 @@ final class RowImporter
                 $tasks[] = $task;
             }
         }
+
+        $this->deferBundleRows($import, $chunkIndex, $deferred);
 
         return new ChunkResult($chunkIndex, count($lines), $created, $updated, $unchanged, $skipped, $errors, $warnings, $resolver->createdCount(), array_values($touched), $tasks);
     }
@@ -412,9 +442,10 @@ final class RowImporter
      *
      * @throws ImportRowException
      */
-    private function create(array $values, array $fileAttributes, ImportOptions $options, CategoryPathResolver $resolver): Product
+    private function create(array $values, array $fileAttributes, ImportOptions $options, CategoryPathResolver $resolver, bool $bundle = false): Product
     {
-        foreach ([ImportField::Name, ImportField::Price] as $field) {
+        // BN-52: a bundle with a discount takes its price from the composition.
+        foreach ([ImportField::Name, ...($bundle && isset($values['bundle_discount']) ? [] : [ImportField::Price])] as $field) {
             if (($values[$field->value] ?? null) === null) {
                 throw new ImportRowException(__('import.errors.required_new', ['field' => $field->label()]));
             }
@@ -432,7 +463,7 @@ final class RowImporter
             'category_id' => $categoryId,
             'sku' => (string) $values['sku'],
             'name' => (string) $values['name'],
-            'base_price' => Money::toRubles((int) $values['price']),
+            'base_price' => Money::toRubles((int) ($values['price'] ?? 0)),
             'is_active' => ($values['active'] ?? null) ?? true,
         ];
 
@@ -479,10 +510,18 @@ final class RowImporter
 
         $data += $this->measureColumns($values);
 
-        $product = Product::query()->create($data);
+        $product = new Product($data);
 
-        // Stock is written only by StockService (D-046).
-        if (isset($values['stock']) && is_int($values['stock'])) {
+        if ($bundle) {
+            // BN-02: the type is set when the card is created, never later.
+            $product->kind = ProductKind::Bundle;
+            $product->price_on_request = false;
+        }
+
+        $product->save();
+
+        // Stock is written only by StockService (D-046); a bundle has none (BN-10).
+        if (! $bundle && isset($values['stock']) && is_int($values['stock'])) {
             $this->stock->setStock($product, $values['stock']);
         }
 
@@ -498,22 +537,25 @@ final class RowImporter
      *
      * @throws ImportRowException
      */
-    private function update(Product $product, array $values, array $fileAttributes, array $attributeColumns, ImportOptions $options, CategoryPathResolver $resolver, bool &$changed = true): Product
+    private function update(Product $product, array $values, array $fileAttributes, array $attributeColumns, ImportOptions $options, CategoryPathResolver $resolver, bool &$changed = true, ?BundlePriceMode $priceMode = null): Product
     {
         $clear = $options->emptyCellPolicy === EmptyCellPolicy::Clear;
         $changes = [];
         $writeAttributes = false;
 
-        // Money: price is required (never cleared); cost and old price follow the policy.
-        $this->money($product, $values, 'price', 'base_price', false, $clear, $changes);
+        // Money: price is required (never cleared); cost and old price follow the policy. A calculated price of a
+        // bundle is not taken from a file (BN-18).
+        if (! $product->isBundle() || ($priceMode ?? $product->bundle_price_mode) === BundlePriceMode::Fixed) {
+            $this->money($product, $values, 'price', 'base_price', false, $clear, $changes);
+        }
         $this->money($product, $values, 'cost_price', 'cost_price', true, $clear, $changes);
         $this->money($product, $values, 'old_price', 'compare_at_price', true, $clear, $changes);
 
         // Stock goes through StockService after the product is saved (D-046); `false` = leave as is.
         $newStock = false;
 
-        // VR-06: the stock of a card with variants is an aggregate of its variants, the cell is ignored.
-        if (array_key_exists('stock', $values) && ! $product->has_variants) {
+        // VR-06: the stock of a card with variants is an aggregate of its variants, the cell is ignored; so is a bundle's.
+        if (array_key_exists('stock', $values) && ! $product->has_variants && ! $product->isBundle()) {
             $stock = $values['stock'];
 
             if (is_int($stock)) {
@@ -635,8 +677,7 @@ final class RowImporter
         $changed = $product->isDirty() || $stockChanged;
         $product->save();
 
-        // BN-10: a bundle has no stock of its own.
-        if ($stockChanged && ! $product->isBundle()) {
+        if ($stockChanged) {
             $this->stock->setStock($product, $newStock);
         }
 

@@ -6,10 +6,12 @@ namespace App\Services\Reports;
 
 use App\Enums\OrderChannel;
 use App\Enums\PaymentStatus;
+use App\Enums\ProductKind;
 use App\Enums\ReportDimension;
 use App\Enums\ReturnReason;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Variants\VariantLabel;
 use App\Support\Money;
@@ -282,7 +284,7 @@ final class SalesReportQuery
     /**
      * RT-15: the 100 products (variants) with the most returned units, with what was sold of them in the same period.
      *
-     * @return list<array{product_id: int, variant_id: int, name: string, variant: string, sku: string, returned: int, sold: int, amount: int}>
+     * @return list<array{product_id: int, variant_id: int, name: string, variant: string, sku: string, returned: int, sold: int, amount: int, bundle: bool}>
      */
     public function returnedProducts(ReportPeriod $period, int $limit = self::PRODUCT_LIMIT): array
     {
@@ -295,13 +297,19 @@ final class SalesReportQuery
             ->limit($limit)
             ->get();
         $described = $this->describeProducts($rows, false);
+        // BN-45: returns of a bundle are in pieces of its components, its sales in bundles.
+        $bundles = app(BundleFeatures::class)->used() && $rows->isNotEmpty()
+            ? Product::withTrashed()->whereIn('id', $rows->pluck('product_id')->all())->where('kind', ProductKind::Bundle->value)->pluck('id')->flip()
+            : collect();
         $result = [];
 
         foreach ($rows as $index => $row) {
+            $bundle = $bundles->has((int) $row->product_id);
             $result[] = [
                 'product_id' => $described[$index]['product_id'],
                 'variant_id' => $described[$index]['variant_id'],
-                'name' => $described[$index]['name'],
+                'bundle' => $bundle,
+                'name' => $bundle ? __('reports.returns.in_bundles', ['name' => $described[$index]['name']]) : $described[$index]['name'],
                 'variant' => $described[$index]['variant'],
                 'sku' => $described[$index]['sku'],
                 'returned' => (int) $row->returned,

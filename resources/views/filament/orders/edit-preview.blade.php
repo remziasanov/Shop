@@ -25,7 +25,16 @@
                         <td class="px-3 py-2">{{ $row['name'] }}</td>
                         <td class="px-3 py-2 whitespace-nowrap">{{ $row['was'] }}</td>
                         <td @class(['px-3 py-2 whitespace-nowrap', 'font-medium' => $row['kind'] !== 'same', 'text-danger-600 dark:text-danger-400' => $row['kind'] === 'removed'])>{{ $row['will'] }}</td>
-                        <td class="px-3 py-2">{{ $row['stock'] ?? __('order_edit.preview.no_stock_change') }}</td>
+                        <td class="px-3 py-2">
+                            @if (! empty($row['parts']))
+                                {{-- BN-41: the effect on the stock of each component of a bundle line. --}}
+                                @foreach ($row['parts'] as $part)
+                                    <span class="block">{{ $part }}</span>
+                                @endforeach
+                            @else
+                                {{ $row['stock'] ?? __('order_edit.preview.no_stock_change') }}
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

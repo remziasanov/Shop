@@ -169,7 +169,7 @@ it('writes compositions and their snapshots from their own services only (NF-147
 
     // The preview builds rows in memory and never saves them.
     expect($writes('BundleItem'))->toEqualCanonicalizing(['Services/Bundles/BundleEditor.php', 'Services/Bundles/BundlePreview.php'])
-        ->and(array_diff($writes('OrderItemComponent'), ['Services/Orders/OrderService.php', 'Services/Stock/StockService.php']))->toBe([]);
+        ->and(array_diff($writes('OrderItemComponent'), ['Services/Orders/OrderService.php', 'Services/Orders/EditorBundles.php', 'Services/Stock/StockService.php', 'Services/Returns/ReturnService.php']))->toBe([]);
 });
 
 it('never saves the composition rows of the preview', function (): void {

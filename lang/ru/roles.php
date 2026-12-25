@@ -241,6 +241,7 @@ return [
             'shipment.registered' => 'Отправление зарегистрировано службой доставки',
             'delivery_zones.imported' => 'Зоны доставки загружены из Excel',
             'bundle.composition_changed' => 'Изменён состав комплекта',
+            'bundle.discount_set' => 'Задана скидка комплектов',
             'bundle.price_mode_changed' => 'Изменён способ цены комплекта',
             'segment.created' => 'Создан сегмент покупателей',
             'segment.updated' => 'Изменён сегмент покупателей',

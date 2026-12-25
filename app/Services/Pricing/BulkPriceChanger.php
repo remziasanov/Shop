@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Pricing;
 
 use App\Enums\BulkPriceOperation;
+use App\Enums\BundlePriceMode;
 use App\Enums\PriceChangeSource;
 use App\Jobs\ApplyBulkPriceChange;
 use App\Models\Product;
@@ -79,7 +80,11 @@ final class BulkPriceChanger
 
         $rows = [];
 
-        foreach (Product::withTrashed()->whereIn('id', $first)->orderBy('id')->get(['id', 'name', 'sku', 'base_price']) as $product) {
+        foreach (Product::withTrashed()->whereIn('id', $first)->orderBy('id')->get(['id', 'name', 'sku', 'base_price', 'kind', 'bundle_price_mode']) as $product) {
+            if ($this->isCalculated($product)) {
+                continue;
+            }
+
             $before = Money::fromRubles($product->base_price);
 
             $rows[] = [
@@ -104,16 +109,22 @@ final class BulkPriceChanger
      *
      * @throws InvalidArgumentException when the value is not a positive number
      */
-    public function computeTargets(iterable $ids, BulkPriceOperation $operation, string $value): array
+    public function computeTargets(iterable $ids, BulkPriceOperation $operation, string $value, int &$bundles = 0): array
     {
         $this->parseValue($value);
 
         $targets = [];
 
         foreach (collect($ids)->unique()->chunk(self::CHUNK_SIZE) as $chunk) {
-            $products = Product::withTrashed()->whereIn('id', $chunk->values()->all())->orderBy('id')->get(['id', 'base_price']);
+            $products = Product::withTrashed()->whereIn('id', $chunk->values()->all())->orderBy('id')->get(['id', 'base_price', 'kind', 'bundle_price_mode']);
 
             foreach ($products as $product) {
+                if ($this->isCalculated($product)) {
+                    $bundles++;
+
+                    continue;
+                }
+
                 $old = Money::fromRubles($product->base_price);
                 $new = $this->newPrice($old, $operation, $value);
 
@@ -132,7 +143,7 @@ final class BulkPriceChanger
      * The change needs the `prices.bulk` right of the actor (RB-11), whatever UI calls this.
      *
      * @param  iterable<int>  $ids
-     * @return array{products: int, jobs: int}
+     * @return array{products: int, jobs: int, bundles: int} bundles: skipped for their calculated price (BN-51)
      *
      * @throws InvalidArgumentException when the value is not a positive number
      * @throws AuthorizationException when the actor lacks `prices.bulk`
@@ -144,13 +155,14 @@ final class BulkPriceChanger
         }
 
         $userId = (int) $actor->getKey();
-        $targets = $this->computeTargets($ids, $operation, $value);
+        $bundles = 0;
+        $targets = $this->computeTargets($ids, $operation, $value, $bundles);
 
         foreach (array_chunk($targets, self::JOB_SIZE, true) as $chunk) {
             ApplyBulkPriceChange::dispatch($chunk, $userId)->afterCommit();
         }
 
-        return ['products' => count($targets), 'jobs' => (int) ceil(count($targets) / self::JOB_SIZE)];
+        return ['products' => count($targets), 'jobs' => (int) ceil(count($targets) / self::JOB_SIZE), 'bundles' => $bundles];
     }
 
     /**
@@ -176,6 +188,13 @@ final class BulkPriceChanger
                     foreach ($products as $product) {
                         $target = $chunk[$product->id];
 
+                        // The mode may have changed since the job was queued.
+                        if ($this->isCalculated($product)) {
+                            $skipped++;
+
+                            continue;
+                        }
+
                         $current = Money::fromRubles($product->base_price);
 
                         // Already applied by an earlier attempt of the same job (retry): neither change nor skip.
@@ -198,6 +217,12 @@ final class BulkPriceChanger
 
             return ['changed' => $changed, 'skipped' => $skipped];
         }, $userId);
+    }
+
+    /** BN-51: a bundle whose price is calculated from its parts is not a price to change. */
+    private function isCalculated(Product $product): bool
+    {
+        return $product->isBundle() && $product->bundle_price_mode !== BundlePriceMode::Fixed;
     }
 
     private function parseValue(string $value): string

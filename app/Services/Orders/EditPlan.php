@@ -24,6 +24,9 @@ final class EditPlan
     /** @var list<OrderItem> */
     public array $removed = [];
 
+    /** @var array<int, PlannedBundle> BN-40: the compositions of the removed bundle lines, by order item id */
+    public array $removedBundles = [];
+
     /** @var list<StockChange> */
     public array $stockChanges = [];
 

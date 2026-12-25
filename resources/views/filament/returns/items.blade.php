@@ -20,7 +20,7 @@
         <tbody>
         @foreach ($items as $item)
             <tr>
-                <td>{{ $item->orderItem?->sku }} — {{ $item->orderItem?->displayName() }}</td>
+                <td>{{ $item->articleText() }} — {{ $item->titleText() }}</td>
                 <td class="rt-num">{{ $item->qty }}</td>
                 <td>{{ $item->disposition->label() }}</td>
                 <td class="rt-num">{{ $item->restocked_qty }}</td>

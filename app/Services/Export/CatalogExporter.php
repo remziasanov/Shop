@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Export;
 
+use App\Enums\BundlePriceMode;
 use App\Enums\CategorySheetField;
 use App\Enums\ImportField;
 use App\Models\Attribute;
@@ -12,6 +13,9 @@ use App\Models\OptionType;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundleLoader;
+use App\Services\Bundles\BundlePart;
 use App\Services\Catalog\AttributeNameResolver;
 use App\Services\Catalog\AttributeValueParser;
 use App\Services\Catalog\CategoryNode;
@@ -75,7 +79,10 @@ final class CatalogExporter
         'low_stock_threshold', 'weight_g', 'length_mm', 'width_mm', 'height_mm',
     ];
 
-    public function __construct(private readonly CategoryTree $tree) {}
+    /** BN-52: whether this export writes the bundle columns. */
+    private bool $bundles = false;
+
+    public function __construct(private readonly CategoryTree $tree, private readonly BundleLoader $loader) {}
 
     /**
      * @param  Filters  $filters
@@ -179,6 +186,13 @@ final class CatalogExporter
             array_push($headers, __('reviews.export.columns.average'), __('reviews.export.columns.count'));
         }
 
+        // BN-52: «Тип» (not read back) and the two bundle columns of the template, only while bundles are on.
+        $this->bundles = app(BundleFeatures::class)->enabled();
+
+        if ($this->bundles) {
+            $headers[] = __('export.columns.kind');
+        }
+
         $book = new XlsxBook($path);
         $rows = 0;
 
@@ -187,7 +201,7 @@ final class CatalogExporter
             $book->header($headers);
 
             $this->query($filters)
-                ->select($ratings ? [...self::COLUMNS, 'reviews_count', 'rating_sum'] : self::COLUMNS)
+                ->select([...self::COLUMNS, ...($ratings ? ['reviews_count', 'rating_sum'] : []), ...($this->bundles ? ['kind', 'bundle_price_mode', 'bundle_discount'] : [])])
                 ->with('images')
                 ->chunkById(self::CHUNK, function ($products) use ($book, $paths, $attributeNames, $options, $groupColumns, $ratings, &$rows): void {
                     $cells = $this->attributeCells($products->pluck('id')->map(fn ($id): int => (int) $id)->all());
@@ -198,11 +212,20 @@ final class CatalogExporter
                     $variantRows = [];
                     $groupPrices = $groupColumns === [] ? [] : $this->groupPriceCells($products->pluck('id')->map(fn ($id): int => (int) $id)->all());
 
+                    $compositions = $this->bundles ? $this->compositions($products) : [];
+
                     foreach ($products as $product) {
+                        $productRow = $this->productRow($product, $paths, $attributeNames, $cells[$product->id] ?? $legacy[$product->id] ?? [], count($options));
+
+                        if ($this->bundles) {
+                            $productRow = $this->bundleCells($product, $productRow, $compositions[$product->id] ?? null);
+                        }
+
                         $book->row([
-                            ...$this->productRow($product, $paths, $attributeNames, $cells[$product->id] ?? $legacy[$product->id] ?? [], count($options)),
+                            ...$productRow,
                             ...$this->groupCells($groupColumns, $groupPrices[$product->id][0] ?? []),
                             ...($ratings ? [ReviewRating::format((int) $product->rating_sum, (int) $product->reviews_count), (int) $product->reviews_count] : []),
+                            ...($this->bundles ? [$product->kind->label()] : []),
                         ]);
                         $rows++;
 
@@ -229,6 +252,62 @@ final class CatalogExporter
         }
 
         return $rows;
+    }
+
+    /**
+     * «АРТИКУЛ×2; АРТИКУЛ2×1» of the bundles of a chunk (three queries, none without a bundle).
+     *
+     * @param  iterable<Product>  $products
+     * @return array<int, string> by product id
+     */
+    private function compositions(iterable $products): array
+    {
+        $ids = [];
+
+        foreach ($products as $product) {
+            if ($product->isBundle()) {
+                $ids[] = $product->id;
+            }
+        }
+
+        return array_map(
+            fn (array $parts): string => implode(self::LIST_SEPARATOR, array_map(fn (BundlePart $part): string => ($part->unit()->sku ?? '?').'×'.$part->qty, $parts)),
+            $this->loader->parts($ids),
+        );
+    }
+
+    /**
+     * Writes the two bundle columns into the cells of a row, found by their position among the template columns. The
+     * stock and the purchase price of a bundle are not its own (BN-10, BN-22).
+     *
+     * @param  list<string|int|float|bool|null>  $row
+     * @return list<string|int|float|bool|null>
+     */
+    private function bundleCells(Product $product, array $row, ?string $composition): array
+    {
+        if (! $product->isBundle()) {
+            return $row;
+        }
+
+        $at = array_flip(array_map(fn (ImportField $field): string => $field->value, ImportField::columns()));
+
+        foreach ([ImportField::Stock, ImportField::CostPrice] as $field) {
+            $row[$at[$field->value]] = null;
+        }
+
+        $row[$at[ImportField::Composition->value]] = $composition;
+        $row[$at[ImportField::BundleDiscount->value]] = match ($product->bundle_price_mode) {
+            BundlePriceMode::Percent => self::trimDecimal((string) $product->bundle_discount).'%',
+            BundlePriceMode::Amount => self::trimDecimal((string) $product->bundle_discount),
+            default => null,
+        };
+
+        return array_values($row);
+    }
+
+    private static function trimDecimal(string $value): string
+    {
+        return str_contains($value, '.') ? rtrim(rtrim($value, '0'), '.') : ($value === '' ? '0' : $value);
     }
 
     /**
@@ -423,6 +502,7 @@ final class CatalogExporter
             null,
             ...self::thresholdCell($product->low_stock_threshold),
             ...self::measureCells($product),
+            ...self::bundlePlaceholders(),
         ];
 
         foreach ($attributeNames as $name) {
@@ -434,6 +514,16 @@ final class CatalogExporter
         }
 
         return $row;
+    }
+
+    /**
+     * BN-52: the empty cells of the two bundle columns, only while they are exported.
+     *
+     * @return list<null>
+     */
+    private static function bundlePlaceholders(): array
+    {
+        return ImportField::Composition->isAvailable() ? [null, null] : [];
     }
 
     /**
@@ -593,6 +683,7 @@ final class CatalogExporter
             $variant->barcode,
             ...self::thresholdCell($variant->low_stock_threshold),
             ...self::measureCells($variant),
+            ...self::bundlePlaceholders(),
         ];
 
         for ($i = 0; $i < $attributeColumns; $i++) {

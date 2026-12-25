@@ -65,7 +65,7 @@
                             <p class="font-medium">{{ __('returns.cabinet.title', ['number' => $return->number, 'date' => (string) $return->posted_at?->format('d.m.Y')]) }}</p>
                             <ul class="mt-1">
                                 @foreach ($return->items as $line)
-                                    <li class="break-words">{{ $line->orderItem?->displayName() }} × {{ $line->qty }}</li>
+                                    <li class="break-words">{{ $line->titleText() }} × {{ $line->qty }}</li>
                                 @endforeach
                             </ul>
                             <p class="mt-1">{{ __('returns.cabinet.amount', ['amount' => \App\Services\Returns\ReturnPresenter::money($return->refund_amount)]) }}</p>

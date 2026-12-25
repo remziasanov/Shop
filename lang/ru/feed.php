@@ -68,6 +68,7 @@ return [
     'skipped' => [
         'no_price' => 'без цены',
         'no_photo' => 'без фото',
+        'bundle' => 'комплект',
         'unavailable' => 'нет в наличии',
         'adult' => '18+',
         'sales_mode' => 'по запросу, заявка или витрина',

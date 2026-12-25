@@ -8,6 +8,8 @@ use App\Enums\OrderType;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
+use App\Services\Bundles\BundleFeatures;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -144,16 +146,20 @@ final class CustomerOrdersExporter
 
             if ($params['with_items']) {
                 $book->sheet(__('customer_export.xlsx.items_sheet'), [1 => 14, 2 => 16, 3 => 44, 4 => 26, 5 => 10, 6 => 14, 7 => 14]);
+                // BN-37: the composition of bundle lines, only while bundles are on.
+                $bundles = app(BundleFeatures::class)->enabled();
                 $book->header(array_map(
                     fn (string $key): string => __('customer_export.xlsx.items.'.$key),
-                    ['number', 'sku', 'name', 'variant', 'qty', 'price', 'sum'],
+                    ['number', 'sku', 'name', 'variant', 'qty', 'price', 'sum', ...($bundles ? ['bundle_parts'] : [])],
                 ));
 
                 $this->itemsQuery($customer, $params)
                     ->select('order_items.*', 'orders.number as order_number')
-                    ->chunkById(self::ITEM_CHUNK, function ($items) use ($book, &$rows): void {
+                    ->chunkById(self::ITEM_CHUNK, function ($items) use ($book, &$rows, $bundles): void {
+                        $parts = $bundles ? $this->partsOf($items) : [];
+
                         foreach ($items as $item) {
-                            $book->row($this->itemRow($item));
+                            $book->row([...$this->itemRow($item), ...($bundles ? [self::safeText($parts[$item->id] ?? null)] : [])]);
                             $rows++;
                         }
                     }, 'order_items.id', 'id');
@@ -266,6 +272,35 @@ final class CustomerOrdersExporter
             self::number($item->price),
             self::number($item->total),
         ];
+    }
+
+    /**
+     * BN-37: «Турка × 2; Кофе × 4» per bundle line of a chunk, one query and none without a bundle.
+     *
+     * @param  iterable<OrderItem>  $items
+     * @return array<int, string> by order item id
+     */
+    private function partsOf(iterable $items): array
+    {
+        $ids = [];
+
+        foreach ($items as $item) {
+            if ($item->is_bundle) {
+                $ids[] = $item->id;
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $lines = [];
+
+        foreach (OrderItemComponent::query()->whereIn('order_item_id', $ids)->orderBy('position')->orderBy('id')->get() as $part) {
+            $lines[$part->order_item_id][] = __('bundles.part_line', ['name' => $part->displayName(), 'qty' => $part->qty]);
+        }
+
+        return array_map(fn (array $parts): string => implode('; ', $parts), $lines);
     }
 
     /**

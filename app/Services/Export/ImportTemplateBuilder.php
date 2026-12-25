@@ -61,9 +61,18 @@ final class ImportTemplateBuilder
             null,
             ...(in_array(ImportField::LowStock, ImportField::columns(), true) ? [5] : []),
             ...(in_array(ImportField::Weight, ImportField::columns(), true) ? [0.25, 16.0, 8.0, 3.5] : []),
+            ...(ImportField::Composition->isAvailable() ? [null, null] : []),
             'Чёрный',
             'Стекло, алюминий',
         ]);
+
+        // BN-52: an example of a bundle row.
+        if (ImportField::Composition->isAvailable()) {
+            $example = [ImportField::Sku->value => 'SET-1', ImportField::Name->value => 'Комплект из двух смартфонов',
+                ImportField::Category->value => 'Электроника / Телефоны / Смартфоны', ImportField::Composition->value => 'ABC-123×2',
+                ImportField::BundleDiscount->value => '10%'];
+            $book->row(array_map(fn (ImportField $field): ?string => $example[$field->value] ?? null, ImportField::columns()));
+        }
     }
 
     private function categoriesSheet(XlsxBook $book): void

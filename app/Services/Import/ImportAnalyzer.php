@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Import;
 
 use App\Enums\CategorySheetField;
+use App\Enums\ImportMode;
 use App\Enums\ImportStatus;
 use App\Exceptions\ImportFileException;
 use App\Models\Import;
@@ -147,6 +148,8 @@ final class ImportAnalyzer
         $analysis['summary'] = [
             'create' => $stats['create'],
             'update' => $stats['update'],
+            // BN-52: bundles are counted on their own line.
+            ...($stats['bundles'] > 0 ? ['bundles' => $stats['bundles']] : []),
             'skip' => $stats['skip'],
             'errors' => $stats['errors'],
             'warnings' => $stats['warnings'],
@@ -208,14 +211,14 @@ final class ImportAnalyzer
     }
 
     /**
-     * @return array{rows: int, create: int, update: int, skip: int, errors: int, warnings: int, restored: int, headers: list<string|null>, mapping: array<int, string|null>, mapping_warnings: list<string>, offsets: list<int>, preview: list<array<string, mixed>>}
+     * @return array{rows: int, bundles: int, create: int, update: int, skip: int, errors: int, warnings: int, restored: int, headers: list<string|null>, mapping: array<int, string|null>, mapping_warnings: list<string>, offsets: list<int>, preview: list<array<string, mixed>>}
      */
     private function stageProducts(Import $import, string $source, ?string $sheet, string $target, ImportOptions $options): array
     {
         $out = $this->openForWrite($target);
 
         $stats = [
-            'rows' => 0, 'create' => 0, 'update' => 0, 'skip' => 0, 'errors' => 0, 'warnings' => 0, 'restored' => 0,
+            'rows' => 0, 'bundles' => 0, 'create' => 0, 'update' => 0, 'skip' => 0, 'errors' => 0, 'warnings' => 0, 'restored' => 0,
             'headers' => [], 'mapping' => [], 'mapping_warnings' => [], 'offsets' => [], 'preview' => [],
         ];
 
@@ -337,8 +340,8 @@ final class ImportAnalyzer
             $stats['rows']++;
 
             match ($result->action) {
-                RowValidationResult::ACTION_CREATE => $stats['create']++,
-                RowValidationResult::ACTION_UPDATE => $stats['update']++,
+                RowValidationResult::ACTION_CREATE => isset($result->values['composition']) && $options->mode !== ImportMode::PricesStock ? $stats['bundles']++ : $stats['create']++,
+                RowValidationResult::ACTION_UPDATE => isset($result->values['composition']) && $options->mode !== ImportMode::PricesStock ? $stats['bundles']++ : $stats['update']++,
                 RowValidationResult::ACTION_SKIP => $stats['skip']++,
                 default => $stats['errors']++,
             };

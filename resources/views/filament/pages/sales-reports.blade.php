@@ -408,7 +408,7 @@
                                 <td>{{ $row['sku'] }}</td>
                                 <td class="rp-num">{{ $row['returned'] }}</td>
                                 <td class="rp-num">{{ $row['sold'] }}</td>
-                                <td class="rp-num">{{ $row['sold'] > 0 ? ReportFormat::percent($row['returned'], $row['sold']) : '—' }}</td>
+                                <td class="rp-num">{{ $row['sold'] > 0 && ! $row['bundle'] ? ReportFormat::percent($row['returned'], $row['sold']) : '—' }}</td>
                                 <td class="rp-num">{{ ReportFormat::money($row['amount']) }}</td>
                             </tr>
                         @empty

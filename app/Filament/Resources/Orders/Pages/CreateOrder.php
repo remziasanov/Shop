@@ -231,7 +231,9 @@ class CreateOrder extends Page
                         Hidden::make('variant_id'),
                         Hidden::make('name'),
                         Hidden::make('sku'),
-                        Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')),
+                        Hidden::make('parts'),
+                        Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')
+                            .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '')),
                         TextInput::make('qty')
                             ->hiddenLabel()
                             ->numeric()
@@ -415,6 +417,7 @@ class CreateOrder extends Page
             'variant_id' => $variantId,
             'name' => $info['name'],
             'sku' => $info['sku'],
+            'parts' => $info['parts'],
             'qty' => 1,
             'price' => null,
         ];

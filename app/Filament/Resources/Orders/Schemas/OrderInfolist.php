@@ -196,6 +196,16 @@ final class OrderInfolist
                     ->schema([
                         RepeatableEntry::make('items')
                             ->hiddenLabel()
+                            // BN-37, NF-141: the compositions of all bundle lines in one query, none without a bundle.
+                            ->state(function (Order $record): Collection {
+                                $items = $record->items;
+
+                                if ($items->contains(fn (OrderItem $item): bool => $item->is_bundle)) {
+                                    $items->loadMissing('components');
+                                }
+
+                                return $items;
+                            })
                             ->table([
                                 TableColumn::make(__('admin_orders.view.sku')),
                                 TableColumn::make(__('admin_orders.view.item_name')),

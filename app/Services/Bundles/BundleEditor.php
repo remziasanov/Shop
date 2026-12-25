@@ -99,7 +99,8 @@ final class BundleEditor
 
             // The mark is a row of its own, written in this transaction: a bundle never exists without it.
             $this->features->markUsed();
-            $this->context->run($price === null ? $this->context->source() : PriceChangeSource::Bundle, $this->context->importId(), fn (): bool => $locked->save());
+            // The user of an outer context (an import, a bulk action) stays the author.
+            $this->context->run($price === null ? $this->context->source() : PriceChangeSource::Bundle, $this->context->importId(), fn (): bool => $locked->save(), $this->context->userId());
 
             if ($was !== $now) {
                 $this->audit->record(AuditAction::BundleCompositionChanged, $actor, $locked, ['sku' => $locked->sku, 'was' => $was, 'now' => $now, 'version' => $locked->bundle_version]);
@@ -124,6 +125,33 @@ final class BundleEditor
 
         $bundle->refresh();
         $bundle->unsetRelation('bundleItems');
+    }
+
+    /**
+     * The checks of {@see save()} without writing anything (the dry run of the import, and a row that changes nothing).
+     * `$complete` is false while some rows of the composition are not in the catalog yet: what depends on all of them
+     * (empty, too few, the discount in rubles) is then left to the real save.
+     *
+     * @param  Product  $bundle  the card as it would be saved; a new one needs no id
+     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     *
+     * @throws BundleException
+     */
+    public function check(Product $bundle, array $rows, bool $complete, BundlePriceMode $mode, ?string $discount): void
+    {
+        $id = (int) $bundle->id;
+        $wanted = $this->normalize($bundle, $rows, $complete);
+
+        if ($wanted === []) {
+            return;
+        }
+
+        $parts = $this->loader->parts([$id], [$id => $wanted])[$id];
+        $this->assertParts($bundle, $parts);
+
+        if ($complete) {
+            $this->discount($mode, $discount, (int) $this->pricer->retailSum($parts));
+        }
     }
 
     /**
@@ -184,11 +212,11 @@ final class BundleEditor
      * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
      * @return list<BundleItem>
      */
-    private function normalize(Product $bundle, array $rows): array
+    private function normalize(Product $bundle, array $rows, bool $complete = true): array
     {
         $max = $this->features->maxItems();
 
-        if ($rows === []) {
+        if ($rows === [] && $complete) {
             throw BundleException::of('empty');
         }
 
@@ -243,12 +271,12 @@ final class BundleEditor
             $seen[$productId.':'.($variantId ?? 0)] = true;
             $total += $qty;
             $models[$index] = (new BundleItem)->fill([
-                'bundle_id' => $bundle->id, 'product_id' => $productId, 'variant_id' => $variantId,
+                'bundle_id' => (int) $bundle->id, 'product_id' => $productId, 'variant_id' => $variantId,
                 'variant_key' => $variantId ?? 0, 'qty' => $qty, 'sort_order' => $index,
             ]);
         }
 
-        if ($total < BundleFeatures::MIN_ITEMS_LIMIT) {
+        if ($complete && $total < BundleFeatures::MIN_ITEMS_LIMIT) {
             throw BundleException::of('too_few');
         }
 

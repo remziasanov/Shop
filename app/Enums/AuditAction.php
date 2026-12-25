@@ -121,6 +121,7 @@ enum AuditAction: string
     /** BN-53. */
     case BundleCompositionChanged = 'bundle.composition_changed';
     case BundlePriceModeChanged = 'bundle.price_mode_changed';
+    case BundleDiscountSet = 'bundle.discount_set';
 
     public function label(): string
     {
