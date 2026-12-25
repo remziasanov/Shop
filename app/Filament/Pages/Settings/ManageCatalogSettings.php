@@ -16,6 +16,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Settings → «Каталог и фильтры» (FL-05, FL-11, FL-14, FL-16, NF-68, BS-11). `attributes_migrated_at` (FL-04) is a flag of the
@@ -24,6 +25,9 @@ use Filament\Support\Icons\Heroicon;
 class ManageCatalogSettings extends SettingsPage
 {
     use AdminOnlySettingsPage;
+
+    /** Marks written by services, never by the form. */
+    private const SERVICE_FIELDS = ['attributes_migrated_at', 'bundles_used_at'];
 
     protected static string $settings = CatalogSettings::class;
 
@@ -112,6 +116,26 @@ class ManageCatalogSettings extends SettingsPage
                 ]),
             ]),
         ])->columns(1);
+    }
+
+    /**
+     * The package writes the whole group from the object of this request. The fields that only services write
+     * (CatalogState) are therefore read again, under a row lock held until the save commits.
+     */
+    public function save(): void
+    {
+        DB::transaction(fn () => parent::save());
+    }
+
+    protected function beforeSave(): void
+    {
+        $stored = DB::table('settings')->where('group', CatalogSettings::group())->whereIn('name', self::SERVICE_FIELDS)
+            ->orderBy('name')->lockForUpdate()->pluck('payload', 'name');
+        $settings = app(CatalogSettings::class);
+
+        foreach (self::SERVICE_FIELDS as $name) {
+            $settings->{$name} = json_decode((string) $stored->get($name, 'null'), true);
+        }
     }
 
     /**

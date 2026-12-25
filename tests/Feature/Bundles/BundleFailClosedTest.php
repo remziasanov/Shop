@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Exceptions\CartChangedException;
 use App\Exceptions\SalesException;
+use App\Filament\Pages\Settings\ManageCatalogSettings;
 use App\Filament\Resources\Products\Pages\CreateProduct;
 use App\Livewire\Storefront\AddToCart;
 use App\Livewire\Storefront\ReservationForm;
@@ -11,6 +12,7 @@ use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Orders\OrderService;
@@ -162,4 +164,32 @@ it('reports a failed cache refresh without failing the committed operation (R3)'
 
 it('does not let the browser call the type check of the create page (R9)', function (): void {
     expect((new ReflectionMethod(CreateProduct::class, 'creatingBundle'))->isPublic())->toBeFalse();
+});
+
+it('keeps the marks written while the settings page was open (N1)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    // The page reads the settings before either mark exists.
+    $page = Livewire::test(ManageCatalogSettings::class);
+    expect(app(CatalogSettings::class)->bundles_used_at)->toBeNull();
+
+    foreach (['bundles_used_at', 'attributes_migrated_at'] as $name) {
+        DB::table('settings')->where('group', 'catalog')->where('name', $name)->update(['payload' => '"2026-12-25T10:00:00+00:00"']);
+    }
+
+    $page->set('data.bundle_max_items', 12)->call('save')->assertHasNoFormErrors();
+
+    $stored = DB::table('settings')->where('group', 'catalog')->pluck('payload', 'name');
+    expect(json_decode((string) $stored['bundles_used_at']))->toBe('2026-12-25T10:00:00+00:00')
+        ->and(json_decode((string) $stored['attributes_migrated_at']))->toBe('2026-12-25T10:00:00+00:00')
+        ->and(json_decode((string) $stored['bundle_max_items']))->toBe(12);
+});
+
+it('leaves bundles out of the lists while the switch is on and the mark is lost (N3)', function (): void {
+    ['bundle' => $bundle, 'turka' => $turka] = coffeeSet();
+    $listed = fn (): array => Product::query()->active()->whereKey([$bundle->id, $turka->id])->orderBy('id')->pluck('id')->all();
+
+    expect($listed())->toContain($bundle->id);
+    loseMark();
+
+    expect($listed())->toBe([$turka->id]);
 });

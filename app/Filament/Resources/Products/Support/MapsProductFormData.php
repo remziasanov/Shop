@@ -103,19 +103,20 @@ trait MapsProductFormData
     {
         try {
             return DB::transaction(function () use ($save, $existing): Model {
+                // NF-142: the locks of the composition are the first of the transaction: ascending ids, before the card alone
+                // is locked below or written.
+                if ($this->bundleInput !== null && $existing instanceof Product && $existing->isBundle()) {
+                    /** @var list<array{unit: string|null, qty: int|string|null}> $rows */
+                    $rows = array_values($this->bundleInput['rows']);
+                    app(BundleEditor::class)->lock($existing->id, $rows);
+                }
+
                 if ($this->loadedLegacySpecs && $existing instanceof Product) {
                     $current = Product::withTrashed()->lockForUpdate()->find($existing->getKey());
 
                     if ($current === null || ! app(ProductAttributeEditor::class)->isLegacy($current)) {
                         throw AttributeException::legacyEditorStale();
                     }
-                }
-
-                // NF-142: the locks of the composition come before the card is written.
-                if ($this->bundleInput !== null && $existing instanceof Product && $existing->isBundle()) {
-                    /** @var list<array{unit: string|null, qty: int|string|null}> $rows */
-                    $rows = array_values($this->bundleInput['rows']);
-                    app(BundleEditor::class)->lock($existing->id, $rows);
                 }
 
                 $record = $save();

@@ -525,7 +525,7 @@ final class ProductsTable
             GroupPriceBulkAction::make(),
             ExportSelectedAction::make(),
             DeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)
-                ->modalDescription(fn (DeleteBulkAction $action): string => BundleTable::warning(array_values($action->getSelectedRecords()->map(fn (mixed $record): int => (int) $record->getKey())->all()))
+                ->modalDescription(fn (DeleteBulkAction $action): string => BundleTable::selectionWarning($action)
                     ?? __('filament-actions::delete.multiple.modal.description')),
             RestoreBulkAction::make()->chunkSelectedRecords(self::CHUNK),
             // Force deletion fires the model event that removes the photo files (AD-44).
@@ -552,9 +552,8 @@ final class ProductsTable
             ->chunkSelectedRecords(self::CHUNK)
             ->deselectRecordsAfterCompletion()
             // BN-07: switching a component off is confirmed with the bundles it breaks named.
-            ->modalDescription(fn (BulkAction $action): string => ($name === 'deactivate'
-                ? BundleTable::warning(array_values($action->getSelectedRecords()->map(fn (mixed $record): int => (int) $record->getKey())->all()))
-                : null) ?? __('filament-actions::modal.confirmation'))
+            ->modalDescription(fn (BulkAction $action): string => ($name === 'deactivate' ? BundleTable::selectionWarning($action) : null)
+                ?? __('filament-actions::modal.confirmation'))
             ->action(function (Enumerable $records, array $data) use ($changes, $affectsPrice): void {
                 abort_unless(Gate::allows('bulk', Product::class), 403);
 

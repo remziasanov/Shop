@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\BundlePriceMode;
+use App\Enums\CategoryAccessMode;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
@@ -123,4 +124,36 @@ it('asks before a component is switched off (BN-07)', function (): void {
     $spoon->update(['is_active' => true]);
     Livewire::test(ListProducts::class)->call('updateTableColumnState', 'is_active', (string) $spoon->id, false);
     expect($spoon->refresh()->is_active)->toBeTrue();
+});
+
+it('tells no sum, benefit or struck price while a component is closed to the group (N2, NF-143)', function (): void {
+    ['bundle' => $bundle, 'turka' => $turka] = coffeeSet();
+    $sum = Money::format(275000);
+    $product = fn (): string => (string) $this->get('/product/'.$bundle->refresh()->slug)->assertOk()->getContent();
+    $list = fn (): string => (string) $this->get('/catalog')->assertOk()->getContent();
+
+    expect($product())->toContain($sum, 'data-bundle-benefit')->and($list())->toContain($sum);
+
+    configureGuest([], CategoryAccessMode::AllExcept, [$turka->category]);
+    $html = $product();
+
+    expect($html)->toContain('data-bundle-parts', 'Турка', Money::format(64000))
+        ->not->toContain($sum, 'data-bundle-benefit', 'data-bundle-separately', Money::format(129000))
+        ->and($list())->toContain('Набор для кофе')->not->toContain($sum);
+});
+
+it('names the bundles in the bulk deactivation question and reads nothing with bundles off (N5)', function (): void {
+    ['spoon' => $spoon] = coffeeSet();
+    $this->actingAs(User::factory()->admin()->create());
+    $warning = __('bundles.admin.used_in_confirm', ['bundles' => 'Набор для кофе (NABOR-KOFE)']);
+
+    $question = fn (): string => (string) Livewire::test(ListProducts::class)
+        ->mountTableBulkAction('deactivate', [$spoon->id])
+        ->instance()->getMountedAction()?->getModalDescription();
+
+    expect($question())->toBe($warning);
+
+    bundlesOn(['bundles_enabled' => false]);
+
+    expect($question())->toBe(__('filament-actions::modal.confirmation'));
 });

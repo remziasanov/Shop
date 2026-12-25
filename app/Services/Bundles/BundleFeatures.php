@@ -55,11 +55,12 @@ final class BundleFeatures
     }
 
     /**
-     * Existing bundles behave like switched-off products (BN-01).
+     * Whether lists, the feed and the sitemap leave bundle cards out: switched off after use (BN-01), or switched on
+     * with no mark, when none may be sold. Switched off and never used, queries are left as they were.
      */
     public function hidesBundles(): bool
     {
-        return ! $this->enabled() && $this->used();
+        return $this->enabled() ? ! $this->used() : $this->used();
     }
 
     public function showParts(): bool

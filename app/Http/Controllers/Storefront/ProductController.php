@@ -55,7 +55,8 @@ class ProductController extends Controller
         $blockProducts = [...$blocks['bought_together'], ...$blocks['similar']];
         $partUnits = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
         $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits]);
-        $partsSum = $quote === null ? null : $showcase->sum($product, $parts, $book);
+        // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
+        $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
         $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
         $bundle = null;
 

@@ -8,6 +8,7 @@ use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundleGuard;
+use Filament\Actions\BulkAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Notifications\Notification;
@@ -75,6 +76,16 @@ final class BundleTable
         $bundles = app(BundleGuard::class)->bundlesOfProducts($productIds);
 
         return $bundles === [] ? null : __('bundles.admin.used_in_confirm', ['bundles' => BundleGuard::text($bundles)]);
+    }
+
+    /**
+     * The warning for the records selected in the list; while bundles are off nothing of the selection is read.
+     */
+    public static function selectionWarning(BulkAction $action): ?string
+    {
+        return self::enabled()
+            ? self::warning(array_values($action->getSelectedRecordsQuery()->toBase()->pluck('products.id')->map(fn (mixed $id): int => (int) $id)->all()))
+            : null;
     }
 
     public static function guardForceDelete(ForceDeleteAction $action): ForceDeleteAction

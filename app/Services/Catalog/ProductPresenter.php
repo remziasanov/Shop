@@ -97,7 +97,8 @@ final class ProductPresenter
      * @param  int|null  $linkVariantId  the card URL gets `?variant=` (VR-10, VR-21)
      * @param  PriceBook|null  $book  the preloaded group prices of the page (GP-09); loaded for this one card when missing
      * @param  array<int, array{min: int, max: int}>|null  $ranges  group price range of cards with variants by card id; read for this card when missing
-     * @param  int|null  $partsSum  BN-20: the viewer's sum of a bundle's components; a list uses the retail sum of the card
+     * @param  int|null  $partsSum  BN-20: the viewer's sum of a bundle's components, 0 for none; null (a list) uses the
+     *                              retail sum of the card where it may be shown
      */
     public function present(Product $product, bool $absolute = true, ?ProductVariant $variant = null, ?int $linkVariantId = null, ?PriceBook $book = null, ?array $ranges = null, ?int $partsSum = null): ProductView
     {
@@ -126,10 +127,13 @@ final class ProductPresenter
         $final = $range['min'] ?? ($viewerPrice !== null ? $viewerPrice->unit : 0);
         $old = $viewerPrice?->oldPrice;
 
-        // BN-20: the struck price of a bundle is what its parts cost. The sum cached on the card is the retail one, so
-        // a group with its own prices sees it only where its own sum was counted.
+        // BN-20: the struck price of a bundle is what its parts cost. The sum cached on the card is the retail one of all
+        // parts, so a list shows it only to a viewer without own prices and, since it cannot tell which parts are closed
+        // (NF-143), without closed categories.
         if ($viewerPrice !== null && $product->isBundle()) {
-            $old = $partsSum ?? ($this->prices->hasData($group) || $product->bundle_parts_price === null ? null : Money::fromRubles($product->bundle_parts_price));
+            $cached = $product->bundle_parts_price === null || $product->bundle_issue !== null
+                || $access->restrictsCategories() || $this->prices->hasData($group) ? null : Money::fromRubles($product->bundle_parts_price);
+            $old = $partsSum ?? $cached;
         }
 
         $discount = $viewerPrice === null || ! $access->allowsSection(StorefrontSection::Promotions) ? null : $this->discount($final, $old);
