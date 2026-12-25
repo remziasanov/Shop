@@ -53,6 +53,18 @@ final class CarrierManager
         return isset($this->extensions[$code->value]) || isset(self::DRIVERS[$code->value]);
     }
 
+    /** Whether there is anything to switch on at all: no real service has a driver yet, and `fake` is for tests. */
+    public function hasDrivers(): bool
+    {
+        foreach (CarrierCode::cases() as $code) {
+            if ($this->implemented($code)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * The services the settings page lists: every real one and the test service where it exists.
      *

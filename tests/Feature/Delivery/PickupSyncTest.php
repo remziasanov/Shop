@@ -36,6 +36,7 @@ function pointsAnswer(array $points): void
     $driver = Mockery::mock(CarrierDriver::class);
     $driver->shouldReceive('capabilities')->andReturn(new CarrierCapabilities(quote: true, pickupPoints: true));
     $driver->shouldReceive('credentialFields')->andReturn((new FakeCarrierDriver)->credentialFields());
+    $driver->shouldReceive('tokenCall')->andReturn(null);
     $driver->shouldReceive('pointsCall')->andReturn(CarrierCall::local(fn (): PointsPage => new PointsPage($points)));
     app(CarrierManager::class)->extend(CarrierCode::Fake, fn () => $driver);
 }
@@ -130,6 +131,35 @@ it('fails a run after three failed portions and keeps the staff choice to hide a
     }
 
     expect($run->refresh()->state)->toBe(SyncRunState::Failed)->and($run->attempts)->toBe(3);
+});
+
+it('counts any other error as an attempt and fails the run after three (PP-04)', function (): void {
+    connectedCarriers();
+    $driver = Mockery::mock(CarrierDriver::class);
+    $driver->shouldReceive('capabilities')->andReturn(new CarrierCapabilities(quote: true, pickupPoints: true));
+    $driver->shouldReceive('credentialFields')->andReturn((new FakeCarrierDriver)->credentialFields());
+    $driver->shouldReceive('tokenCall')->andReturn(null);
+    $driver->shouldReceive('pointsCall')->andThrow(new RuntimeException('broken driver'));
+    app(CarrierManager::class)->extend(CarrierCode::Fake, fn () => $driver);
+    $run = app(PickupSync::class)->start(CarrierCode::Fake);
+
+    SyncPickupPoints::dispatchSync($run->id);
+    expect($run->refresh()->state)->toBe(SyncRunState::Running)->and($run->attempts)->toBe(1)->and($run->error)->toBe('RuntimeException');
+
+    SyncPickupPoints::dispatchSync($run->id);
+    SyncPickupPoints::dispatchSync($run->id);
+
+    expect($run->refresh()->state)->toBe(SyncRunState::Failed)->and($run->attempts)->toBe(3);
+});
+
+it('starts no page it could not finish inside the job (NF-128)', function (): void {
+    connectedCarriers();
+    $sync = app(PickupSync::class);
+    $run = $sync->start(CarrierCode::Fake);
+
+    // Less than a page's time limit and margin left after the first page: the next job takes over.
+    expect($sync->step($run->id, microtime(true) + 11))->toBeTrue()
+        ->and(PickupPoint::query()->count())->toBe(FakeCarrierDriver::PAGE_SIZE);
 });
 
 it('marks the orders whose point closed, once, and leaves their status (PP-10)', function (): void {

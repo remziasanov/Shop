@@ -7,6 +7,7 @@ namespace App\Filament\Resources\PickupPoints;
 use App\Enums\CarrierCode;
 use App\Enums\PickupPointType;
 use App\Filament\Resources\PickupPoints\Pages\ListPickupPoints;
+use App\Jobs\RebuildDeliveryCities;
 use App\Models\PickupPoint;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\PickupPointSearch;
@@ -89,6 +90,8 @@ class PickupPointResource extends Resource
                     ->action(function (PickupPoint $record): void {
                         Gate::authorize('hide', $record);
                         $record->forceFill(['hidden_by_staff' => ! $record->hidden_by_staff])->save();
+                        // PP-03: the cities follow.
+                        RebuildDeliveryCities::dispatch(now()->format('Y-m-d H:i:s'));
                     }),
             ]);
     }

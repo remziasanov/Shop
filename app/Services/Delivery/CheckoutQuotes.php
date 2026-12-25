@@ -83,7 +83,7 @@ final class CheckoutQuotes
                 continue;
             }
 
-            if ($freeDelivery && $quote->known()) {
+            if ($freeDelivery && ($quote->known() || $quote->isPending())) {
                 $quote = $quote->free();
             }
 
@@ -129,6 +129,7 @@ final class CheckoutQuotes
         return match (true) {
             $quote->unavailable !== null => $quote->unavailable->message(),
             $quote->needsDestination => __('delivery.checkout.choose_address'),
+            $quote->isPending() => __('delivery.checkout.pending_price'),
             $quote->isManager() => __('delivery.checkout.manager_price'),
             $quote->price === 0 => __('storefront_sales.checkout.free'),
             default => Money::format($quote->price),

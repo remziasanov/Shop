@@ -45,6 +45,12 @@ final class CarrierBreaker
         return is_int($until) && $until > now()->getTimestamp() ? CarbonImmutable::createFromTimestamp($until, config('app.timezone')) : null;
     }
 
+    /** True once per pause: the journal gets one row for it, not one per page render. */
+    public function claimJournal(CarrierCode $code): bool
+    {
+        return Cache::add($this->key($code, 'journaled:'.(int) Cache::get($this->key($code, 'until'), 0)), 1, self::OPEN_SECONDS);
+    }
+
     public function success(CarrierCode $code): void
     {
         foreach (['count', 'until', 'probe'] as $name) {

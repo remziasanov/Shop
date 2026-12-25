@@ -14,6 +14,7 @@ use App\Exceptions\CarrierFailure;
 use App\Exceptions\CarrierRefusal;
 use App\Services\Delivery\Carriers\Data\CarrierConfig;
 use App\Services\Delivery\Carriers\Data\CarrierQuote;
+use App\Services\Delivery\Carriers\Data\CarrierToken;
 use App\Services\Delivery\Carriers\Data\LabelFile;
 use App\Services\Delivery\Carriers\Data\PointData;
 use App\Services\Delivery\Carriers\Data\PointsCursor;
@@ -29,7 +30,7 @@ use DateTimeImmutable;
 
 /**
  * DL-15: the built-in test service for tests and local demonstration. Deterministic and offline. Failures are switched
- * on with `config('shop.fake_carrier')`: `['quote' => 'timeout']`, where the key is `check`, `quote`, `points`, `create`
+ * on with `config('shop.fake_carrier')`: `['quote' => 'timeout']`, where the key is `token`, `check`, `quote`, `points`, `create`
  * and the value `timeout`, `network`, `server`, `auth`, `limit` or `refusal`.
  */
 final class FakeCarrierDriver implements CarrierDriver
@@ -75,6 +76,21 @@ final class FakeCarrierDriver implements CarrierDriver
     public function hosts(CarrierConfig $config): array
     {
         return [];
+    }
+
+    /** The test service works with a token, as a real one may; switched to fail with the key `token`. */
+    public function tokenCall(): CarrierCall
+    {
+        return CarrierCall::local(function (): CarrierToken {
+            $this->fail('token');
+
+            return new CarrierToken('fake-access-token', 3600);
+        });
+    }
+
+    public function authorize(CarrierHttpRequest $request, string $token): CarrierHttpRequest
+    {
+        return $request;
     }
 
     public function checkCall(): CarrierCall

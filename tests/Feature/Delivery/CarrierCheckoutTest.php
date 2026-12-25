@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\CarrierAnswerStatus;
 use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\DeliveryRequestOperation;
+use App\Enums\OrderChannel;
+use App\Enums\QuoteMode;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\CheckoutDestinationForm;
 use App\Models\Customer;
@@ -14,18 +17,23 @@ use App\Models\Order;
 use App\Models\PickupPoint;
 use App\Models\Product;
 use App\Services\Delivery\CarrierConnection;
+use App\Services\Delivery\CarrierQuotes;
 use App\Services\Delivery\CarrierRule;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryNotice;
 use App\Services\Delivery\DeliveryPriceText;
 use App\Services\Delivery\Destination;
+use App\Services\Delivery\Parcel;
+use App\Services\Delivery\ParcelEstimator;
 use App\Services\Delivery\PickupPointSearch;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
 use App\Support\ExternalAssets;
 use App\Support\Money;
+use App\Support\TelegramMode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -157,19 +165,134 @@ it('says the manager will price it when there is no fallback price', function ()
         ->and($order->delivery->price_confirmed)->toBeFalse();
 });
 
-it('does not ask a service at the submit even when nothing is stored, and asks to confirm a changed price', function (): void {
+it('creates no order at a fallback when nothing is stored: it quotes again and asks to confirm (DL-11, DZ-08)', function (): void {
     $product = carrierProduct(['fallback_price' => 50_000]);
     $component = carrierCheckout($product)->assertSee('440');
 
-    // The offer and the cache are gone: the submit may not ask, so the price differs from the shown one.
+    // The offer and the cache are gone while the service works: the fallback would be a discount or a surcharge.
     cache()->flush();
     $before = quoteRequests();
-    place($component)->assertHasErrors('form')->assertSee('500');
+    place($component)->assertHasErrors('form')->assertSee('нужно рассчитать заново')->assertSee('440')->assertDontSee(Money::format(50_000));
 
-    expect(quoteRequests())->toBe($before)->and(Order::query()->count())->toBe(0);
+    expect(quoteRequests())->toBe($before + 1)->and(Order::query()->count())->toBe(0);
 
     place($component)->assertHasNoErrors();
-    expect(Order::query()->sole()->delivery_price)->toBe('500.00')->and(quoteRequests())->toBe($before);
+    $order = Order::query()->sole();
+    expect($order->delivery_price)->toBe('440.00')->and($order->delivery?->price_source)->toBe(DeliveryPriceSource::Carrier)
+        ->and(quoteRequests())->toBe($before + 1);
+});
+
+it('asks to confirm when the address arrives together with the submit (a batched request)', function (): void {
+    $product = carrierProduct(['fallback_price' => 50_000]);
+    $component = livewireWithCart(CheckoutDestinationForm::class, cartWith($product));
+    fillCheckout($component, 'door', ['address' => 'ул. Ленина, 1']);
+    resetFormGuard();
+    Carbon::setTestNow(now()->addSeconds(5));
+
+    $component->update(
+        calls: [['method' => 'submit', 'params' => [], 'path' => '']],
+        updates: ['destination.region' => '63', 'destination.city' => 'Самара'],
+    );
+
+    $component->assertHasErrors('form')->assertSee('440')->assertDontSee(Money::format(50_000));
+    expect(Order::query()->count())->toBe(0)->and(quoteRequests())->toBe(1);
+
+    place($component)->assertHasNoErrors();
+    expect(Order::query()->sole()->delivery_price)->toBe('440.00')->and(quoteRequests())->toBe(1);
+});
+
+it('gives no fallback to a buyer over the limit of calculations and places no order until it is priced', function (): void {
+    $product = carrierProduct(['fallback_price' => 100]);
+    $component = carrierCheckout($product);
+
+    // Cities the cache does not know, until the visitor's limit of the minute is used up.
+    $component->set('destination.postal', '443000');
+
+    foreach (range(1, CarrierQuotes::REQUESTS_PER_MINUTE) as $i) {
+        $component->set('destination.city', 'Посёлок '.$i)->set('delivery', 'door');
+    }
+
+    $component->set('destination.city', 'Новоград')->assertSee('Стоимость уточняется, повторите через минуту');
+    $before = quoteRequests();
+    place($component);
+    expect(Order::query()->count())->toBe(0)->and(quoteRequests())->toBe($before);
+
+    $this->travel(61)->seconds();
+    $component->set('delivery', 'door')->call('$refresh');
+    place($component)->assertHasNoErrors();
+
+    expect(Order::query()->sole()->delivery?->price_source)->toBe(DeliveryPriceSource::Carrier)
+        ->and((float) Order::query()->sole()->delivery_price)->toBeGreaterThan(1);
+});
+
+it('asks for the index of a post method and prices it with one (DL-06)', function (): void {
+    $product = carrierProduct();
+    sales(['delivery_methods' => [carrierRow('mail', 'Почта службы', 'post')], 'min_order_amount' => 0]);
+    $component = carrierCheckout($product, 'mail')->assertSee('Почта службы')->assertSee('Укажите индекс');
+
+    $component->set('destination.postal', '443000')->assertDontSee('Укажите индекс')->assertSee(Money::format(24_000));
+});
+
+it('grows the list of points by portions only, up to ten (PP-07)', function (): void {
+    $product = carrierProduct();
+    $component = carrierCheckout($product, 'pvz');
+
+    expect(fn () => $component->set('pointLimit', 500))->toThrow(CannotUpdateLockedPropertyException::class);
+
+    foreach (range(1, 15) as $i) {
+        $component->call('showMorePoints');
+    }
+
+    $component->assertSet('pointLimit', PickupPointSearch::MAX_LIMIT);
+});
+
+it('makes no query for a calculation answered by the cache, whatever the spelling of the city (NF-129)', function (): void {
+    carrierShop();
+    $quotes = app(CarrierQuotes::class);
+    $parcel = new Parcel(1000, 200, 150, 100, false);
+    $ask = fn (string $city) => $quotes->for([CarrierCode::Fake], Destination::make('63', $city), $parcel, 100_000, QuoteMode::Storefront);
+    $ask('Самара');
+    $before = quoteRequests();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $answer = $ask('  г. САМАРА ');
+    DB::disableQueryLog();
+
+    expect($answer['fake']->status)->toBe(CarrierAnswerStatus::Fresh)->and(DB::getQueryLog())->toBe([])->and(quoteRequests())->toBe($before);
+});
+
+it('keeps the map host off every other storefront page (PP-08, NF-131)', function (): void {
+    $product = carrierProduct();
+    deliverySettings(['pickup_map_enabled' => true, 'pickup_map_key' => 'map-key-123', 'policy_updated' => true]);
+    $cart = cartWith($product);
+
+    $pages = ['/', '/catalog', route('catalog.category', $product->category->slug), route('product.show', $product->slug), '/cart', '/search?q=a', '/checkout'];
+
+    foreach ($pages as $page) {
+        $html = (string) $this->withCookie('cart', $cart->token)->get($page)->assertOk()->getContent();
+
+        expect($html)->not->toContain(ExternalAssets::PICKUP_MAP_HOST)->not->toContain('map-key-123');
+    }
+
+    signInCustomer($this, Customer::factory()->create());
+
+    foreach (['/account/profile', route('customer.addresses'), route('customer.orders')] as $page) {
+        expect((string) $this->get($page)->assertOk()->getContent())->not->toContain(ExternalAssets::PICKUP_MAP_HOST);
+    }
+});
+
+it('takes a pickup point in Telegram mode too (PP-11, PP-12)', function (): void {
+    $product = carrierProduct();
+    session()->put(TelegramMode::SESSION_KEY, true);
+    session()->put('channel', 'telegram');
+    $point = samaraPoint('SMR-2');
+
+    $component = carrierCheckout($product, 'pvz')->assertSee('data-tg-checkout', false)->assertSee('data-pickup-point="'.$point->id.'"', false);
+    place($component->set('pickupPointId', (string) $point->id))->assertHasNoErrors();
+
+    expect(Order::query()->sole()->delivery?->pickup_point_code)->toBe('SMR-2')
+        ->and(Order::query()->sole()->channel)->toBe(OrderChannel::Telegram);
 });
 
 it('hides a method on a refusal of the service (DL-03)', function (): void {
@@ -256,8 +379,9 @@ it('remembers the point of a signed-in customer and offers it first (PP-11)', fu
     app()->forgetScopedInstances();
     $point = samaraPoint('SMR-3');
     $destination = Destination::make('63', 'Самара');
+    app(CarrierQuotes::class)->for([CarrierCode::Fake], $destination, app(ParcelEstimator::class)->estimate([['product' => $product, 'variant' => null, 'qty' => 1]]), 100_000, QuoteMode::Storefront);
 
-    $order = app(OrderService::class)->createFromCart(cartWith($product), new CheckoutData('Иван', '+79990001122', null, 'pvz', null, 'nalicnymi-pri-polucenii', null, true, '127.0.0.1', destination: $destination, shownDeliveryPrice: 0, pickupPointId: $point->id));
+    $order = app(OrderService::class)->createFromCart(cartWith($product), new CheckoutData('Иван', '+79990001122', null, 'pvz', null, 'nalicnymi-pri-polucenii', null, true, '127.0.0.1', destination: $destination, shownDeliveryPrice: 29_000, pickupPointId: $point->id));
 
     expect($order->delivery?->pickup_point_id)->toBe($point->id)->and($customer->refresh()->last_pickup_point_id)->toBe($point->id)
         ->and(app(PickupPointSearch::class)->list(CarrierCode::Fake, $destination, preferred: $point->id)['points']->first()?->id)->toBe($point->id);
@@ -271,7 +395,7 @@ it('suggests cities of the region from the points (PP-03)', function (): void {
 
 it('puts the script of the map on the page only after the button, and the points route answers only then (PP-08, NF-131)', function (): void {
     $product = carrierProduct();
-    deliverySettings(['pickup_map_enabled' => true, 'pickup_map_key' => 'map-key-123']);
+    deliverySettings(['pickup_map_enabled' => true, 'pickup_map_key' => 'map-key-123', 'policy_updated' => true]);
     $route = route('checkout.pickup-points', ['method' => 'pvz', 'region' => '63', 'city' => 'Самара']);
 
     $this->getJson($route)->assertNotFound();
@@ -292,7 +416,7 @@ it('puts the script of the map on the page only after the button, and the points
 
 it('limits the points route to 30 requests a minute', function (): void {
     carrierShop();
-    deliverySettings(['pickup_map_enabled' => true, 'pickup_map_key' => 'map-key-123']);
+    deliverySettings(['pickup_map_enabled' => true, 'pickup_map_key' => 'map-key-123', 'policy_updated' => true]);
     // One session: the cookie keeps its identifier between the requests.
     $this->withCredentials()->withCookie((string) config('session.cookie'), str_repeat('a', 40));
     $route = route('checkout.pickup-points', ['method' => 'pvz', 'region' => '63', 'city' => 'Самара']);
@@ -319,8 +443,8 @@ it('keeps the number of queries of the checkout with services bounded (NF-129)',
     $queries = $count(fn () => $component->set('pointSearch', 'ленина'));
     $points = array_filter($queries, fn (string $q): bool => str_contains($q, '"pickup_points"') || str_contains($q, '`pickup_points`'));
 
-    // Whether the city has points, and the list.
-    expect($points)->toHaveCount(2)->and($queries)->not->toContain(fn (string $q): bool => str_contains($q, 'delivery_requests'));
+    // The list only: whether the city has points comes from the cache.
+    expect($points)->toHaveCount(1)->and($queries)->not->toContain(fn (string $q): bool => str_contains($q, 'delivery_requests'));
 
     foreach (range(1, 30) as $i) {
         PickupPoint::factory()->create(['carrier' => CarrierCode::Fake, 'region_code' => '63', 'city' => 'Самара', 'city_key' => 'самара', 'address' => 'ул. Ленина, '.(100 + $i), 'address_key' => 'ул ленина '.(100 + $i)]);

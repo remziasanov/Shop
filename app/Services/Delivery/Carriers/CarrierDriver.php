@@ -16,8 +16,8 @@ use App\Services\Delivery\Carriers\Data\ShipmentRequest;
 /**
  * DL-02, D-312: one delivery service. A driver never does the request itself: every operation returns a {@see CarrierCall}
  * that {@see CarrierClient} executes, so that the time limits, the host list, the size limit, the journal, the breaker and
- * the parallel calculation (DL-09) are the same for all services. The only exception is a token request a driver needs
- * before it can describe a call.
+ * the parallel calculation (DL-09) are the same for all services. A token request is a call too ({@see tokenCall()});
+ * the client asks it, keeps the token and puts it on every request with {@see authorize()}.
  *
  * An operation that is not in {@see capabilities()} throws {@see CarrierUnsupported}. Objects of the exchange belong to
  * the shop: kopecks, grams, millimetres, times with a zone. Answers are untrusted data (NF-131).
@@ -44,6 +44,16 @@ interface CarrierDriver
      * @return list<string>
      */
     public function hosts(CarrierConfig $config): array;
+
+    /**
+     * The request for an access token; null when the keys themselves go with every request.
+     *
+     * @return CarrierCall<Data\CarrierToken>|null
+     */
+    public function tokenCall(): ?CarrierCall;
+
+    /** The request with the token of {@see tokenCall()} on it. */
+    public function authorize(CarrierHttpRequest $request, string $token): CarrierHttpRequest;
 
     /** Authorisation and one harmless request; a refused key is `CarrierFailure` with the kind «auth». @return CarrierCall<true> */
     public function checkCall(): CarrierCall;

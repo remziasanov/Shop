@@ -82,6 +82,10 @@ final class CarrierPricing
         $answer = $answers[$rule->carrier->value]
             ?? $this->quotes->for([$rule->carrier], $destination, $parcel, $itemsTotal, $mode)[$rule->carrier->value];
 
+        if ($answer->status === CarrierAnswerStatus::NotAsked) {
+            return DeliveryPrice::pending($rule->carrier, $rule->service);
+        }
+
         $price = $this->priced($rule, $answer);
 
         if ($cartId !== null && $mode === QuoteMode::Storefront && $price->known()) {
@@ -106,8 +110,8 @@ final class CarrierPricing
             return null;
         }
 
-        // Submit takes what was shown; the page takes a fallback again for two minutes, a fresh price from the cache.
-        return $mode === QuoteMode::Stored || ($offer['price']->source !== DeliveryPriceSource::Carrier && $offer['age'] < DeliveryOffers::DEGRADED_REUSE_SECONDS)
+        // A submit takes what was shown; the page takes a fallback again for two minutes, a fresh price from the cache.
+        return ! $mode->mayRequest() || ($offer['price']->source !== DeliveryPriceSource::Carrier && $offer['age'] < DeliveryOffers::DEGRADED_REUSE_SECONDS)
             ? $offer['price']
             : null;
     }

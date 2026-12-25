@@ -14,7 +14,7 @@
             @if ($row['term'])
                 <span class="block text-xs text-muted" data-delivery-term>{{ $row['term'] }}</span>
             @endif
-<?php if ($row['quote']->preliminary()): ?>
+<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($row['quote']->preliminary()): ?>
             <span class="block text-xs text-warn-ink" data-preliminary>{{ __('delivery.checkout.preliminary') }}</span>
 <?php endif; ?>
         </span>

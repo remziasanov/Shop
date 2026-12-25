@@ -1,0 +1,1 @@
+{"request": {"method": "GET", "url": "https://api.recorded.test/quote*"}, "response": {"status": 422, "body": {"error": "request with token=test-key-1234 (Bearer test-key-1234) refused, key test-key-1234"}}}

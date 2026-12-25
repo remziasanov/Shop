@@ -52,7 +52,10 @@ final class DeliveryPricing
             ? $this->carriers->price($option, $destination, $parcel, $itemsTotal, $cartId, $mode, $answers)
             : $this->zonePrice($option, $destination, $parcel);
 
-        return $price->known() && $option->freeFrom !== null && $itemsTotal >= $option->freeFrom ? $price->free() : $price;
+        // «Бесплатно от» needs no answer of a service: a pending carrier price is free as well.
+        $priced = $price->known() || $price->isPending();
+
+        return $priced && $option->freeFrom !== null && $itemsTotal >= $option->freeFrom ? $price->free() : $price;
     }
 
     private function zonePrice(DeliveryOption $option, Destination $destination, ?Parcel $parcel): DeliveryPrice

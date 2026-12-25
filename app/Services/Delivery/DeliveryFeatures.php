@@ -32,10 +32,10 @@ final class DeliveryFeatures
         return $this->settings->zones_enabled;
     }
 
-    /** DL-01: delivery services; needs the weight of the parcel (WD-01). */
+    /** DL-01: delivery services; needs the weight of the parcel (WD-01) and at least one driver. */
     public function carriers(): bool
     {
-        return $this->settings->carriers_enabled && $this->dimensions();
+        return $this->settings->carriers_enabled && $this->dimensions() && $this->manager->hasDrivers();
     }
 
     /** DL-01, DL-04, DL-05: this service is switched on and can act. */
@@ -50,10 +50,10 @@ final class DeliveryFeatures
         return $this->settings->pickup_enabled && $this->carriers();
     }
 
-    /** PP-08: the map behind the list of points; needs a key. */
+    /** PP-08: the map behind the list of points; needs a key and the privacy policy to name it (NF-132). */
     public function pickupMap(): bool
     {
-        return $this->pickup() && $this->settings->pickup_map_enabled && filled($this->settings->pickup_map_key);
+        return $this->pickup() && $this->settings->pickup_map_enabled && $this->settings->policy_updated && filled($this->settings->pickup_map_key);
     }
 
     /** DZ-03, DL-11: orders may be priced by an address (zones or delivery services). */

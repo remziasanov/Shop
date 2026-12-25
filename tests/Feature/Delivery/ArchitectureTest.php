@@ -42,3 +42,16 @@ it('writes order_deliveries from OrderDeliveryRecorder only (DL-12)', function (
 
     expect(sourcesMatching($write))->toBe(['Services/Delivery/OrderDeliveryRecorder.php']);
 });
+
+it('reaches delivery services only from the namespace of the drivers, over all of app/ (DL-02)', function (): void {
+    // Who else talks HTTP, and to whom: Telegram, IndexNow, the SMS provider, the photos of an import.
+    $known = [
+        'Services/Delivery/Carriers/CarrierClient.php',
+        'Services/Import/ImageFetcher.php',
+        'Services/PhoneVerification/SmsAeroGateway.php',
+        'Services/Seo/IndexNowClient.php',
+        'Services/Telegram/TelegramClient.php',
+    ];
+
+    expect(sourcesMatching('/\\bHttp::|\\bcurl_(init|multi_init)\\b|GuzzleHttp\\\\Client\\b|file_get_contents\\(\\s*[\'"]https?:/'))->toBe($known);
+});

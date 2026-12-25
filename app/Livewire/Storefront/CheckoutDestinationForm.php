@@ -6,11 +6,9 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\CarrierService;
 use App\Enums\DeliveryKind;
-use App\Enums\QuoteMode;
 use App\Livewire\Storefront\Concerns\PicksPickupPoint;
 use App\Models\CustomerAddress;
 use App\Models\DeliveryCity;
-use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\CityKey;
@@ -27,7 +25,7 @@ use Livewire\Attributes\Locked;
  * The checkout of a shop that offers a zones or carrier method (DZ-03, DZ-08, DL-11): {@see CheckoutForm} with a region,
  * a city, a price per method and the choice of a pickup point. The checkout page mounts it only then, so the plain
  * checkout keeps its state and HTML. All pricing is in {@see CheckoutQuotes}; OrderService prices the chosen method
- * again, without asking any service.
+ * again without asking any service; a submit that finds no price is answered by the next render, which does ask.
  */
 class CheckoutDestinationForm extends CheckoutForm
 {
@@ -35,9 +33,6 @@ class CheckoutDestinationForm extends CheckoutForm
 
     /** Text typed into the city field, for the suggestions only (DZ-03). */
     public string $cityQuery = '';
-
-    /** True while the order is being placed: the page then makes no delivery request (DL-11). */
-    private bool $submitting = false;
 
     /** @var array{region: mixed, city: mixed, postal: mixed} typed by the customer */
     public array $destination = ['region' => '', 'city' => '', 'postal' => ''];
@@ -52,13 +47,6 @@ class CheckoutDestinationForm extends CheckoutForm
         $this->pickupPointId = '';
         $this->pointSearch = '';
         $this->mapOpen = false;
-    }
-
-    public function submit(CartService $carts): void
-    {
-        $this->submitting = true;
-
-        parent::submit($carts);
     }
 
     /**
@@ -123,7 +111,8 @@ class CheckoutDestinationForm extends CheckoutForm
 
         $checkout = app(CheckoutQuotes::class);
         $destination = $this->chosenDestination();
-        $quotes = $checkout->rows($summary, $destination, $freeDelivery, $this->submitting ? QuoteMode::Stored : QuoteMode::Storefront);
+        // Also after a submit that found nothing stored: the service is asked here, outside the order transaction.
+        $quotes = $checkout->rows($summary, $destination, $freeDelivery);
         $available = array_filter($quotes, fn (array $row): bool => $row['quote']->available());
 
         if (! isset($available[$this->delivery])) {
@@ -172,11 +161,6 @@ class CheckoutDestinationForm extends CheckoutForm
     protected function chosenPickupPoint(): ?int
     {
         return is_numeric($this->pickupPointId) ? (int) $this->pickupPointId : null;
-    }
-
-    protected function beforePlacing(): void
-    {
-        $this->submitting = true;
     }
 
     /**

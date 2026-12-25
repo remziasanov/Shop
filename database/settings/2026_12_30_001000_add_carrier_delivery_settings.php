@@ -29,7 +29,7 @@ return new class extends SettingsMigration
     /** @return array<string, mixed> */
     private function values(): array
     {
-        $values = ['quote_cache_hours' => 6, 'handling_days' => 1, 'pickup_map_key' => null, 'fake_enabled' => false];
+        $values = ['quote_cache_hours' => 6, 'handling_days' => 1, 'pickup_map_key' => null, 'fake_enabled' => false, 'policy_updated' => false];
 
         foreach (self::CARRIERS as $code) {
             $values += [

@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Delivery;
 
 use App\Enums\CarrierCode;
+use App\Enums\DeclaredValue;
+use App\Enums\ShipmentEnvironment;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
 use App\Services\Delivery\Carriers\CarrierBreaker;
 use App\Services\Delivery\Carriers\CarrierManager;
-use App\Services\Delivery\Carriers\Data\CarrierConfig;
 use App\Services\Delivery\Regions;
 use App\Settings\DeliverySettings;
 use Carbon\CarbonImmutable;
@@ -45,8 +46,12 @@ final class CarriersTab
             ->schema([
                 Toggle::make('carriers_enabled')
                     ->label(__('delivery_settings.fields.carriers_enabled'))
-                    ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.($get('dimensions_enabled') ? 'carriers_enabled' : 'needs_dimensions')))
-                    ->disabled(fn (Get $get): bool => ! $get('dimensions_enabled')),
+                    ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.match (true) {
+                        ! $carriers->hasDrivers() => 'no_drivers',
+                        ! $get('dimensions_enabled') => 'needs_dimensions',
+                        default => 'carriers_enabled',
+                    }))
+                    ->disabled(fn (Get $get): bool => ! $carriers->hasDrivers() || ! $get('dimensions_enabled')),
                 TextInput::make('quote_cache_hours')
                     ->label(__('delivery_settings.fields.quote_cache_hours'))
                     ->integer()->minValue(1)->maxValue(24)->required(),
@@ -88,8 +93,8 @@ final class CarriersTab
                 ->visible($driver->status()->needsAcceptance()),
             Select::make($config('environment'))
                 ->label(__('delivery_settings.fields.environment'))
-                ->options(array_combine(CarrierConfig::ENVIRONMENTS, array_map(fn (string $e): string => __('delivery_settings.environment.'.$e), CarrierConfig::ENVIRONMENTS)))
-                ->formatStateUsing(fn (?string $state): string => $state ?? 'test')
+                ->options(array_combine(array_column(ShipmentEnvironment::cases(), 'value'), array_map(fn (ShipmentEnvironment $e): string => __('delivery_settings.environment.'.$e->value), ShipmentEnvironment::cases())))
+                ->formatStateUsing(fn (?string $state): string => $state ?? ShipmentEnvironment::Test->value)
                 ->selectablePlaceholder(false),
             ...$keys,
             Select::make($config('origin_region'))->label(__('delivery_settings.fields.origin_region'))->options(fn (): array => Regions::options())->searchable()->native(false),
@@ -103,8 +108,8 @@ final class CarriersTab
             TextInput::make($config('max_side_mm'))->label(__('delivery_settings.fields.max_side_mm'))->integer()->minValue(1)->maxValue(20_000),
             Select::make($config('declared_value'))
                 ->label(__('delivery_settings.fields.declared_value'))
-                ->options(['items' => __('delivery_settings.declared.items'), 'none' => __('delivery_settings.declared.none')])
-                ->formatStateUsing(fn (?string $state): string => $state ?? 'items')
+                ->options(array_combine(array_column(DeclaredValue::cases(), 'value'), array_map(fn (DeclaredValue $v): string => __('delivery_settings.declared.'.$v->value), DeclaredValue::cases())))
+                ->formatStateUsing(fn (?string $state): string => $state ?? DeclaredValue::Items->value)
                 ->selectablePlaceholder(false),
             TextInput::make($config('requests_per_minute'))->label(__('delivery_settings.fields.requests_per_minute'))->integer()->minValue(1)->maxValue(600)->placeholder('60'),
             Toggle::make($config('load_points'))

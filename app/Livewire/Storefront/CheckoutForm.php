@@ -279,7 +279,6 @@ class CheckoutForm extends Component
 
     private function placeRequests(): void
     {
-        $this->beforePlacing();
         $cart = app(CartService::class)->current(request());
         $orders = app(OrderService::class);
 
@@ -420,9 +419,6 @@ class CheckoutForm extends Component
     {
         return null;
     }
-
-    /** DL-11: from here on no delivery service is asked. */
-    protected function beforePlacing(): void {}
 
     protected function showsDiscountHint(): bool
     {

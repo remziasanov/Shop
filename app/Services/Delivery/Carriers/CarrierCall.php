@@ -26,6 +26,16 @@ final readonly class CarrierCall
     ) {}
 
     /**
+     * The same call with another request (an access token added).
+     *
+     * @return self<T>
+     */
+    public function withRequest(CarrierHttpRequest $request): self
+    {
+        return new self($request, $this->parse, $this->answer);
+    }
+
+    /**
      * @template R
      *
      * @param  Closure(Response): R  $parse  gets every answer but 5xx, 401, 403 and 429, which are failures

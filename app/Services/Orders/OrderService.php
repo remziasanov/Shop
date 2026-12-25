@@ -496,6 +496,10 @@ final class OrderService
 
         $deliveryPrice = $quote->price;
 
+        if ($quote->isPending()) {
+            throw new DeliveryPriceChangedException(__('delivery.errors.price_unquoted'));
+        }
+
         // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
         // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of
         // the promo code is rolled back.
@@ -566,8 +570,9 @@ final class OrderService
         $parcel = $this->deliveryFeatures->dimensions()
             ? $this->parcels->estimate(array_map(fn (array $line): array => ['product' => $line['product'], 'variant' => $line['variant'], 'qty' => $line['qty']], $lines))
             : null;
-        // DL-11: a submit never asks a service: the offer the page showed, else what is cached, else the fallback.
-        $quote = $this->deliveryPricing->price($delivery, $destination, $parcel, $itemsTotal, $cartId, QuoteMode::Stored);
+        // DL-11: placing the order never asks a service: the offer the page showed, else a fresh cached answer. With
+        // neither, the order is not created at a fallback price: the page quotes again and asks to confirm.
+        $quote = $this->deliveryPricing->price($delivery, $destination, $parcel, $itemsTotal, $cartId, QuoteMode::Submit);
 
         if ($quote->unavailable !== null) {
             throw new SalesException($quote->unavailable->message());

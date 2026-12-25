@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\CarrierCheckResult;
 use App\Enums\CarrierCode;
+use App\Enums\CheckStatus;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderStatus;
@@ -32,6 +33,7 @@ use App\Services\Delivery\ParcelEstimator;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
 use App\Services\Sales\CheckoutMethods;
+use App\Services\System\EnvironmentChecker;
 use App\Settings\DeliverySettings;
 use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
@@ -186,13 +188,23 @@ it('changes the point in the editor, logs it and keeps the price source (DL-13)'
 it('clears the point of an anonymized customer (NF-133)', function (): void {
     $customer = Customer::factory()->create();
     $order = pickupOrder();
+    // A staff member moves the point first: the journal of changes then holds both addresses.
+    Livewire::test(EditOrderContents::class, ['record' => $order->getRouteKey()])
+        ->fillForm(['delivery_pickup' => PickupPoint::query()->where('code', 'SMR-2')->sole()->id])
+        ->call('save')
+        ->assertHasNoErrors();
+    $order->refresh();
+    $journal = fn (): string => (string) json_encode(OrderChange::query()->where('order_id', $order->id)->get(['old_value', 'new_value'])->toArray(), JSON_UNESCAPED_UNICODE);
+    expect($journal())->toContain('Ново-Садовая')->toContain('ул. Ленина');
     $order->forceFill(['customer_id' => $customer->id, 'status' => OrderStatus::Cancelled])->save();
     $customer->forceFill(['last_pickup_point_id' => $order->delivery->pickup_point_id])->save();
 
     app(CustomerAnonymizer::class)->anonymize($customer, $this->admin);
 
     expect($order->delivery->refresh()->pickup_point)->toBeNull()->and($order->delivery->pickup_point_id)->toBeNull()
-        ->and($customer->refresh()->last_pickup_point_id)->toBeNull();
+        ->and($customer->refresh()->last_pickup_point_id)->toBeNull()
+        ->and($journal())->not->toContain('Ново-Садовая')->not->toContain('ул. Ленина')
+        ->and(OrderChange::query()->where('order_id', $order->id)->where('field', 'pickup_point')->exists())->toBeTrue();
 });
 
 it('lists the points and the journal only with the right and the switches (PP-06, DL-14)', function (): void {
@@ -213,3 +225,51 @@ it('lists the points and the journal only with the right and the switches (PP-06
     Livewire::test(ListPickupPoints::class)->assertTableActionHidden('toggleHidden', $point);
     $this->get(DeliveryRequestResource::getUrl())->assertForbidden();
 });
+
+it('cannot switch the services on where no driver exists (DL-01)', function (): void {
+    deliverySettings(['dimensions_enabled' => true]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    Livewire::test(ManageDeliverySettings::class)
+        ->assertSee('Пока не написан ни один драйвер службы')
+        ->assertFormFieldIsDisabled('carriers_enabled')
+        ->set('data.carriers_enabled', true)
+        ->call('save');
+
+    expect(app(DeliverySettings::class)->refresh()->carriers_enabled)->toBeFalse();
+
+    // A stored «on», from a copied database, does nothing either.
+    deliverySettings(['carriers_enabled' => true]);
+    expect(app(DeliveryFeatures::class)->carriers())->toBeFalse()->and(app(DeliveryFeatures::class)->addressPriced())->toBeFalse();
+});
+
+it('switches the map on only after the privacy policy was supplemented (NF-132)', function (): void {
+    carrierShop();
+
+    Livewire::test(ManageDeliverySettings::class)
+        ->assertFormFieldIsDisabled('pickup_map_enabled')
+        ->fillForm(['policy_updated' => true])
+        ->assertFormFieldIsEnabled('pickup_map_enabled')
+        ->fillForm(['pickup_map_enabled' => true])
+        ->set('data.map_key_input', 'map-key-123')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(app(DeliveryFeatures::class)->pickupMap())->toBeTrue()
+        ->and(json_encode(AdminAuditEntry::query()->get()->pluck('data')))->toContain('policy_updated');
+
+    deliverySettings(['policy_updated' => false]);
+    expect(app(DeliveryFeatures::class)->pickupMap())->toBeFalse();
+});
+
+it('warns in shop:doctor about a public site that is not production (DL-15)', function (string $url, string $environment, CheckStatus $status): void {
+    config(['app.url' => $url]);
+    app()->detectEnvironment(fn (): string => $environment);
+
+    expect(collect(app(EnvironmentChecker::class)->run())->firstWhere('key', 'app_env')?->status)->toBe($status);
+})->with([
+    ['https://shop.example.ru', 'local', CheckStatus::Warning],
+    ['https://shop.example.ru', 'production', CheckStatus::Ok],
+    ['http://localhost:8000', 'local', CheckStatus::Ok],
+    ['http://shop.test', 'local', CheckStatus::Ok],
+]);

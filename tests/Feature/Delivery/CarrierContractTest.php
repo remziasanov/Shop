@@ -25,8 +25,8 @@ use App\Services\Delivery\Carriers\Data\QuoteRequest;
 use App\Services\Delivery\Carriers\FakeCarrierDriver;
 use App\Services\Delivery\SecretScrubber;
 use App\Services\Users\PermissionService;
+use App\Support\AtomicRateLimiter;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RecordedCarrierDriver;
 
@@ -165,7 +165,8 @@ it('pauses a service after five failures, tries once after ten minutes and tells
 
     Http::assertSentCount(5);
     expect(app(CarrierBreaker::class)->openUntil(CarrierCode::Cdek))->not->toBeNull()
-        ->and(DeliveryRequest::query()->where('outcome', DeliveryRequestOutcome::Breaker->value)->count())->toBe(2)
+        // One row for the pause, however many pages were refused.
+        ->and(DeliveryRequest::query()->where('outcome', DeliveryRequestOutcome::Breaker->value)->count())->toBe(1)
         ->and($admin->notifications()->count())->toBe(1);
 
     $this->travel(11)->minutes();
@@ -218,14 +219,64 @@ it('does not create the test service on a real shop and has no driver for the re
         ->and($manager->listed())->not->toContain(CarrierCode::Fake);
 });
 
-it('reaches delivery services only from the drivers\' namespace (DL-02)', function (): void {
-    $outside = [];
+it('shows no key of a service in the text of a refusal it sends back (NF-131)', function (): void {
+    recordedCarriers();
+    fakeRecorded('recorded', ['quote_refused_leak']);
 
-    foreach (File::allFiles(app_path('Services/Delivery')) as $file) {
-        if (! str_starts_with($file->getRelativePathname(), 'Carriers') && preg_match('/\bHttp::|curl_init|file_get_contents\(\s*[\'"]https?:/', $file->getContents()) === 1) {
-            $outside[] = $file->getRelativePathname();
-        }
+    try {
+        quoteFrom(CarrierCode::Cdek);
+        $message = '';
+    } catch (CarrierRefusal $e) {
+        $message = $e->getMessage();
     }
 
-    expect($outside)->toBe([]);
+    // The parser did read the body, and what it took from it is scrubbed.
+    expect($message)->toContain('refused')->toContain('***')->not->toContain('test-key-1234');
+});
+
+it('takes a too long answer by its header as a size failure (NF-128)', function (): void {
+    recordedCarriers();
+    Http::fake(['*' => Http::response('{}', 200, ['Content-Length' => (string) (CarrierClient::MAX_BYTES + 1)])]);
+
+    expect(fn () => quoteFrom(CarrierCode::Cdek))->toThrow(CarrierFailure::class)
+        ->and(DeliveryRequest::query()->sole()->failure_kind)->toBe(DeliveryFailureKind::Size);
+});
+
+it('asks for a token through the client once and keeps it encrypted (DL-02)', function (): void {
+    connectedCarriers();
+    $tokens = fn (): int => DeliveryRequest::query()->where('operation', DeliveryRequestOperation::Token->value)->count();
+    $manager = app(CarrierManager::class);
+    $quote = fn () => app(CarrierClient::class)->send(CarrierCode::Fake, $manager->driver(CarrierCode::Fake)->quoteCall(quoteRequest()), DeliveryRequestOperation::Quote, QuoteMode::Storefront);
+    cache()->flush();
+
+    $quote();
+    $quote();
+
+    $stored = cache()->get('delivery:access:fake:'.$manager->fingerprint(CarrierCode::Fake));
+    expect($tokens())->toBe(1)->and($stored)->toBeString()->not->toContain('fake-access-token');
+
+    // Another key, another token; a service that gives none fails the call.
+    deliverySettings(['fake_secrets' => ['token' => 'another-key']]);
+    config(['shop.fake_carrier' => ['token' => 'auth']]);
+
+    expect($quote)->toThrow(CarrierFailure::class)->and($tokens())->toBe(2)
+        ->and(DeliveryRequest::query()->where('operation', DeliveryRequestOperation::Quote->value)->count())->toBe(2);
+});
+
+it('does not take the trial after a pause for a call over the limit (DL-10)', function (): void {
+    recordedCarriers();
+    deliverySettings(['cdek_config' => ['requests_per_minute' => 1]]);
+    fakeRecorded('recorded', ['quote_ok']);
+    $breaker = app(CarrierBreaker::class);
+
+    foreach (range(1, CarrierBreaker::THRESHOLD) as $i) {
+        $breaker->failure(CarrierCode::Cdek);
+    }
+
+    $this->travel(11)->minutes();
+    AtomicRateLimiter::hit('delivery:rate:cdek', 60);
+
+    expect(fn () => quoteFrom(CarrierCode::Cdek))->toThrow(CarrierFailure::class)
+        // The trial is still there for the next one.
+        ->and($breaker->allows(CarrierCode::Cdek))->toBeTrue();
 });

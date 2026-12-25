@@ -45,7 +45,7 @@ class ManageDeliverySettings extends SettingsPage
 
     private const INTEGERS = ['default_weight_g', 'default_length_mm', 'default_width_mm', 'default_height_mm', 'package_weight_g', 'quote_cache_hours', 'handling_days'];
 
-    private const FLAGS = ['dimensions_enabled', 'zones_enabled', 'carriers_enabled', 'pickup_enabled', 'pickup_map_enabled'];
+    private const FLAGS = ['dimensions_enabled', 'zones_enabled', 'carriers_enabled', 'pickup_enabled', 'pickup_map_enabled', 'policy_updated'];
 
     private const CONFIG_INTEGERS = ['max_weight_g', 'max_side_mm', 'requests_per_minute'];
 
@@ -244,6 +244,14 @@ class ManageDeliverySettings extends SettingsPage
         $settings = app(DeliverySettings::class);
         $carriers = app(CarrierManager::class);
         $value = fn (string $name): mixed => array_key_exists($name, $data) ? $data[$name] : $settings->{$name};
+
+        if (($data['carriers_enabled'] ?? false) && ! $carriers->hasDrivers()) {
+            $data['carriers_enabled'] = false;
+        }
+
+        if (($data['pickup_map_enabled'] ?? false) && ! $value('policy_updated')) {
+            $data['pickup_map_enabled'] = false;
+        }
 
         // A disabled toggle is not submitted: the stored value stays and does not act while the parent is off.
         foreach ($carriers->listed() as $code) {

@@ -6,11 +6,11 @@ namespace App\Services\Delivery;
 
 use App\Enums\CarrierAnswerStatus;
 use App\Enums\CarrierCode;
+use App\Enums\DeclaredValue;
 use App\Enums\DeliveryRequestOperation;
 use App\Enums\QuoteMode;
 use App\Exceptions\CarrierFailure;
 use App\Exceptions\CarrierRefusal;
-use App\Models\DeliveryCity;
 use App\Services\Delivery\Carriers\CarrierClient;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\Carriers\Data\CarrierConfig;
@@ -40,6 +40,7 @@ final class CarrierQuotes
         private readonly CarrierManager $carriers,
         private readonly CarrierClient $client,
         private readonly DeliverySettings $settings,
+        private readonly CityDirectory $cities,
     ) {}
 
     /**
@@ -51,7 +52,8 @@ final class CarrierQuotes
         $answers = [];
         $calls = [];
         $pending = [];
-        $codes = $this->cityCodes($carriers, $destination);
+        // The identifiers of the city the services use (PP-03), from the cache.
+        $codes = $carriers === [] ? [] : array_filter($this->cities->carriersOf($destination->regionCode, $destination->cityKey), fn (string $code): bool => $code !== '');
 
         foreach ($carriers as $code) {
             $config = $this->carriers->config($code);
@@ -70,13 +72,15 @@ final class CarrierQuotes
             }
 
             $request = $this->request($config, $destination, $cityCode, $parcel, $itemsTotal);
-            $key = $this->cacheKey($code, $config, $request);
+            $key = $this->cacheKey($code, $config, $request, $destination->cityKey);
             $cached = Cache::get('delivery:quote:'.$key);
 
             if (is_array($cached)) {
                 $answers[$code->value] = new CarrierAnswer(CarrierAnswerStatus::Fresh, $this->quotes($cached), $cityCode);
             } elseif (Cache::has('delivery:refusal:'.$key)) {
                 $answers[$code->value] = new CarrierAnswer(CarrierAnswerStatus::Refusal);
+            } elseif ($mode === QuoteMode::Submit) {
+                $answers[$code->value] = new CarrierAnswer(CarrierAnswerStatus::NotAsked, [], $cityCode);
             } elseif ($mode === QuoteMode::Stored) {
                 $answers[$code->value] = $this->stale($key, $cityCode);
             } else {
@@ -90,10 +94,11 @@ final class CarrierQuotes
             }
         }
 
-        // A visitor cannot make the shop ask the services without end.
+        // A visitor cannot make the shop ask the services without end. Over the limit nothing is priced: a fallback is
+        // for a failing service only, never something a buyer can bring about.
         if ($calls !== [] && $mode === QuoteMode::Storefront && AtomicRateLimiter::hit('delivery:quotes:'.request()->ip(), 60) > self::REQUESTS_PER_MINUTE) {
             foreach ($pending as $carrier => [$key, $cityCode]) {
-                $answers[$carrier] = $this->stale($key, $cityCode);
+                $answers[$carrier] = new CarrierAnswer(CarrierAnswerStatus::NotAsked, [], $cityCode);
             }
 
             return $answers;
@@ -139,28 +144,11 @@ final class CarrierQuotes
         return array_values(array_filter(array_map(fn (mixed $row): ?CarrierQuote => is_array($row) ? CarrierQuote::fromArray($row) : null, $rows)));
     }
 
-    /**
-     * The identifiers of the city the services use (PP-03); one query.
-     *
-     * @param  list<CarrierCode>  $carriers
-     * @return array<string, string>
-     */
-    private function cityCodes(array $carriers, Destination $destination): array
-    {
-        if ($carriers === []) {
-            return [];
-        }
-
-        $city = DeliveryCity::query()->where('region_code', $destination->regionCode)->where('city_key', $destination->cityKey)->first(['carrier_codes']);
-
-        return array_filter($city->carrier_codes ?? [], fn (string $code): bool => $code !== '');
-    }
-
     private function request(CarrierConfig $config, Destination $destination, ?string $cityCode, Parcel $parcel, int $itemsTotal): QuoteRequest
     {
         // DL-09: weight up to 100 g below a kilogram and 500 g above, sides up to 5 cm, value up to 1000 rubles.
         $up = fn (int $value, int $step): int => intdiv($value + $step - 1, $step) * $step;
-        $declared = $config->declaredValue === 'items' ? $up($itemsTotal, 100_000) : 0;
+        $declared = $config->declaredValue === DeclaredValue::Items ? $up($itemsTotal, 100_000) : 0;
 
         return new QuoteRequest(
             new Place($config->originRegion, $config->originCity, $config->originPostal === '' ? null : $config->originPostal),
@@ -174,11 +162,11 @@ final class CarrierQuotes
         );
     }
 
-    private function cacheKey(CarrierCode $code, CarrierConfig $config, QuoteRequest $request): string
+    private function cacheKey(CarrierCode $code, CarrierConfig $config, QuoteRequest $request, string $cityKey): string
     {
         return sha1((string) json_encode([
             $code->value, $config->environment, $this->carriers->fingerprint($code),
-            $request->origin, $request->destination->regionCode, $request->destination->city, $request->destination->carrierCityCode, $request->destination->postalCode,
+            $request->origin, $request->destination->regionCode, $cityKey, $request->destination->carrierCityCode, $request->destination->postalCode,
             $request->weightG, $request->lengthMm, $request->widthMm, $request->heightMm, $request->declaredValue, $request->tariffs,
         ]));
     }

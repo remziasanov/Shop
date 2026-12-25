@@ -39,7 +39,7 @@
         <div class="rounded-card border border-line p-4" x-data="{ addressSheet: false }">
         <x-storefront.collapse id="co-delivery" :title="__('storefront_sales.checkout.delivery')" :open="true" :required="true">
         <div class="space-y-3">
-<?php if ($quotes !== null): ?>
+<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($quotes !== null): ?>
 @include('livewire.storefront.partials.destination-fields')
 @include('livewire.storefront.partials.delivery-quotes')
 <?php endif; ?>

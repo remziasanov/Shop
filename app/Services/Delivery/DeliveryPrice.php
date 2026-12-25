@@ -93,6 +93,12 @@ final readonly class DeliveryPrice
         return in_array($this->source, [DeliveryPriceSource::Fallback, DeliveryPriceSource::CarrierCached], true);
     }
 
+    /** A carrier method nobody has asked about yet: it can be chosen, but has no price (DL-11). */
+    public static function pending(CarrierCode $carrier, CarrierService $service): self
+    {
+        return new self(0, null, carrier: $carrier, service: $service);
+    }
+
     public static function needsDestination(): self
     {
         return new self(0, null, needsDestination: true);
@@ -112,6 +118,11 @@ final readonly class DeliveryPrice
     public function known(): bool
     {
         return $this->source !== null;
+    }
+
+    public function isPending(): bool
+    {
+        return $this->source === null && $this->carrier !== null && $this->unavailable === null;
     }
 
     public function isManager(): bool

@@ -7,6 +7,8 @@ namespace App\Services\Delivery;
 use App\Models\DeliveryCity;
 use App\Models\PickupPoint;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * PP-03: the cities of `delivery_cities`, rebuilt from the pickup points in portions of 1000 cities. Portable SQL: a
@@ -15,6 +17,32 @@ use Illuminate\Database\Query\Builder;
 final class CityDirectory
 {
     public const BATCH = 1000;
+
+    public const CACHE_SECONDS = 6 * 3600;
+
+    private const VERSION_KEY = 'delivery:cities:version';
+
+    /**
+     * The services with points in a city, with the identifier each uses for it (empty when it has none). Cached, so that
+     * a calculation answered by the cache makes no query (PP-03); a rebuild starts a new version.
+     *
+     * @return array<string, string> by carrier code
+     */
+    public function carriersOf(string $regionCode, string $cityKey): array
+    {
+        $key = 'delivery:city:'.Cache::get(self::VERSION_KEY, '0').':'.sha1($regionCode.'|'.$cityKey);
+
+        return Cache::remember($key, self::CACHE_SECONDS, function () use ($regionCode, $cityKey): array {
+            $city = DeliveryCity::query()->where('region_code', $regionCode)->where('city_key', $cityKey)->first(['carrier_codes']);
+
+            return $city->carrier_codes ?? [];
+        });
+    }
+
+    private function forget(): void
+    {
+        Cache::forever(self::VERSION_KEY, Str::random(12));
+    }
 
     /**
      * One portion after the given city.
@@ -32,15 +60,19 @@ final class CityDirectory
             ->selectRaw('region_code, city_key, MIN(city) as name, MIN(postal_code) as postal_code, MIN(lat) as lat, MIN(lon) as lon, COUNT(*) as points')
             ->get();
 
+        $this->forget();
+
         if ($rows->isEmpty()) {
             return null;
         }
 
         $codes = [];
 
-        foreach ($this->active()->whereIn('city_key', $rows->pluck('city_key')->all())->whereNotNull('carrier_city_code')
+        foreach ($this->active()->whereIn('city_key', $rows->pluck('city_key')->all())
             ->distinct()->get(['region_code', 'city_key', 'carrier', 'carrier_city_code']) as $row) {
-            $codes[$row->region_code.'|'.$row->city_key][$row->carrier] = (string) $row->carrier_city_code;
+            $previous = $codes[$row->region_code.'|'.$row->city_key][$row->carrier] ?? '';
+            // Every service with a point is listed, with or without an identifier of the city.
+            $codes[$row->region_code.'|'.$row->city_key][$row->carrier] = $previous !== '' ? $previous : (string) $row->carrier_city_code;
         }
 
         $now = now()->format('Y-m-d H:i:s');
@@ -67,6 +99,7 @@ final class CityDirectory
     public function emptyOlder(string $since): void
     {
         DeliveryCity::query()->where('updated_at', '<', $since)->update(['points_count' => 0, 'carrier_codes' => null]);
+        $this->forget();
     }
 
     private function active(): Builder

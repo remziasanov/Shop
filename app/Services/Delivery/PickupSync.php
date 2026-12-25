@@ -22,6 +22,7 @@ use App\Services\Delivery\Carriers\Data\PointsPage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * PP-04, PP-05, PP-10: loads the pickup points of one service portion by portion. The list the buyers see changes only
@@ -30,6 +31,9 @@ use Illuminate\Support\Facades\DB;
 final class PickupSync
 {
     public const STEP_SECONDS = 25;
+
+    /** Time to store a page: no further page is started with less than its timeout plus this left of the step. */
+    public const MARGIN_SECONDS = 2;
 
     public const BATCH = 500;
 
@@ -133,11 +137,37 @@ final class PickupSync
                 $run->cursor = ['state' => $page->next->state] + (array) $run->cursor;
                 $run->attempts = 0;
                 $run->save();
-            } while (microtime(true) < $deadline);
+            } while (microtime(true) + CarrierClient::BACKGROUND_PAGE_TIMEOUTS[1] + self::MARGIN_SECONDS < $deadline);
 
             return true;
+        } catch (Throwable $e) {
+            // Anything else (a broken driver, the database) counts as an attempt too, else the run would repeat for ever.
+            report($e);
+            $this->attempt($runId, class_basename($e));
+
+            return false;
         } finally {
             $lock->release();
+        }
+    }
+
+    /** One failed attempt of a run; the third one fails it. */
+    private function attempt(int $runId, string $error): void
+    {
+        // Read again: the failed step may have left changes that were rolled back.
+        $run = DeliverySyncRun::query()->find($runId);
+
+        if ($run === null || $run->state !== SyncRunState::Running) {
+            return;
+        }
+
+        $run->attempts++;
+        $run->error = mb_substr($error, 0, 300);
+
+        if ($run->attempts >= self::MAX_ATTEMPTS) {
+            $this->fail($run, $run->error);
+        } else {
+            $run->save();
         }
     }
 

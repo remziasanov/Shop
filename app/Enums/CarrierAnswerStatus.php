@@ -12,6 +12,8 @@ enum CarrierAnswerStatus: string
     case Stale = 'stale';
     case Refusal = 'refusal';
     case Failed = 'failed';
+    /** Not asked at all: a submit with nothing stored, or too many calculations of one visitor. No price is known. */
+    case NotAsked = 'not_asked';
     case TooHeavy = 'too_heavy';
     /** The city is unknown to the service and no index was given. */
     case NoPlace = 'no_place';

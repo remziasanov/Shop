@@ -8,6 +8,7 @@ namespace App\Enums;
 enum DeliveryRequestOperation: string
 {
     case Check = 'check';
+    case Token = 'token';
     case Quote = 'quote';
     case Points = 'points';
     case Create = 'create';

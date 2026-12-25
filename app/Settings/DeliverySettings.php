@@ -49,6 +49,9 @@ class DeliverySettings extends Settings
 
     public bool $pickup_map_enabled;
 
+    /** NF-132: «Политика дополнена» — the privacy policy names the services that get data; needed for the map. */
+    public bool $policy_updated;
+
     public bool $shipments_enabled;
 
     public bool $tracking_enabled;

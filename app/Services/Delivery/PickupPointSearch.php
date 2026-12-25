@@ -17,11 +17,14 @@ final class PickupPointSearch
 {
     public const PAGE = 20;
 
-    public const MAX_LIMIT = 500;
+    /** Ten portions; further points are found by the search. */
+    public const MAX_LIMIT = 200;
 
     public const MAP_LIMIT = 500;
 
     private const COLUMNS = ['id', 'carrier', 'code', 'type', 'name', 'region_code', 'city', 'city_key', 'address', 'work_time', 'phone', 'note', 'lat', 'lon', 'max_weight_g', 'max_side_mm', 'cash', 'card', 'carrier_city_code', 'postal_code'];
+
+    public function __construct(private readonly CityDirectory $cities) {}
 
     /** The comparable form of a search text and of the stored `address_key` (PP-02). */
     public static function normalize(string $text): string
@@ -59,18 +62,16 @@ final class PickupPointSearch
     }
 
     /**
-     * DL-06: which of these services have at least one point in the city; one query.
+     * DL-06: which of these services have at least one point in the city. Answered by `delivery_cities`, from the cache.
      *
      * @param  list<CarrierCode>  $carriers
      * @return list<string> carrier codes
      */
     public function carriersWithPoints(array $carriers, Destination $destination): array
     {
-        return array_values(PickupPoint::query()->toBase()
-            ->whereIn('carrier', array_map(fn (CarrierCode $c): string => $c->value, $carriers))
-            ->where('city_key', $destination->cityKey)->where('region_code', $destination->regionCode)
-            ->where('is_active', true)->where('hidden_by_staff', false)
-            ->distinct()->pluck('carrier')->map(fn (mixed $c): string => (string) $c)->all());
+        $present = $this->cities->carriersOf($destination->regionCode, $destination->cityKey);
+
+        return array_values(array_filter(array_map(fn (CarrierCode $c): string => $c->value, $carriers), fn (string $c): bool => array_key_exists($c, $present)));
     }
 
     /**

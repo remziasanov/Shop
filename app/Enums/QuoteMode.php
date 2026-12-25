@@ -11,6 +11,16 @@ enum QuoteMode: string
     case Storefront = 'storefront';
     /** A staff action: 3 s / 10 s, the breaker does not block. */
     case Staff = 'staff';
-    /** No request at all: form submit and saves inside a transaction use what is stored. */
+    /** No request at all: saves inside a transaction use what is stored, else the fallback. */
     case Stored = 'stored';
+    /**
+     * A buyer's order being placed: no request, and no fallback either — only what the page showed or a fresh answer;
+     * without both the page quotes again and asks to confirm (DL-11, DZ-08).
+     */
+    case Submit = 'submit';
+
+    public function mayRequest(): bool
+    {
+        return $this === self::Storefront || $this === self::Staff;
+    }
 }

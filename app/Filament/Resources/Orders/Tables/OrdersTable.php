@@ -108,7 +108,8 @@ final class OrdersTable
                     ->badge()
                     ->color('warning')
                     ->state(fn (Order $record): ?string => $record->delivery?->price_confirmed === false ? __('delivery.order.unconfirmed') : null)
-                    ->visible(fn (): bool => app(DeliveryFeatures::class)->carriers()),
+                    // The same condition as the filter «Цена доставки не подтверждена».
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->addressPriced()),
                 TextColumn::make('delivery.pickup_point_gone_at')
                     ->label(__('delivery.order.point'))
                     ->badge()

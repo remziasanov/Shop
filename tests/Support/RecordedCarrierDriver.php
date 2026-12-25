@@ -61,6 +61,16 @@ final class RecordedCarrierDriver implements CarrierDriver
         return ['api.recorded.test'];
     }
 
+    public function tokenCall(): ?CarrierCall
+    {
+        return null;
+    }
+
+    public function authorize(CarrierHttpRequest $request, string $token): CarrierHttpRequest
+    {
+        return $request;
+    }
+
     public function checkCall(): CarrierCall
     {
         return CarrierCall::local(fn (): bool => true);

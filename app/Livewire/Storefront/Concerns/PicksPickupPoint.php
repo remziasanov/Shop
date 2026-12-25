@@ -13,6 +13,7 @@ use App\Services\Delivery\PickupPointSearch;
 use App\Services\Sales\DeliveryOption;
 use App\Support\AtomicRateLimiter;
 use App\Support\ExternalAssets;
+use Livewire\Attributes\Locked;
 
 /**
  * PP-07, PP-08: the list of pickup points under a pickup method. Every value of these properties comes from the browser:
@@ -24,6 +25,8 @@ trait PicksPickupPoint
 
     public string $pointSearch = '';
 
+    /** Rows shown; grows by a portion through {@see showMorePoints()} only. */
+    #[Locked]
     public int $pointLimit = PickupPointSearch::PAGE;
 
     public bool $mapOpen = false;
@@ -35,7 +38,7 @@ trait PicksPickupPoint
 
     public function showMorePoints(): void
     {
-        $this->pointLimit = min(PickupPointSearch::MAX_LIMIT, max(0, $this->pointLimit) + PickupPointSearch::PAGE);
+        $this->pointLimit = $this->rows($this->pointLimit + PickupPointSearch::PAGE);
     }
 
     public function changePickupPoint(): void
@@ -56,6 +59,12 @@ trait PicksPickupPoint
     public function closePickupMap(): void
     {
         $this->mapOpen = false;
+    }
+
+    /** Never trusted, even locked: between one portion and the most the list gives. */
+    private function rows(int $wanted): int
+    {
+        return min(PickupPointSearch::MAX_LIMIT, max(PickupPointSearch::PAGE, $wanted));
     }
 
     /**
@@ -95,9 +104,9 @@ trait PicksPickupPoint
         }
 
         // PP-11: the point of the last order comes first.
-        $found = $search->list($rule->carrier, $destination, $typed, $this->pointLimit, app(ViewerContext::class)->customer()?->last_pickup_point_id);
+        $found = $search->list($rule->carrier, $destination, $typed, $this->rows($this->pointLimit), app(ViewerContext::class)->customer()?->last_pickup_point_id);
         $state['points'] = array_values($found['points']->map(fn ($p): array => ['point' => $p, 'unfit' => $search->unfit($p, $parcel)])->all());
-        $state['more'] = $found['more'];
+        $state['more'] = $found['more'] && $this->rows($this->pointLimit) < PickupPointSearch::MAX_LIMIT;
         $state['mapOffered'] = $features->pickupMap();
         $state['map'] = $this->mapOpen && $features->pickupMap() ? [
             'script' => ExternalAssets::pickupMapUrl(),
