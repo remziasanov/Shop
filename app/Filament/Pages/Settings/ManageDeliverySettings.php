@@ -245,8 +245,10 @@ class ManageDeliverySettings extends SettingsPage
         $carriers = app(CarrierManager::class);
         $value = fn (string $name): mixed => array_key_exists($name, $data) ? $data[$name] : $settings->{$name};
 
-        if (($data['carriers_enabled'] ?? false) && ! $carriers->hasDrivers()) {
+        // With no service to connect, a stored «on» is switched off too: it must not start by itself later.
+        if (! $carriers->hasDrivers()) {
             $data['carriers_enabled'] = false;
+            $this->data['carriers_enabled'] = false;
         }
 
         if (($data['pickup_map_enabled'] ?? false) && ! $value('policy_updated')) {

@@ -490,15 +490,16 @@ final class OrderService
             $address = $this->pickupPoints->addressLine($point);
         }
 
+        // Before anything makes it free: without an answer of the service there is no order.
+        if ($quote->isPending()) {
+            throw new DeliveryPriceChangedException(__('delivery.errors.price_unquoted'));
+        }
+
         if ($promo?->freeDelivery) {
             $quote = $quote->free();
         }
 
         $deliveryPrice = $quote->price;
-
-        if ($quote->isPending()) {
-            throw new DeliveryPriceChangedException(__('delivery.errors.price_unquoted'));
-        }
 
         // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
         // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of

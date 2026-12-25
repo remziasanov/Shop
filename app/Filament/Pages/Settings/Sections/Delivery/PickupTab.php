@@ -47,8 +47,12 @@ final class PickupTab
             ->schema([
                 Toggle::make('pickup_enabled')
                     ->label(__('delivery_settings.fields.pickup_enabled'))
-                    ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.($get('carriers_enabled') ? 'pickup_enabled' : 'needs_carriers')))
-                    ->disabled(fn (Get $get): bool => ! $get('carriers_enabled')),
+                    ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.match (true) {
+                        ! $carriers->hasDrivers() => 'no_drivers',
+                        ! $get('carriers_enabled') => 'needs_carriers',
+                        default => 'pickup_enabled',
+                    }))
+                    ->disabled(fn (Get $get): bool => ! $carriers->hasDrivers() || ! $get('carriers_enabled')),
                 // NF-132: the provider of the map sees the visitor, the policy has to say so first.
                 Checkbox::make('policy_updated')
                     ->label(__('delivery_settings.fields.policy_updated'))

@@ -110,7 +110,8 @@ it('keeps every real service off and unswitchable while it has no driver (owner:
 
     Livewire::test(ManageDeliverySettings::class)
         ->assertSee('СДЭК')->assertSee('Почта России')->assertSee('Boxberry')->assertSee('Яндекс Доставка')
-        ->assertSee('Служба подключается после заключения договора: драйвер ещё не написан')
+        ->assertSee('Служба подключается после заключения договора и настройки разработчиком')
+        ->assertDontSee('драйвер')
         ->assertDontSee('data.cdek_enabled', false)
         // A state sent by hand is not a field of the form: nothing is saved.
         ->set('data.cdek_enabled', true)->set('data.pochta_enabled', true)->set('data.boxberry_enabled', true)->set('data.yandex_enabled', true)
@@ -231,7 +232,8 @@ it('cannot switch the services on where no driver exists (DL-01)', function (): 
     app()->detectEnvironment(fn (): string => 'production');
 
     Livewire::test(ManageDeliverySettings::class)
-        ->assertSee('Пока не написан ни один драйвер службы')
+        ->assertSee('Пока не подключена ни одна служба')
+        ->assertDontSee('драйвер')
         ->assertFormFieldIsDisabled('carriers_enabled')
         ->set('data.carriers_enabled', true)
         ->call('save');
@@ -273,3 +275,17 @@ it('warns in shop:doctor about a public site that is not production (DL-15)', fu
     ['http://localhost:8000', 'local', CheckStatus::Ok],
     ['http://shop.test', 'local', CheckStatus::Ok],
 ]);
+
+it('switches a stored «on» off on save while no service can be connected, and locks pickup points', function (): void {
+    deliverySettings(['dimensions_enabled' => true, 'carriers_enabled' => true]);
+    app()->detectEnvironment(fn (): string => 'production');
+
+    Livewire::test(ManageDeliverySettings::class)
+        ->assertFormFieldIsDisabled('carriers_enabled')
+        ->assertFormFieldIsDisabled('pickup_enabled')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    // It does not come back by itself once a service can be connected.
+    expect(app(DeliverySettings::class)->refresh()->carriers_enabled)->toBeFalse();
+});

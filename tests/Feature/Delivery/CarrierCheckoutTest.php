@@ -8,6 +8,7 @@ use App\Enums\CarrierService;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\DeliveryRequestOperation;
 use App\Enums\OrderChannel;
+use App\Enums\PromoType;
 use App\Enums\QuoteMode;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\CheckoutDestinationForm;
@@ -16,9 +17,11 @@ use App\Models\DeliveryRequest;
 use App\Models\Order;
 use App\Models\PickupPoint;
 use App\Models\Product;
+use App\Models\PromoCode;
 use App\Services\Delivery\CarrierConnection;
 use App\Services\Delivery\CarrierQuotes;
 use App\Services\Delivery\CarrierRule;
+use App\Services\Delivery\CityDirectory;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryNotice;
 use App\Services\Delivery\DeliveryPriceText;
@@ -223,6 +226,59 @@ it('gives no fallback to a buyer over the limit of calculations and places no or
 
     expect(Order::query()->sole()->delivery?->price_source)->toBe(DeliveryPriceSource::Carrier)
         ->and((float) Order::query()->sole()->delivery_price)->toBeGreaterThan(1);
+});
+
+it('asks the service before «бесплатно от» or a free delivery code may price an order (DL-11)', function (string $case, string $answer): void {
+    $product = carrierProduct($case === 'free from' ? ['free_from' => 50_000] : []);
+    $cart = cartWith($product);
+
+    if ($case === 'code') {
+        PromoCode::factory()->create(['code' => 'DOSTAVKA', 'type' => PromoType::FreeDelivery]);
+        $cart->forceFill(['promo_code' => 'DOSTAVKA', 'promo_applied_manually' => true])->save();
+    }
+
+    config(['shop.fake_carrier' => $answer === 'refuses' ? ['quote' => 'refusal'] : []]);
+    $component = livewireWithCart(CheckoutDestinationForm::class, $cart);
+    fillCheckout($component, 'door', ['address' => 'ул. Ленина, 1']);
+    resetFormGuard();
+    Carbon::setTestNow(now()->addSeconds(5));
+
+    // The address arrives with the submit: nothing was asked yet.
+    $component->update(
+        calls: [['method' => 'submit', 'params' => [], 'path' => '']],
+        updates: ['destination.region' => '63', 'destination.city' => 'Самара'],
+    );
+
+    $component->assertHasErrors('form');
+    expect(Order::query()->count())->toBe(0)->and(quoteRequests())->toBe(1);
+
+    if ($answer === 'refuses') {
+        $component->assertDontSee('Служба, курьер');
+
+        return;
+    }
+
+    place($component)->assertHasNoErrors();
+    $order = Order::query()->sole();
+
+    expect($order->delivery_price)->toBe('0.00')->and($order->delivery?->price_source)->toBe(DeliveryPriceSource::Free)
+        ->and($order->delivery->tariff_code)->toBe('FAKE-DOOR')->and(quoteRequests())->toBe(1);
+})->with(['free from', 'code'])->with(['serves', 'refuses']);
+
+it('does not remember a city without points (PP-03)', function (): void {
+    carrierShop();
+    $cities = app(CityDirectory::class);
+    $count = function (string $city) use ($cities): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $cities->carriersOf('63', $city);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    expect([$count('выдуманный'), $count('выдуманный')])->toBe([1, 1])
+        ->and([$count('самара'), $count('самара')])->toBe([1, 0]);
 });
 
 it('asks for the index of a post method and prices it with one (DL-06)', function (): void {

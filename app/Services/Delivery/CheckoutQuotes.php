@@ -83,7 +83,7 @@ final class CheckoutQuotes
                 continue;
             }
 
-            if ($freeDelivery && ($quote->known() || $quote->isPending())) {
+            if ($freeDelivery && $quote->known()) {
                 $quote = $quote->free();
             }
 

@@ -32,11 +32,21 @@ final class CityDirectory
     {
         $key = 'delivery:city:'.Cache::get(self::VERSION_KEY, '0').':'.sha1($regionCode.'|'.$cityKey);
 
-        return Cache::remember($key, self::CACHE_SECONDS, function () use ($regionCode, $cityKey): array {
-            $city = DeliveryCity::query()->where('region_code', $regionCode)->where('city_key', $cityKey)->first(['carrier_codes']);
+        $cached = Cache::get($key);
 
-            return $city->carrier_codes ?? [];
-        });
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $city = DeliveryCity::query()->where('region_code', $regionCode)->where('city_key', $cityKey)->first(['carrier_codes']);
+        $codes = $city->carrier_codes ?? [];
+
+        // A city nobody has points in is not remembered: what visitors type cannot grow the file cache.
+        if ($codes !== []) {
+            Cache::put($key, $codes, self::CACHE_SECONDS);
+        }
+
+        return $codes;
     }
 
     private function forget(): void
