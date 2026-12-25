@@ -18,6 +18,8 @@ class BuildSegment implements ShouldQueue
 
     public const STEP_SECONDS = 25;
 
+    // One try only: SegmentBuilder::purge() lets a chain clear the rows above build_no at its first step,
+    // which assumes no two jobs of the same token ever run at once (retry_after 90 s > timeout 40 s).
     public int $tries = 1;
 
     public int $timeout = 40;
