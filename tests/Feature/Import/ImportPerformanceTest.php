@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Storage;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
 
-// IM-15: 10 000 rows without photos in well under 10 minutes and within 128 MB (here: generous 120 s on SQLite: ~35 s locally, slow CI runners vary).
+// IM-15: 10 000 rows without photos in well under 10 minutes and within 128 MB. The bound here is half of that, 300 s:
+// ~35 s locally on SQLite, but a shared CI runner on MySQL took 125 s once the stock journal (stage 29) was written too.
 it('imports 10 000 rows through processNext within time and memory limits', function () {
     Storage::fake('local');
     Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
@@ -42,6 +43,6 @@ it('imports 10 000 rows through processNext within time and memory limits', func
     expect($import->status)->toBe(ImportStatus::Completed)
         ->and($import->created_count)->toBe(10000)
         ->and(Product::count())->toBe(10000)
-        ->and($elapsed)->toBeLessThan(120)
+        ->and($elapsed)->toBeLessThan(300)
         ->and($peakMb)->toBeLessThan(64);
 })->group('slow');
