@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\CarrierCode;
+use App\Enums\CarrierService;
 use App\Enums\DeliveryKind;
 use App\Enums\SalesMode;
 use App\Enums\StockDisplay;
 use App\Enums\ZoneMiss;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Rules\RublesAmount;
+use App\Services\Delivery\CarrierRule;
+use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Sales\MethodCodes;
 use App\Settings\PromoSettings;
@@ -30,6 +34,11 @@ use Filament\Support\Icons\Heroicon;
 
 class ManageSalesSettings extends SettingsPage
 {
+    /** DL-07: money fields of a carrier row, rubles in the form and kopecks in the settings. */
+    private const CARRIER_MONEY = ['fallback_price', 'surcharge', 'price_min', 'price_max'];
+
+    private const CARRIER_KEYS = ['carrier', 'carrier_service', 'fallback_price', 'fallback_term', 'markup_percent', 'surcharge', 'price_min', 'price_max', 'round_to'];
+
     use AdminOnlySettingsPage;
 
     protected static string $settings = SalesSettings::class;
@@ -104,20 +113,20 @@ class ManageSalesSettings extends SettingsPage
                         // DZ-02: hidden while zones are off; the stored kind of the row is kept on save.
                         Select::make('kind')
                             ->label(__('delivery.admin.method_kind'))
-                            ->options([DeliveryKind::Fixed->value => DeliveryKind::Fixed->label(), DeliveryKind::Zones->value => DeliveryKind::Zones->label()])
+                            ->options(fn (Get $get): array => self::kindOptions($get))
                             ->default(DeliveryKind::Fixed->value)
                             ->formatStateUsing(fn (?string $state): string => $state ?? DeliveryKind::Fixed->value)
                             ->selectablePlaceholder(false)
                             ->required()
                             ->live()
-                            ->visible(fn (): bool => app(DeliveryFeatures::class)->zones()),
+                            ->visible(fn (): bool => app(DeliveryFeatures::class)->zones() || app(DeliveryFeatures::class)->carriers()),
                         TextInput::make('price')
                             ->label(__('shop.settings.sales.fields.delivery_price'))
                             ->inputMode('decimal')
                             ->rule(new RublesAmount)
                             ->suffix('₽')
                             ->required()
-                            ->visible(fn (Get $get): bool => ! self::isZonesRow($get)),
+                            ->visible(fn (Get $get): bool => ! self::isZonesRow($get) && ! self::isCarrierRow($get)),
                         Select::make('zone_miss')
                             ->label(__('delivery.admin.zone_miss'))
                             ->options(ZoneMiss::options())
@@ -129,8 +138,11 @@ class ManageSalesSettings extends SettingsPage
                             ->inputMode('decimal')
                             ->rule(new RublesAmount)
                             ->suffix('₽'),
+                        ...self::carrierFields(),
                         Toggle::make('requires_address')
-                            ->label(__('shop.settings.sales.fields.requires_address')),
+                            ->label(__('shop.settings.sales.fields.requires_address'))
+                            // DL-06: the kind of the service decides it for a carrier method.
+                            ->visible(fn (Get $get): bool => ! self::isCarrierRow($get)),
                         Toggle::make('is_active')
                             ->label(__('shop.settings.sales.fields.is_active'))
                             ->default(true),
@@ -219,6 +231,10 @@ class ManageSalesSettings extends SettingsPage
             $method['price'] = Money::toRubles((int) ($method['price'] ?? 0));
             $method['free_from'] = isset($method['free_from']) ? Money::toRubles((int) $method['free_from']) : null;
 
+            foreach (self::CARRIER_MONEY as $key) {
+                $method[$key] = isset($method[$key]) ? Money::toRubles((int) $method[$key]) : null;
+            }
+
             return $method;
         }, $data['delivery_methods']);
 
@@ -250,7 +266,15 @@ class ManageSalesSettings extends SettingsPage
 
         $data['delivery_methods'] = array_values(array_map(function (array $method) use ($stored): array {
             $before = (array) ($stored->get($method['code'] ?? '') ?? []);
-            $method += array_intersect_key($before, ['kind' => true, 'zone_miss' => true]);
+
+            // Only what the form submitted is in rubles; what a hidden field keeps is already stored.
+            foreach (self::CARRIER_MONEY as $key) {
+                if (array_key_exists($key, $method)) {
+                    $method[$key] = filled($method[$key]) ? Money::fromRubles($method[$key]) : null;
+                }
+            }
+
+            $method += array_intersect_key($before, array_flip(['kind', 'zone_miss', ...self::CARRIER_KEYS]));
             $method['price'] = array_key_exists('price', $method) ? Money::fromRubles($method['price']) : (int) ($before['price'] ?? 0);
             $method['free_from'] = filled($method['free_from'] ?? null) ? Money::fromRubles($method['free_from']) : null;
             $method['description'] = filled($method['description'] ?? null) ? $method['description'] : null;
@@ -270,6 +294,91 @@ class ManageSalesSettings extends SettingsPage
         $data['payment_methods'] = MethodCodes::ensure($data['payment_methods']);
 
         return $data;
+    }
+
+    /** @return list<TextInput|Select> the carrier part of a method row (DL-06, DL-07) */
+    private static function carrierFields(): array
+    {
+        $visible = fn (Get $get): bool => self::isCarrierRow($get);
+        $money = fn (string $name): TextInput => TextInput::make($name)
+            ->label(__('delivery.admin.'.$name))
+            ->inputMode('decimal')
+            ->rule(new RublesAmount)
+            ->suffix('₽')
+            ->visible($visible);
+
+        return [
+            Select::make('carrier')
+                ->label(__('delivery.admin.carrier'))
+                ->options(function (Get $get): array {
+                    $options = [];
+
+                    foreach (app(CarrierManager::class)->enabledCodes() as $code) {
+                        $options[$code->value] = $code->label();
+                    }
+
+                    // A row of a service that was switched off keeps its name.
+                    $current = CarrierCode::tryFrom((string) $get('carrier'));
+
+                    return $current === null ? $options : $options + [$current->value => $current->label()];
+                })
+                ->required()
+                ->visible($visible),
+            Select::make('carrier_service')
+                ->label(__('delivery.admin.carrier_service'))
+                ->options(fn (): array => CarrierService::options())
+                ->required()
+                ->visible($visible),
+            $money('fallback_price')->helperText(__('delivery.admin.fallback_price_hint')),
+            TextInput::make('fallback_term')
+                ->label(__('delivery.admin.fallback_term'))
+                ->maxLength(60)
+                ->visible($visible),
+            TextInput::make('markup_percent')
+                ->label(__('delivery.admin.markup_percent'))
+                ->integer()
+                ->minValue(CarrierRule::MIN_PERCENT)
+                ->maxValue(CarrierRule::MAX_PERCENT)
+                ->default(0)
+                ->visible($visible),
+            TextInput::make('surcharge')
+                ->label(__('delivery.admin.surcharge'))
+                ->inputMode('decimal')
+                ->rule('regex:/^-?\d{1,7}([.,]\d{1,2})?$/')
+                ->suffix('₽')
+                ->visible($visible),
+            $money('price_min'),
+            $money('price_max'),
+            Select::make('round_to')
+                ->label(__('delivery.admin.round_to'))
+                ->options(fn (): array => array_combine(CarrierRule::ROUND_TO, CarrierRule::ROUND_TO))
+                ->formatStateUsing(fn (mixed $state): int => (int) ($state ?? CarrierRule::DEFAULT_ROUND))
+                ->selectablePlaceholder(false)
+                ->visible($visible),
+        ];
+    }
+
+    /** @return array<string, string> */
+    private static function kindOptions(Get $get): array
+    {
+        $features = app(DeliveryFeatures::class);
+        $current = DeliveryKind::tryFrom((string) $get('kind'));
+        $kinds = [DeliveryKind::Fixed];
+
+        if ($features->zones() || $current === DeliveryKind::Zones) {
+            $kinds[] = DeliveryKind::Zones;
+        }
+
+        if ($features->carriers() || $current === DeliveryKind::Carrier) {
+            $kinds[] = DeliveryKind::Carrier;
+        }
+
+        return array_combine(array_map(fn (DeliveryKind $k): string => $k->value, $kinds), array_map(fn (DeliveryKind $k): string => $k->label(), $kinds));
+    }
+
+    private static function isCarrierRow(Get $get): bool
+    {
+        return $get('kind') === DeliveryKind::Carrier->value && app(DeliveryFeatures::class)->carriers();
     }
 
     private static function isZonesRow(Get $get): bool

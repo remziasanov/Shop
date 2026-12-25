@@ -50,7 +50,7 @@ final class CustomerAnonymizer
     public const EMAIL_DOMAIN = 'anonymous.invalid';
 
     /** Fields of `order_changes` whose values are the customer's personal data (written by OrderEditor). */
-    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment', 'destination'];
+    public const JOURNAL_PERSONAL_FIELDS = ['customer_name', 'customer_phone', 'customer_email', 'customer_comment', 'delivery_address', 'tracking_number', 'tracking_url', 'tracking_mailed', 'payment_void_reason', 'return_cancel_reason', 'return_reason_comment', 'destination', 'pickup_point'];
 
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
@@ -76,6 +76,8 @@ final class CustomerAnonymizer
             }
 
             $oldEmail = $locked->email;
+            // NF-133: the remembered pickup point (PP-11) says where the customer lives.
+            $locked->forceFill(['last_pickup_point_id' => null])->saveQuietly();
 
             // Guest requests placed with the verified address that were not linked yet (the customer has not signed in
             // since) are the customer's data too: link them first so the wipe below reaches them.

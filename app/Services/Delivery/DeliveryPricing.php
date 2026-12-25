@@ -7,12 +7,14 @@ namespace App\Services\Delivery;
 use App\Enums\DeliveryKind;
 use App\Enums\DeliveryPriceSource;
 use App\Enums\DeliveryUnavailable;
+use App\Enums\QuoteMode;
 use App\Enums\ZoneMiss;
 use App\Services\Sales\DeliveryOption;
 
 /**
  * The one place that prices a delivery method (DZ-02): fixed rows by {@see DeliveryOption::priceFor()}, zones rows by the
- * zone of the destination and the tariff for the weight of the parcel (DZ-04…DZ-07). Nothing here comes from a client.
+ * zone of the destination and the tariff for the weight of the parcel (DZ-04…DZ-07), carrier rows by the answer of the
+ * service ({@see CarrierPricing}, DL-07…DL-11). Nothing here comes from a client.
  *
  * @phpstan-import-type ZoneRate from ZoneCatalog
  */
@@ -21,9 +23,15 @@ final class DeliveryPricing
     public function __construct(
         private readonly ZoneMatcher $zones,
         private readonly DeliveryFeatures $features,
+        private readonly CarrierPricing $carriers,
     ) {}
 
-    public function price(DeliveryOption $option, ?Destination $destination, ?Parcel $parcel, int $itemsTotal): DeliveryPrice
+    /**
+     * @param  int|null  $cartId  the cart of a buyer: a carrier price is kept for, and taken from, this cart (DL-11)
+     * @param  QuoteMode  $mode  how a carrier method may reach the service
+     * @param  array<string, CarrierAnswer>  $answers  answers already asked for all methods at once
+     */
+    public function price(DeliveryOption $option, ?Destination $destination, ?Parcel $parcel, int $itemsTotal, ?int $cartId = null, QuoteMode $mode = QuoteMode::Storefront, array $answers = []): DeliveryPrice
     {
         if ($option->kind === DeliveryKind::Fixed) {
             $price = $option->priceFor($itemsTotal);
@@ -40,8 +48,11 @@ final class DeliveryPricing
             return DeliveryPrice::needsDestination();
         }
 
-        $price = $this->zonePrice($option, $destination, $parcel);
+        $price = $option->kind === DeliveryKind::Carrier
+            ? $this->carriers->price($option, $destination, $parcel, $itemsTotal, $cartId, $mode, $answers)
+            : $this->zonePrice($option, $destination, $parcel);
 
+        // A pending carrier price is never made free: the service is asked first, it may not serve the address (DL-03).
         return $price->known() && $option->freeFrom !== null && $itemsTotal >= $option->freeFrom ? $price->free() : $price;
     }
 

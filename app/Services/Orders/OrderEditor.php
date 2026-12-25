@@ -664,6 +664,7 @@ final class OrderEditor
             $data->managerComment,
             $data->notifyCustomer,
             destination: $data->destination,
+            pickupPointId: $data->pickupPointId,
         );
     }
 

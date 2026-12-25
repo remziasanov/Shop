@@ -1,0 +1,5 @@
+{
+    "note": "Invented format of the test driver tests/Support/RecordedCarrierDriver; a real driver records the documented answer of its service here.",
+    "request": {"method": "GET", "url": "https://api.recorded.test/quote*"},
+    "response": {"status": 200, "body": {"tariffs": [{"code": "DOOR", "name": "Door", "service": "courier", "kopecks": 45000, "days_min": 2, "days_max": 3}]}}
+}

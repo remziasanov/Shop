@@ -6,6 +6,7 @@ namespace App\Services\Sales;
 
 use App\Enums\DeliveryKind;
 use App\Enums\ZoneMiss;
+use App\Services\Delivery\CarrierRule;
 use App\Services\Delivery\DeliveryPricing;
 
 /**
@@ -24,6 +25,8 @@ final readonly class DeliveryOption
         public DeliveryKind $kind = DeliveryKind::Fixed,
         /** DZ-06: a zones method outside every zone. */
         public ZoneMiss $zoneMiss = ZoneMiss::Hide,
+        /** DL-06: the service, its kind of delivery and price rules of a carrier method. */
+        public ?CarrierRule $carrier = null,
     ) {}
 
     /**

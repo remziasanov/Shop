@@ -48,8 +48,7 @@ it('gives a part no effect while its parent is off (NF-126)', function (): void 
 
     deliverySettings(['dimensions_enabled' => true]);
     expect(app(DeliveryFeatures::class)->carriers())->toBeTrue()
-        // Carrier methods arrive with part 2 of the stage.
-        ->and(app(DeliveryFeatures::class)->allows(DeliveryKind::Carrier))->toBeFalse();
+        ->and(app(DeliveryFeatures::class)->allows(DeliveryKind::Carrier))->toBeTrue();
 });
 
 it('shows only the tabs that are live and saves them (NF-126)', function (): void {
@@ -59,11 +58,11 @@ it('shows only the tabs that are live and saves them (NF-126)', function (): voi
         ->assertOk()
         ->assertSee(__('delivery_settings.tabs.dimensions'))
         ->assertSee(__('delivery_settings.tabs.zones'))
-        ->assertDontSee(__('delivery_settings.tabs.carriers'))
-        ->assertDontSee(__('delivery_settings.tabs.pickup'))
+        ->assertSee(__('delivery_settings.tabs.carriers'))
+        ->assertSee(__('delivery_settings.tabs.pickup'))
         ->assertDontSee(__('delivery_settings.tabs.shipments'))
         ->assertDontSee(__('delivery_settings.tabs.hints'))
-        ->assertDontSee(__('delivery_settings.tabs.journal'))
+        ->assertSee(__('delivery_settings.tabs.journal'))
         ->assertSet('data.default_length_mm', '20')
         ->fillForm(['dimensions_enabled' => true, 'zones_enabled' => true, 'default_weight_g' => 300, 'default_length_mm' => '25.5'])
         ->call('save')

@@ -26,6 +26,7 @@ use Illuminate\Support\Str;
  * @property int $id
  * @property string $uuid
  * @property int $customer_group_id
+ * @property int|null $last_pickup_point_id
  * @property string $name
  * @property string $email
  * @property CarbonInterface|null $email_verified_at

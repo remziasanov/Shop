@@ -133,6 +133,7 @@ class EnvironmentChecker
             'app_key' => fn () => $this->appKey(),
             'app_debug' => fn () => $this->appDebug(),
             'app_url' => fn () => $this->appUrl(),
+            'app_env' => fn () => $this->appEnv(),
             'trusted_hosts' => fn () => $this->trustedHosts(),
             'session_secure' => fn () => $this->sessionSecure(),
             'client_ip' => fn () => $this->clientIp(),
@@ -367,6 +368,22 @@ class EnvironmentChecker
         }
 
         return $this->result('app_url', CheckStatus::Ok, $url);
+    }
+
+    /**
+     * A shop on a public address must run as production: other environments offer test tools to buyers, among them the
+     * test delivery service (DL-15).
+     */
+    private function appEnv(): CheckResult
+    {
+        $environment = (string) app()->environment();
+        $host = strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+        $local = $host === '' || $host === 'localhost' || preg_match('/\.(localhost|local|test|invalid)$/', $host) === 1
+            || preg_match('/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/', $host) === 1;
+
+        return $this->isProduction() || $local
+            ? $this->result('app_env', CheckStatus::Ok, $environment)
+            : $this->result('app_env', CheckStatus::Warning, $environment, __('system.hints.app_env'));
     }
 
     private function trustedHosts(): CheckResult

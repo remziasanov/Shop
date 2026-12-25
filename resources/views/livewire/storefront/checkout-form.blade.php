@@ -39,7 +39,7 @@
         <div class="rounded-card border border-line p-4" x-data="{ addressSheet: false }">
         <x-storefront.collapse id="co-delivery" :title="__('storefront_sales.checkout.delivery')" :open="true" :required="true">
         <div class="space-y-3">
-<?php if ($quotes !== null): ?>
+<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($quotes !== null): ?>
 @include('livewire.storefront.partials.destination-fields')
 @include('livewire.storefront.partials.delivery-quotes')
 <?php endif; ?>
@@ -83,8 +83,10 @@
                     </select>
                 </div>
             @endif
+<?php if (empty($pickup)): ?>
             <x-storefront.field prefix="co" name="address" type="textarea" :label="__('storefront_sales.fields.address')" :required="$selectedDelivery?->requiresAddress ?? false"
                                 :placeholder="__('storefront_sales.checkout.address_placeholder')" autocomplete="street-address" maxlength="500" />
+<?php endif; ?>
         </div>
         </x-storefront.collapse>
 
@@ -230,6 +232,9 @@
             <span wire:loading.remove wire:target="submit">{{ __($hasOrder && $hasReservation ? 'storefront_sales.checkout.submit_both' : ($hasReservation ? 'storefront_sales.checkout.submit_reserve' : 'storefront_sales.checkout.submit')) }}</span>
             <span wire:loading wire:target="submit">{{ __('storefront_sales.checkout.sending') }}</span>
         </button>
+<?php if (! empty($carrierName)): ?>
+        <p class="text-xs text-muted" data-carrier-disclosure>{{ __('delivery.checkout.disclosure', ['carrier' => $carrierName]) }}@if ($consentLink['url']) <a href="{{ $consentLink['url'] }}" class="text-primary underline" target="_blank" rel="noopener">{{ __('delivery.checkout.policy') }}</a>@endif</p>
+<?php endif; ?>
         <a href="{{ route('cart') }}" class="flex min-h-11 items-center justify-center text-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.back_to_cart') }}</a>
     </aside>
 

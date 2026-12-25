@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Delivery;
 
 use App\Enums\DeliveryPriceSource;
+use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderDelivery;
+use App\Models\PickupPoint;
 use App\Services\Sales\DeliveryOption;
 use App\Support\Money;
 
@@ -15,6 +17,12 @@ use App\Support\Money;
  */
 final class OrderDeliveryRecorder
 {
+    public function __construct(private readonly PickupPointSearch $points) {}
+
+    /**
+     * @param  PickupPoint|null  $point  the chosen point of a pickup method; a point already on the order that is not
+     *                                   passed here again stays while the method, city and service stay
+     */
     public function record(
         Order $order,
         DeliveryOption $option,
@@ -23,13 +31,35 @@ final class OrderDeliveryRecorder
         ?Parcel $parcel,
         DeliveryPriceSource $source,
         bool $confirmed,
+        ?PickupPoint $point = null,
     ): OrderDelivery {
         $row = OrderDelivery::query()->where('order_id', $order->id)->first() ?? new OrderDelivery(['order_id' => $order->id]);
+
+        $same = $row->method_code === $option->key && $row->region_code === $destination->regionCode && $row->city_key === $destination->cityKey;
+        $keepsPoint = $point === null && $same;
+
+        if ($point !== null) {
+            $row->forceFill([
+                'pickup_point_id' => $point->id,
+                'pickup_point_code' => $point->code,
+                'pickup_point' => $this->points->snapshot($point),
+                'pickup_point_gone_at' => null,
+            ]);
+        } elseif (! $keepsPoint) {
+            $row->forceFill(['pickup_point_id' => null, 'pickup_point_code' => null, 'pickup_point' => null, 'pickup_point_gone_at' => null]);
+        }
 
         $row->forceFill([
             'order_id' => $order->id,
             'kind' => $option->kind,
             'method_code' => $option->key,
+            'carrier' => $option->carrier?->carrier,
+            'service' => $option->carrier?->service,
+            // A save that only changes the price must not lose what the service said for the same method and city.
+            'tariff_code' => $quote->tariffCode ?? ($same ? $row->tariff_code : null),
+            'tariff_name' => $quote->tariffName ?? ($same ? $row->tariff_name : null),
+            'carrier_city_code' => $quote->carrierCityCode ?? ($same ? $row->carrier_city_code : null),
+            'carrier_price' => $quote->carrierPrice === null ? ($same ? $row->carrier_price : null) : Money::toRubles($quote->carrierPrice),
             'zone_id' => $quote->zoneId,
             'zone_name' => $quote->zoneName,
             'region_code' => $destination->regionCode,
@@ -67,7 +97,19 @@ final class OrderDeliveryRecorder
      */
     public function anonymize(array $orderIds): void
     {
-        OrderDelivery::query()->whereIn('order_id', $orderIds)->update(['postal_code' => null, 'pickup_point' => null]);
+        OrderDelivery::query()->whereIn('order_id', $orderIds)->update(['postal_code' => null, 'pickup_point' => null, 'pickup_point_id' => null, 'pickup_point_code' => null]);
+    }
+
+    /**
+     * PP-10: the points closed; orders still «Новый» or «Подтверждён» are marked, once. Their status is not changed.
+     *
+     * @param  list<int>  $pointIds
+     */
+    public function markPointsGone(array $pointIds): void
+    {
+        OrderDelivery::query()->whereIn('pickup_point_id', $pointIds)->whereNull('pickup_point_gone_at')
+            ->whereIn('order_id', Order::query()->select('id')->whereIn('status', [OrderStatus::New->value, OrderStatus::Confirmed->value]))
+            ->update(['pickup_point_gone_at' => now()]);
     }
 
     /** The method changed to one without delivery data (fixed). */

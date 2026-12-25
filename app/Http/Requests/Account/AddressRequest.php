@@ -31,7 +31,7 @@ class AddressRequest extends AccountRequest
             }],
             'address' => ['required', 'string', 'max:500'],
             'is_default' => ['nullable', 'boolean'],
-        ] + (app(DeliveryFeatures::class)->zones() ? [
+        ] + (app(DeliveryFeatures::class)->addressPriced() ? [
             'region_code' => ['nullable', 'string', Rule::in(Regions::codes())],
             'city' => ['nullable', 'string', 'max:'.Destination::MAX_CITY],
             'postal_code' => ['nullable', 'string', 'regex:/^\d{6}$/'],
@@ -64,7 +64,7 @@ class AddressRequest extends AccountRequest
             'phone' => (string) app(PhoneVerificationService::class)->contactPhone((string) $this->validated('phone')),
             'address' => (string) $this->validated('address'),
             'is_default' => $this->boolean('is_default'),
-        ] + (app(DeliveryFeatures::class)->zones() ? [
+        ] + (app(DeliveryFeatures::class)->addressPriced() ? [
             // Hidden while zones are off, so a saved value is kept then.
             'region_code' => $this->filled('region_code') ? (string) $this->validated('region_code') : null,
             'city' => $this->filled('city') ? trim((string) $this->validated('city')) : null,

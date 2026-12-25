@@ -55,5 +55,7 @@ final readonly class CheckoutData
         public ?Destination $destination = null,
         /** DZ-08: the delivery price the form showed (kopecks); null = none shown, which a method priced by address refuses. */
         public ?int $shownDeliveryPrice = null,
+        /** PP-09: the chosen pickup point of a pickup method; checked on the server. */
+        public ?int $pickupPointId = null,
     ) {}
 }

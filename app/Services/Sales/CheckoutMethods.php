@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Sales;
 
+use App\Enums\CarrierService;
 use App\Enums\DeliveryKind;
 use App\Enums\ZoneMiss;
 use App\Services\Access\ViewerContext;
+use App\Services\Delivery\CarrierRule;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Settings\SalesSettings;
 
@@ -37,7 +39,7 @@ final class CheckoutMethods
         $options = [];
 
         foreach (array_values($this->settings->delivery_methods) as $index => $row) {
-            if (! ($row['is_active'] ?? false) || ! $access->allowsDelivery($keys[$index]) || ! $this->features->allows(self::kindOf($row))) {
+            if (! ($row['is_active'] ?? false) || ! $access->allowsDelivery($keys[$index]) || ! $this->offers($row)) {
                 continue;
             }
 
@@ -58,7 +60,7 @@ final class CheckoutMethods
         $options = [];
 
         foreach (array_values($this->settings->delivery_methods) as $index => $row) {
-            if (($row['is_active'] ?? false) && $this->features->allows(self::kindOf($row))) {
+            if (($row['is_active'] ?? false) && $this->offers($row)) {
                 $options[] = $this->deliveryOption($keys[$index], $row);
             }
         }
@@ -75,6 +77,29 @@ final class CheckoutMethods
         }
 
         return null;
+    }
+
+    /**
+     * DL-06: the switches allow this row; a carrier row also needs its service, and a pickup row the pickup points.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    public function offers(array $row): bool
+    {
+        $kind = self::kindOf($row);
+
+        if (! $this->features->allows($kind)) {
+            return false;
+        }
+
+        if ($kind !== DeliveryKind::Carrier) {
+            return true;
+        }
+
+        $rule = CarrierRule::fromRow($row);
+
+        return $rule !== null && $this->features->carrier($rule->carrier)
+            && ($rule->service !== CarrierService::Pickup || $this->features->pickup());
     }
 
     /**
@@ -130,15 +155,20 @@ final class CheckoutMethods
      */
     private function deliveryOption(string $key, array $row): DeliveryOption
     {
+        $kind = self::kindOf($row);
+        $rule = $kind === DeliveryKind::Carrier ? CarrierRule::fromRow($row) : null;
+
         return new DeliveryOption(
             $key,
             (string) ($row['name'] ?? ''),
             isset($row['description']) && $row['description'] !== '' ? (string) $row['description'] : null,
             (int) ($row['price'] ?? 0),
             isset($row['free_from']) ? (int) $row['free_from'] : null,
-            (bool) ($row['requires_address'] ?? false),
-            self::kindOf($row),
+            // DL-06: a courier and a post office need the address, a pickup point does not.
+            $rule === null ? (bool) ($row['requires_address'] ?? false) : $rule->service !== CarrierService::Pickup,
+            $kind,
             ZoneMiss::tryFrom((string) ($row['zone_miss'] ?? '')) ?? ZoneMiss::Hide,
+            $rule,
         );
     }
 

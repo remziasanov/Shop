@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Orders\Pages;
 
 use App\Enums\DeliveryKind;
 use App\Enums\OrderType;
+use App\Enums\QuoteMode;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
@@ -180,12 +181,13 @@ class EditOrderContents extends Page
         }
 
         $notifications = app(NotificationSettings::class);
-        $delivery = app(DeliveryFeatures::class)->zones() ? $order->delivery : null;
+        $delivery = app(DeliveryFeatures::class)->addressPriced() ? $order->delivery : null;
 
         return [
             'delivery_region' => $delivery?->region_code,
             'delivery_city' => $delivery?->city,
             'delivery_postal' => $delivery?->postal_code,
+            'delivery_pickup' => $delivery?->pickup_point_id,
             'add_product' => null,
             'items' => $rows,
             'customer_name' => $order->customer_name,
@@ -296,7 +298,8 @@ class EditOrderContents extends Page
                             ->native(false)
                             ->live()
                             ->placeholder('—'),
-                        ...DestinationFields::make(fn (Get $get): bool => $this->zonesOption($get('delivery_method')) !== null),
+                        ...DestinationFields::make(fn (Get $get): bool => $this->destinationOption($get('delivery_method')) !== null),
+                        DestinationFields::pickup(fn (mixed $name): ?DeliveryOption => $this->destinationOption($name)),
                         TextInput::make('delivery_price')
                             ->label(__('order_edit.fields.delivery_price'))
                             ->numeric()
@@ -352,11 +355,11 @@ class EditOrderContents extends Page
             ]);
     }
 
-    /** The chosen method when it is priced by zones (the order stores the name). */
-    private function zonesOption(mixed $name): ?DeliveryOption
+    /** The chosen method when it is priced for an address: zones or a delivery service (the order stores the name). */
+    private function destinationOption(mixed $name): ?DeliveryOption
     {
         foreach (app(CheckoutMethods::class)->allDeliveries() as $option) {
-            if ($option->name === $name && $option->kind === DeliveryKind::Zones) {
+            if ($option->name === $name && $option->kind !== DeliveryKind::Fixed) {
                 return $option;
             }
         }
@@ -367,7 +370,7 @@ class EditOrderContents extends Page
     /** DL-11: a price the manager still has to set or confirm. */
     private function unconfirmedDelivery(): bool
     {
-        return ! $this->isInquiry() && app(DeliveryFeatures::class)->zones() && $this->order()->delivery?->price_confirmed === false;
+        return ! $this->isInquiry() && app(DeliveryFeatures::class)->addressPriced() && $this->order()->delivery?->price_confirmed === false;
     }
 
     private function mayCalculate(): bool
@@ -382,9 +385,9 @@ class EditOrderContents extends Page
     {
         return Action::make('calculateDelivery')
             ->label(__('delivery.editor.calculate'))
-            ->visible(fn (Get $get): bool => $this->zonesOption($get('delivery_method')) !== null && $this->mayCalculate())
+            ->visible(fn (Get $get): bool => $this->destinationOption($get('delivery_method')) !== null && $this->mayCalculate())
             ->action(function (Get $get, Set $set): void {
-                $option = $this->zonesOption($get('delivery_method'));
+                $option = $this->destinationOption($get('delivery_method'));
 
                 if ($option === null || ! $this->mayCalculate()) {
                     return;
@@ -399,11 +402,19 @@ class EditOrderContents extends Page
                 }
 
                 $parcel = app(DeliveryFeatures::class)->dimensions() ? app(ParcelEstimator::class)->estimate($lines) : null;
-                $quote = app(DeliveryPricing::class)->price($option, DestinationFields::destination((array) $this->data), $parcel, $this->itemsSum($this->data['items'] ?? []));
+                $quote = app(DeliveryPricing::class)->price($option, DestinationFields::destination((array) $this->data), $parcel, $this->itemsSum($this->data['items'] ?? []), null, QuoteMode::Staff);
 
                 if ($quote->known() && ! $quote->isManager()) {
                     $set('delivery_price', Money::toRubles($quote->price));
-                    Notification::make()->success()->title(__('delivery.editor.calculated', ['price' => Money::format($quote->price), 'zone' => (string) $quote->zoneName]))->send();
+                    Notification::make()->success()->title($option->kind === DeliveryKind::Carrier
+                        ? __('delivery.editor.calculated_carrier', ['price' => Money::format($quote->price), 'source' => (string) $quote->source?->label()])
+                        : __('delivery.editor.calculated', ['price' => Money::format($quote->price), 'zone' => (string) $quote->zoneName]))->send();
+
+                    return;
+                }
+
+                if ($option->kind === DeliveryKind::Carrier && $quote->isManager()) {
+                    Notification::make()->warning()->title(__('delivery.editor.no_answer'))->send();
 
                     return;
                 }
@@ -423,7 +434,7 @@ class EditOrderContents extends Page
         foreach ($rows as $row) {
             $name = trim((string) ($row['name'] ?? ''));
 
-            if ($name !== '' && ($row['is_active'] ?? false) && app(DeliveryFeatures::class)->allows(CheckoutMethods::kindOf($row))) {
+            if ($name !== '' && ($row['is_active'] ?? false) && app(CheckoutMethods::class)->offers($row)) {
                 $names[$name] = $name;
             }
         }
@@ -756,6 +767,7 @@ class EditOrderContents extends Page
                 autoDiscounts: $canPrices && array_key_exists('auto_discounts', $state) ? (bool) $state['auto_discounts'] : null,
                 destination: $reservation ? null : DestinationFields::destination($state),
                 confirmDelivery: (bool) ($state['delivery_confirm'] ?? false),
+                pickupPointId: ! $reservation && is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

@@ -6,6 +6,7 @@ namespace App\Services\Orders;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AuditAction;
+use App\Enums\CarrierService;
 use App\Enums\CheckoutChoice;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderChangeKind;
@@ -13,6 +14,7 @@ use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PromoFailure;
+use App\Enums\QuoteMode;
 use App\Enums\StatusChangeSource;
 use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
@@ -46,6 +48,7 @@ use App\Services\Delivery\Destination;
 use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Delivery\Parcel;
 use App\Services\Delivery\ParcelEstimator;
+use App\Services\Delivery\PickupPointSearch;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountResult;
@@ -116,6 +119,7 @@ final class OrderService
         private readonly ParcelEstimator $parcels,
         private readonly OrderDeliveryRecorder $deliveries,
         private readonly CheckoutQuotes $quotes,
+        private readonly PickupPointSearch $pickupPoints,
     ) {}
 
     /**
@@ -472,7 +476,24 @@ final class OrderService
         }
         // PM-02: the free-delivery code zeroes the price over the «free from» rule of the method (SF-45). A zones method
         // is priced again here from the locked rows; the form sends no price (DZ-08).
-        [$quote, $destination, $parcel] = $this->quoteDelivery($delivery, $data, $lines, $itemsTotal);
+        [$quote, $destination, $parcel] = $this->quoteDelivery($delivery, $data, $lines, $itemsTotal, (int) $lockedCart->id);
+        $point = null;
+
+        // PP-09: only an identifier comes from the form; the point is checked against the method, city and parcel.
+        if ($delivery->carrier?->service === CarrierService::Pickup && $destination !== null) {
+            $point = $this->pickupPoints->find($data->pickupPointId, $delivery->carrier->carrier, $destination);
+
+            if ($point === null || $this->pickupPoints->unfit($point, $parcel) !== null) {
+                throw new SalesException(__('delivery.errors.pickup_unavailable'));
+            }
+
+            $address = $this->pickupPoints->addressLine($point);
+        }
+
+        // Before anything makes it free: without an answer of the service there is no order.
+        if ($quote->isPending()) {
+            throw new DeliveryPriceChangedException(__('delivery.errors.price_unquoted'));
+        }
 
         if ($promo?->freeDelivery) {
             $quote = $quote->free();
@@ -519,7 +540,12 @@ final class OrderService
 
         // DL-12: delivery data of a zones method, in the same transaction.
         if ($destination !== null && $quote->source !== null) {
-            $this->deliveries->record($order, $delivery, $destination, $quote, $parcel, $quote->source, $quote->confirmed());
+            $this->deliveries->record($order, $delivery, $destination, $quote, $parcel, $quote->source, $quote->confirmed(), $point);
+        }
+
+        // PP-11: offered first at the next order to the same city.
+        if ($point !== null) {
+            $this->viewer->customer()?->forceFill(['last_pickup_point_id' => $point->id])->saveQuietly();
         }
 
         $this->stock->deductForOrder($order, StockContext::customer());
@@ -535,7 +561,7 @@ final class OrderService
      *
      * @throws SalesException
      */
-    private function quoteDelivery(DeliveryOption $delivery, CheckoutData $data, array $lines, int $itemsTotal): array
+    private function quoteDelivery(DeliveryOption $delivery, CheckoutData $data, array $lines, int $itemsTotal, int $cartId): array
     {
         if ($delivery->kind === DeliveryKind::Fixed) {
             return [$this->deliveryPricing->price($delivery, null, null, $itemsTotal), null, null];
@@ -545,7 +571,9 @@ final class OrderService
         $parcel = $this->deliveryFeatures->dimensions()
             ? $this->parcels->estimate(array_map(fn (array $line): array => ['product' => $line['product'], 'variant' => $line['variant'], 'qty' => $line['qty']], $lines))
             : null;
-        $quote = $this->deliveryPricing->price($delivery, $destination, $parcel, $itemsTotal);
+        // DL-11: placing the order never asks a service: the offer the page showed, else a fresh cached answer. With
+        // neither, the order is not created at a fallback price: the page quotes again and asks to confirm.
+        $quote = $this->deliveryPricing->price($delivery, $destination, $parcel, $itemsTotal, $cartId, QuoteMode::Submit);
 
         if ($quote->unavailable !== null) {
             throw new SalesException($quote->unavailable->message());

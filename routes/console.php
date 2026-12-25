@@ -81,6 +81,11 @@ Schedule::command('shop:segments')->dailyAt('02:22')->withoutOverlapping(10);
 // AC-04, TC-05, ML-10: plans cart reminders and chains. Does nothing while every marketing feature is off.
 Schedule::command('shop:reengage')->hourlyAt(42)->withoutOverlapping(10);
 
+// NF-128: interrupted pickup point synchronisations (later: shipments and tracking); the points are loaded at night.
+// Both do nothing while the delivery services are off.
+Schedule::command('shop:delivery')->cron('6-59/10 * * * *')->withoutOverlapping(10);
+Schedule::command('shop:delivery --sync-points')->dailyAt('01:51')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

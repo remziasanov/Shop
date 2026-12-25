@@ -13,4 +13,6 @@ enum DeliveryFailureKind: string
     case Auth = 'auth';
     case Limit = 'limit';
     case Parse = 'parse';
+    /** An answer over the size limit (NF-128). */
+    case Size = 'size';
 }

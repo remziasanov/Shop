@@ -14,9 +14,15 @@
             @if ($row['term'])
                 <span class="block text-xs text-muted" data-delivery-term>{{ $row['term'] }}</span>
             @endif
+<?php /* Raw PHP on purpose: @if in a Livewire view adds morph comments, which would change the HTML of a shop with this off (NF-126). */ if ($row['quote']->preliminary()): ?>
+            <span class="block text-xs text-warn-ink" data-preliminary>{{ __('delivery.checkout.preliminary') }}</span>
+<?php endif; ?>
         </span>
         <span class="max-w-[45%] flex-none text-right font-medium" data-quote-price>{{ $row['label'] }}</span>
     </label>
+<?php if (! empty($pickup) && $pickup['method'] === $key): ?>
+@include('livewire.storefront.partials.pickup-points')
+<?php endif; ?>
 @endforeach
 @if ($noDeliveryText !== null)
     <p class="rounded-btn border border-warn-line bg-warn-wash p-2 text-sm text-warn-ink" role="status" data-no-delivery>{{ $noDeliveryText }}</p>

@@ -1,0 +1,1 @@
+{"request": {"method": "GET", "url": "https://api.recorded.test/quote*"}, "response": {"status": 200, "body": "<html>maintenance</html>"}}

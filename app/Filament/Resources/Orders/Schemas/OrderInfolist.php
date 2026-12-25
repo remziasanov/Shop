@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Orders\Schemas;
 
 use App\Enums\ConsentSource;
+use App\Enums\DeliveryKind;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
@@ -464,7 +465,7 @@ final class OrderInfolist
      */
     private static function deliveryDataEntries(): array
     {
-        $row = fn (Order $record): ?OrderDelivery => app(DeliveryFeatures::class)->zones() ? $record->delivery : null;
+        $row = fn (Order $record): ?OrderDelivery => app(DeliveryFeatures::class)->addressPriced() ? $record->delivery : null;
         $entry = fn (string $name, Closure $value): TextEntry => TextEntry::make($name)
             ->label(__('delivery.order.'.Str::after($name, 'delivery_data_')))
             ->state($value)
@@ -475,12 +476,24 @@ final class OrderInfolist
         };
 
         return [
-            $entry('delivery_data_zone', fn (Order $record): string => $row($record)->zone_name ?? '—'),
+            $entry('delivery_data_zone', fn (Order $record): string => $row($record)->zone_name ?? '—')->visible(fn (Order $record): bool => $row($record)?->kind === DeliveryKind::Zones),
+            $entry('delivery_data_carrier', fn (Order $record): string => (string) $row($record)?->carrier?->label())->visible(fn (Order $record): bool => $row($record)?->carrier !== null),
+            $entry('delivery_data_service', fn (Order $record): string => (string) $row($record)?->service?->label())->visible(fn (Order $record): bool => $row($record)?->service !== null),
+            $entry('delivery_data_tariff', fn (Order $record): string => (string) $row($record)?->tariff_name)->visible(fn (Order $record): bool => $row($record)?->tariff_name !== null),
+            $entry('delivery_data_point', fn (Order $record): string => implode(', ', array_filter([$row($record)?->pickup_point['name'] ?? null, $row($record)?->pickup_point['city'] ?? null, $row($record)?->pickup_point['address'] ?? null, $row($record)?->pickup_point['work_time'] ?? null])))
+                ->visible(fn (Order $record): bool => $row($record)?->pickup_point !== null),
+            TextEntry::make('delivery_data_gone')
+                ->hiddenLabel()
+                ->badge()
+                ->color('danger')
+                ->state(__('delivery.pickup.gone'))
+                ->visible(fn (Order $record): bool => $row($record)?->pickup_point_gone_at !== null),
             $entry('delivery_data_region', fn (Order $record): string => Regions::name($row($record)?->region_code) ?? '—'),
             $entry('delivery_data_city', fn (Order $record): string => implode(', ', array_filter([$row($record)?->city, $row($record)?->postal_code]))),
             $entry('delivery_data_source', fn (Order $record): string => (string) $row($record)?->price_source->label()),
             $entry('delivery_data_term', fn (Order $record): string => DeliveryTerm::format($row($record)?->days_min, $row($record)?->days_max) ?? '—'),
             $entry('delivery_data_calculated', fn (Order $record): string => self::money($row($record)?->calculated_price, '—')),
+            $entry('delivery_data_carrier_price', fn (Order $record): string => self::money($row($record)?->carrier_price, '—'))->visible(fn (Order $record): bool => $row($record)?->carrier !== null),
             TextEntry::make('delivery_data_unconfirmed')
                 ->hiddenLabel()
                 ->badge()

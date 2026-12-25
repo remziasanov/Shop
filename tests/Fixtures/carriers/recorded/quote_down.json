@@ -1,0 +1,1 @@
+{"request": {"method": "GET", "url": "https://api.recorded.test/quote*"}, "response": {"status": 503, "body": "token=test-key-1234 upstream"}}

@@ -102,6 +102,20 @@ final class OrdersTable
                     ->label(__('phone_verification.badge'))
                     ->tooltip(__('phone_verification.badge'))
                     ->boolean(),
+                // DL-11, PP-10: what a manager still has to look at in the delivery.
+                TextColumn::make('delivery.price_confirmed')
+                    ->label(__('delivery.order.price_column'))
+                    ->badge()
+                    ->color('warning')
+                    ->state(fn (Order $record): ?string => $record->delivery?->price_confirmed === false ? __('delivery.order.unconfirmed') : null)
+                    // The same condition as the filter «Цена доставки не подтверждена».
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->addressPriced()),
+                TextColumn::make('delivery.pickup_point_gone_at')
+                    ->label(__('delivery.order.point'))
+                    ->badge()
+                    ->color('danger')
+                    ->state(fn (Order $record): ?string => $record->delivery?->pickup_point_gone_at !== null ? __('delivery.pickup.gone') : null)
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->pickup()),
                 TextColumn::make('total')
                     ->label(__('admin_orders.table.total'))
                     ->sortable()
@@ -242,7 +256,13 @@ final class OrdersTable
                     ->label(__('delivery.order.unconfirmed'))
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->whereHas('delivery', fn (Builder $delivery): Builder => $delivery->where('price_confirmed', false)))
-                    ->visible(fn (): bool => app(DeliveryFeatures::class)->zones()),
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->addressPriced()),
+                // PP-10: the pickup point of an order closed.
+                Filter::make('pickup_point_gone')
+                    ->label(__('delivery.pickup.gone'))
+                    ->toggle()
+                    ->query(fn (Builder $query): Builder => $query->whereHas('delivery', fn (Builder $delivery): Builder => $delivery->whereNotNull('pickup_point_gone_at')))
+                    ->visible(fn (): bool => app(DeliveryFeatures::class)->pickup()),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()

@@ -280,7 +280,8 @@ class CreateOrder extends Page
                     ->required(fn (): bool => $methods->allDeliveries() !== [])
                     ->live()
                     ->native(false),
-                ...DestinationFields::make(fn (Get $get): bool => collect($methods->allDeliveries())->contains(fn (DeliveryOption $option): bool => $option->key === $get('delivery_method') && $option->kind === DeliveryKind::Zones)),
+                ...DestinationFields::make(fn (Get $get): bool => collect($methods->allDeliveries())->contains(fn (DeliveryOption $option): bool => $option->key === $get('delivery_method') && $option->kind !== DeliveryKind::Fixed)),
+                DestinationFields::pickup(fn (mixed $key): ?DeliveryOption => collect($methods->allDeliveries())->firstWhere('key', $key)),
                 TextInput::make('delivery_price')
                     ->label(__('order_edit.fields.delivery_price'))
                     ->helperText(__('order_desk.manual.hints.delivery_price'))
@@ -560,6 +561,7 @@ class CreateOrder extends Page
             applyDiscounts: (bool) ($state['apply_discounts'] ?? true),
             reviewRequest: (bool) ($state['review_request'] ?? false),
             destination: DestinationFields::destination($state),
+            pickupPointId: is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
         );
     }
 

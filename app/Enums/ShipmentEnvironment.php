@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
-/** SH-02: the carrier environment a shipment was created in. */
+/** DL-04, SH-02: the contour of a delivery service. */
 enum ShipmentEnvironment: string
 {
     case Test = 'test';

@@ -50,9 +50,9 @@
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="phone" type="tel" :label="__('account.addresses.fields.phone')" :value="$item->phone" autocomplete="tel" inputmode="tel"
                                                  x-data="phoneMask" x-on:input="format($event)" />
                                 <x-account.field :prefix="'ae'.$item->id" :form="'edit-'.$item->id" name="address" :label="__('account.addresses.fields.address')" :value="$item->address" autocomplete="street-address" maxlength="500" />
-<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->zones()): ?>
+@if (app(\App\Services\Delivery\DeliveryFeatures::class)->addressPriced())
 @include('storefront.account.partials.address-region', ['prefix' => 'ae'.$item->id, 'form' => 'edit-'.$item->id, 'item' => $item])
-<?php endif; ?>
+@endif
                                 <label class="flex items-center gap-2 text-sm">
                                     <input type="checkbox" name="is_default" value="1" @checked(old('_form') === 'edit-'.$item->id ? old('is_default') : $item->is_default) class="h-4 w-4 rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                                     {{ __('account.addresses.fields.is_default') }}
@@ -76,9 +76,9 @@
                     <x-account.field prefix="an" form="new" name="phone" type="tel" :label="__('account.addresses.fields.phone')" autocomplete="tel" inputmode="tel"
                                      x-data="phoneMask" x-on:input="format($event)" />
                     <x-account.field prefix="an" form="new" name="address" :label="__('account.addresses.fields.address')" autocomplete="street-address" maxlength="500" />
-<?php if (app(\App\Services\Delivery\DeliveryFeatures::class)->zones()): ?>
+@if (app(\App\Services\Delivery\DeliveryFeatures::class)->addressPriced())
 @include('storefront.account.partials.address-region', ['prefix' => 'an', 'form' => 'new', 'item' => null])
-<?php endif; ?>
+@endif
                     <label class="flex items-center gap-2 text-sm">
                         <input type="checkbox" name="is_default" value="1" @checked(old('_form') === 'new' && old('is_default')) class="h-4 w-4 rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                         {{ __('account.addresses.fields.is_default') }}
