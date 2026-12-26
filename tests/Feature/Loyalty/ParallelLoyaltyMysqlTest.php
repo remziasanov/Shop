@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AuditAction;
 use App\Enums\OrderStatus;
+use App\Enums\ReferralStatus;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
@@ -12,8 +13,10 @@ use App\Models\User;
 use App\Services\Loyalty\LoyaltyAdjustments;
 use App\Services\Orders\OrderService;
 use App\Services\Users\AuditLogger;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../../Support/sales.php';
@@ -287,3 +290,38 @@ it('anonymizes a customer whose account a points operation holds, retrying the d
         ->and(pointsAccount($customer)->balance)->toBe(0);
     expectSoundPoints($customer);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+/**
+ * The parent is the completion of a friend's first order, holding the referrer's account as `ReferralRewards::lock()`
+ * does; the child posts or cancels a return of the referrer's own order, which has no invitation and waits for that
+ * account. A locking read over `loyalty_referrals.order_id` in the child would lock the gap of the index the parent
+ * writes into: a deadlock, hidden by the retry.
+ */
+it('completes a first order beside a return and a return cancel on the referrer account without a deadlock (NF-152)', function (string $case): void {
+    returnsOn();
+    referralOn(['referral_restore_on_return_cancel' => true]);
+    $admin = returnAdmin();
+    $anna = verifiedCustomer();
+    // An invitation with an order, so the index of `order_id` has an entry before the gap.
+    $galina = verifiedCustomer();
+    invite($anna, $galina);
+    friendOrder($galina, '1500.00', ['ip' => (string) $galina->consent_ip]);
+    $own = completeOrder(buy($anna, cartWith(sellable(['base_price' => '1000.00'])), 0, ['email' => $anna->email, 'ip' => (string) $anna->consent_ip]), $admin);
+    $return = $case === 'return' ? draftReturn($own, [0 => 1], [], $admin)->refresh() : returned($own, [0 => 1], [], $admin)->refresh();
+    $boris = verifiedCustomer();
+    invite($anna, $boris);
+    $first = readyOrder($boris, $admin);
+    $rollbacks = 0;
+    Event::listen(TransactionRolledBack::class, function () use (&$rollbacks): void {
+        $rollbacks++;
+    });
+
+    $arguments = $case === 'return' ? [$own->refresh()->version, $return->version, $admin->id] : [$return->version, $admin->id];
+    $output = raceHoldingAccount($this, $anna, fn () => app(OrderService::class)->changeStatus($first, OrderStatus::Completed, $admin),
+        $case === 'return' ? 'points-return' : 'points-return-cancel', $return->id, $arguments);
+
+    expect($output)->toBe('OK')->and($rollbacks)->toBe(0)
+        ->and(LoyaltyReferral::query()->where('friend_id', $boris->id)->value('status'))->toBe(ReferralStatus::Qualified)
+        ->and(LoyaltyReferral::query()->where('friend_id', $galina->id)->value('status'))->toBe(ReferralStatus::Qualified);
+    expectSoundPoints($anna, $boris, $galina);
+})->with(['return', 'cancel'])->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

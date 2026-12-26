@@ -49,6 +49,18 @@ final class LoyaltyLedger
             $account = $this->lockAccount($customerId) ?? throw new LoyaltyException(__('loyalty.errors.changed'));
         }
 
+        return $this->openLocked($account, $also);
+    }
+
+    /**
+     * {@see open()} of an account the caller has locked already ({@see lockAccounts()}).
+     *
+     * @param  list<int>  $also
+     */
+    public function openLocked(LoyaltyAccount $account, array $also = []): LoyaltyBook
+    {
+        $customerId = $account->customer_id;
+
         // An account with nothing in it has no open lot (LP-02); a locking read is a current one on MySQL.
         $lots = $account->balance + $account->pending === 0 && $also === []
             ? new Collection
@@ -140,22 +152,26 @@ final class LoyaltyLedger
     }
 
     /**
-     * LP-42, NF-152: locks the accounts of several customers (creating the missing ones) in the order of the customer
-     * ids, before anything is done with any of them.
+     * LP-42, NF-152: locks the accounts of several customers in the order of the customer ids, before anything is done
+     * with any of them. No account is made here: a missing one is made when points are first put on it.
      *
      * @param  list<int>  $customerIds
+     * @return array<int, LoyaltyAccount> by customer id
      */
-    public function lockAccounts(array $customerIds): void
+    public function lockAccounts(array $customerIds): array
     {
         sort($customerIds);
+        $accounts = [];
 
         foreach (array_unique($customerIds) as $customerId) {
-            if ($this->lockAccount($customerId) === null) {
-                $now = now();
-                DB::table('loyalty_accounts')->insertOrIgnore(['customer_id' => $customerId, 'created_at' => $now, 'updated_at' => $now]);
-                $this->lockAccount($customerId);
+            $account = $this->lockAccount($customerId);
+
+            if ($account !== null) {
+                $accounts[$customerId] = $account;
             }
         }
+
+        return $accounts;
     }
 
     /** LP-42: a waiting lot of the bonus for a friend; `$base` is the basis of the order in kopecks. */

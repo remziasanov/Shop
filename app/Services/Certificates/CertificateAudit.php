@@ -83,8 +83,8 @@ final class CertificateAudit
             // Both kinds name their return.
             ->whereNotNull('order_return_id')->whereIn('kind', [CertificateOperation::Refund->value, CertificateOperation::Redeem->value])
             ->groupBy('order_id')->selectRaw('order_id, sum(amount) as amount')->pluck('amount', 'order_id');
-        // SQLite sums decimals as floats, MySQL as strings.
-        $money = fn (mixed $value): int => Money::fromRubles(number_format((float) $value, 2, '.', ''));
+        // SQLite sums decimals as floats, MySQL as strings; Money takes both.
+        $money = fn (mixed $value): int => Money::fromRubles($value);
         $broken = [];
 
         foreach (DB::table('orders')->whereIn('id', $orderIds)->orderBy('id')->get(['id', 'number', 'certificate_amount', 'total', 'returned_amount']) as $order) {

@@ -40,7 +40,9 @@ final class ReferralModeration
             throw new LoyaltyException(__('loyalty.referral.errors.disabled'));
         }
 
-        return $this->decide($referralId, function (LoyaltyReferral $referral, ?Order $order) use ($actor): void {
+        return $this->decide($referralId, function (ReferralLock $lock, ?Order $order) use ($actor): void {
+            $referral = $lock->referral;
+
             if ($referral->status !== ReferralStatus::Review) {
                 throw new LoyaltyException(__('loyalty.referral.errors.changed'));
             }
@@ -50,7 +52,7 @@ final class ReferralModeration
             $referral->save();
 
             if ($order !== null) {
-                $this->rewards->evaluate($referral, $order);
+                $this->rewards->evaluate($lock, $order);
             }
 
             $this->audit->record(AuditAction::ReferralApproved, $actor, $referral, ['referral' => $referral->id]);
@@ -66,7 +68,9 @@ final class ReferralModeration
     {
         $this->authorize($actor);
 
-        return $this->decide($referralId, function (LoyaltyReferral $referral) use ($actor): void {
+        return $this->decide($referralId, function (ReferralLock $lock) use ($actor): void {
+            $referral = $lock->referral;
+
             if (! in_array($referral->status, [ReferralStatus::Registered, ReferralStatus::Review, ReferralStatus::Qualified], true)) {
                 throw new LoyaltyException(__('loyalty.referral.errors.changed'));
             }
@@ -81,7 +85,7 @@ final class ReferralModeration
     }
 
     /**
-     * @param  callable(LoyaltyReferral, ?Order): void  $work
+     * @param  callable(ReferralLock, ?Order): void  $work
      */
     private function decide(int $referralId, callable $work): LoyaltyReferral
     {

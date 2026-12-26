@@ -37,11 +37,14 @@ final class ReferralPersonalData
             Order::withTrashed()->whereKey($orderIds)->orderBy('id')->lockForUpdate()->pluck('id');
         }
 
-        $referrals = $own()->orderBy('id')->lockForUpdate()->get();
+        // Found by plain reads and locked by primary key: a locking read over the foreign keys would lock their gaps.
+        $ids = $own()->orderBy('id')->pluck('id')->all();
 
-        if ($referrals->isEmpty()) {
+        if ($ids === []) {
             return;
         }
+
+        $referrals = LoyaltyReferral::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
 
         $this->ledger->lockAccounts([$customer->id, ...$referrals->pluck('referrer_id')->all(), ...$referrals->pluck('friend_id')->all()]);
 

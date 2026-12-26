@@ -966,7 +966,7 @@ class EnvironmentChecker
     {
         $settings = app(LoyaltySettings::class);
         $features = app(ReferralFeatures::class);
-        $broken = app(LoyaltyAudit::class)->brokenReferrals(DB::table('loyalty_referrals')->whereIn('status', ['qualified', 'rewarded'])
+        $broken = app(LoyaltyAudit::class)->brokenReferrals(DB::table('loyalty_referrals')->whereIn('status', LoyaltyAudit::paidStates())
             ->inRandomOrder()->limit(200)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
 
         if ($broken !== []) {

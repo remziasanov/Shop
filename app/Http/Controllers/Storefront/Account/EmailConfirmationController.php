@@ -10,6 +10,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Http\Requests\Account\CodeRequest;
 use App\Services\Customers\CustomerAuthService;
+use App\Services\Loyalty\ReferralAttribution;
+use App\Services\Loyalty\ReferralBinding;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use App\Services\Telegram\MiniApp\TelegramSessionService;
 use App\Support\PiiMask;
@@ -48,7 +50,14 @@ class EmailConfirmationController extends Controller
         }
 
         try {
-            $customer = $auth->confirmRegistration($email, $request->code(), (string) $request->ip(), RegisterController::bindingToken($request));
+            // LP-39: the mark of the visitor belongs to the new account.
+            $referrals = app(ReferralBinding::class);
+            $referrerId = $referrals->mark($request);
+            $customer = $auth->confirmRegistration($email, $request->code(), (string) $request->ip(), RegisterController::bindingToken($request), $referrerId);
+
+            if ($referrerId !== null) {
+                app(ReferralAttribution::class)->forget($request);
+            }
         } catch (CustomerAuthException $e) {
             return $this->failure($request, $e);
         }

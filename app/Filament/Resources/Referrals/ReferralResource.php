@@ -78,7 +78,7 @@ class ReferralResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['referrer:id,uuid,name', 'friend:id,uuid,name', 'order:id,number']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['referrer:id,uuid,name', 'friend:id,uuid,name', 'order:id,uuid,number']))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('referrer.name')->label(__('loyalty.referral.admin.referrer'))->placeholder('—')

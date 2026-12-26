@@ -6,11 +6,13 @@ namespace App\Services\Loyalty;
 
 use App\Enums\AuditAction;
 use App\Enums\LoyaltyOperation;
+use App\Enums\OrderStatus;
 use App\Enums\ReferralReject;
 use App\Enums\ReferralStatus;
 use App\Enums\ReferralSuspicious;
 use App\Enums\ReturnState;
 use App\Enums\StockDocumentStatus;
+use App\Exceptions\LoyaltyException;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\LoyaltyLot;
@@ -23,7 +25,11 @@ use App\Services\Users\AuditLogger;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
 use Carbon\CarbonInterface;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * LP-40…LP-43: the bonus of an invitation. Lock order (NF-152): request → invitation → points accounts by customer id.
@@ -48,23 +54,25 @@ final class ReferralRewards
         private readonly AuditLogger $audit,
     ) {}
 
-    /** Locks the invitation and both accounts; null when it is gone. */
-    public function lock(int $referralId): ?LoyaltyReferral
+    /** Locks the invitation (by its primary key) and both accounts; null when it is gone. */
+    public function lock(int $referralId): ?ReferralLock
     {
         $referral = LoyaltyReferral::query()->whereKey($referralId)->lockForUpdate()->first();
 
-        if ($referral !== null) {
-            $this->ledger->lockAccounts([$referral->referrer_id, $referral->friend_id]);
+        if ($referral === null) {
+            return null;
         }
 
-        return $referral;
+        return new ReferralLock($referral, $this->ledger, $this->ledger->lockAccounts([$referral->referrer_id, $referral->friend_id]));
     }
 
     /**
      * Opens its own transaction and takes the locks in order: the order of the invitation, the invitation, the accounts
      * (D-345). Journal rows name the order, so it is never first touched after an account.
      *
-     * @param  callable(LoyaltyReferral, ?Order): void  $work
+     * @param  callable(ReferralLock, ?Order): void  $work
+     *
+     * @throws LoyaltyException when the invitation kept changing under the locks
      */
     public function transaction(int $referralId, callable $work): void
     {
@@ -74,18 +82,19 @@ final class ReferralRewards
 
             $done = DB::transaction(function () use ($referralId, $orderId, $work): bool {
                 $order = $orderId === null ? null : Order::withTrashed()->whereKey($orderId)->lockForUpdate()->first();
-                $referral = $this->lock($referralId);
+                $lock = $this->lock($referralId);
 
-                if ($referral === null) {
+                if ($lock === null) {
                     return true;
                 }
 
                 // The first order appeared meanwhile: start again with its lock.
-                if ($referral->order_id !== null && $referral->order_id !== (int) $orderId) {
+                if ($lock->referral->order_id !== null && $lock->referral->order_id !== (int) $orderId) {
                     return false;
                 }
 
-                $work($referral, $order);
+                $work($lock, $order);
+                $lock->save();
 
                 return true;
             }, self::ATTEMPTS);
@@ -94,54 +103,76 @@ final class ReferralRewards
                 return;
             }
         }
+
+        throw new LoyaltyException(__('loyalty.referral.errors.changed'));
     }
 
     /**
      * LP-40: the friend's request became completed. Only the first one counts.
+     *
+     * @param  Collection<int, OrderItem>  $items
      */
-    public function orderCompleted(LoyaltyReferral $referral, Order $order): void
+    public function orderCompleted(ReferralLock $lock, Order $order, Collection $items): void
     {
+        $referral = $lock->referral;
+
         if (! $this->isOpen($referral) || $referral->order_id !== null) {
             return;
         }
 
         $earlier = Order::withTrashed()->where('customer_id', $referral->friend_id)->where('id', '!=', $order->id)
-            ->where('status', 'completed')->exists();
+            ->where('status', OrderStatus::Completed->value)->exists();
 
+        // The first order was completed while the function did not work: no later one earns the bonus.
         if ($earlier) {
+            $this->reject($referral, ReferralReject::Inactive);
+
             return;
         }
 
         $referral->order_id = $order->id;
-        $referral->save();
-        $this->evaluate($referral, $order);
+        $this->evaluate($lock, $order, $items);
+
+        if ($referral->isDirty()) {
+            $referral->save();
+        }
     }
 
-    /** LP-40: a number was verified later: the invitations that wait for it. */
+    /** LP-40: a number was verified later: the invitations that wait for it. Each in a transaction of its own. */
     public function phoneVerified(Customer $customer): void
     {
-        if (! $this->features->enabled() || ! $this->features->used()) {
-            return;
-        }
-
         $ids = LoyaltyReferral::query()->where('status', ReferralStatus::Registered->value)->whereNotNull('order_id')
             ->where(fn ($query) => $query->where('friend_id', $customer->id)->orWhere('referrer_id', $customer->id))
             ->orderBy('id')->pluck('id');
 
         foreach ($ids as $id) {
-            $this->transaction((int) $id, function (LoyaltyReferral $referral, ?Order $order): void {
+            $this->settleWaiting((int) $id);
+        }
+    }
+
+    /** A waiting invitation with a known order; a failure is reported and the hourly command tries again. */
+    public function settleWaiting(int $referralId): void
+    {
+        try {
+            $this->transaction($referralId, function (ReferralLock $lock, ?Order $order): void {
                 if ($order !== null) {
-                    $this->evaluate($referral, $order);
+                    $this->evaluate($lock, $order);
                 }
             });
+        } catch (Throwable $e) {
+            report($e);
         }
     }
 
     /**
      * Refuses, keeps waiting, sends to review or pays the bonus of an open invitation whose first order is known.
+     *
+     * @param  Collection<int, OrderItem>|null  $items  the positions of the order when they are loaded already
      */
-    public function evaluate(LoyaltyReferral $referral, Order $order): void
+    public function evaluate(ReferralLock $lock, Order $order, ?Collection $items = null): void
     {
+        $referral = $lock->referral;
+
         if (! $this->isOpen($referral) || ! $this->features->enabled()) {
             return;
         }
@@ -165,7 +196,7 @@ final class ReferralRewards
             return;
         }
 
-        $items = OrderItem::query()->where('order_id', $order->id)->orderBy('id')->get();
+        $items ??= OrderItem::query()->where('order_id', $order->id)->orderBy('id')->get();
         $base = $this->base($order, $items);
 
         if ($base < $this->settings->referral_min_order * 100) {
@@ -184,6 +215,8 @@ final class ReferralRewards
             // Waits for the phone, but not longer than the term of the first order.
             if (now()->greaterThan($deadline)) {
                 $this->reject($referral, ReferralReject::Expired);
+            } else {
+                $referral->save();
             }
 
             return;
@@ -209,11 +242,13 @@ final class ReferralRewards
             }
 
             if ($referral->status === ReferralStatus::Review) {
+                $referral->save();
+
                 return;
             }
         }
 
-        $this->award($referral, $order, $referrer, $friend, $base);
+        $this->award($lock, $order, $referrer, $friend, $base);
     }
 
     /**
@@ -300,14 +335,7 @@ final class ReferralRewards
             return null;
         }
 
-        $referral = LoyaltyReferral::query()->where('order_id', $order->id)->where('status', ReferralStatus::Qualified->value)
-            ->lockForUpdate()->first();
-
-        if ($referral !== null) {
-            $this->ledger->lockAccounts([$referral->referrer_id, $referral->friend_id]);
-        }
-
-        return $referral;
+        return $this->lockByOrder($order, fn ($query) => $query->where('status', ReferralStatus::Qualified->value));
     }
 
     /** LP-42: a return inside the waiting time cancels the bonus. */
@@ -334,18 +362,13 @@ final class ReferralRewards
      */
     public function lockForReturnCancel(Order $order): ?LoyaltyReferral
     {
-        if (! $this->settings->referral_restore_on_return_cancel || ! $this->features->used() || $order->customer_id === null) {
+        // Fail closed: nothing is paid again while the function or points do not work (LP-36).
+        if (! $this->settings->referral_restore_on_return_cancel || ! $this->features->used() || $order->customer_id === null || ! $this->features->enabled()) {
             return null;
         }
 
-        $referral = LoyaltyReferral::query()->where('order_id', $order->id)->where('status', ReferralStatus::Rejected->value)
-            ->where('reject_reason', ReferralReject::Returned->value)->lockForUpdate()->first();
-
-        if ($referral !== null) {
-            $this->ledger->lockAccounts([$referral->referrer_id, $referral->friend_id]);
-        }
-
-        return $referral;
+        return $this->lockByOrder($order, fn ($query) => $query->where('status', ReferralStatus::Rejected->value)
+            ->where('reject_reason', ReferralReject::Returned->value));
     }
 
     /**
@@ -425,6 +448,37 @@ final class ReferralRewards
     }
 
     /**
+     * The invitation of an order the caller holds the lock of. It is found by a plain read (every writer of `order_id`
+     * holds that lock) and locked by its primary key: a locking read over `order_id` would lock a gap of the index and
+     * deadlock with the completion of another order, which writes `order_id` after the accounts.
+     *
+     * @param  Closure(Builder<LoyaltyReferral>): mixed  $state
+     */
+    private function lockByOrder(Order $order, Closure $state): ?LoyaltyReferral
+    {
+        $query = LoyaltyReferral::query()->where('order_id', $order->id);
+        $state($query);
+        $id = $query->value('id');
+
+        if ($id === null) {
+            return null;
+        }
+
+        // Checked again under the lock: the status may have moved.
+        $locked = LoyaltyReferral::query()->whereKey($id);
+        $state($locked);
+        $referral = $locked->lockForUpdate()->first();
+
+        if ($referral === null || $referral->order_id !== $order->id) {
+            return null;
+        }
+
+        $this->ledger->lockAccounts([$referral->referrer_id, $referral->friend_id]);
+
+        return $referral;
+    }
+
+    /**
      * LP-05: the basis of the order as for points, on the certificate amount it had when it was completed.
      *
      * @param  iterable<OrderItem>  $items
@@ -438,8 +492,8 @@ final class ReferralRewards
         }
 
         // Only an order paid with a certificate has returns that moved money back to it.
-        $refunded = $order->gift_certificate_id === null ? 0 : Money::fromRubles(number_format((float) DB::table('order_returns')
-            ->where('order_id', $order->id)->where('status', StockDocumentStatus::Posted->value)->sum('certificate_refund'), 2, '.', ''));
+        $refunded = $order->gift_certificate_id === null ? 0 : $this->kopecks(DB::table('order_returns')
+            ->where('order_id', $order->id)->where('status', StockDocumentStatus::Posted->value)->pluck('certificate_refund'));
 
         return LoyaltyCalculator::certificateBase($base, Money::fromRubles((string) $order->total), Money::fromRubles($order->certificate_amount ?? '0') + $refunded);
     }
@@ -460,9 +514,9 @@ final class ReferralRewards
         }
 
         $total = array_sum($this->amounts->nets($order, $items));
-        $returned = Money::fromRubles(number_format((float) DB::table('order_return_items as i')
+        $returned = $this->kopecks(DB::table('order_return_items as i')
             ->join('order_returns as r', 'r.id', '=', 'i.return_id')
-            ->where('r.order_id', $order->id)->where('r.status', StockDocumentStatus::Posted->value)->sum('i.calc_amount'), 2, '.', ''));
+            ->where('r.order_id', $order->id)->where('r.status', StockDocumentStatus::Posted->value)->pluck('i.calc_amount'));
 
         if ($total <= 0) {
             return false;
@@ -473,29 +527,32 @@ final class ReferralRewards
         return $left < $this->settings->referral_min_order * 100;
     }
 
-    private function award(LoyaltyReferral $referral, Order $order, Customer $referrer, Customer $friend, int $base): void
+    private function award(ReferralLock $lock, Order $order, Customer $referrer, Customer $friend, int $base): void
     {
+        $referral = $lock->referral;
+        $groups = CustomerGroup::query()->whereKey([$friend->customer_group_id, $referrer->customer_group_id])->get()->keyBy('id');
         // LP-06: a group with the multiplier 0 receives nothing.
-        $friendPoints = $this->takesPart($friend) ? max(0, $this->settings->referral_friend_points) : 0;
-        $referrerPoints = $this->takesPart($referrer) ? max(0, $this->settings->referral_referrer_points) : 0;
+        $takes = fn (Customer $customer): bool => LoyaltyFeatures::multiplier($groups->get($customer->customer_group_id)) > 0;
+        $friendPoints = $takes($friend) ? max(0, $this->settings->referral_friend_points) : 0;
+        $referrerPoints = $takes($referrer) ? max(0, $this->settings->referral_referrer_points) : 0;
+        $sides = [$friend->id => [$friendPoints, LoyaltyOperation::ReferralFriend], $referrer->id => [$referrerPoints, LoyaltyOperation::ReferralReferrer]];
+        ksort($sides);
 
-        if ($referrerPoints > 0 && $this->overLimit($referrer->id)) {
+        // The limit is counted under the referrer's account lock.
+        if ($referrerPoints > 0 && $lock->book($referrer->id, create: true) !== null && $this->overLimit($referrer->id)) {
             $referrerPoints = 0;
+            $sides[$referrer->id][0] = 0;
             $referral->reject_reason = ReferralReject::Limit;
         }
 
-        $books = [$friend->id => [$friendPoints, LoyaltyOperation::ReferralFriend], $referrer->id => [$referrerPoints, LoyaltyOperation::ReferralReferrer]];
-        ksort($books);
-
-        foreach ($books as $customerId => [$points, $kind]) {
+        foreach ($sides as $customerId => [$points, $kind]) {
             if ($points === 0) {
                 continue;
             }
 
-            $book = $this->ledger->open($customerId, create: true);
+            $book = $lock->book($customerId, create: true);
             assert($book !== null);
             $this->ledger->award($book, $order->id, $points, $base, $kind);
-            $this->ledger->save($book);
         }
 
         $now = now();
@@ -509,6 +566,14 @@ final class ReferralRewards
             'qualified_at' => $now,
             'rewarded_at' => $instant ? $now : null,
         ])->save();
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, mixed>  $amounts  decimal values of one column
+     */
+    private function kopecks(\Illuminate\Support\Collection $amounts): int
+    {
+        return (int) $amounts->sum(fn (mixed $amount): int => Money::fromRubles($amount));
     }
 
     /**
@@ -531,11 +596,6 @@ final class ReferralRewards
 
         return ($total > 0 && $lots->count() >= $total)
             || ($monthly > 0 && $lots->filter(fn (mixed $created): bool => str_starts_with((string) $created, $month))->count() >= $monthly);
-    }
-
-    private function takesPart(Customer $customer): bool
-    {
-        return LoyaltyFeatures::multiplier(CustomerGroup::query()->find($customer->customer_group_id)) > 0;
     }
 
     private function isOpen(LoyaltyReferral $referral): bool

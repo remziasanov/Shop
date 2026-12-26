@@ -10,8 +10,10 @@ use App\Enums\ReferralStatus;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\CertificateException;
 use App\Exceptions\ReturnException;
+use App\Jobs\SendCertificateReminder;
 use App\Jobs\SendGiftCertificate;
 use App\Mail\CustomerCodeMail;
+use App\Mail\GiftCertificateMail;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
 use App\Models\Order;
@@ -26,6 +28,13 @@ use App\Services\Loyalty\ReferralModeration;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Promo\PromoAttemptGuard;
+use App\Services\Reports\CertificateLiabilities;
+use App\Services\Reports\LoyaltyLiabilities;
+use App\Services\Reports\ReportPeriod;
+use App\Services\Reports\SalesReportBuilder;
+use App\Services\Reports\SalesReportQuery;
 use App\Services\Returns\ReturnService;
 use App\Settings\LoyaltySettings;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -50,6 +59,8 @@ beforeEach(function (): void {
 it('runs scenario 49: issue, pay, edit, return, expire and erase a certificate', function (): void {
     Queue::fake();
     payments();
+    // Before anything is switched on: no page and no field.
+    $this->get('/gift-card')->assertNotFound();
     certificatesOn();
     $admin = returnAdmin();
     $manager = User::factory()->manager()->create();
@@ -60,6 +71,19 @@ it('runs scenario 49: issue, pay, edit, return, expire and erase a certificate',
     $code = certificateCode($certificate);
     $service->send($admin, $certificate->refresh(), justIssued: true);
     Queue::assertPushed(SendGiftCertificate::class, 1);
+    app()->call([new SendGiftCertificate($certificate->id), 'handle']);
+    Mail::assertSent(GiftCertificateMail::class, fn (GiftCertificateMail $mail): bool => $mail->hasTo('anna@example.com') && count($mail->attachments()) === 1);
+    expect((string) $certificate->transactions()->sole()->amount)->toBe('3000.00')
+        ->and($certificate->refresh()->maskedCode())->toBe('••••'.substr($code, -4));
+
+    // Three wrong codes of a guest pause the certificate field, not the promo field.
+    foreach (range(1, 3) as $attempt) {
+        expect($service->findGuarded('AAAA-AAAA-AAAA-AAAA', null, '203.0.113.5', 'guest')->error)->toBe(__('certificates.messages.not_found'));
+    }
+
+    expect($service->findGuarded($code, null, '203.0.113.5', 'guest')->wait)->toBeGreaterThan(0)
+        ->and(app(PromoAttemptGuard::class)->attempt('203.0.113.5', 'guest'))->toBe(0);
+    $this->travel(61)->seconds();
     expect($certificate->number)->toBe('ПС-000001')->and($certificate->status)->toBe(GiftCertificateStatus::Active)
         ->and(json_encode([DB::table('gift_certificates')->get(), DB::table('gift_certificate_transactions')->get(), DB::table('admin_audit_log')->get()], JSON_UNESCAPED_UNICODE))
         ->not->toContain($code)->not->toContain(app(CertificateCode::class)->format($code));
@@ -85,6 +109,11 @@ it('runs scenario 49: issue, pay, edit, return, expire and erase a certificate',
 
     expect($order->total)->toBe('2600.00')->and($order->certificate_amount)->toBe('2600.00')->and($order->payment_status)->toBe(PaymentStatus::Paid)
         ->and($certificate->refresh()->balance)->toBe('400.00');
+    $this->get(route('order.thanks', $order->uuid))->assertOk()->assertSee($certificate->maskedCode());
+    // The revenue of the day keeps the goods; what a certificate paid is shown apart.
+    app(SalesReportBuilder::class)->recalculate($order->created_at->format('Y-m-d'));
+    $totals = app(SalesReportQuery::class)->totals(ReportPeriod::make('today', null, null));
+    expect($totals['certificate'])->toBe(260000)->and($totals['revenue'])->toBe($totals['goods'] + $totals['delivery']);
 
     // The editor: without the cup, then a plaid without a top-up.
     $editor = app(OrderEditor::class);
@@ -108,7 +137,9 @@ it('runs scenario 49: issue, pay, edit, return, expire and erase a certificate',
     $posted = $post(null);
     $order->refresh();
     expect($posted->certificate_refund)->toBe('800.00')->and($certificate->refresh()->balance)->toBe('1800.00')
-        ->and($order->certificate_amount)->toBe('1200.00')->and($order->returned_amount)->toBe('1200.00');
+        ->and($order->certificate_amount)->toBe('1200.00')->and($order->returned_amount)->toBe('1200.00')
+        // Paid 1 000 in money of 1 800 owed after the return: 400 go back to the buyer.
+        ->and(PaymentSummary::of($order)->overpaid())->toBe(40000);
 
     // Another order paid by staff empties it.
     $second = paidOrder('2500.00');
@@ -121,13 +152,21 @@ it('runs scenario 49: issue, pay, edit, return, expire and erase a certificate',
     app(OrderService::class)->changeStatus($second, OrderStatus::Cancelled, $admin);
     expect($certificate->refresh()->balance)->toBe('1800.00')->and($certificate->status)->toBe(GiftCertificateStatus::Active);
 
-    // Expiry and prolongation.
-    $this->travel(366)->days();
+    // The reminder 14 days before the term, once.
+    $this->travelTo($certificate->expires_at->copy()->subDays(10)->setTime(11, 0));
     $this->artisan('shop:loyalty')->assertSuccessful();
-    expect($certificate->refresh()->status)->toBe(GiftCertificateStatus::Expired)->and($certificate->balance)->toBe('0.00');
+    Queue::assertPushed(SendCertificateReminder::class, 1);
+
+    // Expiry and prolongation.
+    $this->travel(11)->days();
+    $this->artisan('shop:loyalty')->assertSuccessful();
+    expect($certificate->refresh()->status)->toBe(GiftCertificateStatus::Expired)->and($certificate->balance)->toBe('0.00')
+        ->and($service->findGuarded($code, null, '203.0.113.6', 'later')->error)->toContain('истёк');
     $service->extend($admin, $certificate, now()->addDays(90), $certificate->version);
     expect($certificate->refresh()->status)->toBe(GiftCertificateStatus::Active)->and($certificate->balance)->toBe('1800.00');
 
+    $liabilities = app(CertificateLiabilities::class)->for(ReportPeriod::make('custom', '2000-01-01', now()->format('Y-m-d')));
+    expect($liabilities['outstanding']['amount'])->toBe(180000);
     $this->artisan('shop:loyalty', ['--audit' => true])->assertSuccessful();
     $anna = Customer::factory()->create(['email' => 'anna@example.com']);
     app(CustomerAnonymizer::class)->anonymize($anna);
@@ -142,6 +181,13 @@ it('runs the «Приведи друга» part of scenario 50', function (): vo
     $manager = User::factory()->manager()->create();
     $anna = verifiedCustomer(['referral_code' => 'ABCDEFGH', 'phone' => '+79051234567']);
     verifiedCustomer(['referral_code' => 'HGFEDCBA']);
+
+    // Her own link gives her no mark.
+    signInCustomer($this, $anna);
+    expect($this->get('/r/ABCDEFGH')->getCookie(ReferralAttribution::COOKIE))->toBeNull();
+    $this->flushSession();
+    nextRequest();
+    app('cookie')->flushQueuedCookies();
 
     // Boris opens her link, then somebody else's: he stays hers.
     $mark = $this->get('/r/ABCDEFGH')->getCookie(ReferralAttribution::COOKIE)->getValue();
@@ -205,7 +251,9 @@ it('runs the «Приведи друга» part of scenario 50', function (): vo
     expect($referral($friend)->friend_points)->toBe(300)->and($referral($friend)->referrer_points)->toBe(0)
         ->and($referral($friend)->reject_reason)->toBe(ReferralReject::Limit)->and(pointsAccount($anna)->pending)->toBe(3000);
     $this->artisan('shop:loyalty', ['--audit' => true])->assertSuccessful();
-    expect((int) DB::table('loyalty_accounts')->sum(DB::raw('balance + pending - debt')))->toBe((int) DB::table('loyalty_transactions')->sum('points'));
+    $liabilities = app(LoyaltyLiabilities::class)->for(ReportPeriod::make('today', null, null));
+    expect($liabilities['balance'] + $liabilities['pending'])->toBe((int) DB::table('loyalty_accounts')->sum(DB::raw('balance + pending')))
+        ->and((int) DB::table('loyalty_accounts')->sum(DB::raw('balance + pending - debt')))->toBe((int) DB::table('loyalty_transactions')->sum('points'));
 });
 
 it('changes nothing after the update while every switch is off (NF-148, NF-151)', function (): void {

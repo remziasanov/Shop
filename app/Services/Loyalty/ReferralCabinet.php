@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\LoyaltyOperation;
+use App\Enums\OrderStatus;
 use App\Enums\ReferralStatus;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\LoyaltyReferral;
+use App\Models\Order;
 use App\Services\Telegram\MiniApp\MiniAppConfig;
 use App\Settings\LoyaltySettings;
 use Illuminate\Support\Collection;
@@ -84,6 +86,8 @@ final class ReferralCabinet
             $referral->status === ReferralStatus::Qualified => trans_choice('loyalty.referral.friend_waiting', $referral->friend_points, ['count' => $referral->friend_points]),
             $referral->order_id !== null && $customer->phone_verified_at === null => __('loyalty.referral.friend_phone'),
             $referral->order_id !== null => __('loyalty.referral.friend_checking'),
+            // Completed while the function did not work (the hourly step closes the invitation).
+            Order::withTrashed()->where('customer_id', $customer->id)->where('status', OrderStatus::Completed->value)->exists() => __('loyalty.referral.friend_rejected'),
             default => __('loyalty.referral.friend_invited', $values),
         };
 

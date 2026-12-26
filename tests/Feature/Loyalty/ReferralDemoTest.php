@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\GiftCertificateStatus;
 use App\Enums\ReferralStatus;
+use App\Filament\Resources\Referrals\ReferralResource;
 use App\Models\Customer;
 use App\Models\GiftCertificate;
 use App\Models\LoyaltyLot;
@@ -35,6 +36,10 @@ it('creates certificates, accounts and an invitation with every switch off and r
     $this->artisan('shop:demo', ['--no-images' => true])->doesntExpectOutputToContain('Коды демо-сертификатов')->assertSuccessful();
     expect($count())->toBe($first);
     $this->artisan('shop:loyalty', ['--audit' => true])->assertSuccessful();
+
+    // R1: the invitations page opens on the demo data, whose invitation has an order.
+    $this->actingAs(User::query()->firstOrFail())->get(ReferralResource::getUrl('index'))->assertOk()
+        ->assertSee(Order::query()->findOrFail(LoyaltyReferral::query()->sole()->order_id)->number);
 
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->expectsOutputToContain('Коды демо-сертификатов')->assertSuccessful();
     expect($count())->toBe($first)->and(Customer::query()->where('email', 'like', 'demo-customer-loyalty-%')->count())->toBe(2);

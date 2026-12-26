@@ -111,9 +111,9 @@ final class CustomerInfolist
                             ->url(fn (): string => ReferralResource::getUrl('index')),
                         TextEntry::make('referrals_invited_by')
                             ->label(__('loyalty.referral.admin.invited_by'))
-                            ->state(fn (Customer $record): ?string => LoyaltyReferral::query()->with('referrer:id,name')->where('friend_id', $record->id)->first()?->referrer?->name)
+                            ->state(fn (Customer $record): ?string => self::inviter($record)?->name)
                             ->url(function (Customer $record): ?string {
-                                $referrer = LoyaltyReferral::query()->with('referrer')->where('friend_id', $record->id)->first()?->referrer;
+                                $referrer = self::inviter($record);
 
                                 return $referrer === null ? null : CustomerResource::getUrl('view', ['record' => $referrer]);
                             })
@@ -161,6 +161,14 @@ final class CustomerInfolist
                         TextEntry::make('company.legal_address')->label(__('customers.view.legal_address'))->placeholder(__('customers.view.dash'))->columnSpan(['default' => 1, 'md' => 2]),
                     ]),
             ]);
+    }
+
+    /** LP-45: who invited the customer, read once for the name and the link. */
+    private static function inviter(Customer $record): ?Customer
+    {
+        $id = $record->id;
+
+        return once(fn (): ?Customer => LoyaltyReferral::query()->with('referrer')->where('friend_id', $id)->first()?->referrer);
     }
 
     /** «Есть с 12.01.2027 (Регистрация)» or «Нет». */

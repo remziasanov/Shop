@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Loyalty;
 
+use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
 use App\Models\Order;
@@ -62,7 +63,7 @@ final class ReferralChecks
 
         return Order::withTrashed()
             ->where('created_at', '<', $registeredAt)
-            ->where('status', '!=', 'cancelled')
+            ->where('status', '!=', OrderStatus::Cancelled->value)
             ->where(function ($query) use ($friend, $phone): void {
                 $query->where('customer_email', $friend->email);
 

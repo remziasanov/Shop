@@ -18,6 +18,7 @@ use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
 use App\Services\Loyalty\ReferralBinding;
+use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Loyalty\ReferralRewards;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
@@ -28,6 +29,7 @@ use App\Support\AtomicRateLimiter;
 use App\Support\ClientIpKey;
 use App\Support\PiiMask;
 use App\Support\TelegramMode;
+use Closure;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -40,6 +42,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The customer account flows (CA-02…CA-08, CA-31, CA-32): registration with an e-mail code, sign-in by password or by
@@ -185,7 +188,7 @@ final class CustomerAuthService
      * @throws CustomerAuthException
      * @throws CustomerThrottledException
      */
-    public function confirmRegistration(string $email, string $code, string $ip, ?string $bindingToken = null): Customer
+    public function confirmRegistration(string $email, string $code, string $ip, ?string $bindingToken = null, ?int $referrerId = null): Customer
     {
         $email = $this->canon($email);
         $row = $this->codes->verify(VerificationPurpose::Register, $email, $code, $ip, $bindingToken);
@@ -229,8 +232,10 @@ final class CustomerAuthService
                 );
             }
 
-            // LP-39: an invitation is made only for a new account; a failure never breaks the registration.
-            rescue(fn () => app(ReferralBinding::class)->registered($customer, request()));
+            // LP-39: an invitation is made only for a new account.
+            if ($referrerId !== null) {
+                $this->apart(fn () => app(ReferralBinding::class)->registered($customer, $referrerId));
+            }
 
             CustomerEmailVerified::dispatch($customer);
         }
@@ -515,10 +520,32 @@ final class CustomerAuthService
         return $customer;
     }
 
-    /** LP-40: an invitation may wait for this number; never breaks the profile. */
+    /** LP-40: an invitation may wait for this number. Nothing is read while there was never an invitation. */
     private function phoneVerified(Customer $customer): void
     {
-        rescue(fn () => app(ReferralRewards::class)->phoneVerified($customer));
+        $features = app(ReferralFeatures::class);
+
+        if ($features->used() && $features->enabled()) {
+            $this->apart(fn () => app(ReferralRewards::class)->phoneVerified($customer));
+        }
+    }
+
+    /**
+     * Work that must never break the caller: it runs after the caller's transaction has committed (or at once without
+     * one), in transactions of its own. A database error is never swallowed inside an open transaction: it would roll
+     * the caller's work back while reporting success.
+     *
+     * @param  Closure(): mixed  $work
+     */
+    private function apart(Closure $work): void
+    {
+        DB::afterCommit(function () use ($work): void {
+            try {
+                $work();
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     /**
@@ -725,7 +752,7 @@ final class CustomerAuthService
         try {
             $this->orderLinker->link($customer);
             app(ReviewLinker::class)->link($customer);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             report($e);
         }
     }
@@ -737,7 +764,7 @@ final class CustomerAuthService
     {
         try {
             $this->wishlistMerger->merge($customer, $request);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             report($e);
         }
     }
@@ -763,7 +790,7 @@ final class CustomerAuthService
         foreach ($tokens as $guestToken) {
             try {
                 $this->cartMerger->merge($customer, $guestToken);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 report($e);
             }
         }

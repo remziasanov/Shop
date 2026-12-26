@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\LoyaltyOperation;
+use App\Enums\ReferralStatus;
 use App\Support\Money;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -74,7 +75,7 @@ final class LoyaltyAudit
                 - Money::fromRubles((string) $order->manual_discount) - $rows * LoyaltyCalculator::POINT_KOPECKS;
 
             // LP-16: the total of a request paid with points follows the formula.
-            $money = fn (mixed $value): int => Money::fromRubles(number_format((float) $value, 2, '.', ''));
+            $money = fn (mixed $value): int => Money::fromRubles($value);
             $formula = max(0, $money($order->items_total) - $money($order->auto_discount) - $money($order->promo_discount)
                 - $money($order->manual_discount) - $discount + $money($order->delivery_price));
 
@@ -95,6 +96,16 @@ final class LoyaltyAudit
     }
 
     /**
+     * The states of an invitation that carries a bonus.
+     *
+     * @return list<string>
+     */
+    public static function paidStates(): array
+    {
+        return [ReferralStatus::Qualified->value, ReferralStatus::Rewarded->value];
+    }
+
+    /**
      * NF-152: an invitation with a bonus has the journal rows of its snapshot.
      *
      * @param  list<int>  $referralIds
@@ -102,13 +113,15 @@ final class LoyaltyAudit
      */
     public function brokenReferrals(array $referralIds): array
     {
-        $referrals = DB::table('loyalty_referrals')->whereIn('id', $referralIds)->whereIn('status', ['qualified', 'rewarded'])
+        $friendKind = LoyaltyOperation::ReferralFriend->value;
+        $referrerKind = LoyaltyOperation::ReferralReferrer->value;
+        $referrals = DB::table('loyalty_referrals')->whereIn('id', $referralIds)->whereIn('status', self::paidStates())
             ->orderBy('id')->get(['id', 'referrer_id', 'friend_id', 'order_id', 'friend_points', 'referrer_points']);
         // Bonus rows and the revocations of bonus lots (a bonus may be cancelled by a return and made again).
         $rows = DB::table('loyalty_transactions as t')->join('loyalty_lots as l', 'l.id', '=', 't.lot_id')
             ->whereIn('t.customer_id', $referrals->pluck('friend_id')->merge($referrals->pluck('referrer_id'))->unique()->all())
-            ->whereIn('l.source', ['referral_friend', 'referral_referrer'])
-            ->whereIn('t.kind', ['referral_friend', 'referral_referrer', 'revoke'])
+            ->whereIn('l.source', [$friendKind, $referrerKind])
+            ->whereIn('t.kind', [$friendKind, $referrerKind, LoyaltyOperation::Revoke->value])
             ->get(['t.customer_id', 'l.source', 't.order_id', 't.points'])
             ->groupBy(fn (object $row): string => $row->customer_id.'|'.$row->source);
         $broken = [];
@@ -119,8 +132,8 @@ final class LoyaltyAudit
                 ->filter(fn (object $row): bool => $referral->order_id === null || $row->order_id === null || (int) $row->order_id === (int) $referral->order_id)
                 ->sum('points');
 
-            if ($sum((int) $referral->friend_id, 'referral_friend') !== (int) $referral->friend_points
-                || $sum((int) $referral->referrer_id, 'referral_referrer') !== (int) $referral->referrer_points) {
+            if ($sum((int) $referral->friend_id, $friendKind) !== (int) $referral->friend_points
+                || $sum((int) $referral->referrer_id, $referrerKind) !== (int) $referral->referrer_points) {
                 $broken[] = 'referral '.$referral->id;
             }
         }
@@ -149,7 +162,7 @@ final class LoyaltyAudit
                 array_push($broken, ...$this->brokenOrders($chunk->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()));
             });
 
-        DB::table('loyalty_referrals')->select('id')->whereIn('status', ['qualified', 'rewarded'])
+        DB::table('loyalty_referrals')->select('id')->whereIn('status', self::paidStates())
             ->chunkById(self::CHUNK, function (Collection $chunk) use (&$broken): void {
                 array_push($broken, ...$this->brokenReferrals($chunk->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()));
             });

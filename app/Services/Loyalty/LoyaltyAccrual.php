@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Loyalty;
 
+use App\Enums\ReferralStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Returns\ReturnAmounts;
@@ -39,25 +40,26 @@ final class LoyaltyAccrual
         $items = OrderItem::query()->where('order_id', $order->id)->orderBy('id')
             ->select('order_items.*')
             ->when($this->referralFeatures->used() && $this->referralFeatures->enabled(), fn ($query) => $query->selectSub(
-                DB::table('loyalty_referrals')->where('friend_id', $order->customer_id)->whereIn('status', ['registered', 'review'])->whereNull('order_id')->select('id'),
+                DB::table('loyalty_referrals')->where('friend_id', $order->customer_id)->whereIn('status', [ReferralStatus::Registered->value, ReferralStatus::Review->value])->whereNull('order_id')->select('id'),
                 'loyalty_referral'))
             ->selectSub(DB::table('customers')->where('id', $order->customer_id)->where('is_blocked', false)->whereNull('anonymized_at')->selectRaw('count(*)'), 'loyalty_eligible')
             ->selectSub(DB::table('customer_groups')->where('id', (int) $order->customer_group_id)->select('loyalty_multiplier'), 'loyalty_multiplier')
             ->get();
         $first = $items->first();
         // Both accounts of an invitation are locked before anything touches one of them (NF-152).
-        $referral = $first?->getAttribute('loyalty_referral') === null ? null : $this->referrals->lock((int) $first->getAttribute('loyalty_referral'));
-        $this->points($order, $items, $first);
+        $lock = $first?->getAttribute('loyalty_referral') === null ? null : $this->referrals->lock((int) $first->getAttribute('loyalty_referral'));
+        $this->points($order, $items, $first, $lock);
 
-        if ($referral !== null) {
-            $this->referrals->orderCompleted($referral, $order);
+        if ($lock !== null) {
+            $this->referrals->orderCompleted($lock, $order, $items);
+            $lock->save();
         }
     }
 
     /**
      * @param  Collection<int, OrderItem>  $items
      */
-    private function points(Order $order, Collection $items, ?OrderItem $first): void
+    private function points(Order $order, Collection $items, ?OrderItem $first, ?ReferralLock $lock): void
     {
         if ($first === null || (int) $first->getAttribute('loyalty_eligible') === 0) {
             return;
@@ -81,10 +83,14 @@ final class LoyaltyAccrual
             return;
         }
 
-        $book = $this->ledger->open((int) $order->customer_id, create: true);
+        // With an invitation the book is shared with the bonus and written once (NF-151).
+        $book = $lock === null ? $this->ledger->open((int) $order->customer_id, create: true) : $lock->book((int) $order->customer_id, create: true);
         assert($book !== null);
         $this->ledger->accrue($book, $order->id, $points, $base, $percent, $multiplier);
-        $this->ledger->save($book);
+
+        if ($lock === null) {
+            $this->ledger->save($book);
+        }
         $order->forceFill(['points_accrued' => $points, 'points_accrued_at' => now()]);
     }
 }

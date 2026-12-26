@@ -24,23 +24,18 @@ final class ReferralBinding
         private readonly ReferralRewards $rewards,
     ) {}
 
-    /** Uses up the mark of the visitor who has just confirmed the registration. */
-    public function registered(Customer $friend, Request $request): void
+    /** The referrer of the visitor's mark, taken before the registration is confirmed; null while the function is off. */
+    public function mark(Request $request): ?int
     {
-        if (! $this->features->enabled()) {
-            return;
-        }
+        return $this->features->enabled() ? $this->attribution->current($request) : null;
+    }
 
-        $referrerId = $this->attribution->current($request);
-
-        if ($referrerId === null) {
-            return;
-        }
-
-        $this->attribution->forget($request);
+    /** The registration was confirmed: the invitation of the referrer of the mark. */
+    public function registered(Customer $friend, int $referrerId): void
+    {
         $referrer = Customer::query()->find($referrerId);
 
-        if ($referrer !== null && $referrer->id !== $friend->id) {
+        if ($this->features->enabled() && $referrer !== null && $referrer->id !== $friend->id) {
             $this->bind($friend, $referrer);
         }
     }
@@ -66,7 +61,7 @@ final class ReferralBinding
                 }
 
                 return $referral;
-            });
+            }, 3);
         } catch (UniqueConstraintViolationException) {
             // A customer has one inviter, for ever.
             return null;

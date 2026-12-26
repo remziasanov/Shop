@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\LoyaltyOperation;
+use App\Enums\OrderStatus;
 use App\Enums\ReferralReject;
 use App\Enums\ReferralStatus;
 use App\Models\LoyaltyReferral;
-use App\Models\Order;
 use App\Settings\LoyaltySettings;
 use Illuminate\Support\Facades\DB;
 
@@ -64,6 +64,18 @@ final class ReferralMaintenance
             ]);
         });
 
+        // The friend completed an order while the function did not work: the invitation cannot earn a bonus any more.
+        $this->inBatches($deadline, function (): int {
+            $open = fn ($query) => $query->whereIn('status', [ReferralStatus::Registered->value, ReferralStatus::Review->value])->whereNull('order_id')
+                ->whereExists(fn ($orders) => $orders->selectRaw('1')->from('orders')->whereColumn('orders.customer_id', 'loyalty_referrals.friend_id')
+                    ->where('orders.status', OrderStatus::Completed->value));
+            $ids = DB::table('loyalty_referrals')->where($open)->orderBy('id')->limit(self::BATCH)->pluck('id')->all();
+
+            return $ids === [] ? 0 : DB::table('loyalty_referrals')->whereIn('id', $ids)->whereNull('order_id')->update([
+                'status' => ReferralStatus::Rejected->value, 'reject_reason' => ReferralReject::Inactive->value, 'updated_at' => now(),
+            ]);
+        });
+
         $waiting = LoyaltyReferral::query()->where('status', ReferralStatus::Registered->value)->whereNotNull('order_id')
             ->whereHas('friend', fn ($query) => $query->whereNotNull('phone_verified_at'))
             ->whereHas('referrer', fn ($query) => $query->whereNotNull('phone_verified_at'))
@@ -74,11 +86,7 @@ final class ReferralMaintenance
                 break;
             }
 
-            $this->rewards->transaction((int) $id, function (LoyaltyReferral $referral, ?Order $order): void {
-                if ($order !== null) {
-                    $this->rewards->evaluate($referral, $order);
-                }
-            });
+            $this->rewards->settleWaiting((int) $id);
         }
 
         return ['enabled' => true, 'rewarded' => $rewarded, 'expired' => $expired];
