@@ -227,7 +227,12 @@ final class RowValidator
         if ($composition !== null) {
             $entries = array_values(array_filter(array_map(trim(...), preg_split('/[;\r\n]+/u', $composition) ?: []), fn (string $entry): bool => $entry !== ''));
 
-            if ($entries === [] || count($entries) > BundleFeatures::MAX_ITEMS_LIMIT || max(array_map(mb_strlen(...), $entries)) > self::MAX_SKU + 8) {
+            // BN-70: «CARD[A|B|…]» names up to as many articles as a row may offer.
+            $tooLong = fn (string $entry): bool => mb_strlen($entry) > (preg_match('/\[.*\]/u', $entry) === 1
+                ? (BundleFeatures::MAX_CHOICE_VARIANTS_LIMIT + 1) * (self::MAX_SKU + 1) + 8
+                : self::MAX_SKU + 8);
+
+            if ($entries === [] || count($entries) > BundleFeatures::MAX_ITEMS_LIMIT || array_filter($entries, $tooLong) !== []) {
                 $errors[] = new RowIssue(ImportField::Composition->value, ImportField::Composition->label(), __('import.errors.composition', ['max' => BundleFeatures::MAX_ITEMS_LIMIT]), $composition);
             } else {
                 $values['composition'] = $entries;

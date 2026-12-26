@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\BundleChoiceMode;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -27,20 +28,45 @@ final class BundleGuard
             $query->whereIn('bi.product_id', $productIds);
 
             if ($onlyWithoutVariant) {
-                $query->whereNull('bi.variant_id');
+                // A choosable row names the card, not the whole product as a unit.
+                $query->whereNull('bi.variant_id')->where('bi.choice', BundleChoiceMode::None->value);
             }
         }, $productIds);
     }
 
     /**
      * @param  list<int>  $variantIds
+     * @param  int|null  $choiceCard  also the bundles whose choosable row is this card (BN-59)
      * @return list<string>
      */
-    public function bundlesOfVariants(array $variantIds): array
+    public function bundlesOfVariants(array $variantIds, ?int $choiceCard = null): array
     {
-        return $this->names(function ($query) use ($variantIds): void {
-            $query->whereIn('bi.variant_id', $variantIds);
-        }, $variantIds);
+        return $this->names(function ($query) use ($variantIds, $choiceCard): void {
+            $query->where(function ($any) use ($variantIds, $choiceCard): void {
+                $any->whereIn('bi.variant_id', $variantIds);
+
+                if ($choiceCard !== null) {
+                    $any->orWhere(fn ($open) => $open->where('bi.product_id', $choiceCard)->where('bi.choice', '!=', BundleChoiceMode::None->value));
+                }
+            });
+        }, $choiceCard === null ? $variantIds : [$choiceCard, ...$variantIds]);
+    }
+
+    /**
+     * BN-59: the bundles with a choosable row of this card that has no allowed variant left; asked after a variant was
+     * switched off or deleted.
+     *
+     * @return list<string>
+     */
+    public function bundlesWithoutChoice(int $productId): array
+    {
+        return $this->names(function ($query) use ($productId): void {
+            $query->where('bi.product_id', $productId)->where('bi.choice', '!=', BundleChoiceMode::None->value)
+                ->whereNotExists(fn ($other) => $other->from('product_variants as o')
+                    ->whereColumn('o.product_id', 'bi.product_id')->where('o.is_active', true)->whereNull('o.deleted_at')
+                    ->where(fn ($allowed) => $allowed->where('bi.choice', BundleChoiceMode::Any->value)
+                        ->orWhereExists(fn ($entry) => $entry->from('bundle_item_variants as e')->whereColumn('e.bundle_item_id', 'bi.id')->whereColumn('e.variant_id', 'o.id'))));
+        }, [$productId]);
     }
 
     /**

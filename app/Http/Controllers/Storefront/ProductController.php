@@ -13,7 +13,6 @@ use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleFeatures;
-use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundleShowcase;
 use App\Services\Bundles\BundleUpsell;
 use App\Services\Catalog\Breadcrumbs;
@@ -56,7 +55,16 @@ class ProductController extends Controller
         // RL-01, NF-67: the group prices of the product and of the cards of both blocks are loaded at once.
         $blocks = $related->forProduct($product);
         $blockProducts = [...$blocks['bought_together'], ...$blocks['similar']];
-        $partUnits = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
+        $partUnits = [];
+
+        foreach ($parts as $part) {
+            // A choosable row is priced through its allowed variants.
+            foreach ($part->isOpen() ? $part->options : [$part] as $option) {
+                $partUnits[] = $option->unit();
+            }
+        }
+
+        $partUnits = array_values(array_filter($partUnits));
         // BT-04, BN-26: the companions and the bundles of the product join the page's one price load.
         $companions = $together->companions($product, $request);
         // The variant the page opens with is among those looked up, whatever its place.
@@ -64,7 +72,7 @@ class ProductController extends Controller
         $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...array_merge([], ...array_values($companions['variants'])), ...$together->units($companions['parts']), ...$inBundles['products']]);
         // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
         $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
-        $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
+        $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum, onPage: true);
         $bundle = null;
 
         if ($quote !== null && $bundles->showParts()) {

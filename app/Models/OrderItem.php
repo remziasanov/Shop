@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $width_mm
  * @property int|null $height_mm
  * @property int $returned_qty RT-05: units of this position in posted returns (written by the return service)
+ * @property string|null $bundle_choice BN-66: «product:variant,…» chosen in a bundle line; not mass assignable
  * @property bool $is_bundle BN-32: the line is a bundle; its snapshot is in `components`, it has no stock of its own
  * @property-read Collection<int, OrderItemComponent> $components
  * @property-read Order $order

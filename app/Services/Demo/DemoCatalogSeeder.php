@@ -252,7 +252,7 @@ final class DemoCatalogSeeder
         app(DemoContentSeeder::class)->fresh();
         app(DemoMarketingSeeder::class)->fresh();
         app(DemoDeliverySeeder::class)->fresh();
-        $demoBundles = Product::withTrashed()->whereIn('sku', [DemoBundleSeeder::SET_SKU, DemoBundleSeeder::PACK_SKU])->count();
+        $demoBundles = Product::withTrashed()->whereIn('sku', [DemoBundleSeeder::SET_SKU, DemoBundleSeeder::PACK_SKU, DemoBundleSeeder::CHOICE_SKU])->count();
         app(DemoBundleSeeder::class)->fresh();
         $products += $demoBundles;
 

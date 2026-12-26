@@ -215,6 +215,22 @@ class VariantsRelationManager extends RelationManager
      *
      * @return mixed the stored state, or `['error' => message]`
      */
+    /**
+     * BN-59: after variants were switched off or deleted: the bundles left with nothing to choose from.
+     */
+    private function warnNothingToChoose(): void
+    {
+        if (! app(BundleFeatures::class)->choiceAllowed()) {
+            return;
+        }
+
+        $bundles = app(BundleGuard::class)->bundlesWithoutChoice($this->product()->id);
+
+        if ($bundles !== []) {
+            Notification::make()->warning()->title(__('bundles.choice.admin.nothing_left', ['bundles' => BundleGuard::text($bundles)]))->send();
+        }
+    }
+
     private function inline(ProductVariant $variant, string $field, mixed $state): mixed
     {
         if (! $this->mayEdit()) {
@@ -242,6 +258,8 @@ class VariantsRelationManager extends RelationManager
             if ($bundles !== []) {
                 Notification::make()->warning()->title(__('bundles.admin.used_in_confirm', ['bundles' => BundleGuard::text($bundles)]))->send();
             }
+
+            $this->warnNothingToChoose();
         }
 
         return $fresh->getAttribute($field);
@@ -609,6 +627,7 @@ class VariantsRelationManager extends RelationManager
 
                 app(VariantService::class)->delete($record);
                 $this->labels = null;
+                $this->warnNothingToChoose();
             });
     }
 
@@ -732,6 +751,10 @@ class VariantsRelationManager extends RelationManager
                 $count = app(VariantService::class)->bulkSetActive($this->ids($records), $active);
 
                 Notification::make()->success()->title(__('admin_variants.bulk.done', ['count' => $count]))->send();
+
+                if (! $active) {
+                    $this->warnNothingToChoose();
+                }
             });
     }
 

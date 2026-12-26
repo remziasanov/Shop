@@ -201,7 +201,7 @@ class ReservationForm extends Component
                 promoLinkId: $this->promoLinkId(),
                 channel: $this->orderChannel(),
                 source: $this->trafficSource(),
-            ), $this->selectedVariantId());
+            ), $this->selectedVariantId(), $this->chosenVariants());
         } catch (SalesException $e) {
             $this->addError('form', $e->getMessage());
 
@@ -211,6 +211,16 @@ class ReservationForm extends Component
         $this->recordMarketingConsent();
         $this->markPurchase([$order->uuid]);
         $this->redirectRoute('order.thanks', ['uuid' => $order->uuid]);
+    }
+
+    /**
+     * BN-65: the variants of the choosable rows; only {@see BundleReservationForm} has any.
+     *
+     * @return array<int, int>
+     */
+    protected function chosenVariants(): array
+    {
+        return [];
     }
 
     public function render(AvailabilityService $availability, SalesSettings $settings): View

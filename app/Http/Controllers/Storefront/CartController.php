@@ -11,6 +11,8 @@ use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
+use App\Services\Bundles\BundleChoice;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Cart\CartService;
 use App\Services\Discounts\TogetherOffers;
 use App\Services\Sales\AvailabilityService;
@@ -48,16 +50,23 @@ class CartController extends Controller
             'product_id' => ['required', 'integer'],
             'variant_id' => ['nullable', 'integer'],
             'qty' => ['nullable', 'integer', 'min:1', 'max:'.QtyLimit::MAX],
+            // BN-64: ids only; the composition decides what they mean.
+            'choice' => ['nullable', 'array', 'max:'.BundleFeatures::MAX_CHOICE_ROWS_LIMIT],
+            'choice.*' => ['integer', 'min:1'],
         ]);
+        $product = null;
 
         try {
             $viewer->assertNotPreview();
             $product = Product::query()->storefront()->find((int) $data['product_id'])
                 ?? throw new SalesException(__('storefront_sales.add.not_found'));
-            $item = $carts->add($carts->getOrCreate($request), $product, (int) ($data['qty'] ?? 1), isset($data['variant_id']) ? (int) $data['variant_id'] : null);
+            $item = $carts->add($carts->getOrCreate($request), $product, (int) ($data['qty'] ?? 1), isset($data['variant_id']) ? (int) $data['variant_id'] : null, BundleChoice::fromInput($data['choice'] ?? null));
         } catch (SalesException $e) {
+            // BN-63: a bundle with a choice is bought on its page.
+            $url = $product instanceof Product && $product->bundle_has_choice && ! isset($data['choice']) ? route('product.show', $product->slug) : null;
+
             return $request->expectsJson()
-                ? response()->json(['message' => $e->getMessage()], 422)
+                ? response()->json(['message' => $e->getMessage(), ...($url === null ? [] : ['url' => $url])], 422)
                 : back()->with('cart_error', $e->getMessage());
         }
 
@@ -88,6 +97,9 @@ class CartController extends Controller
             'product_id' => ['required', 'integer'],
             'companion_id' => ['required', 'integer'],
             'variant_id' => ['nullable', 'integer'],
+            // BN-72: the choice made on the card of a main bundle.
+            'choice' => ['nullable', 'array', 'max:'.BundleFeatures::MAX_CHOICE_ROWS_LIMIT],
+            'choice.*' => ['integer', 'min:1'],
         ]);
 
         try {
@@ -98,7 +110,8 @@ class CartController extends Controller
             $companion = Product::query()->storefront()->find((int) $data['companion_id'])
                 ?? throw new SalesException(__('discounts.together.not_offered'));
 
-            if ($companion->has_variants) {
+            // A companion that needs a choice is bought on its own page.
+            if ($companion->has_variants || $companion->bundle_has_choice) {
                 throw new SalesException(__('discounts.together.needs_choice', ['name' => $companion->name]));
             }
 
@@ -121,7 +134,7 @@ class CartController extends Controller
                     : __('discounts.together.not_offered'));
             }
 
-            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId);
+            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId, BundleChoice::fromInput($data['choice'] ?? null));
         } catch (SalesException $e) {
             return $request->expectsJson()
                 ? response()->json(['message' => $e->getMessage()], 422)

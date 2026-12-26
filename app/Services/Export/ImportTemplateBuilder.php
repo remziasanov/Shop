@@ -6,6 +6,7 @@ namespace App\Services\Export;
 
 use App\Enums\CategorySheetField;
 use App\Enums\ImportField;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Import\HeaderNormalizer;
 
 /**
@@ -72,6 +73,14 @@ final class ImportTemplateBuilder
                 ImportField::Category->value => 'Электроника / Телефоны / Смартфоны', ImportField::Composition->value => 'ABC-123×2',
                 ImportField::BundleDiscount->value => '10%'];
             $book->row(array_map(fn (ImportField $field): ?string => $example[$field->value] ?? null, ImportField::columns()));
+
+            // BN-70: an example of a choosable row, only while the choice works.
+            if (app(BundleFeatures::class)->choiceAllowed()) {
+                $choice = [ImportField::Sku->value => 'SET-2', ImportField::Name->value => 'Набор с футболкой на выбор',
+                    ImportField::Category->value => 'Электроника / Телефоны / Смартфоны', ImportField::Composition->value => 'ABC-123; TSHIRT[*]',
+                    ImportField::BundleDiscount->value => '10%'];
+                $book->row(array_map(fn (ImportField $field): ?string => $choice[$field->value] ?? null, ImportField::columns()));
+            }
         }
     }
 

@@ -107,6 +107,7 @@ final class BundlePricer
         $sum = 0;
 
         foreach ($parts as $part) {
+            $part->assertResolved();
             $cost = $part->variant->cost_price ?? $part->product?->cost_price;
 
             if ($cost === null) {

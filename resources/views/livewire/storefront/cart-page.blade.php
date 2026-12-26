@@ -78,7 +78,7 @@
             <ul class="divide-y divide-line rounded-card border border-line" aria-label="{{ __('storefront_sales.cart.title') }}">
                 @foreach ($groupLines as $line)
                     @php($product = $line->product)
-                    @php($pid = $line->item->product_id.'_'.$line->item->variant_key)
+                    @php($pid = $line->item->bundle_choice === '' ? $line->item->product_id.'_'.$line->item->variant_key : 'i'.$line->item->id)
                     <li wire:key="line-{{ $pid }}" class="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap sm:gap-4 sm:p-4 {{ $line->unavailable ? 'bg-surface-2' : '' }}" data-cart-line>
                         @php($age = $product !== null ? app(\App\Services\Age\AgeRestrictionResolver::class)->forProduct($product) : null)
                         <div class="age-media h-20 w-20 flex-none overflow-hidden rounded-tile bg-tile" @if ($age) data-age="{{ $age->value }}" @endif>
@@ -110,7 +110,7 @@
                                 <p class="mt-1 text-sm text-success-ink" data-tier-hint>{{ __('group_prices.cart.tier_hint', ['missing' => $line->tierHint->missingQty, 'price' => \App\Support\Money::format($line->tierHint->price), 'unit' => $product?->unit]) }}</p>
                             @endif
                             @if ($line->issue)
-                                <p class="mt-1 text-sm text-danger">{{ $line->issue }}</p>
+                                <p class="mt-1 text-sm text-danger">{{ $line->issue }}</p>{{ $line->chooseAgain && $product !== null ? view('storefront.partials.bundle-choose-again', ['product' => $product]) : '' }}
                             @endif
                         </div>
                         @unless ($line->unavailable)
@@ -134,7 +134,7 @@
                                 @endif
                             </p>
                         @endunless
-                        <button type="button" wire:click="remove({{ $line->item->product_id }}, {{ $line->item->variant_key }})" class="flex h-11 w-11 items-center justify-center rounded-btn text-muted hover:bg-surface-3 hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                        <button type="button" wire:click="{{ $line->item->bundle_choice === '' ? 'remove('.$line->item->product_id.', '.$line->item->variant_key.')' : 'removeLine('.$line->item->id.')' }}" class="flex h-11 w-11 items-center justify-center rounded-btn text-muted hover:bg-surface-3 hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                                 aria-label="{{ __('storefront_sales.cart.remove_label', ['name' => $product?->name ?? '']) }}">
                             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
                         </button>

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Discounts;
 
+use App\Enums\BundleChoiceBase;
+use App\Enums\BundleChoiceMode;
 use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\OrderChannel;
@@ -11,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Bundles\BundleAvailability;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundlePricer;
@@ -129,7 +132,8 @@ final class TogetherOffers
         }
 
         foreach (array_filter(explode(',', (string) $loaded->first()?->getAttribute('main_in_cart'))) as $row) {
-            $found['mainRows'][intdiv((int) $row, self::ROW)] = (int) $row % self::ROW;
+            // Two lines of one bundle with different choices share the variant key 0.
+            $found['mainRows'][intdiv((int) $row, self::ROW)] = ($found['mainRows'][intdiv((int) $row, self::ROW)] ?? 0) + (int) $row % self::ROW;
         }
 
         $found['variants'] = $this->variantsOf($found['products']);
@@ -153,6 +157,9 @@ final class TogetherOffers
         if ($companions['products'] === [] || $view->priceOnRequest) {
             return null;
         }
+
+        // BN-72: until the choice is known a bundle counts with its base variants.
+        $mainParts = BundleChoice::base($mainParts, $this->bundles->choicePriceBase()) ?? [];
 
         // Variant id (0: the product itself) => the row of one main unit.
         $mains = [];
@@ -229,14 +236,18 @@ final class TogetherOffers
                 $button = 'add_both';
 
                 if (($companions['mainRows'][$variantId] ?? 0) > 0) {
-                    $button = $this->givesMore($mains, $companions, (int) $product->id, $lines[$variantId], $rules, $contexts) ? 'add_one' : 'add_plain';
+                    // Which choice of a main bundle is in the cart is not known here: the neutral caption.
+                    $more = ! $main->bundle_has_choice && $this->givesMore($mains, $companions, (int) $product->id, $lines[$variantId], $rules, $contexts);
+                    $button = $more ? 'add_one' : 'add_plain';
                 }
 
                 $perVariant[$variantId]['button'] = __('discounts.together.'.$button);
             }
 
+            // BN-72: a bundle with a choice has one price but is bought on its page.
+            $choose = $product->bundle_has_choice ? ['choice' => true] : [];
             $card = $this->presenter->present($product, false, null, null, $book, []);
-            $offers[] = [
+            $offers[] = $choose + [
                 'id' => (int) $product->id,
                 'name' => $product->name,
                 'url' => $card->url,
@@ -384,6 +395,11 @@ final class TogetherOffers
             return [];
         }
 
+        // BN-56: a bundle with a choice is offered only while the choice works, whatever its cache says.
+        if ($product->bundle_has_choice && ! $this->bundles->choiceAllowed()) {
+            return [];
+        }
+
         $units = $product->has_variants ? ($variants[$product->id] ?? []) : [null];
         $lines = [];
 
@@ -422,7 +438,7 @@ final class TogetherOffers
             ->leftJoin('product_variants as cv', 'cv.id', '=', 'bi.variant_id')
             ->whereIn('bi.bundle_id', $ids)
             ->select([
-                'bi.bundle_id as part_bundle', 'bi.qty as part_qty', 'bi.product_id as part_product', 'bi.variant_id as part_variant',
+                'bi.bundle_id as part_bundle', 'bi.qty as part_qty', 'bi.product_id as part_product', 'bi.variant_id as part_variant', 'bi.choice as part_choice',
                 'cp.final_price as part_final', 'cp.display_old_price as part_old', 'cp.cost_price as part_cost',
                 'cv.final_price as part_variant_final', 'cv.display_old_price as part_variant_old', 'cv.cost_price as part_variant_cost',
             ]);
@@ -440,11 +456,19 @@ final class TogetherOffers
     {
         $rows = $query->get();
         $parts = [];
+        $open = [];
 
         foreach ($rows as $row) {
             $productId = $row->getAttribute('part_product');
 
             if ($productId === null) {
+                continue;
+            }
+
+            // BN-72, NF-161: a choosable row is priced through its base variant, never as the card.
+            if ($row->getAttribute('part_choice') !== BundleChoiceMode::None->value) {
+                $open[$row->id][(int) $productId] = (int) $row->getAttribute('part_qty');
+
                 continue;
             }
 
@@ -460,7 +484,67 @@ final class TogetherOffers
             $parts[$row->id][] = new BundlePart((int) $productId, $variantId, (int) $row->getAttribute('part_qty'), 0, $product, $variant);
         }
 
+        if ($open !== [] && $this->bundles->choiceAllowed()) {
+            foreach ($this->baseParts($open) as $bundleId => $base) {
+                $parts[$bundleId] = [...($parts[$bundleId] ?? []), ...$base];
+            }
+        }
+
+        // Without a base variant for every choosable row nothing is known of the composition.
+        foreach ($open as $bundleId => $cards) {
+            if (count(array_filter($parts[$bundleId] ?? [], fn (BundlePart $part): bool => isset($cards[$part->productId]))) < count($cards)) {
+                unset($parts[$bundleId]);
+            }
+        }
+
         return [$rows->keyBy('id'), $parts];
+    }
+
+    /**
+     * BN-61: the base variant of every choosable row of these bundles, one query for all of them.
+     *
+     * @param  array<int, array<int, int>>  $open  quantity by card id, by bundle id
+     * @return array<int, list<BundlePart>> resolved parts by bundle id
+     */
+    private function baseParts(array $open): array
+    {
+        $variants = DB::table('bundle_items as bi')
+            ->join('product_variants as v', 'v.product_id', '=', 'bi.product_id')
+            ->whereIn('bi.bundle_id', array_keys($open))
+            ->where('bi.choice', '!=', BundleChoiceMode::None->value)
+            ->where('v.is_active', true)
+            ->whereNull('v.deleted_at')
+            ->where(fn ($query) => $query->where('bi.choice', BundleChoiceMode::Any->value)
+                ->orWhereExists(fn ($sub) => $sub->from('bundle_item_variants as e')->whereColumn('e.bundle_item_id', 'bi.id')->whereColumn('e.variant_id', 'v.id')))
+            ->orderBy('v.sort_order')
+            ->orderBy('v.id')
+            ->get(['bi.bundle_id', 'v.id', 'v.product_id', 'v.final_price', 'v.display_old_price', 'v.cost_price']);
+        $dearest = $this->bundles->choicePriceBase() === BundleChoiceBase::Max;
+        $picked = [];
+
+        foreach ($variants as $variant) {
+            $current = $picked[$variant->bundle_id][$variant->product_id] ?? null;
+            $price = Money::fromRubles((string) $variant->final_price);
+
+            if ($current === null || ($dearest ? $price > Money::fromRubles((string) $current->final_price) : $price < Money::fromRubles((string) $current->final_price))) {
+                $picked[$variant->bundle_id][$variant->product_id] = $variant;
+            }
+        }
+
+        $parts = [];
+
+        foreach ($picked as $bundleId => $cards) {
+            foreach ($cards as $productId => $row) {
+                $card = (new Product)->newFromBuilder(['id' => (int) $productId]);
+                $variant = (new ProductVariant)->newFromBuilder([
+                    'id' => (int) $row->id, 'product_id' => (int) $productId, 'final_price' => $row->final_price,
+                    'display_old_price' => $row->display_old_price, 'cost_price' => $row->cost_price,
+                ]);
+                $parts[$bundleId][] = new BundlePart((int) $productId, (int) $row->id, $open[$bundleId][$productId], 0, $card, $variant);
+            }
+        }
+
+        return $parts;
     }
 
     /**
@@ -471,7 +555,15 @@ final class TogetherOffers
      */
     public function units(array $parts): array
     {
-        return array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), array_merge([], ...array_values($parts)))));
+        $units = [];
+
+        foreach (array_merge([], ...array_values($parts)) as $part) {
+            foreach ($part->isOpen() ? $part->options : [$part] as $resolved) {
+                $units[] = $resolved->unit();
+            }
+        }
+
+        return array_values(array_filter($units));
     }
 
     /**

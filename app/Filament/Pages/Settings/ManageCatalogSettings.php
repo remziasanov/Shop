@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\BundleChoiceBase;
 use App\Enums\FeedBuildTrigger;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Services\Bundles\BundleAggregator;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Feeds\YmlFeedBuilder;
@@ -14,12 +16,14 @@ use App\Services\Seo\SitemapRebuild;
 use App\Settings\CatalogSettings;
 use App\Settings\DiscountSettings;
 use BackedEnum;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +39,9 @@ class ManageCatalogSettings extends SettingsPage
 
     /** BN-01: whether bundles were on before the save, to drop the caches when that changes. */
     private bool $bundlesWereOn = false;
+
+    /** BN-56: the switch and the price base of the choice before the save. */
+    private string $choiceWas = '';
 
     /** Marks written by services, never by the form. */
     private const SERVICE_FIELDS = ['attributes_migrated_at', 'bundles_used_at'];
@@ -114,7 +121,8 @@ class ManageCatalogSettings extends SettingsPage
                 Tab::make(__('bundles.settings.tab'))->schema([
                     Toggle::make('bundles_enabled')
                         ->label(__('bundles.settings.enabled'))
-                        ->disabled(! BundleFeatures::switchAvailable()),
+                        ->disabled(! BundleFeatures::switchAvailable())
+                        ->live(),
                     TextInput::make('bundle_max_items')
                         ->label(__('bundles.settings.max_items'))
                         ->numeric()->integer()->minValue(BundleFeatures::MIN_ITEMS_LIMIT)->maxValue(BundleFeatures::MAX_ITEMS_LIMIT)->required(),
@@ -127,6 +135,33 @@ class ManageCatalogSettings extends SettingsPage
                     Toggle::make('bundle_feed_enabled')
                         ->label(__('bundles.settings.feed'))
                         ->helperText(__('bundles.settings.feed_hint')),
+                    // BN-56, NF-159: off after an update; the switch is locked until part 2 of 3.6.1.
+                    Section::make(__('bundles.choice.settings.section'))->schema([
+                        Toggle::make('bundle_choice_enabled')
+                            ->label(__('bundles.choice.settings.enabled'))
+                            ->helperText(__('bundles.choice.settings.enabled_hint'))
+                            ->disabled(fn (Get $get): bool => ! BundleFeatures::choiceSwitchAvailable() || ! $get('bundles_enabled')),
+                        Select::make('bundle_choice_price_base')
+                            ->label(__('bundles.choice.settings.price_base'))
+                            ->options(BundleChoiceBase::options())
+                            ->selectablePlaceholder(false)
+                            ->native(false)
+                            ->required()
+                            ->disabled(fn (Get $get): bool => ! $get('bundles_enabled')),
+                        Toggle::make('bundle_choice_preselect')
+                            ->label(__('bundles.choice.settings.preselect'))
+                            ->disabled(fn (Get $get): bool => ! $get('bundles_enabled')),
+                        TextInput::make('bundle_choice_max_rows')
+                            ->label(__('bundles.choice.settings.max_rows'))
+                            ->numeric()->integer()->minValue(1)->maxValue(BundleFeatures::MAX_CHOICE_ROWS_LIMIT)->required()
+                            ->disabled(fn (Get $get): bool => ! $get('bundles_enabled')),
+                        TextInput::make('bundle_choice_max_variants')
+                            ->label(__('bundles.choice.settings.max_variants'))
+                            ->numeric()->integer()->minValue(2)
+                            ->maxValue(fn (Get $get): int => max(2, min(BundleFeatures::MAX_CHOICE_VARIANTS_LIMIT, (int) ($get('max_variants_per_product') ?: BundleFeatures::MAX_CHOICE_VARIANTS_LIMIT))))
+                            ->required()
+                            ->disabled(fn (Get $get): bool => ! $get('bundles_enabled')),
+                    ]),
                     // BT-01, BT-04: «Купите вместе» also needs the automatic discounts; their state is shown here.
                     Section::make(__('bundles.settings.together_section'))->schema([
                         Toggle::make('together_enabled')
@@ -164,6 +199,12 @@ class ManageCatalogSettings extends SettingsPage
         }
 
         $this->bundlesWereOn = $settings->bundles_enabled;
+        $this->choiceWas = self::choiceState($settings);
+    }
+
+    private static function choiceState(CatalogSettings $settings): string
+    {
+        return ($settings->bundle_choice_enabled ? '1' : '0').$settings->bundle_choice_price_base;
     }
 
     /**
@@ -171,11 +212,19 @@ class ManageCatalogSettings extends SettingsPage
      */
     protected function afterSave(): void
     {
-        if (app(CatalogSettings::class)->bundles_enabled === $this->bundlesWereOn) {
+        $settings = app(CatalogSettings::class);
+        $choiceChanged = self::choiceState($settings) !== $this->choiceWas;
+
+        if ($settings->bundles_enabled === $this->bundlesWereOn && ! $choiceChanged) {
             return;
         }
 
-        DB::afterCommit(function (): void {
+        DB::afterCommit(function () use ($choiceChanged): void {
+            // BN-56: the cached figures and reasons of the bundles with choosable rows.
+            if ($choiceChanged) {
+                app(BundleAggregator::class)->refreshChoices();
+            }
+
             HomePageRenderer::forget();
             CatalogVersion::bump();
             SitemapRebuild::request();
@@ -201,6 +250,10 @@ class ManageCatalogSettings extends SettingsPage
     protected function mutateFormDataBeforeSave(array $data): array
     {
         unset($data['attributes_migrated_at'], $data['bundles_used_at']);
+
+        if (! BundleFeatures::choiceSwitchAvailable()) {
+            unset($data['bundle_choice_enabled']);
+        }
 
         // A disabled field is not submitted; the server does not take it from anywhere else either.
         if (! BundleFeatures::switchAvailable()) {

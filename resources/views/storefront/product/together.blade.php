@@ -29,7 +29,7 @@
                         </p>
                     @endunless
                     <p class="text-sm font-semibold text-success-ink" data-together-benefit @if ($picker !== null) x-text="current && offers[current.id] ? offers[current.id].benefit : ''" @endif>{{ $offer['first']['benefit'] }}</p>
-                    @if ($offer['from'])
+                    @if ($offer['from'] || ($offer['choice'] ?? false))
                         <a href="{{ $offer['url'] }}" data-action="together-select" class="mt-2 inline-flex min-h-11 items-center rounded-btn border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('discounts.together.select') }}<span class="sr-only">: {{ $offer['name'] }}</span></a>
                     @else
                         <form method="post" action="{{ route('cart.together', [], false) }}" x-data="cardAdd" @submit.prevent="submit($event)" data-error="{{ __('sales.guard.generic') }}" class="mt-2"
@@ -40,6 +40,7 @@
                             @if ($picker !== null)
                                 <input type="hidden" name="variant_id" value="{{ $picker->selected->id }}" :value="current ? current.id : ''">
                             @endif
+                            {{ $product->bundle_has_choice ? view('storefront.product.bundle-choice-fields') : '' }}
                             <button type="submit" data-action="together" :disabled="busy" :aria-busy="busy.toString()"
                                     class="min-h-11 rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60">
                                 @if ($picker !== null)<span x-text="current && offers[current.id] ? offers[current.id].button : ''">{{ $offer['first']['button'] }}</span>@else{{ $offer['first']['button'] }}@endif<span class="sr-only">: {{ $offer['name'] }}</span>

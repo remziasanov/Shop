@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\BundleChoiceMode;
 use App\Enums\OrderType;
 use App\Enums\ProductKind;
 use App\Models\Product;
@@ -21,6 +22,7 @@ final class BundleDoctor
     public function __construct(
         private readonly BundleFeatures $features,
         private readonly BundleAvailability $availability,
+        private readonly BundleChoice $choice,
     ) {}
 
     /**
@@ -44,9 +46,113 @@ final class BundleDoctor
             'journal' => $this->skus(DB::table('products as b')->where('b.kind', ProductKind::Bundle->value)
                 ->whereExists(fn ($query) => $query->from('stock_movements')->whereColumn('stock_movements.product_id', 'b.id'))),
             'cache' => $this->features->active() ? $this->staleCaches() : [],
+            ...$this->choices(),
         ];
 
         return ['cards' => true, 'problems' => array_filter($problems, fn (array $found): bool => $found !== [])];
+    }
+
+    /**
+     * NF-161: the invariants of choosable rows and of the choices made with them.
+     *
+     * @return array<string, list<string>>
+     */
+    private function choices(): array
+    {
+        $open = fn (): Builder => DB::table('bundle_items as i')->join('products as b', 'b.id', '=', 'i.bundle_id')->where('i.choice', '!=', BundleChoiceMode::None->value);
+
+        return [
+            // A choosable row names a card, never one of its variants.
+            'choice_rows' => $this->skus($open()->whereNotNull('i.variant_id')),
+            // A list belongs to a `list` row and holds variants of its card.
+            'choice_lists' => $this->skus(DB::table('bundle_item_variants as e')
+                ->join('bundle_items as i', 'i.id', '=', 'e.bundle_item_id')
+                ->join('product_variants as v', 'v.id', '=', 'e.variant_id')
+                ->join('products as b', 'b.id', '=', 'i.bundle_id')
+                ->where(fn ($query) => $query->where('i.choice', '!=', BundleChoiceMode::List->value)->orWhereColumn('v.product_id', '!=', 'i.product_id'))),
+            'choice_flag' => $this->skus(DB::table('products as b')->where('b.kind', ProductKind::Bundle->value)->where(fn ($query) => $query
+                ->where(fn ($flag) => $flag->where('b.bundle_has_choice', true)->whereNotExists($this->openRowsOf(...)))
+                ->orWhere(fn ($flag) => $flag->where('b.bundle_has_choice', false)->whereExists($this->openRowsOf(...))))),
+            'choice_snapshot' => $this->unmatchedChoices(),
+            'choice_stray' => $this->skus(DB::table('cart_items as c')->join('products as b', 'b.id', '=', 'c.product_id')
+                ->where('c.bundle_choice', '!=', '')->where('b.kind', '!=', ProductKind::Bundle->value)),
+            // While the choice is off every such line waits for it: that is no fault.
+            'choice_cart' => $this->features->choiceAllowed() ? $this->invalidCartChoices() : [],
+        ];
+    }
+
+    private function openRowsOf(Builder $query): void
+    {
+        $query->from('bundle_items')->whereColumn('bundle_items.bundle_id', 'b.id')->where('bundle_items.choice', '!=', BundleChoiceMode::None->value);
+    }
+
+    /**
+     * Every pair of the choice of a sold line is a row of its composition: nothing was sold unresolved.
+     *
+     * @return list<string> order numbers
+     */
+    private function unmatchedChoices(): array
+    {
+        $lines = DB::table('order_items as i')->join('orders as o', 'o.id', '=', 'i.order_id')
+            ->whereNotNull('i.bundle_choice')->where('i.is_bundle', true)->where('o.type', '!=', OrderType::Inquiry->value)
+            ->orderByDesc('i.id')->limit(self::SAMPLE)->get(['i.id', 'i.bundle_choice', 'o.number']);
+
+        if ($lines->isEmpty()) {
+            return [];
+        }
+
+        $rows = [];
+
+        foreach (DB::table('order_item_components')->whereIn('order_item_id', $lines->pluck('id')->all())->get(['order_item_id', 'product_id', 'variant_id', 'variant_label']) as $row) {
+            // A variant deleted for good keeps its label.
+            $rows[$row->order_item_id][(int) $row->product_id] = $row->variant_id === null ? ($row->variant_label === null ? 0 : -1) : (int) $row->variant_id;
+        }
+
+        $found = [];
+
+        foreach ($lines as $line) {
+            foreach (BundleChoice::parse((string) $line->bundle_choice) as $productId => $variantId) {
+                $sold = $rows[$line->id][$productId] ?? null;
+
+                // Null: the card itself was deleted for good.
+                if ($sold !== null && $sold !== -1 && $sold !== $variantId) {
+                    $found[] = (string) $line->number;
+                }
+            }
+        }
+
+        return array_slice(array_values(array_unique($found)), 0, 5);
+    }
+
+    /**
+     * Cart lines whose choice their bundle no longer accepts (the buyer is asked to choose again).
+     *
+     * @return list<string> articles
+     */
+    private function invalidCartChoices(): array
+    {
+        $lines = DB::table('cart_items as c')->join('products as b', 'b.id', '=', 'c.product_id')
+            ->where('b.kind', ProductKind::Bundle->value)
+            ->where(fn ($query) => $query->where('c.bundle_choice', '!=', '')->orWhere('b.bundle_has_choice', true))
+            ->orderByDesc('c.id')->limit(self::SAMPLE)->get(['c.bundle_choice', 'b.id', 'b.sku']);
+
+        if ($lines->isEmpty()) {
+            return [];
+        }
+
+        $quotes = $this->availability->quote(array_values(array_unique($lines->pluck('id')->map(fn (mixed $id): int => (int) $id)->all())));
+        $found = [];
+
+        foreach ($lines as $line) {
+            $quote = $quotes[(int) $line->id] ?? null;
+
+            // A bundle that cannot be sold at all has its own reason.
+            if ($quote !== null && $quote->issue === null && $this->choice->resolve($quote->parts, BundleChoice::parse((string) $line->bundle_choice)) === null) {
+                $found[] = (string) $line->sku;
+            }
+        }
+
+        return array_slice(array_values(array_unique($found)), 0, 5);
     }
 
     /**

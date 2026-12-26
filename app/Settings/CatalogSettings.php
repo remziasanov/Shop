@@ -87,6 +87,21 @@ class CatalogSettings extends Settings
     /** BT-04: offers of the «Вместе дешевле» block (1…6). */
     public int $together_card_limit;
 
+    /** BN-56: the buyer picks the variant of choosable rows. */
+    public bool $bundle_choice_enabled;
+
+    /** BN-61: `min` or `max`, the variant whose price counts in the sum of the composition. */
+    public string $bundle_choice_price_base;
+
+    /** BN-62: the first available variant is selected on the bundle page. */
+    public bool $bundle_choice_preselect;
+
+    /** BN-58: choosable rows of one bundle (1…5). */
+    public int $bundle_choice_max_rows;
+
+    /** BN-58: variants to choose from in one row (2…100). */
+    public int $bundle_choice_max_variants;
+
     /** BN-14: when the first bundle was saved (ISO 8601); while null nothing looks for bundles. Not edited by hand. */
     public ?string $bundles_used_at;
 

@@ -100,7 +100,7 @@ final class ProductPresenter
      * @param  int|null  $partsSum  BN-20: the viewer's sum of a bundle's components, 0 for none; null (a list) uses the
      *                              retail sum of the card where it may be shown
      */
-    public function present(Product $product, bool $absolute = true, ?ProductVariant $variant = null, ?int $linkVariantId = null, ?PriceBook $book = null, ?array $ranges = null, ?int $partsSum = null): ProductView
+    public function present(Product $product, bool $absolute = true, ?ProductVariant $variant = null, ?int $linkVariantId = null, ?PriceBook $book = null, ?array $ranges = null, ?int $partsSum = null, bool $onPage = false): ProductView
     {
         $access = $this->viewer->access();
         // CG-06: a group that sees no prices gets a replacement text; nothing price-related is rendered.
@@ -163,7 +163,12 @@ final class ProductPresenter
             labels: $this->labels($product, $oldPrice !== null, $access),
             availability: $this->availability($unit, $access),
             mode: $productActions->mode,
-            actions: $listOfVariants ? $this->listActions($productActions) : $this->actions($productActions, $waitable),
+            // BN-63: a bundle with a choice is bought on its page, a list only links there.
+            actions: match (true) {
+                $listOfVariants => $this->listActions($productActions),
+                ! $onPage && $product->isBundle() && $product->bundle_has_choice => $this->listActions($productActions, $waitable),
+                default => $this->actions($productActions, $waitable),
+            },
             productActions: $productActions,
             image: $image !== null ? $this->image($image, $product) : null,
             placeholderUrl: $this->placeholderUrl(),
@@ -346,6 +351,11 @@ final class ProductPresenter
             return ['text' => __('storefront.availability.out'), 'state' => 'out'];
         }
 
+        // BN-60: the number of a bundle with a choice depends on the choice.
+        if ($unit instanceof Product && $unit->isBundle() && $unit->bundle_has_choice) {
+            return ['text' => __('storefront.availability.in'), 'state' => 'in'];
+        }
+
         if ($display === StockDisplay::Exact) {
             return ['text' => __('storefront.availability.exact', ['qty' => $available, 'unit' => $unit->stockProduct()->unit]), 'state' => 'in'];
         }
@@ -428,12 +438,12 @@ final class ProductPresenter
      *
      * @return list<array{key: string, label: string, primary: bool, disabled: bool}>
      */
-    private function listActions(ProductActions $actions): array
+    private function listActions(ProductActions $actions, bool $waitable = true): array
     {
         $buttons = [];
 
         if ($actions->outOfStock) {
-            $buttons[] = $this->outOfStockAction($actions);
+            $buttons[] = $this->outOfStockAction($actions, $waitable);
         } elseif ($actions->cartKind($this->sales->reservation_via_cart) !== null || ($actions->hasReservationButton() && $actions->canReserve)) {
             $buttons[] = ['key' => 'select', 'label' => __('variant_storefront.choose'), 'primary' => true, 'disabled' => false];
         }

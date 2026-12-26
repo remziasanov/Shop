@@ -43,6 +43,8 @@ final readonly class CartLine
         public ?int $maxReserveQty = null,
         /** BN-27: set for a bundle row. */
         public ?BundleCartLine $bundle = null,
+        /** BN-64: the chosen variants are no longer accepted; the buyer chooses again on the bundle page. */
+        public bool $chooseAgain = false,
     ) {}
 
     /**
@@ -54,7 +56,7 @@ final readonly class CartLine
             $this->item, $this->product, $this->qty, $this->priceAtAdd, $this->currentPrice, $this->lineTotal, $this->priceChanged,
             $this->unavailable, $this->maxQty === null ? $limit : min($this->maxQty, $limit), $issue, $this->variant, $this->variantLabel,
             $this->tierHint, $this->priceSource, $this->tierMinQty, $this->promoOldPrice, $this->kind, $this->target,
-            $this->maxReserveQty === null ? null : min($this->maxReserveQty, $limit), $this->bundle,
+            $this->maxReserveQty === null ? null : min($this->maxReserveQty, $limit), $this->bundle, $this->chooseAgain,
         );
     }
 }

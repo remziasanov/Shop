@@ -17,6 +17,7 @@ use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleCartLine;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundlePricer;
@@ -68,6 +69,7 @@ final class CartService
         private readonly BundleFeatures $bundleFeatures,
         private readonly BundlePricer $bundlePricer,
         private readonly CartDemand $demand,
+        private readonly BundleChoice $bundleChoice,
     ) {}
 
     /**
@@ -149,11 +151,14 @@ final class CartService
      * Adds a product (or increases its quantity). The quantity is limited to the available stock (when the
      * product is tracked and «под заказ» is off); the original `price_at_add` of an existing row is kept so that
      * a price change stays visible. A card with variants needs the variant (VR-12): it must belong to the card and be
-     * active, the price and the stock are those of the variant.
+     * active, the price and the stock are those of the variant. A bundle with choosable rows needs `$choice` (BN-64):
+     * one allowed variant per row; each choice is a line of its own.
+     *
+     * @param  array<int, int>  $choice  variant id by the card id of a choosable row
      *
      * @throws SalesException
      */
-    public function add(Cart $cart, Product $product, int $qty = 1, ?int $variantId = null): CartItem
+    public function add(Cart $cart, Product $product, int $qty = 1, ?int $variantId = null, array $choice = []): CartItem
     {
         $this->viewer->assertNotPreview();
 
@@ -163,12 +168,12 @@ final class CartService
 
         $qty = min($qty, QtyLimit::MAX);
 
-        return DB::transaction(function () use ($cart, $product, $qty, $variantId): CartItem {
+        return DB::transaction(function () use ($cart, $product, $qty, $variantId, $choice): CartItem {
             // Lock order is cart, product, variant, the same as in checkout (no deadlock between "add" and "checkout").
             $this->lockCart($cart);
 
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->first();
-            $unit = $locked !== null ? $this->lockUnit($locked, $variantId) : null;
+            $unit = $locked !== null ? $this->lockUnit($locked, $variantId, choice: $choice) : null;
             $actions = $unit !== null && $this->isVisible($locked) ? $this->availability->actionsFor($unit) : null;
             // MR-01: the row kind decides (reservation products only while the setting is on); inquiry / showcase never.
             $kind = $actions?->cartKind($this->settings->reservation_via_cart);
@@ -177,7 +182,13 @@ final class CartService
                 throw new SalesException(__($actions !== null && $actions->outOfStock ? 'sales.cart.out_of_stock' : 'sales.cart.not_available', ['name' => $unit?->stockName() ?? $product->name]));
             }
 
-            $item = $this->itemOf($cart, $locked->id, $unit->stockVariantId());
+            $line = BundleChoice::canonical($choice);
+
+            if (strlen($line) > BundleChoice::MAX_LENGTH) {
+                throw new SalesException(__('bundles.choice.unavailable'));
+            }
+
+            $item = $this->itemOf($cart, $locked->id, $unit->stockVariantId(), $line);
             $before = $item->qty ?? 0;
             $total = min($qty + $before, QtyLimit::MAX);
             $limit = $actions->cartMaxQty($kind);
@@ -190,13 +201,15 @@ final class CartService
             $priced = $this->priceOf($unit, $total);
 
             if ($item === null) {
-                $item = CartItem::query()->create([
+                $item = new CartItem([
                     'cart_id' => $cart->id,
                     'product_id' => $locked->id,
                     'variant_id' => $unit->stockVariantId(),
                     'qty' => $total,
                     'price_at_add' => Money::toRubles($priced->unitPrice),
                 ]);
+                // Not mass assignable: only the checked choice reaches it.
+                $item->forceFill(['bundle_choice' => $line])->save();
             } else {
                 $this->moveQty($item, $unit, $total);
                 $item->save();
@@ -210,18 +223,20 @@ final class CartService
     }
 
     /**
-     * BT-05: «Добавить оба»: the main product (its chosen variant) once, when the cart has none of it yet, and one
-     * companion. Both rows pass the checks of {@see add()} in one transaction: when either fails, neither is added.
+     * BT-05: «Добавить оба»: the main product (its chosen variant, or the choice of a bundle) once, when the cart has
+     * none of it yet, and one companion. Both rows pass the checks of {@see add()} in one transaction: when either
+     * fails, neither is added.
      *
+     * @param  array<int, int>  $choice  BN-72: of a main bundle with choosable rows
      * @return list<CartItem> the rows something was added to, with `addedQty`
      *
      * @throws SalesException
      */
-    public function addTogether(Cart $cart, Product $main, Product $companion, ?int $variantId = null): array
+    public function addTogether(Cart $cart, Product $main, Product $companion, ?int $variantId = null, array $choice = []): array
     {
         $this->viewer->assertNotPreview();
 
-        return DB::transaction(function () use ($cart, $main, $companion, $variantId): array {
+        return DB::transaction(function () use ($cart, $main, $companion, $variantId, $choice): array {
             $this->lockCart($cart);
             // D-129: both cards are locked in one ascending query before any variant, as at checkout.
             Product::query()->whereKey([$main->id, $companion->id])->orderBy('id')->lockForUpdate()->get(['id']);
@@ -229,8 +244,10 @@ final class CartService
             $added = [];
 
             // The chosen variant counts, not the card: another variant in the cart may get no discount.
-            if (! CartItem::query()->where('cart_id', $cart->id)->where('product_id', $main->id)->where('variant_key', $variantId ?? 0)->exists()) {
-                $added[] = $this->add($cart, $main, 1, $variantId);
+            if (! CartItem::query()->where('cart_id', $cart->id)->where('product_id', $main->id)->where('variant_key', $variantId ?? 0)
+                // BN-72: of a bundle with a choice, «already there» means with the same choice.
+                ->when($main->bundle_has_choice, fn ($query) => $query->where('bundle_choice', BundleChoice::canonical($choice)))->exists()) {
+                $added[] = $this->add($cart, $main, 1, $variantId, $choice);
             }
 
             $added[] = $this->add($cart, $companion);
@@ -280,14 +297,23 @@ final class CartService
     }
 
     /**
-     * The row of a product (or one of its variants) in the cart.
+     * A line of this cart by its id (two lines of one bundle differ by their choice only), null when it has none.
      */
-    private function itemOf(Cart $cart, int $productId, ?int $variantId): ?CartItem
+    public function item(Cart $cart, int $itemId): ?CartItem
+    {
+        return CartItem::query()->where('cart_id', $cart->id)->whereKey($itemId)->first();
+    }
+
+    /**
+     * The row of a product (or one of its variants, or one choice of a bundle) in the cart.
+     */
+    private function itemOf(Cart $cart, int $productId, ?int $variantId, string $choice = ''): ?CartItem
     {
         return CartItem::query()
             ->where('cart_id', $cart->id)
             ->where('product_id', $productId)
             ->where('variant_key', $variantId ?? 0)
+            ->where('bundle_choice', $choice)
             ->first();
     }
 
@@ -295,14 +321,24 @@ final class CartService
      * The unit that is sold under the locked card: the card itself, or its locked active variant (VR-12, VR-13). Null
      * when a card with variants gets no variant (or one of another card, inactive or deleted) and when a card without
      * variants gets one.
+     *
+     * @param  array<int, int>  $choice
      */
-    private function lockUnit(Product $locked, ?int $variantId, bool $lock = true): ?Stockable
+    private function lockUnit(Product $locked, ?int $variantId, bool $lock = true, array $choice = []): ?Stockable
     {
         if (! $locked->has_variants) {
             // BN-12: a bundle is sold by what can be assembled now.
-            $this->bundles->hydrateAll([$locked]);
+            $quote = $this->bundles->hydrateAll([$locked])[$locked->id] ?? null;
 
-            return $variantId === null ? $locked : null;
+            if ($variantId !== null) {
+                return null;
+            }
+
+            return $this->chosenCard($locked, $quote, $choice);
+        }
+
+        if ($choice !== []) {
+            throw new SalesException(__('bundles.choice.unavailable'));
         }
 
         if ($variantId === null) {
@@ -321,6 +357,36 @@ final class CartService
         }
 
         return $variant->setRelation('product', $locked);
+    }
+
+    /**
+     * BN-60 (b), BN-64: the card a line with this choice sells: itself, or a copy with the figures of the chosen variants.
+     *
+     * @param  array<int, int>  $choice
+     *
+     * @throws SalesException a choice the composition does not accept
+     */
+    private function chosenCard(Product $locked, ?BundleQuote $quote, array $choice): Product
+    {
+        $parts = $quote === null ? [] : $quote->parts;
+
+        if ($choice === [] && BundleChoice::open($parts) === []) {
+            return $locked;
+        }
+
+        // A broken bundle (the choice switched off included) is refused by the availability of the card itself.
+        if ($quote?->issue !== null) {
+            return $locked;
+        }
+
+        $resolved = $this->bundleChoice->resolve($parts, $choice)
+            ?? throw new SalesException($this->bundleChoice->refusal($parts, $choice));
+
+        if (! $this->bundleChoice->isOpenTo($parts, $this->isVisible(...))) {
+            throw new SalesException(__('bundles.cart.unavailable'));
+        }
+
+        return $this->bundleChoice->card($locked, $resolved);
     }
 
     /**
@@ -346,22 +412,58 @@ final class CartService
             $item = $this->itemOf($cart, $productId, $variantId)
                 ?? throw new SalesException(__('sales.cart.not_in_cart'));
 
-            $product = Product::query()->whereKey($productId)->lockForUpdate()->first();
-            $unit = $product !== null ? $this->lockUnit($product, $variantId) : null;
-            $actions = $unit !== null && $this->isVisible($product) ? $this->availability->actionsFor($unit) : null;
-            $kind = $actions?->cartKind($this->settings->reservation_via_cart);
-
-            if ($product === null || $unit === null || $actions === null || $kind === null) {
-                throw new SalesException(__($actions !== null && $actions->outOfStock ? 'sales.cart.out_of_stock' : 'sales.cart.not_available', ['name' => $unit?->stockName() ?? $product->name ?? '']));
-            }
-
-            $limit = $actions->cartMaxQty($kind);
-            $this->moveQty($item, $unit, $limit !== null ? min($qty, $limit) : $qty);
-            $item->save();
-            $cart->touch();
-
-            return $item;
+            return $this->requantify($cart, $item, $qty);
         });
+    }
+
+    /**
+     * {@see update()} of a line addressed by its id.
+     *
+     * @throws SalesException
+     */
+    public function updateItem(Cart $cart, int $itemId, int $qty): ?CartItem
+    {
+        $this->viewer->assertNotPreview();
+
+        if ($qty < 1) {
+            $this->removeItem($cart, $itemId);
+
+            return null;
+        }
+
+        $qty = min($qty, QtyLimit::MAX);
+
+        return DB::transaction(function () use ($cart, $itemId, $qty): CartItem {
+            $this->lockCart($cart);
+
+            $item = $this->item($cart, $itemId) ?? throw new SalesException(__('sales.cart.not_in_cart'));
+
+            return $this->requantify($cart, $item, $qty);
+        });
+    }
+
+    /**
+     * The locked part of a quantity change.
+     *
+     * @throws SalesException
+     */
+    private function requantify(Cart $cart, CartItem $item, int $qty): CartItem
+    {
+        $product = Product::query()->whereKey($item->product_id)->lockForUpdate()->first();
+        $unit = $product !== null ? $this->lockUnit($product, $item->variant_id, choice: BundleChoice::parse($item->bundle_choice)) : null;
+        $actions = $unit !== null && $this->isVisible($product) ? $this->availability->actionsFor($unit) : null;
+        $kind = $actions?->cartKind($this->settings->reservation_via_cart);
+
+        if ($product === null || $unit === null || $actions === null || $kind === null) {
+            throw new SalesException(__($actions !== null && $actions->outOfStock ? 'sales.cart.out_of_stock' : 'sales.cart.not_available', ['name' => $unit?->stockName() ?? $product->name ?? '']));
+        }
+
+        $limit = $actions->cartMaxQty($kind);
+        $this->moveQty($item, $unit, $limit !== null ? min($qty, $limit) : $qty);
+        $item->save();
+        $cart->touch();
+
+        return $item;
     }
 
     /**
@@ -415,7 +517,18 @@ final class CartService
     {
         $this->viewer->assertNotPreview();
 
-        CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->where('variant_key', $variantId ?? 0)->delete();
+        CartItem::query()->where('cart_id', $cart->id)->where('product_id', $productId)->where('variant_key', $variantId ?? 0)->where('bundle_choice', '')->delete();
+        $cart->touch();
+    }
+
+    /**
+     * @throws SalesException in the staff preview «как группа» (CG-18)
+     */
+    public function removeItem(Cart $cart, int $itemId): void
+    {
+        $this->viewer->assertNotPreview();
+
+        CartItem::query()->where('cart_id', $cart->id)->whereKey($itemId)->delete();
         $cart->touch();
     }
 
@@ -481,7 +594,8 @@ final class CartService
                     throw new SalesException(__('sales.cart.not_available', ['name' => $item->name]));
                 }
 
-                $this->add($cart, $product, $item->qty, $item->variant_id);
+                // CA-13, BN-64: the choice of the order line; one the composition no longer accepts skips the line.
+                $this->add($cart, $product, $item->qty, $item->variant_id, BundleChoice::parse($item->bundle_choice));
                 $added++;
             } catch (SalesException) {
                 $skipped[] = $item->name;
@@ -539,14 +653,61 @@ final class CartService
     }
 
     /**
+     * BN-64: the rows of bundles that need a choice: the chosen variants, or why the choice is not accepted. A row with a
+     * valid choice gets its own copy of the card with the figures of those variants. Empty (and nothing to do) without
+     * choosable rows.
+     *
+     * @param  iterable<CartItem>  $items  with `product` loaded
+     * @param  array<int, BundleQuote>  $quotes
+     * @return array<int, array{parts: list<BundlePart>|null, issue: string|null, again: bool}> by row id
+     */
+    private function chosenRows(iterable $items, array $quotes): array
+    {
+        $rows = [];
+
+        foreach ($items as $item) {
+            $product = $item->product;
+            $quote = $product === null ? null : ($quotes[$product->id] ?? null);
+
+            if ($quote === null || ($item->bundle_choice === '' && BundleChoice::open($quote->parts) === [])) {
+                continue;
+            }
+
+            $choice = BundleChoice::parse($item->bundle_choice);
+            $resolved = $quote->issue === null ? $this->bundleChoice->resolve($quote->parts, $choice) : null;
+
+            if ($resolved === null || ! $this->bundleChoice->isOpenTo($quote->parts, $this->isVisible(...))) {
+                $invalid = $quote->issue === null && $resolved === null;
+                $rows[$item->id] = ['parts' => null, 'issue' => __($invalid ? 'bundles.choice.unavailable' : 'bundles.cart.unavailable'), 'again' => $invalid];
+
+                continue;
+            }
+
+            $item->setRelation('product', $this->bundleChoice->card($product, $resolved));
+            $rows[$item->id] = ['parts' => $resolved, 'issue' => null, 'again' => false];
+        }
+
+        return $rows;
+    }
+
+    /**
      * The group prices of all rows of the cart in one load (GP-03).
      *
      * @param  iterable<CartItem>  $items  with `product` and `variant` loaded
      * @param  array<int, BundleQuote>  $quotes  the components of bundle rows are priced in the same load
+     * @param  array<int, array{parts: list<BundlePart>|null, issue: string|null, again: bool}>  $chosen
      */
-    private function bookOf(iterable $items, array $quotes = []): PriceBook
+    private function bookOf(iterable $items, array $quotes = [], array $chosen = []): PriceBook
     {
         $units = array_values($this->bundles->units($quotes));
+
+        foreach ($chosen as $row) {
+            foreach ($row['parts'] ?? [] as $part) {
+                if ($part->unit() !== null) {
+                    $units[] = $part->unit();
+                }
+            }
+        }
 
         foreach ($items as $item) {
             if ($item->product !== null) {
@@ -574,7 +735,8 @@ final class CartService
         $labels = $this->labels->forMany($items->pluck('variant')->filter());
         // BN-12, BN-27: the compositions of all bundle rows in one go; nothing is read without one.
         $quotes = $this->bundles->hydrateAll($items->pluck('product')->filter()->unique('id')->values());
-        $book = $this->bookOf($items, $quotes);
+        $chosen = $this->chosenRows($items, $quotes);
+        $book = $this->bookOf($items, $quotes, $chosen);
         $group = $this->viewer->group();
 
         foreach ($items as $item) {
@@ -588,6 +750,14 @@ final class CartService
 
             if ($product === null || ! $this->isVisible($product) || $brokenVariant || $missingVariant) {
                 $lines[] = new CartLine($item, $product, $item->qty, $atAdd, $atAdd, 0, false, true, null, __('sales.cart.issue_unavailable'), $variant, $label);
+                $changes = true;
+
+                continue;
+            }
+
+            // BN-64: a choice the composition no longer accepts makes the line unavailable.
+            if (isset($chosen[$item->id]) && $chosen[$item->id]['parts'] === null) {
+                $lines[] = new CartLine($item, $product, $item->qty, $atAdd, $atAdd, 0, false, true, null, $chosen[$item->id]['issue'], $variant, $label, chooseAgain: $chosen[$item->id]['again']);
                 $changes = true;
 
                 continue;
@@ -611,7 +781,7 @@ final class CartService
                 $issue = __('sales.cart.issue_exceeds', ['max' => $limit]);
             }
 
-            $bundle = $product->isBundle() ? $this->bundleLine($quotes[$product->id]->parts, $book) : null;
+            $bundle = $product->isBundle() ? $this->bundleLine($chosen[$item->id]['parts'] ?? $quotes[$product->id]->parts, $book) : null;
 
             if ($bundle !== null && $product->bundle_issue !== null) {
                 $issue = __('bundles.cart.unavailable');
@@ -632,7 +802,7 @@ final class CartService
             $lines[] = new CartLine($item, $product, $item->qty, $atAdd, $current, $lineTotal, $priceChanged, $unavailable, $limit, $issue, $variant, $label, $unavailable ? null : $this->resolver->tierHint($resolved, $item->qty), $resolved->source, $resolved->tierMinQty, $oldPrice, $kind, $target, $actions->maxReserveQty, $bundle);
         }
 
-        $demandShortage = $quotes !== [] && $this->limitSharedUnits($lines, $quotes);
+        $demandShortage = $quotes !== [] && $this->limitSharedUnits($lines);
         $changes = $changes || $demandShortage;
 
         $hasOrder = false;
@@ -685,17 +855,16 @@ final class CartService
      * With «под заказ» allowed only reservation rows are limited.
      *
      * @param  list<CartLine>  $lines  changed in place
-     * @param  array<int, BundleQuote>  $quotes
      * @return bool whether any row is short
      */
-    private function limitSharedUnits(array &$lines, array $quotes): bool
+    private function limitSharedUnits(array &$lines): bool
     {
         if (! $this->settings->stock_tracking) {
             return false;
         }
 
         $rows = [];
-        $units = $this->bundles->units($quotes);
+        $units = [];
 
         foreach ($lines as $line) {
             if ($line->unavailable || $line->product === null || ($this->settings->allow_backorder && $line->target !== CheckoutChoice::Reservation)) {
@@ -707,6 +876,11 @@ final class CartService
 
                 foreach ($line->bundle->parts as $part) {
                     $uses[$part->unitKey()] = $part->qty;
+                    $unit = $part->unit();
+
+                    if ($unit !== null) {
+                        $units[$part->unitKey()] = $unit;
+                    }
                 }
             } else {
                 $key = $line->variant !== null ? 'v:'.$line->variant->id : 'p:'.$line->product->id;
@@ -760,7 +934,7 @@ final class CartService
                 }
 
                 try {
-                    $unit = $this->lockUnit($product, $item->variant_id, false);
+                    $unit = $this->lockUnit($product, $item->variant_id, false, BundleChoice::parse($item->bundle_choice));
                 } catch (SalesException) {
                     continue;
                 }

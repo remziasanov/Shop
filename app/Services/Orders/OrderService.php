@@ -45,6 +45,7 @@ use App\Services\Analytics\TrafficSource;
 use App\Services\Bundles\BundleAllocator;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleCartLine;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Bundles\BundleExpander;
 use App\Services\Bundles\BundleExpansion;
 use App\Services\Bundles\BundleFeatures;
@@ -151,6 +152,7 @@ final class OrderService
         private readonly LoyaltyPayments $loyalty,
         private readonly LoyaltyAccrual $accrual,
         private readonly PaymentLedger $payments,
+        private readonly BundleChoice $bundleChoice,
     ) {}
 
     /**
@@ -225,8 +227,9 @@ final class OrderService
                         ->get()
                         ->keyBy('id');
 
-                    // Second lock level (19.5): the variants of the cart rows, by ascending id.
-                    $variantIds = array_values(array_unique([...$items->pluck('variant_id')->filter()->all(), ...$expansion->variantIds()]));
+                    // Second lock level (19.5): the variants of the cart rows and the chosen ones (BN-65), by ascending id.
+                    $chosenIds = $items->flatMap(fn (CartItem $item): array => array_values(BundleChoice::parse($item->bundle_choice)))->filter()->all();
+                    $variantIds = array_values(array_unique([...$items->pluck('variant_id')->filter()->all(), ...$expansion->variantIds(), ...$chosenIds]));
                     $variants = $variantIds === []
                         ? collect()
                         : ProductVariant::query()->whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -237,9 +240,9 @@ final class OrderService
                     $book = $this->resolver->preload([...$products->values()->all(), ...$variants->values()->all()], $group);
                     $reasons = [];
                     $shortages = [];
-                    /** @var list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}> $orderLines */
+                    /** @var list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}> $orderLines */
                     $orderLines = [];
-                    /** @var list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}> $reservationLines */
+                    /** @var list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}> $reservationLines */
                     $reservationLines = [];
 
                     foreach ($items as $item) {
@@ -257,6 +260,29 @@ final class OrderService
                             $item->delete();
 
                             continue;
+                        }
+
+                        // BN-65: the choice is checked against the locked rows; the line sells the chosen variants.
+                        $parts = $bundleParts[$product->id] ?? null;
+                        $choice = BundleChoice::parse($item->bundle_choice);
+
+                        if ($parts !== null && ($choice !== [] || BundleChoice::open($parts) !== [])) {
+                            // Switched off: the live quote says so and the row leaves like any unavailable one.
+                            if (BundleChoice::open($parts) !== [] && ! $this->bundleFeatures->choiceAllowed()) {
+                                $product = clone $product;
+                                $this->bundleAvailability->hydrate($product, $this->bundleAvailability->evaluate($product, $parts));
+                            } else {
+                                $resolved = $this->bundleChoice->resolve($parts, $choice);
+
+                                if ($resolved === null || ! $this->bundleChoice->isOpenTo($parts, $this->isSellable(...))) {
+                                    $reasons[] = __('bundles.checkout.changed_named', ['name' => $product->name]);
+
+                                    continue;
+                                }
+
+                                $parts = $resolved;
+                                $product = $this->bundleChoice->card($product, $resolved);
+                            }
                         }
 
                         /** @var Stockable&Priceable $unit */
@@ -330,10 +356,10 @@ final class OrderService
                             $item->save();
                         }
 
-                        $line = ['product' => $product, 'variant' => $variant, 'qty' => $qty, 'price' => $price, 'resolved' => $resolved];
+                        $line = ['product' => $product, 'variant' => $variant, 'qty' => $qty, 'price' => $price, 'resolved' => $resolved, 'choice' => $item->bundle_choice];
 
-                        if (isset($bundleParts[$product->id])) {
-                            $line['bundle'] = $this->bundleLine($bundleParts[$product->id], $group, $book);
+                        if ($parts !== null) {
+                            $line['bundle'] = $this->bundleLine($parts, $group, $book);
                         }
 
                         if ($target === CheckoutChoice::Reservation) {
@@ -470,7 +496,7 @@ final class OrderService
      * The order part of a checkout (SF-46, SF-43, SF-45, PM-11): minimum sum, promo code, delivery and payment, then the
      * stock deduction. Runs inside the checkout transaction after the products and variants are locked.
      *
-     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}>  $lines
+     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}>  $lines
      * @return Order|CartChangedException the exception when the promo code no longer applies (nothing was counted)
      *
      * @throws SalesException
@@ -500,7 +526,7 @@ final class OrderService
 
         $promoViewer = PromoViewer::fromContext($this->viewer, $email, $phone);
         $promoLines = array_map(
-            fn (array $line): PromoLine => PromoLine::make(self::promoKey($line['product'], $line['variant']), $line['product'], $line['variant']?->id, $line['qty'], $line['price'], $this->oldPriceOf($line)),
+            fn (array $line): PromoLine => PromoLine::make(self::promoKey($line['product'], $line['variant'], $line['choice'] ?? ''), $line['product'], $line['variant']?->id, $line['qty'], $line['price'], $this->oldPriceOf($line)),
             $lines,
         );
         $code = $lockedCart->promo_code !== null && $lockedCart->promo_code !== '' ? $lockedCart->promo_code : null;
@@ -646,7 +672,7 @@ final class OrderService
     /**
      * The price of the chosen method for these rows, with the address and the parcel of a zones method.
      *
-     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}>  $lines
+     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}>  $lines
      * @return array{DeliveryPrice, Destination|null, Parcel|null}
      *
      * @throws SalesException
@@ -678,7 +704,7 @@ final class OrderService
      * of all rows is all or nothing ({@see StockService::holdForReservation()} throws {@see InsufficientStockException}).
      * Runs inside a transaction with the products and variants of the rows locked.
      *
-     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}>  $lines
+     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}>  $lines
      *
      * @throws SalesException
      */
@@ -722,11 +748,14 @@ final class OrderService
     }
 
     /**
-     * Reservation of one product, or of one of its variants (SF-50, SF-51, VR-14).
+     * Reservation of one product, or of one of its variants (SF-50, SF-51, VR-14). `$choice`: BN-65, the variants of the
+     * choosable rows of a bundle by card id.
+     *
+     * @param  array<int, int>  $choice
      *
      * @throws SalesException
      */
-    public function createReservation(Product $product, ReservationData $data, ?int $variantId = null): Order
+    public function createReservation(Product $product, ReservationData $data, ?int $variantId = null, array $choice = []): Order
     {
         $this->viewer->assertNotPreview();
         // CA-01, CG-12: the server decides, whatever the form showed.
@@ -739,9 +768,9 @@ final class OrderService
 
         $expansion = $this->expander->forProduct($product);
 
-        $attempt = function () use ($product, $data, $phone, $variantId, &$expansion): Order {
-            return DB::transaction(function () use ($product, $data, $phone, $variantId, &$expansion): Order {
-                [$locked, $variant, $bundleLine] = $this->lockForReservation($product, $variantId, $data->qty, $expansion);
+        $attempt = function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
+            return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
+                [$locked, $variant, $bundleLine] = $this->lockForReservation($product, $variantId, $expansion, $choice);
                 $unit = $variant ?? $locked;
                 $actions = $this->availability->actionsFor($unit);
 
@@ -765,7 +794,7 @@ final class OrderService
                 // PV-13 г: the phone is checked in the transaction, before the reservation is created.
                 $phoneVerified = $this->phoneVerified($phone, false, true, false, 0);
 
-                $line = ['product' => $locked, 'variant' => $variant, 'qty' => $data->qty, 'price' => $resolved->unitPrice, 'resolved' => $resolved];
+                $line = ['product' => $locked, 'variant' => $variant, 'qty' => $data->qty, 'price' => $resolved->unitPrice, 'resolved' => $resolved, 'choice' => BundleChoice::canonical($choice)];
 
                 if ($bundleLine !== null) {
                     $line['bundle'] = $this->bundleLine($bundleLine['parts'], $this->viewer->group(), $bundleLine['book']);
@@ -803,11 +832,13 @@ final class OrderService
 
     /**
      * Inquiry about a product or one of its variants (SF-60, VR-14): the price is the current one or empty for
-     * «Цена по запросу»; no stock change.
+     * «Цена по запросу»; no stock change. BN-65: a bundle with choosable rows keeps the choice and its caption.
+     *
+     * @param  array<int, int>  $choice
      *
      * @throws SalesException
      */
-    public function createInquiry(Product $product, InquiryData $data, ?int $variantId = null): Order
+    public function createInquiry(Product $product, InquiryData $data, ?int $variantId = null, array $choice = []): Order
     {
         $this->viewer->assertNotPreview();
         // CA-01, CG-12: the server decides, whatever the form showed.
@@ -818,10 +849,25 @@ final class OrderService
             throw new SalesException(__('sales.errors.qty_invalid'));
         }
 
-        return DB::transaction(function () use ($product, $data, $phone, $variantId): Order {
+        return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice): Order {
             [$locked, $variant] = $this->lockSellable($product, $variantId);
             // BN-15: a request about a bundle takes no snapshot and no stock.
-            $this->bundleAvailability->hydrateAll([$locked]);
+            $quote = $this->bundleAvailability->hydrateAll([$locked])[$locked->id] ?? null;
+            $choiceLabel = null;
+            $parts = $quote === null ? [] : $quote->parts;
+
+            if ($choice !== [] || BundleChoice::open($parts) !== []) {
+                // BN-56: no request about a choice that is switched off, whatever the cache says.
+                if ($this->bundleChoice->resolve($parts, $choice) === null) {
+                    throw new SalesException($this->bundleChoice->refusal($parts, $choice));
+                }
+
+                if (! $this->bundleChoice->isOpenTo($parts, $this->isSellable(...))) {
+                    throw new SalesException(__('bundles.cart.unavailable'));
+                }
+
+                $choiceLabel = mb_substr($this->bundleChoice->label($parts, $choice), 0, 255);
+            }
 
             if (! $this->availability->actionsFor($variant ?? $locked)->canInquire) {
                 throw new SalesException(__('sales.errors.inquiry_unavailable'));
@@ -844,9 +890,10 @@ final class OrderService
                 'customer_comment' => $this->blankToNull($data->comment),
                 'channel' => $data->channel,
                 'phone_verified' => $phoneVerified,
-            ], $data->ip, $data->userAgent, [['product' => $locked, 'variant' => $variant, 'qty' => $data->qty, 'price' => $price, 'resolved' => $resolved]], [
-                'promo_link_id' => $this->promos->validLinkId($data->promoLinkId),
-            ], source: $data->source);
+            ], $data->ip, $data->userAgent, [['product' => $locked, 'variant' => $variant, 'qty' => $data->qty, 'price' => $price, 'resolved' => $resolved,
+                ...($choiceLabel === null ? [] : ['choice' => BundleChoice::canonical($choice), 'choiceLabel' => $choiceLabel])]], [
+                    'promo_link_id' => $this->promos->validLinkId($data->promoLinkId),
+                ], source: $data->source);
 
             return $this->finishCreate($order);
         }, self::DEADLOCK_ATTEMPTS);
@@ -1444,7 +1491,7 @@ final class OrderService
 
     /**
      * @param  array<string, mixed>  $attributes
-     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int|null, resolved: ResolvedPrice|null, bundle?: BundleCartLine}>  $lines
+     * @param  list<array{product: Product, variant: ProductVariant|null, qty: int, price: int|null, resolved: ResolvedPrice|null, bundle?: BundleCartLine, choice?: string, choiceLabel?: string}>  $lines
      * @param  array<string, mixed>  $promoFields  promo snapshot and attribution (PM-18, PM-24), not mass-assignable
      * @param  TrafficSource|null  $source  where the visitor first came from (AN-16)
      */
@@ -1491,7 +1538,9 @@ final class OrderService
             }
 
             // VR-12: the snapshot keeps the article, barcode and label of the variant even when it is deleted later.
-            $item = $order->items()->make($this->snapshots->for($line['product'], $line['variant']) + [
+            $item = $order->items()->make([...$this->snapshots->for($line['product'], $line['variant']),
+                // BN-65: a request line has no snapshot, its choice is named here.
+                ...(isset($line['choiceLabel']) ? ['variant_label' => $line['choiceLabel']] : []),
                 'price' => $line['price'] === null ? null : Money::toRubles($line['price']),
                 'qty' => $line['qty'],
                 'total' => $line['price'] === null ? null : Money::toRubles($line['price'] * $line['qty']),
@@ -1500,11 +1549,13 @@ final class OrderService
                 'tier_min_qty' => $line['resolved']?->tierMinQty,
                 'retail_price' => $line['resolved'] === null ? null : Money::toRubles($line['resolved']->retailPrice),
                 // PM-18: the share of the promo discount of this line.
-                'promo_discount' => Money::toRubles($promo?->discountFor(self::promoKey($line['product'], $line['variant'])) ?? 0),
+                'promo_discount' => Money::toRubles($promo?->discountFor(self::promoKey($line['product'], $line['variant'], $line['choice'] ?? '')) ?? 0),
             ]);
             // DS-18: not mass assignable.
             $item->forceFill([
-                'auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'])) ?? 0),
+                'auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'], $line['choice'] ?? '')) ?? 0),
+                // BN-66: written only where there is a choice.
+                ...(($line['choice'] ?? '') === '' ? [] : ['bundle_choice' => $line['choice']]),
                 // WD-05: not mass assignable.
                 ...$this->snapshots->measures($line['product'], $line['variant']),
                 // BN-32, BN-22: a request line keeps no snapshot (BN-15).
@@ -1586,7 +1637,10 @@ final class OrderService
         $parts = $this->bundleLoader->assemble($expansion->rows, $products, $variants);
 
         foreach ($bundles as $id => $bundle) {
-            $this->bundleAvailability->hydrate($bundle, $this->bundleAvailability->evaluate($bundle, $parts[$id] ?? []));
+            // A choosable composition is judged per line, with the chosen variants.
+            if (BundleChoice::open($parts[$id] ?? []) === []) {
+                $this->bundleAvailability->hydrate($bundle, $this->bundleAvailability->evaluate($bundle, $parts[$id] ?? []));
+            }
         }
 
         return array_replace(array_fill_keys(array_keys($bundles), []), $parts);
@@ -1613,7 +1667,7 @@ final class OrderService
     /**
      * The «old price» a code or a rule sees (PM-05): of a bundle the sum of its parts when the setting says so (BN-21).
      *
-     * @param  array{price: int, resolved: ResolvedPrice, bundle?: BundleCartLine}  $line
+     * @param  array{price: int, resolved: ResolvedPrice, bundle?: BundleCartLine, choice?: string}  $line
      */
     private function oldPriceOf(array $line): ?int
     {
@@ -1639,6 +1693,8 @@ final class OrderService
         $rows = [];
 
         foreach ($bundle->parts as $position => $part) {
+            // NF-161: never an unresolved row in a snapshot.
+            $part->assertResolved();
             $product = $part->product ?? throw new SalesException(__('sales.errors.product_unavailable'));
             $variant = $part->variant;
             $cost = $variant->cost_price ?? $product->cost_price;
@@ -1698,12 +1754,16 @@ final class OrderService
      */
     private function bundleShortage(int $cartId, InsufficientStockException $e, BundleExpansion $expansion): array
     {
+        $variantId = $e->stockable->stockVariantId();
+
         foreach (array_keys($expansion->rows) as $bundleId) {
-            if (! $expansion->contains($bundleId, $e->product->id, $e->stockable->stockVariantId())) {
+            if (! $expansion->contains($bundleId, $e->product->id, $variantId)) {
                 continue;
             }
 
-            $row = CartItem::query()->where('cart_id', $cartId)->where('product_id', $bundleId)->with('product')->first();
+            $rows = CartItem::query()->where('cart_id', $cartId)->where('product_id', $bundleId)->with('product')->orderBy('id')->get();
+            // Of several lines of one bundle, the one that chose the short variant.
+            $row = $rows->first(fn (CartItem $item): bool => (BundleChoice::parse($item->bundle_choice)[$e->product->id] ?? null) === $variantId) ?? $rows->first();
 
             if ($row !== null && $row->product !== null) {
                 return [__('bundles.checkout.short', ['bundle' => $row->product->name, 'name' => $e->stockable->stockName(), 'available' => $e->available]), $row->id];
@@ -1716,14 +1776,19 @@ final class OrderService
     /**
      * {@see lockSellable()} for a reservation, with the components of a bundle locked in the common order.
      *
+     * @param  array<int, int>  $choice
      * @return array{Product, ProductVariant|null, array{parts: list<BundlePart>, book: PriceBook}|null}
      *
      * @throws SalesException
      * @throws StaleBundleException
      */
-    private function lockForReservation(Product $product, ?int $variantId, int $qty, BundleExpansion $expansion): array
+    private function lockForReservation(Product $product, ?int $variantId, BundleExpansion $expansion, array $choice): array
     {
         if (! $product->isBundle()) {
+            if ($choice !== []) {
+                throw new SalesException(__('bundles.choice.unavailable'));
+            }
+
             [$locked, $variant] = $this->lockSellable($product, $variantId);
 
             return [$locked, $variant, null];
@@ -1735,7 +1800,7 @@ final class OrderService
 
         // NF-142: the bundle and the products of its components in one query, then the variants.
         $products = Product::withTrashed()->whereIn('id', [$product->id, ...$expansion->productIds()])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $ids = $expansion->variantIds();
+        $ids = array_values(array_unique([...$expansion->variantIds(), ...array_filter(array_values($choice))]));
         $variants = $ids === [] ? collect() : ProductVariant::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $locked = $products->get($product->id);
 
@@ -1744,17 +1809,31 @@ final class OrderService
         }
 
         $parts = $this->bundleParts([$locked->id], $products, $variants, $expansion)[$locked->id] ?? [];
+
+        if ($choice !== [] || BundleChoice::open($parts) !== []) {
+            $resolved = $this->bundleChoice->resolve($parts, $choice)
+                ?? throw new SalesException($this->bundleChoice->refusal($parts, $choice));
+
+            if (! $this->bundleChoice->isOpenTo($parts, $this->isSellable(...))) {
+                throw new SalesException(__('bundles.cart.unavailable'));
+            }
+
+            $parts = $resolved;
+            $locked = $this->bundleChoice->card($locked, $resolved);
+        }
+
         $units = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
 
         return [$locked, null, ['parts' => $parts, 'book' => $this->resolver->preload([$locked, ...$units], $this->viewer->group())]];
     }
 
     /**
-     * The key of an order line in {@see PromoLine} and {@see PromoResult::$lineDiscounts}: card and variant id.
+     * The key of an order line in {@see PromoLine} and {@see PromoResult::$lineDiscounts}: card and variant id, and the
+     * choice of a bundle line (two lines of one bundle differ by it).
      */
-    private static function promoKey(Product $product, ?ProductVariant $variant): string
+    private static function promoKey(Product $product, ?ProductVariant $variant, string $choice = ''): string
     {
-        return $product->id.':'.($variant === null ? 0 : $variant->id);
+        return $product->id.':'.($variant === null ? 0 : $variant->id).($choice === '' ? '' : ':'.$choice);
     }
 
     private function finishCreate(Order $order): Order
