@@ -105,6 +105,19 @@ class CatalogSettings extends Settings
     /** BN-14: when the first bundle was saved (ISO 8601); while null nothing looks for bundles. Not edited by hand. */
     public ?string $bundles_used_at;
 
+    /**
+     * Takes over a value stored by another process since this object was loaded. A value this process changed itself and
+     * did not save (the demo seeder turns bundles on for its own writes) is left alone.
+     */
+    public function adoptStored(string $name, bool $value): void
+    {
+        $current = $this->{$name};
+
+        if ($this->originalValues?->get($name) === $current) {
+            $this->{$name} = $value;
+        }
+    }
+
     public static function group(): string
     {
         return 'catalog';

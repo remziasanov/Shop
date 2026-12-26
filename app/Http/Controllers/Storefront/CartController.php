@@ -125,8 +125,10 @@ class CartController extends Controller
                 $variant->setRelation('product', $main);
             }
 
+            $choice = BundleChoice::fromInput($data['choice'] ?? null);
+
             // BT-05: only the pair the card would offer now. A companion that merely ran out is told so.
-            if (! $offers->cardOffers($main, $variant, $companion, $request)) {
+            if (! $offers->cardOffers($main, $variant, $companion, $request, $choice)) {
                 $offered = isset($offers->offered($main)[$companion->id]);
 
                 throw new SalesException($offered && $availability->actionsFor($companion)->cartKind($settings->reservation_via_cart) === null
@@ -134,7 +136,7 @@ class CartController extends Controller
                     : __('discounts.together.not_offered'));
             }
 
-            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId, BundleChoice::fromInput($data['choice'] ?? null));
+            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId, $choice);
         } catch (SalesException $e) {
             return $request->expectsJson()
                 ? response()->json(['message' => $e->getMessage()], 422)

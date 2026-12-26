@@ -6,6 +6,7 @@ use App\Enums\BundlePriceMode;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\OrderItemComponent;
+use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Bundles\BundleEditor;
@@ -14,6 +15,7 @@ use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Settings\CatalogSettings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -161,4 +163,65 @@ it('lets a manual order of a choosable bundle wait for a checkout that takes the
     expect($child->getOutput())->toEndWith('INSUFFICIENT')
         ->and(Order::query()->count())->toBe(1)
         ->and(ProductVariant::query()->find($set['m']->id)->stock_qty)->toBe(0);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('refuses a checkout that waited while the choice was switched off (BN-56)', function (): void {
+    $set = choiceRaceSet();
+    $cart = choiceRaceCart($set);
+
+    $output = choiceRace($this, fn () => Product::query()->whereKey($set['bundle']->id)->lockForUpdate()->first(), $cart, function (): void {
+        $settings = app(CatalogSettings::class);
+        $settings->bundle_choice_enabled = false;
+        $settings->save();
+    });
+
+    expect($output)->toEndWith('CHANGED')
+        ->and(Order::query()->count())->toBe(0)
+        ->and(ProductVariant::query()->find($set['m']->id)->stock_qty)->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('refuses a checkout that waited for the chosen variant to be switched off (BN-65)', function (): void {
+    $set = choiceRaceSet();
+    $cart = choiceRaceCart($set);
+
+    $output = choiceRace($this, fn () => ProductVariant::query()->whereKey($set['m']->id)->update(['is_active' => false]), $cart);
+
+    expect($output)->toEndWith('CHANGED')
+        ->and(Order::query()->count())->toBe(0)
+        ->and(ProductVariant::query()->find($set['m']->id)->stock_qty)->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('sells the last variant once to a bundle and to a separate position of it (NF-161)', function (): void {
+    $set = choiceRaceSet();
+    $bundle = choiceRaceCart($set);
+    $alone = Cart::factory()->create();
+    app(CartService::class)->add($alone, $set['shirt']->refresh(), 1, $set['m']->id);
+
+    $output = choiceRace($this, fn () => app(OrderService::class)->createFromCart($alone, checkoutData()), $bundle);
+
+    expect($output)->toEndWith('CHANGED')
+        ->and(Order::query()->count())->toBe(1)
+        ->and(ProductVariant::query()->find($set['m']->id)->stock_qty)->toBe(0)
+        ->and(OrderItemComponent::query()->count())->toBe(0);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('takes a chosen variant and a separate one in opposite order without a deadlock (NF-161)', function (): void {
+    sales(['stock_tracking' => true, 'allow_backorder' => false, 'min_order_amount' => 0]);
+    $set = choiceSet([0, 2, 2]);
+    $with = function (string $chosen, string $alone) use ($set): Cart {
+        $cart = choiceRaceCart($set, [$set['shirt']->id => $set[$chosen]->id]);
+        app(CartService::class)->add($cart, $set['shirt']->refresh(), 1, $set[$alone]->id);
+
+        return $cart;
+    };
+    $first = $with('m', 'l');
+    $second = $with('l', 'm');
+
+    $output = choiceRace($this, fn () => app(OrderService::class)->createFromCart($first, checkoutData()), $second);
+
+    // No rolled back attempt: the child only waited.
+    expect($output)->toBe('OK')
+        ->and(Order::query()->count())->toBe(2)
+        ->and(ProductVariant::query()->find($set['m']->id)->stock_qty)->toBe(0)
+        ->and(ProductVariant::query()->find($set['l']->id)->stock_qty)->toBe(0);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

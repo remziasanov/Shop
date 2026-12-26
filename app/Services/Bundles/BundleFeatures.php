@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Services\Catalog\CatalogState;
 use App\Settings\CatalogSettings;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * BN-01, BN-14: what the switches and the «a bundle was ever saved» mark allow. Settings only, no queries of its own.
@@ -43,6 +44,21 @@ final class BundleFeatures
     public static function choiceSwitchAvailable(): bool
     {
         return true;
+    }
+
+    /**
+     * BN-56, BN-01: under the locks of a sale, before the switches decide it: reads them again, so that a sale which
+     * waited for a lock while a switch was turned off is refused. A locking read sees the committed rows whatever the
+     * snapshot of the transaction holds.
+     */
+    public function syncUnderLock(): void
+    {
+        $stored = DB::table('settings')->where('group', CatalogSettings::group())
+            ->whereIn('name', ['bundles_enabled', 'bundle_choice_enabled'])->orderBy('name')->sharedLock()->pluck('payload', 'name');
+
+        foreach ($stored as $name => $payload) {
+            $this->settings->adoptStored((string) $name, (bool) json_decode((string) $payload, true));
+        }
     }
 
     public function enabled(): bool

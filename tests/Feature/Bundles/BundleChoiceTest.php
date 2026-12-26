@@ -346,6 +346,23 @@ it('creates nothing when the choice stopped being valid between the page and the
     expect(Order::query()->count())->toBe(0)->and($cart->items()->count())->toBe(1)->and($l->refresh()->stock_qty)->toBe(5);
 });
 
+it('reads the switches again under the lock of a sale (BN-56)', function (string $switch): void {
+    ['bundle' => $bundle, 'shirt' => $shirt, 'm' => $m] = choiceSet();
+    $cart = choiceCart($bundle, [$shirt->id => $m->id]);
+    // Turned off by another process after this one has read its settings.
+    app(CatalogSettings::class)->refresh();
+    expect(app(CatalogSettings::class)->{$switch})->toBeTrue();
+    DB::table('settings')->where('group', 'catalog')->where('name', $switch)->update(['payload' => 'false']);
+
+    expect(fn () => app(OrderService::class)->createFromCart($cart, checkoutData()))->toThrow(CartChangedException::class);
+    // The next request reads them on, then they are turned off again under its feet.
+    DB::table('settings')->where('group', 'catalog')->where('name', $switch)->update(['payload' => 'true']);
+    app(CatalogSettings::class)->refresh();
+    DB::table('settings')->where('group', 'catalog')->where('name', $switch)->update(['payload' => 'false']);
+    expect(fn () => app(OrderService::class)->createReservation($bundle->refresh(), reservationData(1), null, [$shirt->id => $m->id]))->toThrow(SalesException::class);
+    expect(Order::query()->count())->toBe(0)->and($m->refresh()->stock_qty)->toBe(2)->and($m->reserved_qty)->toBe(0);
+})->with(['bundle_choice_enabled', 'bundles_enabled']);
+
 it('names the chosen variant when a size runs short (BN-65)', function (): void {
     ['bundle' => $bundle, 'shirt' => $shirt, 'm' => $m, 'l' => $l] = choiceSet();
     $cart = choiceCart($bundle, [$shirt->id => $l->id], [$shirt->id => $m->id]);

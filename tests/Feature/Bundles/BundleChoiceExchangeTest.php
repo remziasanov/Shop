@@ -94,6 +94,17 @@ it('imports «CARD[*]» and «CARD[A|B]», the dry run telling what the real run
     expect($bundle->refresh()->bundle_version)->toBe($version + 1);
 });
 
+it('reads an article with brackets that the file itself creates as an article, in the dry run too (BN-70)', function (bool $dry): void {
+    choiceSet();
+    $import = choiceImport([['SHIRT[NEW]', 'Товар со скобками', 'Посуда', '100', '', ''], ['BX', 'Набор X', 'Посуда', '', 'SCARF; SHIRT[NEW]', '10%']], $dry);
+
+    expect([$import->created_count, $import->error_count])->toBe([2, 0]);
+
+    if (! $dry) {
+        expect(array_column(choiceComposition('BX'), 'sku'))->toBe(['SCARF', 'SHIRT[NEW]']);
+    }
+})->with([true, false]);
+
 it('refuses the syntax with the choice off and keeps the meaning of old files (BN-56, BN-70)', function (): void {
     bundlesOn();
     sellable(['sku' => 'CUP [*]', 'name' => 'Чашка со звёздочкой']);

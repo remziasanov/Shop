@@ -64,6 +64,8 @@ final class BundleUpsell
                     : $query->where('bundle_items.variant_id', $variantId)->orWhere('bundle_items.choice', '!=', BundleChoiceMode::None->value))
                 ->where('products.kind', ProductKind::Bundle->value)
                 ->whereNull('products.bundle_issue')
+                // BN-56: a bundle with a choice only while the choice works, whatever its cache says.
+                ->when(! $this->features->choiceAllowed(), fn ($query) => $query->where('products.bundle_has_choice', false))
                 ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty'))
                 // Only a bundle that saves something; the greatest retail benefit of the cached columns first.
                 ->whereColumn('products.bundle_parts_price', '>', 'products.final_price')

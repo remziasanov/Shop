@@ -390,13 +390,18 @@ final class EditorBundles
         $variantIds = array_values(array_unique(array_filter(array_map(fn (StockChange $change): ?int => $change->variantId, $plan->stockChanges))));
         $variants = $variantIds === [] ? collect() : ProductVariant::withTrashed()->whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
+        // An added bundle is sold by the switches of this moment, not of when the plan was built.
+        if (array_filter($plan->lines, fn (PlannedLine $line): bool => $line->item === null && $line->bundle !== null) !== []) {
+            $this->features->syncUnderLock();
+        }
+
         foreach ($plan->lines as $line) {
             if ($line->item !== null || $line->bundle === null || $line->product === null) {
                 continue;
             }
 
             $card = $products->get($line->product->id);
-            $stale = $card === null || $card->trashed() || ! $card->is_active || ! $card->isBundle()
+            $stale = ! $this->features->active() || $card === null || $card->trashed() || ! $card->is_active || ! $card->isBundle()
                 || $card->bundle_version !== $line->bundle->version
                 // BN-56: the choice switched off meanwhile.
                 || ($line->bundle->choice !== '' && ! $this->features->choiceAllowed());

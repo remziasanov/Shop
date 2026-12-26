@@ -420,7 +420,8 @@ trait ImportsBundleRows
             }
 
             // BN-70: the third step, only for what neither of the two read as an article: «CARD[*]», «CARD[A|B]».
-            if ($unit === null && preg_match('/^(.+?)\s*\[(.*)\]$/u', $sku, $match) === 1) {
+            // An article that a row of the same file creates is an article, brackets and all (dry run).
+            if ($unit === null && ! isset($staged[mb_strtolower($sku, 'UTF-8')]) && preg_match('/^(.+?)\s*\[(.*)\]$/u', $sku, $match) === 1) {
                 $choice = $this->choiceRow(trim($match[1]), trim($match[2]), $qty, $own, $staged, $complete, $choiceCards);
 
                 if ($choice !== false) {
@@ -525,8 +526,17 @@ trait ImportsBundleRows
         $later = $card === null || (! $card->has_variants && isset($staged[$key]));
         $ids = [];
 
+        // One query for the whole list.
+        $found = [];
+
+        if (! $later && $names !== []) {
+            foreach (ProductVariant::query()->where('product_id', $card->id)->whereIn('sku', $names)->get(['id', 'sku']) as $variant) {
+                $found[mb_strtolower($variant->sku, 'UTF-8')] = $variant->id;
+            }
+        }
+
         foreach ($later ? [] : $names as $name) {
-            $id = ProductVariant::query()->where('product_id', $card->id)->where('sku', $name)->value('id');
+            $id = $found[mb_strtolower($name, 'UTF-8')] ?? null;
 
             if ($id === null) {
                 if (! isset($staged[mb_strtolower($name, 'UTF-8')])) {

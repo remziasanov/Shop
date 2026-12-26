@@ -233,6 +233,11 @@ final class OrderService
                     $variants = $variantIds === []
                         ? collect()
                         : ProductVariant::query()->whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                    // With a bundle in the cart the switches are read again, now that the rows are locked.
+                    if ($expansion->versions !== []) {
+                        $this->bundleFeatures->syncUnderLock();
+                    }
+
                     $bundleParts = $this->bundleParts($items->pluck('product_id')->all(), $products, $variants, $expansion);
 
                     // GP-13: the prices of the viewer's group for the locked rows, loaded at once and resolved inside the transaction.
@@ -851,6 +856,11 @@ final class OrderService
 
         return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice): Order {
             [$locked, $variant] = $this->lockSellable($product, $variantId);
+
+            if ($choice !== []) {
+                $this->bundleFeatures->syncUnderLock();
+            }
+
             // BN-15: a request about a bundle takes no snapshot and no stock.
             $quote = $this->bundleAvailability->hydrateAll([$locked])[$locked->id] ?? null;
             $choiceLabel = null;
@@ -1808,6 +1818,7 @@ final class OrderService
             throw new SalesException(__('sales.errors.product_unavailable'));
         }
 
+        $this->bundleFeatures->syncUnderLock();
         $parts = $this->bundleParts([$locked->id], $products, $variants, $expansion)[$locked->id] ?? [];
 
         if ($choice !== [] || BundleChoice::open($parts) !== []) {
