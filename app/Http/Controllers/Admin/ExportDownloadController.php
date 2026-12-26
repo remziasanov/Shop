@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\AuditAction;
 use App\Models\Export;
 use App\Services\Export\ExportManager;
+use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -15,7 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 final class ExportDownloadController
 {
-    public function __invoke(Export $export, ExportManager $manager): StreamedResponse
+    public function __invoke(Export $export, ExportManager $manager, AuditLogger $audit): StreamedResponse
     {
         Gate::authorize('download', $export);
 
@@ -23,6 +25,11 @@ final class ExportDownloadController
 
         /** @var string $path */
         $path = $export->file_path;
+
+        // GC-32: every download of a file with codes is written to the journal.
+        if ($export->type->holdsCertificateCodes()) {
+            $audit->record(AuditAction::CertificateCodeRevealed, subject: $export, data: ['batch_id' => (int) ($export->params['batch_id'] ?? 0), 'method' => 'batch_file']);
+        }
 
         $extension = $export->type->extension();
         $contentType = $extension === 'pdf'

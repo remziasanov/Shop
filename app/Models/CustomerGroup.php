@@ -47,6 +47,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
  * @property string $default_discount_percent GP-01: discount from the retail price, 0–99.99 (decimal string)
  * @property bool $show_retail_price GP-01: show the retail price struck through next to the group price
  * @property bool $allow_order_blank CX-10: the customer may download the order blank / invoice (PDF)
+ * @property string $loyalty_multiplier LP-06
  */
 #[ObservedBy(CustomerGroupObserver::class)]
 #[Fillable([
@@ -69,6 +70,7 @@ class CustomerGroup extends Model
     protected function casts(): array
     {
         return [
+            'loyalty_multiplier' => 'decimal:2',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
             'is_default_for_new' => 'boolean',

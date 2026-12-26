@@ -8,6 +8,9 @@ use App\Enums\AuditAction;
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
 use App\Jobs\ExportCatalog;
+use App\Jobs\ExportCertificateBatchPdf;
+use App\Jobs\ExportCertificateBatchXlsx;
+use App\Jobs\ExportCertificates;
 use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
 use App\Jobs\ExportReturns;
@@ -18,8 +21,10 @@ use App\Jobs\ExportStockMovements;
 use App\Jobs\ExportStocktake;
 use App\Models\CustomerSegment;
 use App\Models\Export;
+use App\Models\GiftCertificateBatch;
 use App\Models\Stocktake;
 use App\Models\User;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -54,7 +59,29 @@ final class ExportManager
         private readonly StocktakeExporter $stocktake,
         private readonly ReturnsExporter $returns,
         private readonly SegmentCustomersExporter $segmentCustomers,
+        private readonly CertificateExporter $certificates,
+        private readonly CertificateBatchExporter $certificateBatches,
     ) {}
+
+    /** How long a file with certificate codes stays (GC-30). */
+    public const CODE_FILES_HOURS = 24;
+
+    /**
+     * GC-30: a file of a batch holds codes: `gift_certificates.reveal`, or the author of the batch who may issue.
+     */
+    public function mayExportBatch(User $user, int $batchId): bool
+    {
+        if (! app(CertificateFeatures::class)->sectionVisible() || ! $this->permissions->allows($user, 'gift_certificates.view')) {
+            return false;
+        }
+
+        if ($this->permissions->allows($user, 'gift_certificates.reveal')) {
+            return true;
+        }
+
+        return $this->permissions->allows($user, 'gift_certificates.create')
+            && GiftCertificateBatch::query()->whereKey($batchId)->where('issued_by_user_id', $user->id)->exists();
+    }
 
     /** SG-09: the switch, `segments.export` and `customers.view`. */
     public function mayExportSegment(User $user): bool
@@ -86,6 +113,9 @@ final class ExportManager
             ExportType::Stocktake => $this->stocktake->count($filters),
             ExportType::Returns => $this->returns->count($filters),
             ExportType::SegmentCustomers => $this->segmentCustomers->count($filters),
+            ExportType::Certificates => $this->certificates->count(),
+            ExportType::CertificateBatchPdf => $this->certificateBatches->pdfCount($filters),
+            ExportType::CertificateBatchXlsx => $this->certificateBatches->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -106,10 +136,23 @@ final class ExportManager
             ExportType::Stocktake => 'stocktakes.view',
             ExportType::Returns => 'orders.export',
             ExportType::SegmentCustomers => 'segments.export',
+            ExportType::Certificates => 'gift_certificates.export',
+            // The right of a batch file depends on the author: checked below.
+            ExportType::CertificateBatchPdf, ExportType::CertificateBatchXlsx => null,
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
 
-        if ($user !== null && ! $this->permissions->allows($user, $permission)) {
+        if ($user !== null && $permission !== null && ! $this->permissions->allows($user, $permission)) {
+            throw new AuthorizationException;
+        }
+
+        // GC-30: codes leave the system only for a signed-in staff member.
+        if ($type->holdsCertificateCodes() && ($user === null || ! $this->mayExportBatch($user, (int) ($filters['batch_id'] ?? 0)))) {
+            throw new AuthorizationException;
+        }
+
+        // GC-28: no file of a section that does not exist.
+        if ($type === ExportType::Certificates && ! app(CertificateFeatures::class)->sectionVisible()) {
             throw new AuthorizationException;
         }
 
@@ -171,7 +214,8 @@ final class ExportManager
             app(AuditLogger::class)->record(AuditAction::SegmentExported, $user, $segment, ['name' => $segment->name, 'members' => $rows]);
         }
 
-        if ($rows <= (int) config('shop.export_sync_limit')) {
+        // A PDF of certificates is heavy to lay out: always in the queue.
+        if ($rows <= (int) config('shop.export_sync_limit') && $type !== ExportType::CertificateBatchPdf) {
             $this->generate($export, notify: false);
 
             return $export->refresh();
@@ -187,6 +231,9 @@ final class ExportManager
             ExportType::Stocktake => ExportStocktake::dispatch($export->id),
             ExportType::Returns => ExportReturns::dispatch($export->id),
             ExportType::SegmentCustomers => ExportSegmentCustomers::dispatch($export->id),
+            ExportType::Certificates => ExportCertificates::dispatch($export->id),
+            ExportType::CertificateBatchPdf => ExportCertificateBatchPdf::dispatch($export->id),
+            ExportType::CertificateBatchXlsx => ExportCertificateBatchXlsx::dispatch($export->id),
         };
 
         return $export;
@@ -199,7 +246,7 @@ final class ExportManager
     {
         $export->update(['status' => ExportStatus::Processing, 'failure_message' => null]);
 
-        $relative = 'exports/'.$export->id.'/'.$export->type->value.'-'.now()->format('Ymd-His').'.xlsx';
+        $relative = 'exports/'.$export->id.'/'.$export->type->value.'-'.now()->format('Ymd-His').'.'.$export->type->extension();
         $disk = Storage::disk(self::DISK);
         $disk->makeDirectory(dirname($relative));
 
@@ -215,6 +262,9 @@ final class ExportManager
                 ExportType::Stocktake => $this->stocktake->export($params, $disk->path($relative)),
                 ExportType::Returns => $this->returns->export($params, $disk->path($relative)),
                 ExportType::SegmentCustomers => $this->segmentCustomers->export($params, $disk->path($relative)),
+                ExportType::Certificates => $this->certificates->export($disk->path($relative)),
+                ExportType::CertificateBatchPdf => $this->certificateBatches->exportPdf($params, $disk->path($relative)),
+                ExportType::CertificateBatchXlsx => $this->certificateBatches->exportTable($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {
@@ -267,7 +317,7 @@ final class ExportManager
     {
         $days ??= (int) config('shop.export_retention_days');
         $disk = Storage::disk(self::DISK);
-        $purged = 0;
+        $purged = $this->purgeCodeFiles($deadline);
 
         Export::query()
             ->whereNotNull('file_path')
@@ -275,6 +325,29 @@ final class ExportManager
             ->whereNull('customer_id')
             ->where('created_at', '<', now()->subDays($days))
             // lazyById, not each(): offset paging would skip rows because the loop clears file_path.
+            ->lazyById(500)
+            ->takeUntil(fn (): bool => $deadline !== null && microtime(true) >= $deadline)
+            ->each(function (Export $export) use ($disk, &$purged): void {
+                $disk->deleteDirectory('exports/'.$export->id);
+                $export->update(['file_path' => null]);
+                $purged++;
+            });
+
+        return $purged;
+    }
+
+    /**
+     * GC-30, NF-150: files with certificate codes live 24 hours, whatever the retention of the other exports.
+     */
+    private function purgeCodeFiles(?float $deadline): int
+    {
+        $disk = Storage::disk(self::DISK);
+        $purged = 0;
+
+        Export::query()
+            ->whereNotNull('file_path')
+            ->whereIn('type', [ExportType::CertificateBatchPdf->value, ExportType::CertificateBatchXlsx->value])
+            ->where('created_at', '<', now()->subHours(self::CODE_FILES_HOURS))
             ->lazyById(500)
             ->takeUntil(fn (): bool => $deadline !== null && microtime(true) >= $deadline)
             ->each(function (Export $export) use ($disk, &$purged): void {
@@ -301,7 +374,9 @@ final class ExportManager
         } else {
             $notification->success()
                 ->title(__('export.notifications.ready', ['rows' => $export->rows]))
-                ->body(__('export.notifications.ready_body', ['days' => config('shop.export_retention_days')]))
+                ->body($export->type->holdsCertificateCodes()
+                    ? __('certificates.export.ready_body', ['hours' => self::CODE_FILES_HOURS])
+                    : __('export.notifications.ready_body', ['days' => config('shop.export_retention_days')]))
                 ->actions([
                     Action::make('download')
                         ->label(__('export.notifications.download'))

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Admin\CertificateController;
 use App\Http\Controllers\Admin\CronHelpController;
 use App\Http\Controllers\Admin\ExportDownloadController;
 use App\Http\Controllers\Admin\ImportFileDownloadController;
@@ -41,6 +42,7 @@ use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
 use App\Http\Controllers\Storefront\CollectionController;
 use App\Http\Controllers\Storefront\FeedController;
+use App\Http\Controllers\Storefront\GiftCardController;
 use App\Http\Controllers\Storefront\HomeController;
 use App\Http\Controllers\Storefront\IndexNowKeyController;
 use App\Http\Controllers\Storefront\LlmsTxtController;
@@ -67,6 +69,7 @@ use App\Http\Controllers\Storefront\WishlistController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\EnsureAddressHints;
 use App\Http\Middleware\EnsureBlogEnabled;
+use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureTelegramStaff;
@@ -331,6 +334,12 @@ Route::get('/order/{uuid}', OrderThanksController::class)->middleware('throttle:
 // Promo links (stage 13, PM-21…PM-25): 302 to an internal target, attribution and promo code cookies; noindex.
 Route::get('/go/{slug}', PromoLinkController::class)->where('slug', '[A-Za-z0-9-]{1,64}')->middleware('throttle:120,1')->name('promo-link');
 
+// GC-17: the certificate balance page; 404 while certificates or the page are off.
+Route::middleware(EnsureCertificatePage::class)->group(function (): void {
+    Route::get('/gift-card', [GiftCardController::class, 'show'])->middleware('throttle:60,1,gift-card')->name('gift-card.show');
+    Route::post('/gift-card', [GiftCardController::class, 'check'])->middleware('throttle:30,1,gift-card-check')->name('gift-card.check');
+});
+
 // Admin file endpoints (exports, import template): panel authentication, administrators and managers only.
 Route::middleware([FilamentAuthenticate::class])
     ->prefix((string) config('shop.admin_path'))
@@ -340,6 +349,11 @@ Route::middleware([FilamentAuthenticate::class])
         Route::get('/imports/{import}/download/{kind}', ImportFileDownloadController::class)
             ->whereIn('kind', ['source', 'errors'])
             ->name('admin.imports.download');
+        // GC-28…GC-32: the pages with certificate codes, outside Livewire.
+        Route::get('/certificate-tools/find', [CertificateController::class, 'findForm'])->name('admin.certificates.find-form');
+        Route::post('/certificate-tools/find', [CertificateController::class, 'find'])->middleware('throttle:30,1,certificate-find')->name('admin.certificates.find');
+        Route::get('/certificate-tools/{certificate}/code', [CertificateController::class, 'code'])->whereNumber('certificate')->name('admin.certificates.code');
+        Route::get('/certificate-tools/{certificate}/pdf', [CertificateController::class, 'pdf'])->whereNumber('certificate')->name('admin.certificates.pdf');
         // Browser fallback of the import queue (IM-10); POST: CSRF-protected by the web middleware group.
         Route::post('/imports/{import}/process-next', ImportProcessNextController::class)->name('admin.imports.process-next');
     });

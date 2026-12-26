@@ -25,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonInterface|null $updated_at
  * @property-read Collection<int, CartItem> $items
  * @property CarbonInterface|null $abandoned_notified_at AC-03: write it without touching `updated_at`
+ * @property int|null $gift_certificate_id GC-10
+ * @property int|null $points_to_spend LP-11
  */
 class Cart extends Model
 {
@@ -38,7 +40,11 @@ class Cart extends Model
      */
     protected function casts(): array
     {
-        return ['promo_applied_manually' => 'boolean', 'abandoned_notified_at' => 'datetime'];
+        return [
+            'gift_certificate_id' => 'integer',
+            'points_to_spend' => 'integer',
+            'promo_applied_manually' => 'boolean', 'abandoned_notified_at' => 'datetime',
+        ];
     }
 
     /**

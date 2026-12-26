@@ -40,6 +40,7 @@ dataset('schedule table', [
     'shop:delivery' => ['shop:delivery', '6-59/10 * * * *'],
     'shop:delivery --sync-points' => ['shop:delivery --sync-points', '51 1 * * *'],
     'shop:bundles' => ['shop:bundles', '8-59/10 * * * *'],
+    'shop:loyalty' => ['shop:loyalty', '51 * * * *'],
 ]);
 
 it('registers every scheduled command exactly once with a 10 minute overlap mutex', function (string $command, string $expression): void {
@@ -56,7 +57,7 @@ it('registers every scheduled command exactly once with a 10 minute overlap mute
 })->with('schedule table');
 
 it('has no scheduled entries beyond the table', function (): void {
-    expect(app(Schedule::class)->events())->toHaveCount(30);
+    expect(app(Schedule::class)->events())->toHaveCount(31);
 });
 
 it('keeps scheduled commands within the one-minute budget', function (): void {

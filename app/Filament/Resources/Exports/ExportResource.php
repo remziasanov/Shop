@@ -13,6 +13,7 @@ use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Models\Category;
 use App\Models\CustomerSegment;
 use App\Models\Export;
+use App\Models\GiftCertificateBatch;
 use App\Models\PromoCodeBatch;
 use App\Models\User;
 use App\Services\Export\CustomerExportService;
@@ -28,6 +29,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 use UnitEnum;
 
@@ -144,7 +146,8 @@ class ExportResource extends Resource
                     ->label(__('export.resource.download'))
                     ->icon(Heroicon::OutlinedArrowDownTray)
                     ->url(fn (Export $record): string => route('admin.exports.download', $record))
-                    ->visible(fn (Export $record): bool => ! $record->isCustomerExport() && $record->status === ExportStatus::Completed && $record->file_path !== null),
+                    ->visible(fn (Export $record): bool => ! $record->isCustomerExport() && $record->status === ExportStatus::Completed && $record->file_path !== null
+                        && (! $record->type->holdsCertificateCodes() || Gate::allows('download', $record))),
                 // CX-13: an administrator removes the file of a customer export; the customer's link then answers 410.
                 Action::make('delete_file')
                     ->label(__('customer_export.admin.delete_file'))
@@ -216,6 +219,18 @@ class ExportResource extends Resource
 
         if ($export->type === ExportType::PromoBatch) {
             return (string) (PromoCodeBatch::query()->whereKey((int) ($params['batch_id'] ?? 0))->value('name') ?? '#'.($params['batch_id'] ?? ''));
+        }
+
+        if ($export->type->holdsCertificateCodes()) {
+            $name = (string) (GiftCertificateBatch::query()->whereKey((int) ($params['batch_id'] ?? 0))->value('name') ?? '#'.($params['batch_id'] ?? ''));
+
+            return $export->type === ExportType::CertificateBatchPdf
+                ? __('certificates.export.part', ['name' => $name, 'from' => (int) ($params['offset'] ?? 0) + 1])
+                : $name;
+        }
+
+        if ($export->type === ExportType::Certificates) {
+            return __('certificates.export.all');
         }
 
         if ($export->type === ExportType::SegmentCustomers) {

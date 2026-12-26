@@ -23,6 +23,12 @@ enum ExportType: string
     case Returns = 'returns';
     /** SG-09. */
     case SegmentCustomers = 'segment_customers';
+    /** GC-34: the list of certificates, never with codes. */
+    case Certificates = 'certificates';
+    /** GC-30: the printable certificates of a batch (codes inside; 24 hours). */
+    case CertificateBatchPdf = 'certificate_batch_pdf';
+    /** GC-30: the table of a batch (codes inside; 24 hours). */
+    case CertificateBatchXlsx = 'certificate_batch_xlsx';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).
@@ -32,9 +38,17 @@ enum ExportType: string
         return $this === self::CustomerOrdersXlsx || $this === self::CustomerOrdersPdf;
     }
 
+    /**
+     * A file that holds certificate codes (GC-30): the right to reveal, 24 hours, every download audited.
+     */
+    public function holdsCertificateCodes(): bool
+    {
+        return $this === self::CertificateBatchPdf || $this === self::CertificateBatchXlsx;
+    }
+
     public function extension(): string
     {
-        return $this === self::CustomerOrdersPdf ? 'pdf' : 'xlsx';
+        return $this === self::CustomerOrdersPdf || $this === self::CertificateBatchPdf ? 'pdf' : 'xlsx';
     }
 
     public function label(): string

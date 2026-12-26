@@ -122,6 +122,17 @@ enum AuditAction: string
     case BundleCompositionChanged = 'bundle.composition_changed';
     case BundlePriceModeChanged = 'bundle.price_mode_changed';
     case BundleDiscountSet = 'bundle.discount_set';
+    /** GC-34: gift certificates; the journal holds numbers and amounts, never codes or recipients. */
+    case CertificateIssued = 'certificate.issued';
+    case CertificateBatchIssued = 'certificate.batch_issued';
+    case CertificateBlocked = 'certificate.blocked';
+    case CertificateUnblocked = 'certificate.unblocked';
+    case CertificateExtended = 'certificate.extended';
+    case CertificateAdjusted = 'certificate.adjusted';
+    case CertificateVoided = 'certificate.voided';
+    case CertificateUpdated = 'certificate.updated';
+    case CertificateCodeRevealed = 'certificate.code_revealed';
+    case LoyaltySettingsChanged = 'loyalty.settings_changed';
 
     public function label(): string
     {

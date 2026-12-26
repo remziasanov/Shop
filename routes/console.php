@@ -89,6 +89,9 @@ Schedule::command('shop:delivery --sync-points')->dailyAt('01:51')->withoutOverl
 // BN-14, NF-140: the caches of bundles (availability, reason, calculated price). Nothing while bundles are off.
 Schedule::command('shop:bundles')->cron('8-59/10 * * * *')->withoutOverlapping(10);
 
+// NF-150: expiry of gift certificates (later: points). Nothing while the features are off.
+Schedule::command('shop:loyalty')->hourlyAt(51)->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

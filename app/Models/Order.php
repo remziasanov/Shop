@@ -114,6 +114,12 @@ use Illuminate\Support\Str;
  * @property-read User|null $createdBy
  * @property-read Collection<int, OrderStatusHistory> $statusHistory
  * @property-read Collection<int, TelegramMessage> $telegramMessages
+ * @property int|null $gift_certificate_id GC-15, written by the certificate services only
+ * @property string $certificate_amount GC-15: currently paid with the certificate
+ * @property string $points_discount LP-16
+ * @property int $points_held
+ * @property int $points_accrued
+ * @property CarbonInterface|null $points_accrued_at
  */
 class Order extends Model
 {
@@ -190,6 +196,12 @@ class Order extends Model
     protected function casts(): array
     {
         return [
+            'gift_certificate_id' => 'integer',
+            'certificate_amount' => 'decimal:2',
+            'points_discount' => 'decimal:2',
+            'points_held' => 'integer',
+            'points_accrued' => 'integer',
+            'points_accrued_at' => 'datetime',
             'type' => OrderType::class,
             'status' => OrderStatus::class,
             'delivery_price' => 'decimal:2',

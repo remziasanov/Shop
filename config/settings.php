@@ -10,6 +10,7 @@ use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
+use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\OrderDeskSettings;
@@ -51,6 +52,7 @@ return [
         ReviewSettings::class,
         ContentSettings::class,
         DiscountSettings::class,
+        LoyaltySettings::class,
     ],
 
     /*
