@@ -23,4 +23,8 @@
 @endif
 @endif
 **{{ __('notifications.mail.total') }}: {{ $money($order->total) }}**
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+
+{{ $tenderLine['label'] }}: {{ $tenderLine['value'] }}
+<?php endforeach; ?>
 @endif

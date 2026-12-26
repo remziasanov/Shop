@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\DB;
  * (NF-84); weeks and months are added up in PHP (MySQL 5.7: no window functions, no CTE). All money is in kopecks.
  *
  * @phpstan-type Metrics array{orders: int, qty: int, goods: int, discount: int, delivery: int, revenue: int, costed: int, cost: int,
- *     returns: int, return_qty: int, restock_qty: int, return_goods: int, return_delivery: int, return_costed: int, return_cost: int}
+ *     returns: int, return_qty: int, restock_qty: int, return_goods: int, return_delivery: int, return_costed: int, return_cost: int, certificate: int}
  * @phpstan-type Row array{key: string, label: string, metrics: Metrics}
  * @phpstan-type ProductRow array{product_id: int, variant_id: int, name: string, variant: string, sku: string, qty: int, orders: int, revenue: int, costed: int, cost: int}
  */
@@ -44,7 +44,8 @@ final class SalesReportQuery
     private const SUMS = 'sum(orders_count) as orders, sum(items_qty) as qty, sum(goods_total) as goods, sum(discount_total) as discount, '
         .'sum(delivery_total) as delivery, sum(revenue) as revenue, sum(costed_goods_total) as costed, sum(cost_total) as cost, '
         .'sum(returns_count) as returns, sum(returns_qty) as return_qty, sum(returns_restock_qty) as restock_qty, sum(returns_goods_total) as return_goods, '
-        .'sum(returns_delivery_total) as return_delivery, sum(returns_costed_total) as return_costed, sum(returns_cost_total) as return_cost';
+        .'sum(returns_delivery_total) as return_delivery, sum(returns_costed_total) as return_costed, sum(returns_cost_total) as return_cost, '
+        .'sum(certificate_total) as certificate';
 
     /**
      * @return Metrics
@@ -540,6 +541,7 @@ final class SalesReportQuery
             'return_delivery' => $this->money($row->return_delivery ?? null),
             'return_costed' => $this->money($row->return_costed ?? null),
             'return_cost' => $this->money($row->return_cost ?? null),
+            'certificate' => $this->money($row->certificate ?? null),
         ];
     }
 
@@ -566,6 +568,7 @@ final class SalesReportQuery
             'return_delivery' => $a['return_delivery'] + $b['return_delivery'],
             'return_costed' => $a['return_costed'] + $b['return_costed'],
             'return_cost' => $a['return_cost'] + $b['return_cost'],
+            'certificate' => $a['certificate'] + $b['certificate'],
         ];
     }
 

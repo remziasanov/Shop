@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Orders\Schemas;
 use App\Enums\CarrierCode;
 use App\Enums\ConsentSource;
 use App\Enums\DeliveryKind;
+use App\Enums\GiftCertificateStatus;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
@@ -18,6 +19,7 @@ use App\Enums\ShipmentState;
 use App\Enums\StatusChangeSource;
 use App\Enums\StockDocumentStatus;
 use App\Enums\TelegramMessageKind;
+use App\Filament\Resources\GiftCertificates\GiftCertificateResource;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Tables\OrdersTable;
@@ -42,12 +44,15 @@ use App\Services\Delivery\Measure;
 use App\Services\Delivery\OrderWeight;
 use App\Services\Delivery\Regions;
 use App\Services\Delivery\Shipments\ShipmentService;
+use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Returns\ReturnPresenter;
+use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
+use App\Support\OrderTenderLines;
 use Closure;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -262,6 +267,8 @@ final class OrderInfolist
 
                 self::paymentSection(),
 
+                self::certificateSection(),
+
                 self::returnsSection(),
 
                 // PM-19: the promo code (snapshot), its discount, the manual discount and the promo link of the order.
@@ -430,6 +437,32 @@ final class OrderInfolist
     }
 
     /**
+     * GC-16, GC-21: what the certificate paid, the link to it for those who may see certificates and the warning of a
+     * voided one. Nothing is read for an order without a certificate.
+     */
+    private static function certificateSection(): Section
+    {
+        return Section::make(__('certificates.order.section'))
+            ->visible(fn (Order $record): bool => $record->gift_certificate_id !== null)
+            ->schema([
+                TextEntry::make('tender')
+                    ->hiddenLabel()
+                    ->listWithLineBreaks()
+                    ->state(fn (Order $record): array => array_map(fn (array $line): string => $line['label'].': '.$line['value'], OrderTenderLines::for($record))),
+                TextEntry::make('certificate_link')
+                    ->hiddenLabel()
+                    ->state(fn (Order $record): string => __('certificates.order.link', ['number' => (string) OrderTenderLines::certificate($record)?->number]))
+                    ->url(fn (Order $record): string => GiftCertificateResource::getUrl('view', ['record' => $record->gift_certificate_id]))
+                    ->visible(fn (): bool => app(PermissionService::class)->allowsCurrent('gift_certificates.view')),
+                TextEntry::make('certificate_voided')
+                    ->hiddenLabel()
+                    ->color('warning')
+                    ->state(__('certificates.order.voided'))
+                    ->visible(fn (Order $record): bool => OrderTenderLines::certificate($record)?->status === GiftCertificateStatus::Voided),
+            ]);
+    }
+
+    /**
      * PS-03, PS-04: status, figures and the journal; only while payment marks are on, never for an inquiry.
      */
     private static function paymentSection(): Section
@@ -445,6 +478,8 @@ final class OrderInfolist
                     ->color(fn (Order $record): string => $record->payment_status->color()),
                 TextEntry::make('payment_figures')
                     ->label(__('payments.fields.paid_amount'))
+                    // GC-16: nothing is due in money when the certificate covers the order.
+                    ->visible(fn (Order $record): bool => PaymentSummary::of($record)->certificate === 0 || PaymentSummary::of($record)->total > 0)
                     ->state(fn (Order $record): string => __('payments.paid_of', [
                         'paid' => Money::format(PaymentSummary::of($record)->paid),
                         'total' => Money::format(PaymentSummary::of($record)->total),
@@ -521,7 +556,7 @@ final class OrderInfolist
                         TextEntry::make('money')->state(fn (OrderReturn $record): string => match (true) {
                             $record->status !== StockDocumentStatus::Posted => '—',
                             app(OrderDeskSettings::class)->payments_enabled => ReturnPresenter::refundState($record),
-                            default => __('returns.money.to_return', ['amount' => ReturnPresenter::money($record->refund_amount)]),
+                            default => __('returns.money.to_return', ['amount' => Money::format(PaymentLedger::moneyPart($record))]),
                         }),
                     ]),
             ]);

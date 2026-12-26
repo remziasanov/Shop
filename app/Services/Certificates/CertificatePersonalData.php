@@ -32,11 +32,17 @@ final class CertificatePersonalData
             return;
         }
 
-        $empty = ['recipient_name' => null, 'recipient_email' => null, 'message' => null, 'version' => DB::raw('version + 1')];
+        $empty = ['recipient_name' => null, 'recipient_email' => null, 'message' => null, 'sent_email' => null, 'version' => DB::raw('version + 1')];
         $email = mb_strtolower(trim((string) $email));
 
         if ($email !== '') {
-            DB::table('gift_certificates')->whereRaw('lower(recipient_email) = ?', [$email])->update($empty);
+            // Also the address a letter went to, when the recipient was changed since (GC-31). The ids are read first:
+            // an update by `lower(…)` would lock every certificate until the anonymization commits.
+            $sent = DB::table('gift_certificates')->whereRaw('lower(recipient_email) = ? or lower(sent_email) = ?', [$email, $email])->pluck('id')->all();
+
+            if ($sent !== []) {
+                DB::table('gift_certificates')->whereIn('id', $sent)->update($empty);
+            }
         }
 
         $ids = GiftCertificate::query()->where('customer_id', $customer->id)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
@@ -65,7 +71,7 @@ final class CertificatePersonalData
                 ->whereNull('customer_id')
                 ->whereIn('status', [GiftCertificateStatus::Used->value, GiftCertificateStatus::Expired->value, GiftCertificateStatus::Voided->value])
                 ->where('updated_at', '<', now()->subDays(self::RECIPIENT_KEEP_DAYS))
-                ->where(fn ($query) => $query->whereNotNull('recipient_name')->orWhereNotNull('recipient_email')->orWhereNotNull('message'))
+                ->where(fn ($query) => $query->whereNotNull('recipient_name')->orWhereNotNull('recipient_email')->orWhereNotNull('message')->orWhereNotNull('sent_email'))
                 ->limit(500)
                 ->pluck('id')
                 ->all();
@@ -74,7 +80,7 @@ final class CertificatePersonalData
                 break;
             }
 
-            $purged += DB::table('gift_certificates')->whereIn('id', $ids)->update(['recipient_name' => null, 'recipient_email' => null, 'message' => null]);
+            $purged += DB::table('gift_certificates')->whereIn('id', $ids)->update(['recipient_name' => null, 'recipient_email' => null, 'message' => null, 'sent_email' => null]);
         } while (microtime(true) < $deadline);
 
         return $purged;

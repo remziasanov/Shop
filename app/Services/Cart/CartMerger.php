@@ -109,6 +109,11 @@ final class CartMerger
             $own->promo_applied_manually = $guest->promo_applied_manually;
         }
 
+        // GC-10: so does the certificate; who may use it is checked again at the checkout.
+        if ($own->gift_certificate_id === null && $guest->gift_certificate_id !== null) {
+            $own->forceFill(['gift_certificate_id' => $guest->gift_certificate_id]);
+        }
+
         $own->touch();
         Cart::query()->whereKey($guest->id)->delete();
     }

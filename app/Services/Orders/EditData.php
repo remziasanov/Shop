@@ -38,6 +38,8 @@ final readonly class EditData
         public bool $confirmDelivery = false,
         /** DL-13: the chosen pickup point; null = keep what the order has. */
         public ?int $pickupPointId = null,
+        /** GC-20: «Списать с сертификата ещё» — the staff member ticks it at the buyer's request. */
+        public bool $redeemCertificate = false,
     ) {}
 
     /**
@@ -83,6 +85,7 @@ final readonly class EditData
             'destination' => $this->destination,
             'confirmDelivery' => $this->confirmDelivery,
             'pickupPointId' => $this->pickupPointId,
+            'redeemCertificate' => $this->redeemCertificate,
         ], $changes));
     }
 }

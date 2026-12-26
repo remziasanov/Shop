@@ -10,6 +10,7 @@ use App\Enums\OrderChannel;
 use App\Enums\PhoneVerificationPurpose;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\SalesException;
+use App\Livewire\Storefront\Concerns\HandlesCertificate;
 use App\Livewire\Storefront\Concerns\HandlesPromoCode;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Livewire\Storefront\Concerns\SalesFormSupport;
@@ -44,6 +45,7 @@ use Throwable;
  */
 class CheckoutForm extends Component
 {
+    use HandlesCertificate;
     use HandlesPromoCode;
     use RequiresOpenShop;
     use SalesFormSupport;
@@ -296,6 +298,9 @@ class CheckoutForm extends Component
 
         $summary = $this->summary();
         $hasOrder = $summary === null || $summary->hasOrder;
+        $shownRows = $this->shownTargets;
+        $shownCertificate = isset($shownRows[self::SHOWN_CERTIFICATE]) ? (int) $shownRows[self::SHOWN_CERTIFICATE] : null;
+        unset($shownRows[self::SHOWN_CERTIFICATE]);
 
         try {
             $result = $orders->checkoutFromCart($cart, new CheckoutData(
@@ -313,7 +318,7 @@ class CheckoutForm extends Component
                 promoLinkId: $this->promoLinkId(),
                 choice: $this->summaryChoice(),
                 desiredDate: $desired ?: null,
-                shownTargets: $this->shownTargets === [] ? null : $this->shownTargets,
+                shownTargets: $shownRows === [] ? null : $shownRows,
                 channel: $this->orderChannel(),
                 source: $this->trafficSource(),
                 shownDiscount: $this->shownDiscount,
@@ -321,8 +326,16 @@ class CheckoutForm extends Component
                 destination: $hasOrder ? $this->chosenDestination() : null,
                 shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
                 pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
+                shownCertificate: $hasOrder ? $shownCertificate : null,
             ));
         } catch (CartChangedException $e) {
+            // GC-14: only the certificate changed: the page is shown again with the new figures.
+            if ($e->certificate) {
+                $this->addError('form', $e->reasons[0]);
+
+                return;
+            }
+
             // SF-46: the cart was already corrected; the customer re-checks it and confirms again.
             session()->flash('cart_changed', $e->reasons);
             // MR-07: the rows a reservation was short of; the cart offers «Уменьшить до доступного» for them.
@@ -367,6 +380,12 @@ class CheckoutForm extends Component
         $autoDiscount = $promo['pricing']?->autoDiscount() ?? 0;
         $this->shownDiscount = app(AutoDiscounts::class)->enabled() ? $autoDiscount + $promo['discount'] : null;
         $reviews = app(ReviewSettings::class);
+        $total = ($summary !== null ? $summary->itemsTotal : 0) - $autoDiscount - $promo['discount'] + $deliveryPrice;
+        $certificate = $this->certificateState($cart, $total, $hasOrder);
+
+        if ($certificate !== null) {
+            $this->shownTargets[self::SHOWN_CERTIFICATE] = (string) $certificate['amount'];
+        }
 
         return view('livewire.storefront.checkout-form', [
             'summary' => $summary,
@@ -375,7 +394,8 @@ class CheckoutForm extends Component
             'selectedDelivery' => $selected,
             'deliveryPrice' => $deliveryPrice,
             'promo' => $promo,
-            'total' => ($summary !== null ? $summary->itemsTotal : 0) - $autoDiscount - $promo['discount'] + $deliveryPrice,
+            'total' => $total,
+            'certificate' => $certificate,
             'askReviewRequest' => $reviews->enabled && $reviews->requests_enabled,
             'hasOrder' => $hasOrder,
             'hasReservation' => $hasReservation,

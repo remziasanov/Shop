@@ -19,11 +19,13 @@ use App\Services\Delivery\Shipments\ShipmentText;
 use App\Services\Notifications\HtmlEscaper;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
+use App\Services\Returns\ReturnPresenter;
 use App\Services\Reviews\ReviewLinks;
 use App\Settings\GeneralSettings;
 use App\Settings\TelegramSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
+use App\Support\OrderTenderLines;
 
 /**
  * Texts and buttons of the customer Telegram messages (TN-03, NF-62, NF-64): `parse_mode=HTML`, every interpolated value
@@ -99,7 +101,8 @@ class CustomerTelegramMessageBuilder
         $lines = [
             '<b>'.$this->e(__('telegram_notify.payment.'.($refund ? 'refund_title' : 'paid_title'), ['number' => $order->number])).'</b>',
             $this->e(__('telegram_notify.payment.'.($refund ? 'refund_amount' : 'paid_amount'), ['amount' => Money::format($amount)])),
-            $this->e(__('payments.paid_of', ['paid' => Money::format($summary->paid), 'total' => Money::format($summary->total)])),
+            ...($summary->certificate > 0 && $summary->total === 0 ? [] : [$this->e(__('payments.paid_of', ['paid' => Money::format($summary->paid), 'total' => Money::format($summary->total)]))]),
+            ...$this->tenderLines($order),
         ];
 
         if ($summary->remaining() > 0) {
@@ -128,6 +131,10 @@ class CustomerTelegramMessageBuilder
         }
 
         $lines[] = $this->e(__('telegram_notify.returned.amount', ['amount' => Money::format(Money::fromRubles($return->refund_amount))]));
+
+        foreach (ReturnPresenter::tenderLines($order, $return) as $splitLine) {
+            $lines[] = $this->e($splitLine);
+        }
         $money = trim(app(WarehouseSettings::class)->returns_money_text);
 
         return $this->join([...$lines, '', ...($money === '' ? [] : [$this->e($money)]), $this->e(__('payments.not_receipt'))]);
@@ -423,7 +430,20 @@ class CustomerTelegramMessageBuilder
             return [];
         }
 
-        return [$this->e(__('telegram_notify.total')).': <b>'.$this->e(Money::format(Money::fromRubles($order->total))).'</b>'];
+        return [
+            $this->e(__('telegram_notify.total')).': <b>'.$this->e(Money::format(Money::fromRubles($order->total))).'</b>',
+            ...$this->tenderLines($order),
+        ];
+    }
+
+    /**
+     * GC-16: what a certificate paid and what is left to pay; nothing without one.
+     *
+     * @return list<string>
+     */
+    private function tenderLines(Order $order): array
+    {
+        return array_map(fn (array $line): string => $this->e($line['label']).': '.$this->e($line['value']), OrderTenderLines::for($order));
     }
 
     /**

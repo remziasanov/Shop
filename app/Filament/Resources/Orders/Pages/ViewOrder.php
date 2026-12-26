@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Orders\Pages;
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Exceptions\CertificateException;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\Concerns\ShipmentActions;
@@ -14,8 +15,11 @@ use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\Certificates\CertificateFeatures;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\Shipments\ShipmentService;
+use App\Services\Export\OrderPdfRenderer;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
@@ -29,6 +33,7 @@ use App\Services\Orders\StatusTransitions;
 use App\Services\Orders\TrackingData;
 use App\Services\Returns\ReturnService;
 use App\Services\Sales\CheckoutMethods;
+use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
 use App\Settings\SalesSettings;
 use App\Settings\WarehouseSettings;
@@ -89,6 +94,7 @@ class ViewOrder extends ViewRecord
             $this->managerAction(),
             $this->managerCommentAction(),
             $this->paymentActions(),
+            ...$this->certificateActions(),
             $this->trackingAction(),
             $this->shipmentActions(),
             Action::make('print')
@@ -100,6 +106,9 @@ class ViewOrder extends ViewRecord
             // CX-13: the PDF document of the order (invoice or blank), to print or save.
             Action::make('print_pdf')
                 ->label(__('customer_export.admin.print_pdf'))
+                // GC-16: a certificate covers the whole order: there is no invoice to form.
+                ->disabled(fn (): bool => app(OrderPdfRenderer::class)->unavailableReason($this->record) !== null)
+                ->tooltip(fn (): ?string => app(OrderPdfRenderer::class)->unavailableReason($this->record))
                 ->icon(Heroicon::OutlinedDocumentArrowDown)
                 ->color('gray')
                 ->url(fn (): string => route('admin.orders.pdf', $this->record))
@@ -370,6 +379,50 @@ class ViewOrder extends ViewRecord
 
                 Notification::make()->success()->title(__('admin_orders.actions.manager_comment_saved'))->send();
             });
+    }
+
+    /**
+     * GC-18: «Оплатить сертификатом» (a plain page: the code stays out of Livewire) and «Вернуть на сертификат». The
+     * service checks the rights, the status and the version again.
+     *
+     * @return list<Action>
+     */
+    private function certificateActions(): array
+    {
+        $allowed = fn (): bool => $this->record->type === OrderType::Order
+            && in_array($this->record->status, CertificatePayments::STAFF_STATUSES, true)
+            && app(PermissionService::class)->allowsCurrent('gift_certificates.redeem')
+            && app(PermissionService::class)->allowsCurrent('orders.update');
+
+        return [
+            Action::make('pay_with_certificate')
+                ->label(__('certificates.redeem.action'))
+                ->icon(Heroicon::OutlinedGift)
+                ->color('gray')
+                ->visible(fn (): bool => app(CertificateFeatures::class)->enabled() && $allowed() && CertificatePayments::due($this->record) > 0)
+                ->url(fn (): string => route('admin.certificates.redeem', $this->record)),
+            Action::make('detach_certificate')
+                ->label(__('certificates.order.detach'))
+                ->icon(Heroicon::OutlinedArrowUturnLeft)
+                ->color('gray')
+                ->visible(fn (): bool => (float) $this->record->certificate_amount > 0 && $allowed())
+                ->requiresConfirmation()
+                ->modalDescription(fn (): string => __('certificates.order.detach_confirm', ['amount' => Money::format(Money::fromRubles($this->record->certificate_amount))]))
+                ->fillForm(fn (): array => ['version' => $this->record->version])
+                ->schema([Hidden::make('version')])
+                ->action(function (array $data): void {
+                    try {
+                        app(CertificatePayments::class)->detachByStaff($this->record->id, (int) $data['version'], $this->actor());
+                    } catch (SalesException|CertificateException $e) {
+                        Notification::make()->danger()->title($e->getMessage())->persistent()->send();
+
+                        throw new Halt;
+                    }
+
+                    $this->record->refresh();
+                    Notification::make()->success()->title(__('certificates.order.detached'))->send();
+                }),
+        ];
     }
 
     /**

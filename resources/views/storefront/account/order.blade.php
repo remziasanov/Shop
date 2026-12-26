@@ -47,7 +47,9 @@
                     <p class="mt-2 text-sm">{{ __('payments.not_required') }}</p>
                 @else
                     <p class="mt-2"><x-account.payment-badge :status="$payment->status" /></p>
+<?php if ($payment->certificate === 0 || $payment->total > 0): ?>
                     <p class="mt-2 text-sm">{{ __('payments.paid_of', ['paid' => \App\Support\Money::format($payment->paid), 'total' => \App\Support\Money::format($payment->total)]) }}</p>
+<?php endif; ?>
                     @if ($payment->remaining() > 0)
                         <p class="text-sm text-ink-mid">{{ __('payments.remaining', ['amount' => \App\Support\Money::format($payment->remaining())]) }}</p>
                     @endif
@@ -69,6 +71,9 @@
                                 @endforeach
                             </ul>
                             <p class="mt-1">{{ __('returns.cabinet.amount', ['amount' => \App\Services\Returns\ReturnPresenter::money($return->refund_amount)]) }}</p>
+<?php foreach (\App\Services\Returns\ReturnPresenter::tenderLines($order, $return) as $splitLine): ?>
+                            <p class="text-ink-mid" data-return-split>{{ $splitLine }}</p>
+<?php endforeach; ?>
                             @if ($showRefundState && $return->activeRefund() !== null)
                                 <p class="text-ink-mid" data-return-refunded>{{ __('returns.cabinet.refunded') }}</p>
                             @endif
@@ -137,6 +142,9 @@
                     <dt>{{ __('account.orders.total') }}</dt>
                     <dd data-total>{{ $order->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) : __('account.orders.price_on_request') }}</dd>
                 </div>
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+                <div class="flex justify-between gap-3" data-tender-line><dt>{{ $tenderLine['label'] }}</dt><dd>{{ $tenderLine['value'] }}</dd></div>
+<?php endforeach; ?>
             </dl>
         </section>
 

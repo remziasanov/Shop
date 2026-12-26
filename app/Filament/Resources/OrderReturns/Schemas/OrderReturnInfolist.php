@@ -7,8 +7,10 @@ namespace App\Filament\Resources\OrderReturns\Schemas;
 use App\Enums\StockDocumentStatus;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OrderReturn;
+use App\Services\Orders\PaymentLedger;
 use App\Services\Returns\ReturnPresenter;
 use App\Settings\OrderDeskSettings;
+use App\Support\Money;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Components\Section;
@@ -49,11 +51,14 @@ final class OrderReturnInfolist
                 TextEntry::make('goods_amount')->label(__('returns.fields.goods_amount'))->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->goods_amount)),
                 TextEntry::make('delivery_refund')->label(__('returns.fields.delivery_refund'))->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->delivery_refund)),
                 TextEntry::make('refund_amount')->label(__('returns.fields.refund_amount'))->weight('bold')->state(fn (OrderReturn $record): string => ReturnPresenter::money($record->refund_amount)),
+                TextEntry::make('certificate_split')->hiddenLabel()->columnSpanFull()->listWithLineBreaks()
+                    ->state(fn (OrderReturn $record): array => ReturnPresenter::tenderLines($record->order, $record))
+                    ->visible(fn (OrderReturn $record): bool => (float) $record->certificate_refund > 0),
                 // RT-13: read from the linked operation; without payment marks only the amount and where to switch them on.
                 TextEntry::make('money')->label(__('returns.fields.money'))
                     ->state(fn (OrderReturn $record): string => app(OrderDeskSettings::class)->payments_enabled
                         ? ReturnPresenter::refundState($record)
-                        : __('returns.money.to_return', ['amount' => ReturnPresenter::money($record->refund_amount)]))
+                        : __('returns.money.to_return', ['amount' => Money::format(PaymentLedger::moneyPart($record))]))
                     ->helperText(fn (): ?string => app(OrderDeskSettings::class)->payments_enabled ? null : __('returns.money.enable_hint'))
                     ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Posted),
                 TextEntry::make('online_note')->hiddenLabel()->columnSpanFull()->color('gray')

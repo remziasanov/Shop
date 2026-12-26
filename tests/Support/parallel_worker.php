@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -29,6 +29,7 @@ use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
 use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\Reengagement;
+use App\Services\Orders\CheckoutData;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
@@ -99,6 +100,15 @@ try {
         'stocktake-chunk' => (new PostStocktakeChunk((int) $id))->handle(app(StocktakePoster::class)),
         // certificate-debit <certificateId> <kopecks>: a debit for an order (GC-14, NF-152).
         'certificate-debit' => app(CertificateLedger::class)->redeem((int) $id, (int) $extra[0]),
+        // certificate-checkout <cartId> <shownKopecks>: a checkout paid with the certificate of the cart; tells the
+        // attempts that were rolled back, as a deadlock would be retried silently (GC-14, NF-152).
+        'certificate-checkout' => (function () use ($id, $extra): void {
+            Event::listen(TransactionRolledBack::class, function (): void {
+                echo 'ROLLBACK ';
+            });
+            $data = checkoutData();
+            app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), new CheckoutData(...array_merge(get_object_vars($data), ['shownCertificate' => (int) $extra[0]])));
+        })(),
         // certificate-adjust <certificateId> <kopecks> <userId> <expectedVersion>: a correction of the balance (GC-26).
         'certificate-adjust' => app(CertificateService::class)->adjust(
             User::query()->findOrFail((int) $extra[1]), GiftCertificate::query()->findOrFail((int) $id), (int) $extra[0], 'Параллельно', (int) $extra[2],

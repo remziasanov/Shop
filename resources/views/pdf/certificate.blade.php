@@ -27,33 +27,35 @@
 @foreach ($cards as $card)
     <div class="page @if ($loop->last) last @endif">
         <div class="card">
+            {{-- The logo and the name share a row, the title and the nominal too: every text below has a fixed room (GC-30). --}}
             <table>
                 <tr>
-                    <td>
-                        @if ($logo)
-                            <img class="logo" src="{{ $logo }}" alt="">
-                        @endif
-                        <p class="shop">{{ $shop }}</p>
-                    </td>
-                    <td style="text-align: right;"><span class="badge">{{ $card['number'] }}</span></td>
+                    @if ($logo)
+                        <td style="width: 140pt; vertical-align: middle;"><img class="logo" src="{{ $logo }}" alt=""></td>
+                    @endif
+                    <td style="vertical-align: middle;"><p class="shop" style="font-size: {{ $shop['size'] }}pt;">{{ $shop['lines'][0] ?? '' }}</p></td>
+                    <td style="text-align: right; width: 80pt; vertical-align: middle;"><span class="badge">{{ $card['number'] }}</span></td>
                 </tr>
             </table>
-            <h1>{{ __('certificates.pdf.title') }}</h1>
-            <p class="amount">{{ $card['amount'] }}</p>
-            @if ($card['recipient'])
-                <p>{{ __('certificates.pdf.recipient', ['name' => $card['recipient']]) }}</p>
-            @endif
-            @if ($card['message'])
-                <p>{{ $card['message'] }}</p>
-            @endif
+            <table>
+                <tr>
+                    <td style="vertical-align: bottom;"><h1>{{ __('certificates.pdf.title') }}</h1></td>
+                    <td style="text-align: right; vertical-align: bottom;"><p class="amount">{{ $card['amount'] }}</p></td>
+                </tr>
+            </table>
+            @foreach (['recipient', 'message'] as $block)
+                @if ($card[$block])
+                    <p style="font-size: {{ $card[$block]['size'] }}pt;">{!! implode('<br>', array_map('e', $card[$block]['lines'])) !!}</p>
+                @endif
+            @endforeach
             <div class="code">{{ $card['code'] }}</div>
             <p>{{ $card['expires'] ? __('certificates.pdf.expires', ['date' => $card['expires']]) : __('certificates.pdf.no_expiry') }}</p>
             <p class="muted">{{ $site }}</p>
             @if ($checkUrl)
                 <p class="muted">{{ __('certificates.pdf.check', ['url' => $checkUrl]) }}</p>
             @endif
-            @if ($terms !== '')
-                <p class="terms muted">{!! nl2br(e($terms)) !!}</p>
+            @if ($terms !== null)
+                <p class="terms muted" style="font-size: {{ $terms['size'] }}pt;">{!! implode('<br>', array_map('e', $terms['lines'])) !!}</p>
             @endif
         </div>
     </div>

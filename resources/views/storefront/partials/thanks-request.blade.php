@@ -40,5 +40,8 @@
                 <dt>{{ __('storefront_sales.thanks.total') }}</dt>
                 <dd data-total>{{ $order->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) : __('storefront_sales.thanks.price_on_request') }}</dd>
             </div>
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+            <div class="flex justify-between gap-3" data-tender-line><dt>{{ $tenderLine['label'] }}</dt><dd>{{ $tenderLine['value'] }}</dd></div>
+<?php endforeach; ?>
         </dl>
 

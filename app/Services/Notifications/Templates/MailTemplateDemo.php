@@ -8,7 +8,9 @@ use App\Enums\MailTemplateKey;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Mail\BackInStockMail;
+use App\Mail\CertificateExpiringMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\GiftCertificateMail;
 use App\Mail\OrderItemsChangedCustomerMail;
 use App\Mail\OrderPaymentCustomerMail;
 use App\Mail\OrderPlacedCustomerMail;
@@ -18,6 +20,7 @@ use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\ShipmentStatusMail;
 use App\Mail\WholesaleDecisionMail;
+use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderReturn;
@@ -60,6 +63,8 @@ final class MailTemplateDemo
                 MailTemplateKey::Tracking => new OrderTrackingCustomerMail($this->order(OrderType::Order, OrderStatus::Shipped)),
                 MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => new ShipmentStatusMail($this->order(OrderType::Order, OrderStatus::Shipped), $key === MailTemplateKey::ShipmentArrived),
                 MailTemplateKey::OrderReturn => $this->returnMail(),
+                MailTemplateKey::GiftCertificate => new GiftCertificateMail($this->certificate(), 'ABCD-EFGH-JKMN-PQRS'),
+                MailTemplateKey::CertificateExpiring => new CertificateExpiringMail($this->certificate()),
                 MailTemplateKey::BackInStock => new BackInStockMail(__('mail_templates.demo.product'), null, $url, '990 ₽'),
                 MailTemplateKey::ReviewRequest => new ReviewRequestMail(
                     $this->order(OrderType::Order, OrderStatus::Completed),
@@ -73,6 +78,18 @@ final class MailTemplateDemo
         };
 
         return $mail->withTemplateDraft($draft);
+    }
+
+    private function certificate(): GiftCertificate
+    {
+        $certificate = new GiftCertificate;
+        // Raw attributes of a model that is never saved: certificate balances are written by the ledger only (NF-153).
+        $certificate->setRawAttributes([
+            'number' => 'D-000001', 'code_tail' => 'PQRS', 'initial_amount' => '3000.00', 'balance' => '3000.00',
+            'expires_at' => now()->addMonths(6)->format('Y-m-d H:i:s'), 'recipient_name' => __('mail_templates.demo.name'), 'message' => null,
+        ]);
+
+        return $certificate;
     }
 
     private function order(OrderType $type, OrderStatus $status): Order

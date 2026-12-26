@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Admin\CertificateController;
+use App\Http\Controllers\Admin\CertificateOrderController;
 use App\Http\Controllers\Admin\CronHelpController;
 use App\Http\Controllers\Admin\ExportDownloadController;
 use App\Http\Controllers\Admin\ImportFileDownloadController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\Admin\ShipmentLabelController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
+use App\Http\Controllers\Storefront\Account\CertificatesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
@@ -252,6 +254,9 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::post('/addresses/{address}/default', [AddressController::class, 'makeDefault'])->whereNumber('address')->name('customer.addresses.default');
         Route::post('/addresses/{address}/delete', [AddressController::class, 'destroy'])->whereNumber('address')->name('customer.addresses.destroy');
 
+        // GC-35: certificates bound to the customer.
+        Route::get('/certificates', CertificatesController::class)->name('customer.certificates');
+
         // CA-10: company requisites.
         Route::get('/company', [CompanyController::class, 'show'])->name('customer.company');
         Route::post('/company', [CompanyController::class, 'save'])->name('customer.company.save');
@@ -350,9 +355,14 @@ Route::middleware([FilamentAuthenticate::class])
             ->whereIn('kind', ['source', 'errors'])
             ->name('admin.imports.download');
         // GC-28…GC-32: the pages with certificate codes, outside Livewire.
+        // GC-18: «Оплатить сертификатом» of an order (the code is typed outside Livewire).
+        Route::get('/certificate-tools/orders/{order}', [CertificateOrderController::class, 'form'])->name('admin.certificates.redeem');
+        Route::post('/certificate-tools/orders/{order}', [CertificateOrderController::class, 'preview'])->middleware('throttle:30,1,certificate-redeem')->name('admin.certificates.redeem.preview');
+        Route::post('/certificate-tools/orders/{order}/confirm', [CertificateOrderController::class, 'confirm'])->middleware('throttle:30,1,certificate-redeem')->name('admin.certificates.redeem.confirm');
         Route::get('/certificate-tools/find', [CertificateController::class, 'findForm'])->name('admin.certificates.find-form');
         Route::post('/certificate-tools/find', [CertificateController::class, 'find'])->middleware('throttle:30,1,certificate-find')->name('admin.certificates.find');
         Route::get('/certificate-tools/{certificate}/code', [CertificateController::class, 'code'])->whereNumber('certificate')->name('admin.certificates.code');
+        Route::post('/certificate-tools/{certificate}/send', [CertificateController::class, 'send'])->whereNumber('certificate')->name('admin.certificates.send');
         Route::get('/certificate-tools/{certificate}/pdf', [CertificateController::class, 'pdf'])->whereNumber('certificate')->name('admin.certificates.pdf');
         // Browser fallback of the import queue (IM-10); POST: CSRF-protected by the web middleware group.
         Route::post('/imports/{import}/process-next', ImportProcessNextController::class)->name('admin.imports.process-next');

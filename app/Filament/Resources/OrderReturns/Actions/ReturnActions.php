@@ -11,6 +11,7 @@ use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\StockMovements\StockMovementResource;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -65,6 +66,7 @@ final class ReturnActions
                 'mark_refunded' => false,
                 'paid_at' => now()->format('Y-m-d H:i'),
                 'notify' => true,
+                ...(Money::fromRubles($record->order->certificate_amount) > 0 ? ['certificate_refund' => Money::toRubles(app(ReturnService::class)->certificatePart($record->refresh()))] : []),
             ])
             ->modalContent(fn (OrderReturn $record): View => view('filament.returns.preview', [
                 'preview' => app(ReturnService::class)->preview($record->refresh()),
@@ -72,6 +74,7 @@ final class ReturnActions
             ->schema(fn (OrderReturn $record): array => [
                 Hidden::make('version'),
                 Hidden::make('order_version'),
+                ...self::certificateFields($record),
                 ...self::refundFields($record),
                 Checkbox::make('notify')
                     ->label(__('returns.fields.notify'))
@@ -82,6 +85,7 @@ final class ReturnActions
                 $return = self::run(fn (ReturnService $service, User $user): OrderReturn => $service->post(
                     $record->id, (int) ($data['order_version'] ?? 0), (int) ($data['version'] ?? 0), $user,
                     $refund, (bool) ($data['notify'] ?? false),
+                    certificatePart: self::certificatePart($data),
                 ));
                 Notification::make()->success()->title(__('returns.actions.posted', ['number' => $return->number]))->send();
                 redirect(OrderReturnResource::getUrl('view', ['record' => $return]));
@@ -115,10 +119,10 @@ final class ReturnActions
             ->label(__('returns.actions.mark_refunded'))
             ->icon(Heroicon::OutlinedBanknotes)
             ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Posted
-                && $record->activeRefund() === null && self::mayRefund($record))
+                && $record->activeRefund() === null && PaymentLedger::moneyPart($record) > 0 && self::mayRefund($record))
             ->modalHeading(fn (OrderReturn $record): string => __('returns.actions.mark_refunded_heading', ['number' => $record->number]))
             ->modalDescription(fn (OrderReturn $record): string => __('returns.actions.mark_refunded_description', [
-                'amount' => Money::format(min(Money::fromRubles($record->refund_amount), PaymentSummary::of($record->order)->paid)),
+                'amount' => Money::format(min(PaymentLedger::moneyPart($record), PaymentSummary::of($record->order)->paid)),
             ]))
             ->fillForm(fn (OrderReturn $record): array => ['version' => $record->refresh()->version, 'paid_at' => now()->format('Y-m-d H:i'), 'notify' => false])
             ->schema([
@@ -200,6 +204,46 @@ final class ReturnActions
             Checkbox::make('mark_refunded')->label(__('returns.fields.mark_refunded'))->live(),
             ...array_map(fn (Field $field): Field => $field->visible(fn (Get $get): bool => (bool) $get('mark_refunded')), self::moneyFields()),
         ];
+    }
+
+    /**
+     * GC-22: «На сертификат, ₽» of the posting form of an order paid with a certificate, within the allowed bounds
+     * (the service checks them again).
+     *
+     * @return list<Field>
+     */
+    private static function certificateFields(OrderReturn $return): array
+    {
+        if (Money::fromRubles($return->order->certificate_amount) <= 0) {
+            return [];
+        }
+
+        $split = app(ReturnService::class)->preview($return)['certificate'];
+
+        return $split === null ? [] : [
+            TextInput::make('certificate_refund')
+                ->label(__('returns.tender.field'))
+                ->helperText(__('returns.tender.field_hint', ['min' => Money::format($split['min']), 'max' => Money::format($split['max'])])
+                    .(app(CertificatePayments::class)->returnBurns($return->order) ? ' '.__('returns.tender.burns') : ''))
+                ->required()
+                ->numeric()
+                ->step('0.01'),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private static function certificatePart(array $data): ?int
+    {
+        $value = str_replace(',', '.', trim((string) ($data['certificate_refund'] ?? '')));
+
+        if ($value === '') {
+            return null;
+        }
+
+        // Anything that is not an amount is refused by the bounds of the service.
+        return preg_match('/^\d{1,10}(\.\d{1,2})?$/', $value) === 1 ? Money::fromRubles($value) : -1;
     }
 
     /** RT-13: payment marks on, the right `orders.payment` and something paid. */

@@ -21,5 +21,11 @@
         @endif
         <a href="{{ $back }}">{{ __('certificates.code_page.back') }}</a>
     </p>
+    @if ($send)
+        <form method="post" action="{{ route('admin.certificates.send', ['certificate' => $certificate->id]) }}">
+            @csrf
+            <button type="submit">{{ __('certificates.sending.action') }}</button>
+        </form>
+    @endif
 </body>
 </html>

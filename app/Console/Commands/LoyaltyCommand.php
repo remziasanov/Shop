@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Services\Certificates\CertificateAudit;
 use App\Services\Certificates\CertificateExpiry;
+use App\Services\Certificates\CertificateReminders;
 use Illuminate\Console\Command;
 
 /**
@@ -17,7 +18,7 @@ class LoyaltyCommand extends Command
 
     protected $description = 'Expire gift certificates (TZ section 8, NF-150)';
 
-    public function handle(CertificateExpiry $expiry, CertificateAudit $audit): int
+    public function handle(CertificateExpiry $expiry, CertificateAudit $audit, CertificateReminders $reminders): int
     {
         if ($this->option('audit')) {
             $result = $audit->all();
@@ -32,6 +33,7 @@ class LoyaltyCommand extends Command
         }
 
         $summary = $expiry->run();
+        $reminders->run();
 
         $this->line($summary['enabled']
             ? __('certificates.command.run', ['expired' => $summary['expired']])

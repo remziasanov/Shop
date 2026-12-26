@@ -13,6 +13,7 @@ use App\Filament\Resources\GiftCertificates\RelationManagers\TransactionsRelatio
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateBatch;
 use App\Support\Money;
+use App\Support\PiiMask;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\ViewAction;
@@ -28,6 +29,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use UnitEnum;
 
 /**
@@ -117,6 +119,11 @@ class GiftCertificateResource extends Resource
                 TextEntry::make('recipient_name')->label(__('certificates.fields.recipient_name'))->placeholder('—'),
                 TextEntry::make('recipient_email')->label(__('certificates.fields.recipient_email'))->placeholder('—'),
                 TextEntry::make('message')->label(__('certificates.fields.message'))->placeholder('—'),
+                TextEntry::make('sent')->label(__('certificates.sending.field'))->placeholder('—')
+                    ->state(fn (GiftCertificate $record): ?string => $record->sent_at === null ? null : __('certificates.sending.value', [
+                        'date' => $record->sent_at->format('d.m.Y H:i'),
+                        'email' => Gate::allows('reveal', $record) ? (string) $record->sent_email : PiiMask::email($record->sent_email),
+                    ])),
                 TextEntry::make('batch.name')->label(__('certificates.fields.batch'))->placeholder('—'),
                 TextEntry::make('issuer.name')->label(__('certificates.fields.issued_by'))->placeholder('—'),
                 TextEntry::make('created_at')->label(__('certificates.fields.issued_at'))->dateTime('d.m.Y H:i'),

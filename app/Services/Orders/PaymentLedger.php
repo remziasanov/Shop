@@ -140,7 +140,8 @@ final class PaymentLedger
             throw new AuthorizationException;
         }
 
-        $amount = min(Money::fromRubles($return->refund_amount), PaymentSummary::of($order)->paid);
+        // GC-22: only the part of the return that is not put back on the certificate is money.
+        $amount = min(self::moneyPart($return), PaymentSummary::of($order)->paid);
 
         if ($amount <= 0) {
             throw new SalesException(__('returns.errors.nothing_to_refund'));
@@ -154,6 +155,12 @@ final class PaymentLedger
             ['number' => $order->number, 'amount' => $payment->amount, 'return' => $return->number], $source);
 
         return $payment;
+    }
+
+    /** GC-22: the money of a return (kopecks): what is not put back on the certificate. */
+    public static function moneyPart(OrderReturn $return): int
+    {
+        return max(0, Money::fromRubles($return->refund_amount) - Money::fromRubles($return->certificate_refund ?? '0'));
     }
 
     /**
@@ -198,10 +205,17 @@ final class PaymentLedger
         $payments = $this->sum($rows, PaymentKind::Payment);
         $refunds = $this->sum($rows, PaymentKind::Refund);
         $paid = max(0, $payments - $refunds);
-        // RT-12: the amount due is the total less the posted returns.
-        $total = max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - Money::fromRubles($order->returned_amount ?? '0'));
+        // RT-12, D-341: the amount due in money is the total less the posted returns and the certificate.
+        $certificate = Money::fromRubles($order->certificate_amount ?? '0');
+        $returned = Money::fromRubles($order->returned_amount ?? '0');
+        $total = max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - $returned - $certificate);
 
         $status = match (true) {
+            // GC-15: paid in full by the certificate (with or without money), or partly and nothing else.
+            $certificate > 0 && $paid >= $total => PaymentStatus::Paid,
+            $certificate > 0 => PaymentStatus::Partial,
+            // Everything went back to the certificate by a return.
+            $paid === 0 && $total === 0 && $returned > 0 && $order->gift_certificate_id !== null => PaymentStatus::Refunded,
             $paid === 0 => $refunds > 0 ? PaymentStatus::Refunded : PaymentStatus::Unpaid,
             $paid >= $total => PaymentStatus::Paid,
             default => PaymentStatus::Partial,
@@ -215,6 +229,9 @@ final class PaymentLedger
                     $paidAt = $row->paid_at;
                 }
             }
+
+            // Covered by the certificate alone: the time of the debit, which set it (GC-15).
+            $paidAt ??= $certificate > 0 ? ($order->paid_at ?? now()) : null;
         }
 
         $order->forceFill(['payment_status' => $status, 'paid_amount' => Money::toRubles($paid), 'paid_at' => $paidAt])->save();

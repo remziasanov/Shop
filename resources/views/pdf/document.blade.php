@@ -99,7 +99,10 @@
     @foreach ($discountLines as $line)
         <tr><td>{{ $line['label'] }}</td><td class="right nowrap">{{ $line['value'] }}</td></tr>
     @endforeach
-    <tr class="grand"><td>{{ __('pdf.document.total') }}</td><td class="right nowrap">{{ $money($order->total) }}</td></tr>
+    <tr class="grand"><td>{{ __($tenderLines === [] ? 'pdf.document.total' : 'pdf.document.total_before_certificate') }}</td><td class="right nowrap">{{ $money($order->total) }}</td></tr>
+<?php foreach ($tenderLines as $tenderLine): ?>
+    <tr><td>{{ $tenderLine['label'] }}</td><td class="right nowrap">{{ $tenderLine['value'] }}</td></tr>
+<?php endforeach; ?>
 </table>
 
 @if ($totalInWords !== null)

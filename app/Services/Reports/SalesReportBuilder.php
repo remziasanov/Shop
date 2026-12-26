@@ -56,10 +56,11 @@ final class SalesReportBuilder
     private const PART_LENGTH = 100;
 
     private const METRICS = ['orders_count', 'items_qty', 'goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
-        'returns_count', 'returns_qty', 'returns_restock_qty', 'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total'];
+        'returns_count', 'returns_qty', 'returns_restock_qty', 'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total',
+        'certificate_total'];
 
     private const MONEY = ['goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
-        'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total'];
+        'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total', 'certificate_total'];
 
     private const PRODUCT_MONEY = ['goods_total', 'costed_goods_total', 'cost_total', 'returns_goods_total', 'returns_costed_total', 'returns_cost_total'];
 
@@ -153,7 +154,7 @@ final class SalesReportBuilder
             ->select([
                 'id', 'channel', 'total', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'delivery_price', 'utm_source',
                 'utm_medium', 'utm_campaign', 'manual_source', 'customer_id', 'customer_phone', 'customer_group_id',
-                'customer_group_name', 'promo_code', 'manager_id', 'payment_status',
+                'customer_group_name', 'promo_code', 'manager_id', 'payment_status', 'certificate_amount',
             ])
             ->where('created_at', '>=', $start->format('Y-m-d H:i:s'))
             ->where('created_at', '<', $start->addDay()->format('Y-m-d H:i:s'));
@@ -390,6 +391,8 @@ final class SalesReportBuilder
             'revenue' => Money::fromRubles($order->total),
             'costed_goods_total' => $costed,
             'cost_total' => $cost,
+            // GC-33: how much of the sales of the day was paid with certificates; revenue and discounts do not change.
+            'certificate_total' => Money::fromRubles($order->certificate_amount),
         ] + array_fill_keys(self::METRICS, 0);
 
         $promoRow = [...$values, 'discount_total' => $promo];

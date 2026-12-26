@@ -9,8 +9,10 @@ use App\Enums\VerificationPurpose;
 use App\Filament\Pages\EditMailTemplate;
 use App\Filament\Pages\MailTemplates;
 use App\Mail\BackInStockMail;
+use App\Mail\CertificateExpiringMail;
 use App\Mail\CustomerCodeMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\GiftCertificateMail;
 use App\Mail\MarketingMail;
 use App\Mail\OrderItemsChangedCustomerMail;
 use App\Mail\OrderPaymentCustomerMail;
@@ -21,6 +23,7 @@ use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\WholesaleDecisionMail;
 use App\Models\AdminAuditEntry;
+use App\Models\GiftCertificate;
 use App\Models\MailTemplate;
 use App\Models\Order;
 use App\Models\OrderReturn;
@@ -90,6 +93,8 @@ function serviceMails(): array
         'wholesale_approved' => new WholesaleDecisionMail('Ирина', true, 'Опт', ['Оптовые цены'], null, 'https://shop.example.test/a'),
         'wholesale_rejected' => new WholesaleDecisionMail('Ирина', false, null, [], 'Нет ИНН', 'https://shop.example.test/a'),
         'export_ready' => new CustomerExportReadyMail('Ирина', 'XLSX', 'https://shop.example.test/e', '01.01.2027'),
+        'gift_certificate' => new GiftCertificateMail(GiftCertificate::factory()->create(['recipient_name' => 'Ирина']), 'ABCD-EFGH-JKMN-PQRS'),
+        'certificate_expiring' => new CertificateExpiringMail(GiftCertificate::factory()->create()),
     ];
 
     foreach (MailTemplateKey::cases() as $key) {

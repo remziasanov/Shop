@@ -23,16 +23,24 @@ use Livewire\Livewire;
 it('makes no certificate or points query on the storefront and in a checkout while off', function (): void {
     sales(['min_order_amount' => 0]);
     $cart = cartWith(sellable(['name' => 'Товар']));
+    $queries = fn (): array => collect(DB::getQueryLog())
+        ->filter(fn (array $query): bool => preg_match('/gift_certificate(?!_id)|loyalty_/', $query['query']) === 1 || in_array('loyalty', $query['bindings'], true))
+        ->values()->all();
     DB::enableQueryLog();
 
     $this->withCookie('cart', $cart->token)->get('/cart')->assertOk();
+    app(OrderService::class)->createFromCart(cartWith(sellable(['name' => 'Второй'])), checkoutData());
+
+    expect($queries())->toBe([]);
+
+    // Part 1b: the checkout page reads the switch. The settings group is cached (as in production), so it is read once.
+    app(LoyaltySettings::class)->certificates_enabled;
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+
     $this->withCookie('cart', $cart->token)->get('/checkout')->assertOk();
-    app(OrderService::class)->createFromCart($cart, checkoutData());
 
-    $queries = collect(DB::getQueryLog())
-        ->filter(fn (array $query): bool => preg_match('/gift_certificate(?!_id)|loyalty_/', $query['query']) === 1 || in_array('loyalty', $query['bindings'], true));
-
-    expect($queries->values()->all())->toBe([]);
+    expect($queries())->toBe([]);
 });
 
 it('shows nothing of certificates on the dashboard, the customer card and the exports list while off (NF-148)', function (): void {

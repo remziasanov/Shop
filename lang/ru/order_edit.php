@@ -52,6 +52,8 @@ return [
         'return_cancel_reason' => 'Причина отмены возврата',
         'return_reason_comment' => 'Пояснение к возврату',
         'returned_amount' => 'Сумма возвратов',
+        'certificate' => 'Оплачено сертификатом',
+        'certificate_return' => 'Возвращено на сертификат',
     ],
 
     'errors' => [

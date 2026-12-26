@@ -9,6 +9,7 @@ use App\Enums\CertificateBasis;
 use App\Enums\CertificateOperation;
 use App\Enums\GiftCertificateStatus;
 use App\Exceptions\CertificateException;
+use App\Jobs\SendGiftCertificate;
 use App\Models\Customer;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateTransaction;
@@ -30,6 +31,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class CertificateService
 {
+    /** GC-31: minutes between two letters of one certificate. */
+    public const RESEND_MINUTES = 10;
+
     public function __construct(
         private readonly CertificateFeatures $features,
         private readonly CertificateIssuing $issuing,
@@ -248,6 +252,42 @@ final class CertificateService
     }
 
     /**
+     * GC-31: queues the letter to the recipient. The right to reveal, or the person who has just issued it (the caller
+     * holds that one-time grant); not more often than once in ten minutes.
+     *
+     * @throws AuthorizationException|CertificateException
+     */
+    public function send(User $actor, GiftCertificate $certificate, bool $justIssued = false): GiftCertificate
+    {
+        $issuer = $justIssued && $certificate->issued_by_user_id === $actor->id && $this->permissions->allows($actor, 'gift_certificates.create');
+
+        if (! $issuer) {
+            $this->authorize($actor, 'gift_certificates.reveal');
+        }
+
+        $this->assertEnabled();
+
+        return DB::transaction(function () use ($actor, $certificate): GiftCertificate {
+            $locked = $this->ledger->lock($certificate->id);
+            $this->assertStatus($locked, GiftCertificateStatus::Active, GiftCertificateStatus::Used);
+
+            if (blank($locked->recipient_email)) {
+                throw new CertificateException(__('certificates.errors.no_email'));
+            }
+
+            if ($locked->sent_at !== null && $locked->sent_at->gt(now()->subMinutes(self::RESEND_MINUTES))) {
+                throw new CertificateException(__('certificates.errors.send_recent', ['minutes' => self::RESEND_MINUTES]));
+            }
+
+            $locked->forceFill(['sent_at' => now(), 'sent_email' => $locked->recipient_email])->save();
+            $this->audit->record(AuditAction::CertificateCodeRevealed, $actor, $locked, ['number' => $locked->number, 'method' => 'email']);
+            SendGiftCertificate::dispatch($locked->id);
+
+            return $locked;
+        }, 3);
+    }
+
+    /**
      * GC-11: finds a certificate by a typed code for a buyer. One query; a string that cannot be a code makes none.
      */
     public function find(#[\SensitiveParameter] ?string $input, ?Customer $customer = null): CertificateLookup
@@ -261,10 +301,18 @@ final class CertificateService
 
         $certificate = GiftCertificate::query()->listed()->where('code_hash', $this->codes->hash($code))->first();
 
-        if ($certificate === null
-            || in_array($certificate->status, [GiftCertificateStatus::Voided, GiftCertificateStatus::Blocked], true)
-            || ($certificate->customer_id !== null && $certificate->customer_id !== $customer?->id)) {
-            return $unavailable;
+        return $certificate === null ? $unavailable : $this->judge($certificate, $customer?->id);
+    }
+
+    /**
+     * GC-11: whether a certificate that was found may be used by this customer now. A voided, blocked or foreign named
+     * one reads exactly as an unknown code; an expired or used one is told apart (the person holds the right code).
+     */
+    public function judge(GiftCertificate $certificate, ?int $customerId): CertificateLookup
+    {
+        if (in_array($certificate->status, [GiftCertificateStatus::Voided, GiftCertificateStatus::Blocked], true)
+            || ($certificate->customer_id !== null && $certificate->customer_id !== $customerId)) {
+            return new CertificateLookup(null, __('certificates.messages.not_found'));
         }
 
         if ($certificate->status === GiftCertificateStatus::Expired || $certificate->hasExpired()) {
@@ -325,14 +373,15 @@ final class CertificateService
     }
 
     /**
-     * D3: what expiries wrote off since the last extension (the balance itself, and amounts returned to an expired
-     * certificate afterwards).
+     * D3: what expiries wrote off since the last extension that gave money back (the balance itself, and amounts
+     * returned to an expired certificate afterwards). The rows of 0 that only move the term (GC-24) do not count.
      */
     private function burnt(GiftCertificate $certificate): int
     {
         $extended = (int) GiftCertificateTransaction::query()
             ->where('gift_certificate_id', $certificate->id)
             ->where('kind', CertificateOperation::Extend->value)
+            ->where('amount', '!=', 0)
             ->max('id');
         $burnt = 0;
 

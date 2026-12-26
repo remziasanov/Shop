@@ -9,6 +9,7 @@ use App\Mail\Concerns\StripsMarkdownEscapes;
 use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Services\Returns\ReturnPresenter;
 use App\Support\MarkdownEscaper;
 use App\Support\Money;
 use Illuminate\Mail\Mailable;
@@ -55,6 +56,7 @@ class OrderReturnCustomerMail extends Mailable
             'lines' => $lines,
             'amount' => Money::format(Money::fromRubles($this->orderReturn->refund_amount)),
             'moneyText' => $this->moneyText,
+            'splitLines' => ReturnPresenter::tenderLines($this->order, $this->orderReturn),
         ] + $this->templateBlocks());
     }
 

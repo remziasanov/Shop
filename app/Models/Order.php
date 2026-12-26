@@ -191,6 +191,16 @@ class Order extends Model
     }
 
     /**
+     * GC-15: the certificate that pays (part of) this order; the code columns are never selected.
+     *
+     * @return BelongsTo<GiftCertificate, $this>
+     */
+    public function giftCertificate(): BelongsTo
+    {
+        return $this->belongsTo(GiftCertificate::class)->select(GiftCertificate::LISTED);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     protected function casts(): array

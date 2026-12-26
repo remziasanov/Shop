@@ -21,11 +21,11 @@ final class CertificateFeatures
     ) {}
 
     /**
-     * Stage 34 part 1a: the admin switch stays locked until certificates can be used in orders (part 1b).
+     * Certificates can be used in orders since part 1b, so the admin switch is open.
      */
     public static function switchAvailable(): bool
     {
-        return false;
+        return true;
     }
 
     public function enabled(): bool

@@ -133,6 +133,9 @@
             <div><span>{{ $discountLine['label'] }}</span><span>{{ $discountLine['value'] }}</span></div>
         @endforeach
         <div class="grand"><span>{{ __('admin_orders.print.total') }}</span><span>{{ $money($order->total) }}</span></div>
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+        <div><span>{{ $tenderLine['label'] }}</span><span>{{ $tenderLine['value'] }}</span></div>
+<?php endforeach; ?>
     </div>
 
     @if ($order->customer_comment)

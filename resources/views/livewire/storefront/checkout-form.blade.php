@@ -119,6 +119,9 @@
 
         <fieldset class="space-y-3 rounded-card border border-line p-4">
             <legend class="px-1 text-lg font-semibold">{{ __('storefront_sales.checkout.payment') }} <span class="text-danger" aria-hidden="true">*</span></legend>
+<?php if ($certificate['covers'] ?? false): ?>
+            <p class="text-sm text-ink-mid" data-certificate-covers>{{ __('certificates.checkout.covers') }}</p>
+<?php else: ?>
             @foreach ($payments as $option)
                 <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
                     <input type="radio" name="payment" value="{{ $option->key }}" wire:model="payment" class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
@@ -133,6 +136,10 @@
             @error('payment')
                 <p class="text-sm text-danger" data-field-error>{{ $message }}</p>
             @enderror
+<?php endif; ?>
+<?php if ($certificate !== null): ?>
+@include('livewire.storefront.partials.certificate-box')
+<?php endif; ?>
         </fieldset>
 
         @endif
@@ -141,6 +148,9 @@
             {{-- MR-06: one term for the whole reservation, one optional desired date; no delivery and payment. --}}
             <div class="space-y-3 rounded-card border border-line p-4" data-reservation-fields>
                 <p class="text-sm text-ink-soft">{{ __('storefront_sales.checkout.reservation_text', ['date' => $reservedUntil->format('d.m.Y H:i')]) }}</p>
+<?php if ($hasOrder && app(\App\Services\Certificates\CertificateFeatures::class)->enabled()): ?>
+                <p class="text-sm text-ink-mid" data-certificate-reservation-hint>{{ __('certificates.checkout.reservation_hint') }}</p>
+<?php endif; ?>
                 <x-storefront.field prefix="co" name="desiredDate" type="date" :label="__('storefront_sales.reservation.desired_date')" :min="now()->format('Y-m-d')" :max="$reservedUntil->format('Y-m-d')"
                                     :hint="__('storefront_sales.reservation.desired_hint', ['date' => $reservedUntil->format('d.m.Y')])" />
             </div>
@@ -202,6 +212,10 @@
                 <div class="flex justify-between" data-reservation-total><dt>{{ __('storefront_sales.checkout.reservation_total') }}</dt><dd>{{ \App\Support\Money::format($summary->reservationTotal) }}</dd></div>
             @endif
             <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>{{ __('storefront_sales.checkout.total') }}</dt><dd data-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0)) }}</dd></div>
+<?php if (($certificate['amount'] ?? 0) > 0): ?>
+            <div class="flex justify-between gap-3 text-success-ink" data-certificate-paid><dt>{{ __('certificates.tender.paid', ['code' => $certificate['applied']['tail']]) }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($certificate['amount']) }}</dd></div>
+            <div class="flex justify-between text-lg font-semibold" data-certificate-due><dt>{{ __('certificates.tender.due') }}</dt><dd>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - $certificate['amount']) }}</dd></div>
+<?php endif; ?>
         </dl>
 
         @if ($promo['pricing']?->partial)
@@ -250,7 +264,7 @@
         <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
             <p class="min-w-0 flex-1">
                 <span class="block text-xs text-muted">{{ __('storefront_sales.checkout.total') }}</span>
-                <span class="block truncate text-lg font-bold leading-tight" aria-live="polite" data-sticky-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0)) }}</span>
+                <span class="block truncate text-lg font-bold leading-tight" aria-live="polite" data-sticky-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - ($certificate['amount'] ?? 0)) }}</span>
             </p>
             <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" data-sticky-submit>
                 <span wire:loading.remove wire:target="submit">{{ __($hasOrder && $hasReservation ? 'storefront_sales.checkout.submit_both' : ($hasReservation ? 'storefront_sales.checkout.submit_reserve' : 'storefront_sales.checkout.submit')) }}</span>

@@ -10,6 +10,7 @@ use App\Models\OrderItem;
 use App\Services\Notifications\HtmlEscaper;
 use App\Support\Money;
 use App\Support\OrderDiscountLines;
+use App\Support\OrderTenderLines;
 
 /**
  * Base for Telegram messages about a request (NT-02). Every interpolated value is escaped.
@@ -87,6 +88,10 @@ abstract class OrderMessage
             }
 
             $tail[] = $this->e(__('notifications.telegram.total')).': <b>'.$this->e(Money::format(Money::fromRubles($order->total))).'</b>';
+
+            foreach (OrderTenderLines::for($order) as $tenderLine) {
+                $tail[] = $this->e($tenderLine['label']).': '.$this->e($tenderLine['value']);
+            }
         }
 
         if ($order->type === OrderType::Reservation && $order->reserved_until !== null) {

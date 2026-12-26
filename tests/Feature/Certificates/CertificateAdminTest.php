@@ -32,23 +32,22 @@ function adminUrl(string $path): string
     return '/'.trim((string) config('shop.admin_path'), '/').'/'.$path;
 }
 
-it('keeps every switch off after the migrations and the certificate switch locked (NF-148)', function (): void {
+it('keeps every switch off after the migrations and lets the administrator turn certificates on (NF-148)', function (): void {
     $settings = app(LoyaltySettings::class);
 
     expect([$settings->certificates_enabled, $settings->points_enabled, $settings->referral_enabled])->toBe([false, false, false])
         ->and($settings->certificate_max_amount)->toBe(50000)->and($settings->certificate_daily_issue_limit)->toBe(100000);
 
     Livewire::test(ManageLoyaltySettings::class)
-        ->assertFormFieldDisabled('certificates_enabled')
-        ->assertSee(__('certificates.settings.locked'))
+        ->assertFormFieldEnabled('certificates_enabled')
+        ->assertSee(__('certificates.settings.off'))
         ->assertSee(__('loyalty.settings.points_locked'))
         ->fillForm(['certificate_max_amount' => 7000])
-        // A forged value of the disabled toggle must not switch the feature on.
         ->set('data.certificates_enabled', true)
         ->call('save')->assertHasNoFormErrors();
 
     expect(app(LoyaltySettings::class)->refresh()->certificate_max_amount)->toBe(7000)
-        ->and(app(LoyaltySettings::class)->certificates_enabled)->toBeFalse()
+        ->and(app(LoyaltySettings::class)->certificates_enabled)->toBeTrue()
         ->and(AdminAuditEntry::query()->where('action', 'loyalty.settings_changed')->count())->toBe(1);
 });
 

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Customer;
 use App\Services\Access\ViewerContext;
+use App\Services\Certificates\CertificateCabinet;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use Illuminate\Contracts\View\View;
@@ -21,7 +22,7 @@ class AccountController extends Controller
 {
     use RendersAccountPages;
 
-    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate): View
+    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates): View
     {
         $customer = $request->user('customer');
         abort_unless($customer instanceof Customer, 403);
@@ -32,6 +33,7 @@ class AccountController extends Controller
             'unreadCount' => $notifications->unreadCount($customer),
             'phonePrompt' => $gate->accountPrompt($customer),
             'phoneLocked' => $gate->accountBlocked($customer),
+            'hasCertificates' => $certificates->has($customer),
         ]);
     }
 }

@@ -119,6 +119,8 @@ return [
     'export' => [
         'sheet' => 'Обращения',
         'columns' => [
+            'certificate_amount' => 'Оплачено сертификатом',
+            'to_pay' => 'К оплате',
             'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',

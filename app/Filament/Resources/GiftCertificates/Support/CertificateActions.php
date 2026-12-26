@@ -28,6 +28,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
@@ -57,6 +58,7 @@ final class CertificateActions
                 TextInput::make('recipient_email')->label(__('certificates.fields.recipient_email'))->email()->maxLength(255),
                 Textarea::make('message')->label(__('certificates.fields.message'))->maxLength(500)->rows(2),
                 self::customerSelect(),
+                Toggle::make('send')->label(__('certificates.sending.toggle')),
             ])
             ->action(function (array $data) {
                 abort_unless(Gate::allows('create', GiftCertificate::class), 403);
@@ -79,7 +81,12 @@ final class CertificateActions
                     return null;
                 }
 
+                if (($data['send'] ?? false) && self::attempt(fn () => app(CertificateService::class)->send($user, $certificate, justIssued: true)) !== null) {
+                    Notification::make()->success()->title(__('certificates.sending.queued'))->send();
+                }
+
                 app(CertificateGrants::class)->put($certificate->id, CertificateGrants::SCREEN, $user->id, justIssued: true);
+                app(CertificateGrants::class)->put($certificate->id, CertificateGrants::SEND, $user->id, justIssued: true);
 
                 return redirect()->route('admin.certificates.code', ['certificate' => $certificate->id]);
             });
@@ -158,6 +165,25 @@ final class CertificateActions
                 app(CertificateGrants::class)->put($record->id, CertificateGrants::SCREEN, self::user()->id);
 
                 return redirect()->route('admin.certificates.code', ['certificate' => $record->id]);
+            });
+    }
+
+    /** GC-31: the letter to the recipient. */
+    public static function send(): Action
+    {
+        return Action::make('send')
+            ->label(__('certificates.sending.action'))
+            ->icon('heroicon-o-envelope')
+            ->color('gray')
+            ->visible(fn (GiftCertificate $record): bool => Gate::allows('reveal', $record) && filled($record->recipient_email)
+                && app(CertificateFeatures::class)->enabled() && in_array($record->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true))
+            ->requiresConfirmation()
+            ->action(function (GiftCertificate $record): void {
+                abort_unless(Gate::allows('reveal', $record), 403);
+
+                if (self::attempt(fn () => app(CertificateService::class)->send(self::user(), $record)) !== null) {
+                    Notification::make()->success()->title(__('certificates.sending.queued'))->send();
+                }
             });
     }
 
@@ -275,7 +301,7 @@ final class CertificateActions
      */
     public static function card(): array
     {
-        return [self::showCode(), self::downloadPdf(), self::editDetails(), self::extend(), self::block(), self::unblock(), self::adjust(), self::void()];
+        return [self::showCode(), self::downloadPdf(), self::send(), self::editDetails(), self::extend(), self::block(), self::unblock(), self::adjust(), self::void()];
     }
 
     /**

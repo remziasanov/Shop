@@ -13,8 +13,9 @@ final class CartChangedException extends SalesException
     /**
      * @param  list<string>  $reasons  Russian, human readable
      * @param  list<int>  $shortages  MR-07: ids of the cart rows a reservation could not hold in full (offered «Уменьшить до доступного»)
+     * @param  bool  $certificate  GC-14: only the payment with a certificate changed; the buyer stays on the checkout page
      */
-    public function __construct(public readonly array $reasons, public readonly array $shortages = [])
+    public function __construct(public readonly array $reasons, public readonly array $shortages = [], public readonly bool $certificate = false)
     {
         parent::__construct(__('sales.checkout.changed_intro'));
     }

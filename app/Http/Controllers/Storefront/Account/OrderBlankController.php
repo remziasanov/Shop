@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Services\Customers\CustomerOrderHistory;
 use App\Services\Export\CustomerExportService;
+use App\Services\Export\OrderPdfRenderer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,6 +31,8 @@ class OrderBlankController extends Controller
         abort_unless($customer->effectiveGroup()->allow_order_blank === true, 403);
         // An inquiry has no prices: there is nothing to put on a blank.
         abort_if($order->total === null, 404);
+        // GC-16: no invoice for an order a certificate covers.
+        abort_if(app(OrderPdfRenderer::class)->unavailableReason($order) !== null, 404);
 
         try {
             $exports->hitDownload($customer);
