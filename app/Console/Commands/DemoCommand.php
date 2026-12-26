@@ -50,6 +50,15 @@ class DemoCommand extends Command
             ? __('demo.images', ['created' => $report['images_created'], 'skipped' => $report['images_skipped']])
             : __('demo.images_disabled'));
 
+        // NF-157: shown once, written nowhere.
+        if (($report['certificate_codes'] ?? []) !== []) {
+            $this->line(__('demo.certificate_codes'));
+
+            foreach ($report['certificate_codes'] as $line) {
+                $this->line('  '.$line);
+            }
+        }
+
         foreach ($report['warnings'] as $warning) {
             $this->components->warn(__('demo.warning', ['message' => $warning]));
         }

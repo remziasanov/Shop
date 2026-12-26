@@ -175,7 +175,9 @@ it('keeps the points queries within the budget (NF-151)', function (): void {
         DB::flushQueryLog();
         DB::enableQueryLog();
         $run();
-        $found = collect(DB::getQueryLog())->filter(fn (array $q): bool => preg_match('/loyalty_(accounts|lots|transactions)/', $q['query']) === 1)->count();
+        // The read of the positions (counted apart by NF-151) only asks whether the account exists.
+        $found = collect(DB::getQueryLog())->filter(fn (array $q): bool => preg_match('/loyalty_(accounts|lots|transactions)/', $q['query']) === 1
+            && preg_match('/from .order_items./', $q['query']) !== 1)->count();
         DB::disableQueryLog();
 
         return $found;

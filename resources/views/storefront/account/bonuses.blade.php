@@ -28,6 +28,10 @@
             @endif
         </section>
 
+<?php if (($referral ?? null) !== null): ?>
+        @include('storefront.account.partials.referral', ['referral' => $referral, 'settings' => $settings])
+<?php endif; ?>
+
         <section class="mt-6" aria-labelledby="points-history">
             <h2 id="points-history" class="text-lg font-semibold">{{ __('loyalty.cabinet.history') }}</h2>
             @if ($history->isEmpty())

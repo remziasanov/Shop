@@ -49,6 +49,18 @@ final class LoyaltyLedger
             $account = $this->lockAccount($customerId) ?? throw new LoyaltyException(__('loyalty.errors.changed'));
         }
 
+        return $this->openLocked($account, $also);
+    }
+
+    /**
+     * {@see open()} of an account the caller has locked already ({@see lockAccounts()}).
+     *
+     * @param  list<int>  $also
+     */
+    public function openLocked(LoyaltyAccount $account, array $also = []): LoyaltyBook
+    {
+        $customerId = $account->customer_id;
+
         // An account with nothing in it has no open lot (LP-02); a locking read is a current one on MySQL.
         $lots = $account->balance + $account->pending === 0 && $also === []
             ? new Collection
@@ -137,6 +149,86 @@ final class LoyaltyLedger
         $this->features->markUsed();
 
         return $lot;
+    }
+
+    /**
+     * NF-152: makes missing accounts, in the order of the customer ids, without reading them first. A locking read of a
+     * missing account locks a gap of the index, and two transactions that hold such a gap deadlock on their inserts:
+     * so the accounts of an invitation are made at registration (LP-39, each in a short transaction of its own), and a
+     * first accrual makes its account before it locks it.
+     *
+     * @param  list<int>  $customerIds
+     */
+    public function ensureAccounts(array $customerIds): void
+    {
+        sort($customerIds);
+
+        foreach ($customerIds as $customerId) {
+            $now = now();
+            DB::table('loyalty_accounts')->insertOrIgnore(['customer_id' => $customerId, 'created_at' => $now, 'updated_at' => $now]);
+        }
+    }
+
+    /**
+     * LP-42, NF-152: locks the accounts of several customers in the order of the customer ids, before anything is done
+     * with any of them. No account is made here (those of an open invitation exist since {@see ensureAccounts()}).
+     *
+     * @param  list<int>  $customerIds
+     * @return array<int, LoyaltyAccount> by customer id
+     */
+    public function lockAccounts(array $customerIds): array
+    {
+        sort($customerIds);
+        $accounts = [];
+
+        foreach (array_unique($customerIds) as $customerId) {
+            $account = $this->lockAccount($customerId);
+
+            if ($account !== null) {
+                $accounts[$customerId] = $account;
+            }
+        }
+
+        return $accounts;
+    }
+
+    /** LP-42: a waiting lot of the bonus for a friend; `$base` is the basis of the order in kopecks. */
+    public function award(LoyaltyBook $book, int $orderId, int $points, int $base, LoyaltyOperation $kind): void
+    {
+        $now = now();
+        $available = $now->copy()->addDays($this->settings->points_hold_days);
+        $expires = $this->settings->points_expiry_days > 0 ? $available->copy()->addDays($this->settings->points_expiry_days)->endOfDay()->startOfSecond() : null;
+        $lot = $this->addLot($book, $orderId, $kind, $points, $available, $expires, $this->settings->points_hold_days === 0);
+        $book->account->earned_total += $points;
+        $this->write($book, $kind, $points, ['order_id' => $orderId, 'lot_id' => $lot->id, 'base' => $base]);
+        $this->features->markUsed();
+    }
+
+    /**
+     * LP-42: gives a cancelled bonus back with the terms of the lot it had: what was left of the waiting time, the same
+     * expiry and the same day of award (the limits of LP-43 count by it).
+     */
+    public function reaward(LoyaltyBook $book, LoyaltyLot $original, int $points, int $base, int $returnId, int $userId): void
+    {
+        $lot = $this->addLot($book, (int) $original->order_id, $original->source, $points, $original->available_at, $original->expires_at, $original->available_at->lessThanOrEqualTo(now()));
+        $lot->setAttribute('created_at', $original->created_at);
+        $book->account->earned_total += $points;
+        $this->write($book, $original->source, $points, ['order_id' => $lot->order_id, 'order_return_id' => $returnId, 'lot_id' => $lot->id, 'base' => $base, 'user_id' => $userId]);
+        $this->features->markUsed();
+    }
+
+    /** LP-42: a lot that still waits is taken back; an available one stays. */
+    public function cancelWaiting(LoyaltyBook $book, LoyaltyLot $lot, ?int $returnId = null, ?int $userId = null): void
+    {
+        if ($lot->closed_at !== null || $lot->activated_at !== null || $lot->remaining === 0) {
+            return;
+        }
+
+        $amount = $lot->remaining;
+        $book->account->pending = max(0, $book->account->pending - $amount);
+        $this->reduce($lot, $amount, now());
+        $book->account->earned_total = max(0, $book->account->earned_total - $amount);
+        $this->write($book, LoyaltyOperation::Revoke, -$amount, ['order_id' => $lot->order_id, 'order_return_id' => $returnId, 'lot_id' => $lot->id, 'user_id' => $userId]);
     }
 
     /**

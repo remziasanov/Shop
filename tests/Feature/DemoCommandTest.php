@@ -315,7 +315,7 @@ it('adds demo requests of version 3.1 with payments and a tracking number, sends
     expect($snapshot())->toBe($first);
 
     $this->artisan('shop:demo', ['--no-images' => true, '--fresh' => true])->assertSuccessful();
-    expect($demo()->count())->toBe(17)->and(Order::withTrashed()->count())->toBe(17);
+    expect($demo()->count())->toBe(17)->and(Order::withTrashed()->count())->toBe(19);
 });
 
 it('marks the report days of the demo requests, and again when they are removed, while the reports are on (NF-88, RP-07)', function (): void {
@@ -337,7 +337,8 @@ it('marks the report days of the demo requests, and again when they are removed,
     ReportDay::query()->update(['dirty_at' => null]);
     app(DemoOrderSeeder::class)->fresh();
 
-    expect(Order::withTrashed()->count())->toBe(0)->and($dirty())->toBe($days);
+    // The two requests of the loyalty demo (NF-157) stay: their own seeder removes them.
+    expect(Order::withTrashed()->count())->toBe(2)->and($dirty())->toBe($days);
 });
 
 it('warns that the expired demo reservation was left out next to a long-overdue hold, and still adds the inquiry (NF-88)', function (): void {

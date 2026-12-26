@@ -9,6 +9,7 @@ use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Services\Access\ViewerContext;
 use App\Services\Loyalty\LoyaltyCabinet;
 use App\Services\Loyalty\LoyaltyNoticeSettings;
+use App\Services\Loyalty\ReferralCabinet;
 use App\Settings\LoyaltySettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ class BonusesController extends Controller
 {
     use RendersAccountPages;
 
-    public function show(Request $request, ViewerContext $viewer, LoyaltyCabinet $cabinet, LoyaltySettings $settings): View
+    public function show(Request $request, ViewerContext $viewer, LoyaltyCabinet $cabinet, LoyaltySettings $settings, ReferralCabinet $referrals): View
     {
         $customer = $this->currentCustomer($request);
         $summary = $cabinet->summary($customer, $viewer->group());
@@ -33,6 +34,7 @@ class BonusesController extends Controller
             'history' => $cabinet->history($customer),
             'settings' => $settings,
             'notices' => $customer->loyalty_notices,
+            'referral' => $referrals->view($customer, $viewer->group()),
         ]);
     }
 

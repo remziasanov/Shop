@@ -6,9 +6,11 @@ namespace App\Filament\Pages\Settings;
 
 use App\Enums\AuditAction;
 use App\Enums\CertificateRefundMode;
+use App\Enums\ReferralSuspicious;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Users\AuditLogger;
 use App\Settings\LoyaltySettings;
 use BackedEnum;
@@ -26,7 +28,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
 /**
- * Settings → «Сертификаты и бонусы» (NF-148, D-340): three tabs. «Приведи друга» is locked until its part of stage 34.
+ * Settings → «Сертификаты и бонусы» (NF-148, D-340): three tabs; each says whether its feature works and what it lacks.
  */
 class ManageLoyaltySettings extends SettingsPage
 {
@@ -46,9 +48,7 @@ class ManageLoyaltySettings extends SettingsPage
             Tabs::make('loyalty')->tabs([
                 Tab::make(__('certificates.settings.tab'))->schema($this->certificateFields()),
                 Tab::make(__('loyalty.settings.points_tab'))->schema($this->pointFields()),
-                Tab::make(__('loyalty.settings.referral_tab'))->schema([
-                    TextEntry::make('referral_locked')->hiddenLabel()->state(__('loyalty.settings.referral_locked')),
-                ]),
+                Tab::make(__('loyalty.settings.referral_tab'))->schema($this->referralFields()),
             ]),
         ])->columns(1);
     }
@@ -96,6 +96,62 @@ class ManageLoyaltySettings extends SettingsPage
                 ->rows(4)
                 ->maxLength(2000),
         ];
+    }
+
+    /**
+     * LP-36…LP-43 (NF-148).
+     *
+     * @return list<Component>
+     */
+    private function referralFields(): array
+    {
+        $number = fn (string $name, int $min, int $max): TextInput => TextInput::make($name)
+            ->label(__('loyalty.settings.fields.'.$name))
+            ->numeric()->integer()->required()->minValue($min)->maxValue($max);
+
+        return [
+            TextEntry::make('referral_state')
+                ->hiddenLabel()
+                ->state(fn (): string => $this->referralState()),
+            Toggle::make('referral_enabled')->label(__('loyalty.settings.fields.referral_enabled')),
+            $number('referral_referrer_points', 0, 10000),
+            $number('referral_friend_points', 0, 10000),
+            $number('referral_min_order', 0, 10000000),
+            $number('referral_cookie_days', 1, 90),
+            $number('referral_order_days', 1, 365),
+            $number('referral_monthly_limit', 0, 1000),
+            $number('referral_total_limit', 0, 100000),
+            Select::make('referral_suspicious')
+                ->label(__('loyalty.settings.fields.referral_suspicious'))
+                ->options(ReferralSuspicious::options())
+                ->required()
+                ->selectablePlaceholder(false),
+            Toggle::make('referral_restore_on_return_cancel')
+                ->label(__('loyalty.settings.fields.referral_restore_on_return_cancel')),
+            Textarea::make('referral_terms')
+                ->label(__('loyalty.settings.fields.referral_terms'))
+                ->rows(4)
+                ->maxLength(2000),
+        ];
+    }
+
+    private function referralState(): string
+    {
+        $features = app(ReferralFeatures::class);
+        $settings = app(LoyaltySettings::class);
+        $missing = array_map(fn (string $key): string => __('loyalty.settings.referral_needs.'.$key), $features->missing());
+        $state = match (true) {
+            ! $settings->referral_enabled => __('loyalty.settings.referral_off'),
+            $missing !== [] => __('loyalty.settings.referral_inactive'),
+            default => __('loyalty.settings.referral_on'),
+        };
+
+        if ($missing !== []) {
+            $state .= ' '.__('loyalty.settings.referral_missing', ['list' => implode('; ', $missing)]);
+        }
+
+        // LP-42: without a waiting time a return cannot take the bonus back.
+        return $settings->points_hold_days === 0 ? $state.' '.__('loyalty.settings.referral_no_hold') : $state;
     }
 
     /**
@@ -155,6 +211,10 @@ class ManageLoyaltySettings extends SettingsPage
             $data['certificate_refund_mode'] = $data['certificate_refund_mode']->value;
         }
 
+        if (($data['referral_suspicious'] ?? null) instanceof ReferralSuspicious) {
+            $data['referral_suspicious'] = $data['referral_suspicious']->value;
+        }
+
         return $data;
     }
 
@@ -201,6 +261,27 @@ class ManageLoyaltySettings extends SettingsPage
 
         if (array_key_exists('points_terms', $data)) {
             $data['points_terms'] = trim((string) $data['points_terms']);
+        }
+
+        foreach (['referral_referrer_points', 'referral_friend_points', 'referral_min_order', 'referral_cookie_days', 'referral_order_days',
+            'referral_monthly_limit', 'referral_total_limit'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = (int) $data[$key];
+            }
+        }
+
+        foreach (['referral_enabled', 'referral_restore_on_return_cancel'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = (bool) $data[$key];
+            }
+        }
+
+        if (array_key_exists('referral_suspicious', $data) && is_string($data['referral_suspicious'])) {
+            $data['referral_suspicious'] = ReferralSuspicious::from($data['referral_suspicious']);
+        }
+
+        if (array_key_exists('referral_terms', $data)) {
+            $data['referral_terms'] = trim((string) $data['referral_terms']);
         }
 
         // Locked (part 1b): the switch keeps the stored value, whatever the request holds.

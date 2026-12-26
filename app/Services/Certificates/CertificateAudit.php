@@ -6,6 +6,7 @@ namespace App\Services\Certificates;
 
 use App\Enums\CertificateOperation;
 use App\Enums\GiftCertificateStatus;
+use App\Enums\StockDocumentStatus;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateTransaction;
 use App\Support\Money;
@@ -57,7 +58,8 @@ final class CertificateAudit
 
     /**
      * Numbers of the orders among the ids whose `certificate_amount` is not what the journal says: the debits less the
-     * money put back (`redeem`, `restore`, `refund`; an undone return is a `redeem`). Two queries.
+     * money put back (`redeem`, `restore`, `refund`; an undone return is a `redeem`), the amount is within GC-15 and the
+     * posted returns agree with the journal.
      *
      * @param  list<int>  $orderIds
      * @return list<string>
@@ -74,13 +76,24 @@ final class CertificateAudit
             ->groupBy('order_id')
             ->selectRaw('order_id, sum(amount) as amount')
             ->pluck('amount', 'order_id');
+        // NF-152: what the posted returns put back = the refunds of the journal less the undone ones.
+        $returned = DB::table('order_returns')->whereIn('order_id', $orderIds)->where('status', StockDocumentStatus::Posted->value)
+            ->groupBy('order_id')->selectRaw('order_id, sum(certificate_refund) as amount')->pluck('amount', 'order_id');
+        $refunds = DB::table('gift_certificate_transactions')->whereIn('order_id', $orderIds)
+            // Both kinds name their return.
+            ->whereNotNull('order_return_id')->whereIn('kind', [CertificateOperation::Refund->value, CertificateOperation::Redeem->value])
+            ->groupBy('order_id')->selectRaw('order_id, sum(amount) as amount')->pluck('amount', 'order_id');
+        // SQLite sums decimals as floats, MySQL as strings; Money takes both.
+        $money = fn (mixed $value): int => Money::fromRubles($value);
         $broken = [];
 
-        foreach (DB::table('orders')->whereIn('id', $orderIds)->orderBy('id')->get(['id', 'number', 'certificate_amount']) as $order) {
-            // SQLite sums decimals as floats, MySQL as strings.
-            $journal = Money::fromRubles(number_format((float) ($sums[$order->id] ?? 0), 2, '.', ''));
+        foreach (DB::table('orders')->whereIn('id', $orderIds)->orderBy('id')->get(['id', 'number', 'certificate_amount', 'total', 'returned_amount']) as $order) {
+            $journal = $money($sums[$order->id] ?? 0);
+            $amount = Money::fromRubles((string) $order->certificate_amount);
+            // GC-15: never more than what the order still costs.
+            $within = $amount >= 0 && $amount <= max(0, $money($order->total) - $money($order->returned_amount));
 
-            if (-$journal !== Money::fromRubles((string) $order->certificate_amount)) {
+            if (-$journal !== $amount || ! $within || $money($returned[$order->id] ?? 0) !== $money($refunds[$order->id] ?? 0)) {
                 $broken[] = (string) $order->number;
             }
         }

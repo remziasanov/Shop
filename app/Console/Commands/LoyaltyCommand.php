@@ -10,11 +10,12 @@ use App\Services\Certificates\CertificateReminders;
 use App\Services\Loyalty\LoyaltyAudit;
 use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Loyalty\LoyaltyReminders;
+use App\Services\Loyalty\ReferralMaintenance;
 use Illuminate\Console\Command;
 
 /**
  * NF-150: the background work of certificates and points (stage 34). The expiry of certificates and of points,
- * the activation of waiting points and the reminders.
+ * the activation of waiting points, the reminders and the invitations.
  */
 class LoyaltyCommand extends Command
 {
@@ -22,7 +23,7 @@ class LoyaltyCommand extends Command
 
     protected $description = 'Expire gift certificates and points (TZ section 8, NF-150)';
 
-    public function handle(CertificateExpiry $expiry, CertificateAudit $audit, CertificateReminders $reminders, LoyaltyMaintenance $points, LoyaltyReminders $pointReminders, LoyaltyAudit $pointAudit): int
+    public function handle(CertificateExpiry $expiry, CertificateAudit $audit, CertificateReminders $reminders, LoyaltyMaintenance $points, LoyaltyReminders $pointReminders, LoyaltyAudit $pointAudit, ReferralMaintenance $referrals): int
     {
         if ($this->option('audit')) {
             $result = $audit->all();
@@ -58,6 +59,11 @@ class LoyaltyCommand extends Command
         $reminders->run();
         $settled = $points->run($deadline);
         $pointReminders->run();
+        $invitations = $referrals->run($deadline);
+
+        if ($invitations['enabled']) {
+            $this->line(__('loyalty.command.referrals', ['rewarded' => $invitations['rewarded'], 'expired' => $invitations['expired']]));
+        }
 
         if ($settled['enabled']) {
             $this->line(__('loyalty.command.run', ['settled' => $settled['settled']]));

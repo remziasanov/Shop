@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\LoyaltyOperation;
+use App\Enums\ReferralStatus;
 use App\Support\Money;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -60,7 +61,7 @@ final class LoyaltyAudit
             ->selectRaw('order_id, sum(points) as total')->pluck('total', 'order_id');
         $broken = [];
 
-        foreach (DB::table('orders')->whereIn('id', $orderIds)->get(['id', 'number', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'points_discount', 'points_held', 'customer_phone']) as $order) {
+        foreach (DB::table('orders')->whereIn('id', $orderIds)->get(['id', 'number', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'points_discount', 'points_held', 'customer_phone', 'total', 'delivery_price']) as $order) {
             $discount = Money::fromRubles((string) $order->points_discount);
             $lines = 0;
             $rows = 0;
@@ -73,10 +74,67 @@ final class LoyaltyAudit
             $room = Money::fromRubles((string) $order->items_total) - Money::fromRubles((string) $order->auto_discount) - Money::fromRubles((string) $order->promo_discount)
                 - Money::fromRubles((string) $order->manual_discount) - $rows * LoyaltyCalculator::POINT_KOPECKS;
 
+            // LP-16: the total of a request paid with points follows the formula.
+            $money = fn (mixed $value): int => Money::fromRubles($value);
+            $formula = max(0, $money($order->items_total) - $money($order->auto_discount) - $money($order->promo_discount)
+                - $money($order->manual_discount) - $discount + $money($order->delivery_price));
+
+            if ($discount > 0 && $formula !== $money($order->total)) {
+                $broken[] = 'order '.$order->number;
+
+                continue;
+            }
+
             // An erased customer's account was emptied by a forfeit row, not by a restore.
             if ($discount !== $lines || ($discount > 0 && $discount > $room)
                 || (-1 * (int) ($held[$order->id] ?? 0) !== (int) $order->points_held && (string) $order->customer_phone !== '')) {
                 $broken[] = 'order '.$order->number;
+            }
+        }
+
+        return $broken;
+    }
+
+    /**
+     * The states of an invitation that carries a bonus.
+     *
+     * @return list<string>
+     */
+    public static function paidStates(): array
+    {
+        return [ReferralStatus::Qualified->value, ReferralStatus::Rewarded->value];
+    }
+
+    /**
+     * NF-152: an invitation with a bonus has the journal rows of its snapshot.
+     *
+     * @param  list<int>  $referralIds
+     * @return list<string>
+     */
+    public function brokenReferrals(array $referralIds): array
+    {
+        $friendKind = LoyaltyOperation::ReferralFriend->value;
+        $referrerKind = LoyaltyOperation::ReferralReferrer->value;
+        $referrals = DB::table('loyalty_referrals')->whereIn('id', $referralIds)->whereIn('status', self::paidStates())
+            ->orderBy('id')->get(['id', 'referrer_id', 'friend_id', 'order_id', 'friend_points', 'referrer_points']);
+        // Bonus rows and the revocations of bonus lots (a bonus may be cancelled by a return and made again).
+        $rows = DB::table('loyalty_transactions as t')->join('loyalty_lots as l', 'l.id', '=', 't.lot_id')
+            ->whereIn('t.customer_id', $referrals->pluck('friend_id')->merge($referrals->pluck('referrer_id'))->unique()->all())
+            ->whereIn('l.source', [$friendKind, $referrerKind])
+            ->whereIn('t.kind', [$friendKind, $referrerKind, LoyaltyOperation::Revoke->value])
+            ->get(['t.customer_id', 'l.source', 't.order_id', 't.points'])
+            ->groupBy(fn (object $row): string => $row->customer_id.'|'.$row->source);
+        $broken = [];
+
+        foreach ($referrals as $referral) {
+            $sum = fn (int $customerId, string $kind): int => (int) $rows->get($customerId.'|'.$kind, new Collection)
+                // A removed order leaves the rows without its number.
+                ->filter(fn (object $row): bool => $referral->order_id === null || $row->order_id === null || (int) $row->order_id === (int) $referral->order_id)
+                ->sum('points');
+
+            if ($sum((int) $referral->friend_id, $friendKind) !== (int) $referral->friend_points
+                || $sum((int) $referral->referrer_id, $referrerKind) !== (int) $referral->referrer_points) {
+                $broken[] = 'referral '.$referral->id;
             }
         }
 
@@ -102,6 +160,11 @@ final class LoyaltyAudit
         DB::table('orders')->select('id')->where(fn ($query) => $query->where('points_discount', '>', 0)->orWhere('points_held', '>', 0))
             ->chunkById(self::CHUNK, function (Collection $chunk) use (&$broken): void {
                 array_push($broken, ...$this->brokenOrders($chunk->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()));
+            });
+
+        DB::table('loyalty_referrals')->select('id')->whereIn('status', self::paidStates())
+            ->chunkById(self::CHUNK, function (Collection $chunk) use (&$broken): void {
+                array_push($broken, ...$this->brokenReferrals($chunk->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()));
             });
 
         return ['checked' => $checked, 'broken' => $broken];
