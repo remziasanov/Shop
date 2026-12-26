@@ -229,6 +229,10 @@ class ExportResource extends Resource
                 : $name;
         }
 
+        if ($export->type === ExportType::LoyaltyTransactions) {
+            return __('loyalty.export.range', ['from' => (string) ($params['from'] ?? ''), 'to' => (string) ($params['to'] ?? '')]);
+        }
+
         if ($export->type === ExportType::Certificates) {
             return __('certificates.export.all');
         }

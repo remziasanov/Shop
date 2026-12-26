@@ -25,6 +25,7 @@ use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Export\CustomerExportService;
+use App\Services\Loyalty\LoyaltyPersonalData;
 use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Reviews\ReviewAccountErasure;
@@ -166,6 +167,8 @@ final class CustomerAnonymizer
 
             // NF-154 (stage 34), after the carts (NF-152: certificates are locked last); nothing while none was issued.
             app(CertificatePersonalData::class)->anonymize($locked, $oldEmail);
+            // NF-154: the points account is emptied last (NF-152); nothing while points were never used.
+            app(LoyaltyPersonalData::class)->anonymize($locked);
 
             $locked->forceFill([
                 'name' => self::DELETED_NAME,
@@ -177,6 +180,7 @@ final class CustomerAnonymizer
                 'marketing_telegram_at' => null,
                 'marketing_email_failed_at' => null,
                 'marketing_email_failures' => 0,
+                'loyalty_notices' => true,
                 'password' => Str::random(64),
                 'remember_token' => Str::random(60),
                 'is_blocked' => true,

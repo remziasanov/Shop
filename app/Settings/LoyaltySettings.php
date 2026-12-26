@@ -42,6 +42,9 @@ class LoyaltySettings extends Settings
 
     public bool $points_enabled;
 
+    /** LP-26: the day of the last reminder run, written by the command only. */
+    public ?string $points_reminded_on;
+
     public string $points_accrual_percent;
 
     public int $points_min_order;

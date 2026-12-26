@@ -57,10 +57,10 @@ final class SalesReportBuilder
 
     private const METRICS = ['orders_count', 'items_qty', 'goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
         'returns_count', 'returns_qty', 'returns_restock_qty', 'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total',
-        'certificate_total'];
+        'certificate_total', 'points_total'];
 
     private const MONEY = ['goods_total', 'discount_total', 'delivery_total', 'revenue', 'costed_goods_total', 'cost_total',
-        'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total', 'certificate_total'];
+        'returns_goods_total', 'returns_delivery_total', 'returns_costed_total', 'returns_cost_total', 'certificate_total', 'points_total'];
 
     private const PRODUCT_MONEY = ['goods_total', 'costed_goods_total', 'cost_total', 'returns_goods_total', 'returns_costed_total', 'returns_cost_total'];
 
@@ -154,7 +154,7 @@ final class SalesReportBuilder
             ->select([
                 'id', 'channel', 'total', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'delivery_price', 'utm_source',
                 'utm_medium', 'utm_campaign', 'manual_source', 'customer_id', 'customer_phone', 'customer_group_id',
-                'customer_group_name', 'promo_code', 'manager_id', 'payment_status', 'certificate_amount',
+                'customer_group_name', 'promo_code', 'manager_id', 'payment_status', 'certificate_amount', 'points_discount',
             ])
             ->where('created_at', '>=', $start->format('Y-m-d H:i:s'))
             ->where('created_at', '<', $start->addDay()->format('Y-m-d H:i:s'));
@@ -186,7 +186,7 @@ final class SalesReportBuilder
         $items = DB::table('order_items')
             ->whereIn('order_id', $orders->pluck('id')->all())
             ->orderBy('id')
-            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'auto_discount', 'promo_discount', 'cost_price']);
+            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'auto_discount', 'promo_discount', 'points_discount', 'cost_price']);
 
         $unknown = $items->pluck('product_id')->filter()->unique()
             ->reject(fn (mixed $id): bool => isset($this->categories[(int) $id]))->values()->all();
@@ -337,12 +337,14 @@ final class SalesReportBuilder
         $auto = Money::fromRubles($order->auto_discount);
         $promo = Money::fromRubles($order->promo_discount);
         $manual = Money::fromRubles($order->manual_discount);
-        $goods = max(0, Money::fromRubles($order->items_total) - $auto - $promo - $manual);
+        // LP-33: the points are a discount (D-348).
+        $points = Money::fromRubles($order->points_discount);
+        $goods = max(0, Money::fromRubles($order->items_total) - $auto - $promo - $manual - $points);
 
         $bases = [];
 
         foreach ($items as $item) {
-            $bases[(int) $item->id] = Money::fromRubles($item->total) - Money::fromRubles($item->auto_discount) - Money::fromRubles($item->promo_discount);
+            $bases[(int) $item->id] = Money::fromRubles($item->total) - Money::fromRubles($item->auto_discount) - Money::fromRubles($item->promo_discount) - Money::fromRubles($item->points_discount);
         }
 
         // The revenue of the positions adds up to the «Товары» figure of the order.
@@ -386,21 +388,22 @@ final class SalesReportBuilder
             'orders_count' => 1,
             'items_qty' => $qty,
             'goods_total' => $goods,
-            'discount_total' => $auto + $promo + $manual,
+            'discount_total' => $auto + $promo + $manual + $points,
             'delivery_total' => Money::fromRubles($order->delivery_price),
             'revenue' => Money::fromRubles($order->total),
             'costed_goods_total' => $costed,
             'cost_total' => $cost,
             // GC-33: how much of the sales of the day was paid with certificates; revenue and discounts do not change.
             'certificate_total' => Money::fromRubles($order->certificate_amount),
+            'points_total' => $points,
         ] + array_fill_keys(self::METRICS, 0);
 
         $promoRow = [...$values, 'discount_total' => $promo];
         $this->addToCuts($order, $repeat, $values, $promoRow);
 
         // RP-04: the manual and the automatic discounts stay in «без промокода».
-        if ($this->part($order->promo_code) !== '' && $manual + $auto !== 0) {
-            $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual + $auto]));
+        if ($this->part($order->promo_code) !== '' && $manual + $auto + $points !== 0) {
+            $this->add(ReportDimension::Promo, '', null, array_replace(array_fill_keys(self::METRICS, 0), ['discount_total' => $manual + $auto + $points]));
         }
     }
 

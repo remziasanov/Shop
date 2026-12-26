@@ -39,6 +39,7 @@ return [
         'delivery_price' => 'Стоимость доставки',
         'manual_discount' => 'Скидка менеджера',
         'auto_discount' => 'Автоматические скидки',
+        'points_discount' => 'Оплата баллами',
         'promo_discount' => 'Скидка по промокоду',
         'items_total' => 'Сумма товаров',
         'total' => 'Итого',

@@ -45,6 +45,8 @@ it('keeps the token, work chat and switch through down() and up() without decryp
     $returns->down();
     $shipments = require database_path('settings/2026_12_31_001110_add_shipment_telegram_events.php');
     $shipments->down();
+    $loyalty = require database_path('settings/2027_01_02_001400_add_loyalty_telegram_event.php');
+    $loyalty->down();
     telegramSettingsMigration()->down();
 
     // Back in the notifications group, byte for byte.
@@ -60,6 +62,7 @@ it('keeps the token, work chat and switch through down() and up() without decryp
     $reviews->up();
     $returns->up();
     $shipments->up();
+    $loyalty->up();
     app()->forgetInstance(TelegramSettings::class);
 
     $restored = app(TelegramSettings::class);

@@ -25,6 +25,7 @@ enum TelegramMessageKind: string
     case ReviewReply = 'review_reply';
     case ReviewRequest = 'review_request';
     case OrderReturned = 'order_returned';
+    case Loyalty = 'loyalty';
     /** TN-07 (v3.3): an advertising message of TZ section 41, no order. */
     case Marketing = 'marketing';
     case StaffNewOrder = 'staff_new_order';

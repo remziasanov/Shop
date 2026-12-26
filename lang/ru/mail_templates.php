@@ -45,9 +45,13 @@ return [
         'chain_repeat' => 'Цепочка «Повторите заказ»',
         'gift_certificate' => 'Подарочный сертификат получателю',
         'certificate_expiring' => 'Срок сертификата истекает',
+        'points_expiring' => 'Напоминание о сгорании баллов',
     ],
 
     'variables' => [
+        'expiring' => 'сколько баллов сгорит',
+        'date' => 'дата сгорания',
+        'account_url' => 'ссылка на кабинет',
         'order_number' => 'номер заказа',
         'customer_name' => 'имя покупателя',
         'total' => 'сумма заказа',

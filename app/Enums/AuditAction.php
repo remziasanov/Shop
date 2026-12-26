@@ -136,6 +136,9 @@ enum AuditAction: string
     case CertificateRedeemedByStaff = 'certificate.redeemed_by_staff';
     case CertificateDetachedByStaff = 'certificate.detached_by_staff';
     case LoyaltySettingsChanged = 'loyalty.settings_changed';
+    /** LP-17, LP-30. */
+    case LoyaltySpentByStaff = 'loyalty.spent_by_staff';
+    case LoyaltyAdjusted = 'loyalty.adjusted';
 
     public function label(): string
     {

@@ -23,6 +23,8 @@ use App\Services\Certificates\CertificateFeatures;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Discounts\AutoDiscounts;
+use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\EditPlan;
 use App\Services\Orders\EditPreviewPresenter;
@@ -275,6 +277,12 @@ class CreateOrder extends Page
                     ->step('0.01')
                     ->suffix('₽')
                     ->readOnly(! $canPrices),
+                // LP-17: the points of the chosen customer.
+                TextInput::make('points')
+                    ->label(__('loyalty.order.staff_field'))
+                    ->helperText(fn (Get $get): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
+                    ->numeric()->integer()->minValue(0)
+                    ->visible(fn (Get $get): bool => $this->maySpendPoints($get('buyer_mode'), $get('customer_id'))),
                 Text::make(fn (): string => $this->certificateText())
                     ->visible(fn (): bool => $this->certificateId !== null && $this->mayUseCertificates()),
                 Actions::make([$this->addCertificateAction(), $this->removeCertificateAction()])
@@ -514,6 +522,12 @@ class CreateOrder extends Page
         return app(CertificateFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('gift_certificates.redeem');
     }
 
+    private function maySpendPoints(mixed $buyerMode, mixed $customerId): bool
+    {
+        return $buyerMode === 'existing' && is_numeric($customerId) && app(LoyaltyFeatures::class)->enabled()
+            && app(PermissionService::class)->allowsCurrent('loyalty.spend');
+    }
+
     private function certificateText(): string
     {
         $certificate = GiftCertificate::query()->listed()->find($this->certificateId);
@@ -627,6 +641,7 @@ class CreateOrder extends Page
             destination: DestinationFields::destination($state),
             pickupPointId: is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
             certificateId: $this->certificateId,
+            points: $this->maySpendPoints($state['buyer_mode'] ?? null, $customerId) && is_numeric($state['points'] ?? null) ? max(0, (int) $state['points']) : 0,
         );
     }
 

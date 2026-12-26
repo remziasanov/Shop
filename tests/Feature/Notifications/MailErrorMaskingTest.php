@@ -16,6 +16,7 @@ use App\Jobs\SendOrderPaymentMail;
 use App\Jobs\SendOrderReturnMail;
 use App\Jobs\SendOrderTrackingMail;
 use App\Jobs\SendPhoneVerificationAlert;
+use App\Jobs\SendPointsExpiryReminder;
 use App\Jobs\SendReviewNotification;
 use App\Jobs\SendReviewRequest;
 use App\Jobs\SendShipmentMail;
@@ -183,6 +184,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendOrderReturnMail::class,
         SendOrderTrackingMail::class,
         SendPhoneVerificationAlert::class,
+        SendPointsExpiryReminder::class,
         SendReviewNotification::class,
         SendShipmentMail::class,
         SendWholesaleApplicationNotification::class,

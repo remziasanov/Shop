@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Mail\Concerns\StripsMarkdownEscapes;
 use App\Mail\Concerns\UsesMailTemplate;
 use App\Models\Order;
+use App\Services\Loyalty\LoyaltyNotices;
 use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewLinks;
 use App\Services\Reviews\ReviewOrderPage;
@@ -38,8 +39,9 @@ class OrderStatusChangedCustomerMail extends Mailable
     public static function shouldNotify(OrderStatus $status, ?Order $order = null): bool
     {
         // RV-04: while reviews are on, a guest buyer is mailed about the completed order to get the review link.
+        // LP-09: the buyer whose completed order earned points is told in this letter.
         if ($status === OrderStatus::Completed) {
-            return $order !== null && self::reviewLink($order) !== null;
+            return $order !== null && (self::reviewLink($order) !== null || $order->points_accrued > 0);
         }
 
         // TR-06: «Отправлен» is reported only while tracking is on and the shop wants to tell about shipping.
@@ -82,6 +84,7 @@ class OrderStatusChangedCustomerMail extends Mailable
             'order' => $this->order->loadMissing('items'),
             'statusLabel' => $this->statusLabel(),
             'reviewUrl' => $this->status === OrderStatus::Completed ? self::reviewLink($this->order) : null,
+            'accrued' => $this->status === OrderStatus::Completed && $this->order->points_accrued > 0 ? app(LoyaltyNotices::class)->accruedLine($this->order) : null,
             'tracking' => $this->status === OrderStatus::Shipped ? app(TrackingLink::class)->block($this->order) : null,
         ] + $this->templateBlocks());
     }

@@ -248,6 +248,32 @@ class Customer extends Authenticatable
     }
 
     /**
+     * LP-02: the points account.
+     *
+     * @return HasOne<LoyaltyAccount, $this>
+     */
+    public function loyaltyAccount(): HasOne
+    {
+        return $this->hasOne(LoyaltyAccount::class);
+    }
+
+    /**
+     * @return HasMany<LoyaltyLot, $this>
+     */
+    public function loyaltyLots(): HasMany
+    {
+        return $this->hasMany(LoyaltyLot::class);
+    }
+
+    /**
+     * @return HasMany<LoyaltyTransaction, $this>
+     */
+    public function loyaltyTransactions(): HasMany
+    {
+        return $this->hasMany(LoyaltyTransaction::class);
+    }
+
+    /**
      * Named certificates (GC-07).
      *
      * @return HasMany<GiftCertificate, $this>

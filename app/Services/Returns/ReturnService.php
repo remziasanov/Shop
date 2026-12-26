@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Services\Bundles\BundleAllocator;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Certificates\CertificateSplit;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -85,6 +86,7 @@ final class ReturnService
         private readonly AuditLogger $audit,
         private readonly BundleAllocator $allocator,
         private readonly CertificatePayments $certificates,
+        private readonly LoyaltyPayments $loyalty,
     ) {}
 
     /**
@@ -282,7 +284,7 @@ final class ReturnService
     /**
      * RT-06: what posting would do; nothing is written.
      *
-     * @return array{lines: list<array{title: string, qty: int, disposition: ReturnDisposition, amount: int, calculated: int, stock: int|null, after: int|null, warnings: list<string>}>, goods: int, delivery: int, refund: int, applied: list<string>, certificate: array{part: int, min: int, max: int}|null}
+     * @return array{lines: list<array{title: string, qty: int, disposition: ReturnDisposition, amount: int, calculated: int, stock: int|null, after: int|null, warnings: list<string>}>, goods: int, delivery: int, refund: int, applied: list<string>, certificate: array{part: int, min: int, max: int}|null, points: array{restore: int, revoke: int, kept: bool}|null}
      */
     public function preview(OrderReturn $return): array
     {
@@ -291,6 +293,7 @@ final class ReturnService
         $lines = [];
         $goods = 0;
         $units = $this->units($return->items()->get());
+        $calculatedLines = collect();
 
         foreach ($return->items()->get() as $line) {
             $key = ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id);
@@ -324,6 +327,7 @@ final class ReturnService
                 }
             }
 
+            $calculatedLines->push($line->forceFill(['calc_amount' => Money::toRubles($calculated)]));
             $lines[] = [
                 'title' => $state->sku().' — '.$state->name(),
                 'qty' => $line->qty,
@@ -345,7 +349,42 @@ final class ReturnService
             $applied[] = __('returns.preview.promo', ['code' => $order->promo_code]);
         }
 
-        return ['lines' => $lines, 'goods' => $goods, 'delivery' => $delivery, 'refund' => $goods + $delivery, 'applied' => array_values($applied), 'certificate' => $this->certificateSplit($order, $return, $goods + $delivery)];
+        return ['lines' => $lines, 'goods' => $goods, 'delivery' => $delivery, 'refund' => $goods + $delivery, 'applied' => array_values($applied), 'certificate' => $this->certificateSplit($order, $return, $goods + $delivery),
+            'points' => $this->pointsPreview($order, $calculatedLines, $states)];
+    }
+
+    /**
+     * LP-21, LP-22: what posting would do with points; `kept` when the setting leaves the spent ones with the shop.
+     *
+     * @param  Collection<int, OrderReturnItem>  $lines  with the calculated amounts of this moment
+     * @param  array<int|string, ReturnLineState>  $states
+     * @return array{restore: int, revoke: int, kept: bool}|null null for an order without points
+     */
+    private function pointsPreview(Order $order, Collection $lines, array $states): ?array
+    {
+        if ($order->points_held <= 0 && $order->points_accrued <= 0) {
+            return null;
+        }
+
+        $plan = $this->loyalty->planReturn($order, $lines, $states, $this->returnsAll($states, $this->quantities($lines)));
+
+        return $plan === null ? null : ['restore' => $plan->restore, 'revoke' => $plan->revoke, 'kept' => $order->points_held > 0 && ! app(LoyaltySettings::class)->points_restore_on_return];
+    }
+
+    /**
+     * @param  Collection<int, OrderReturnItem>  $lines
+     * @return array<int|string, int> quantity by {@see ReturnLineState::keyOf()}
+     */
+    private function quantities(Collection $lines): array
+    {
+        $quantities = [];
+
+        foreach ($lines as $line) {
+            $key = ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id);
+            $quantities[$key] = ($quantities[$key] ?? 0) + $line->qty;
+        }
+
+        return $quantities;
     }
 
     /**
@@ -495,6 +534,13 @@ final class ReturnService
                 $return->forceFill(['certificate_refund' => Money::toRubles($part)]);
             }
 
+            // LP-21, LP-22: worked out before the columns of the order change; no query for an order without points.
+            $points = $order->points_held > 0 || $order->points_accrued > 0 ? $this->loyalty->planReturn($order, $lines, $states, $this->returnsAll($states, $this->quantities($lines))) : null;
+
+            if ($points !== null) {
+                $return->forceFill(['points_restored' => $points->restore, 'points_revoked' => $points->revoke]);
+            }
+
             $return->forceFill([
                 'goods_amount' => Money::toRubles($goods),
                 'refund_amount' => Money::toRubles($total),
@@ -515,6 +561,10 @@ final class ReturnService
             // Before the payment figures are recalculated.
             if ($part > 0) {
                 $order->forceFill(['certificate_amount' => Money::toRubles($certificateAmount - $part)]);
+            }
+
+            if ($points !== null) {
+                $order->forceFill(['points_held' => $order->points_held - $points->restore, 'points_accrued' => $order->points_accrued - $points->revoke]);
             }
 
             $payment = null;
@@ -542,6 +592,10 @@ final class ReturnService
             // GC-23: the certificate is locked last (D-345).
             if ($part > 0) {
                 $this->certificates->refund($order, $return, $part, $user->id);
+            }
+
+            if ($points !== null) {
+                $this->loyalty->postReturn($order, $return, $points, $user->id);
             }
 
             $this->audit->record(AuditAction::OrderReturnPosted, $user, $return, $this->auditData($return, $order, $lines));
@@ -623,6 +677,9 @@ final class ReturnService
                     throw new ReturnException($e->getMessage());
                 }
             }
+
+            // LP-24: the points after the certificate (D-345).
+            $this->loyalty->cancelReturn($order, $return, $user->id);
 
             $this->saveOrder($order, $user);
             $this->log($order, $user, [

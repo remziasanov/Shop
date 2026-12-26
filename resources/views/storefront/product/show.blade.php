@@ -138,6 +138,9 @@
             @unless ($view->priceOnRequest)
                 <p class="text-sm text-muted">{{ __('storefront.product.per_unit', ['unit' => $product->unit]) }}</p>
             @endunless
+<?php $pointsHint = app(\App\Services\Loyalty\LoyaltyHints::class)->card($view->unitKopecks, app(\App\Services\Access\ViewerContext::class)->group()); if ($pointsHint !== null): ?>
+            <p class="text-sm text-ink-mid" data-points-card-hint>{{ $pointsHint }}</p>
+<?php endif; ?>
 
             @include('storefront.product.discount-hint')
 

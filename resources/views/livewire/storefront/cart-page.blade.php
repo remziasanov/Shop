@@ -178,6 +178,9 @@
                     <p class="mt-1 text-sm text-muted">{{ __('storefront_sales.cart.delivery_hint') }}</p>
                 @endunless
 
+<?php foreach ($pointsHints as $pointsHint): ?>
+                <p class="mt-2 text-sm text-ink-mid" data-points-hint>{{ $pointsHint }}</p>
+<?php endforeach; ?>
                 <div class="mt-3">
                     @include('livewire.storefront.partials.promo-box')
                 </div>

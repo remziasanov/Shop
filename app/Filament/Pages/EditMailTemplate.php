@@ -16,6 +16,7 @@ use App\Settings\ReengagementSettings;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
@@ -72,6 +73,11 @@ class EditMailTemplate extends Page
             Textarea::make('intro')->label(__('mail_templates.fields.intro'))->helperText(__('mail_templates.hints.intro'))->rows(6)->maxLength(MailTemplateSaver::LIMITS['intro']),
             Textarea::make('outro')->label(__('mail_templates.fields.outro'))->rows(6)->maxLength(MailTemplateSaver::LIMITS['outro']),
         ];
+
+        // LP-26: an offer would turn the service reminder into advertising.
+        if ($key === MailTemplateKey::PointsExpiring) {
+            array_unshift($fields, TextEntry::make('points_warning')->hiddenLabel()->state(__('loyalty.reminder.template_warning')));
+        }
 
         if ($key?->isAdvertising()) {
             $fields[] = Textarea::make('telegram_body')->label(__('mail_templates.fields.telegram_body'))->rows(4)->maxLength(MailTemplateSaver::LIMITS['telegram_body']);

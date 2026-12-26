@@ -57,7 +57,7 @@ final class SalesReportExporter
         $book = new XlsxBook($path);
 
         try {
-            $this->dynamics($book, $period, $granularity, $compare, $margin, $totals['certificate'] > 0);
+            $this->dynamics($book, $period, $granularity, $compare, $margin, $totals['certificate'] > 0, $totals['points'] > 0);
             $rows = $this->products($book, $period, $totals['goods'], $margin);
             $this->categories($book, $period, $totals['goods'], $margin);
 
@@ -84,7 +84,7 @@ final class SalesReportExporter
         return $rows;
     }
 
-    private function dynamics(XlsxBook $book, ReportPeriod $period, string $granularity, bool $compare, bool $margin, bool $certificates): void
+    private function dynamics(XlsxBook $book, ReportPeriod $period, string $granularity, bool $compare, bool $margin, bool $certificates, bool $points): void
     {
         $book->sheet(__('reports.export.sheets.dynamics'), [1 => 16]);
         $header = [__('reports.columns.period'), ...$this->metricHeader(['orders', 'revenue', 'goods', 'delivery', 'discount', 'qty', 'average'])];
@@ -103,7 +103,8 @@ final class SalesReportExporter
             $header = [...$header, ...$this->metricHeader(['returns', 'return_qty', 'return_amount', 'revenue_net', ...($margin ? ['margin_net'] : [])])];
         }
 
-        $book->header($certificates ? [...$header, ...$this->metricHeader(['certificate'])] : $header);
+        $extra = [...($certificates ? ['certificate'] : []), ...($points ? ['points'] : [])];
+        $book->header($extra === [] ? $header : [...$header, ...$this->metricHeader($extra)]);
 
         $series = $this->report->series($period, $granularity)[''] ?? [];
         // The previous period has the same number of days, so its buckets are matched by position.
@@ -134,7 +135,11 @@ final class SalesReportExporter
                 }
             }
 
-            $book->row($certificates ? [...$row, $book->money($m['certificate'])] : $row);
+            foreach ($extra as $metric) {
+                $row[] = $book->money($m[$metric]);
+            }
+
+            $book->row($row);
             $i++;
         }
     }

@@ -272,6 +272,8 @@ return [
             'certificate.updated' => 'Изменён получатель сертификата',
             'certificate.code_revealed' => 'Показан код сертификата',
             'certificate.redeemed_by_staff' => 'Оплата заказа сертификатом (сотрудник)',
+            'loyalty.spent_by_staff' => 'Списание баллов покупателя в заказ (сотрудник)',
+            'loyalty.adjusted' => 'Ручное начисление или списание баллов',
             'certificate.detached_by_staff' => 'Сертификат снят с заказа',
             'loyalty.settings_changed' => 'Изменены настройки сертификатов и бонусов',
             'segment.created' => 'Создан сегмент покупателей',

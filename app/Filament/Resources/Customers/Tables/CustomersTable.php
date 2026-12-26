@@ -12,9 +12,11 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\CustomerAdminService;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Services\Segments\SegmentMembers;
+use App\Services\Users\PermissionService;
 use App\Support\Money;
 use Carbon\Carbon;
 use Filament\Actions\BulkAction;
@@ -45,7 +47,7 @@ final class CustomersTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->with('group')
+                ->with(app(LoyaltyFeatures::class)->enabled() ? ['group', 'loyaltyAccount'] : ['group'])
                 ->withCount('orders')
                 ->withSum(['orders as purchased_total' => fn (Builder $orders) => $orders->where('status', OrderStatus::Completed->value)], 'total'))
             ->columns([
@@ -100,6 +102,12 @@ final class CustomersTable
                     ])))
                     ->placeholder('—')
                     ->visible(fn (): bool => app(MarketingFeatures::class)->consent())
+                    ->toggleable(isToggledHiddenByDefault: true),
+                // LP-30: hidden unless switched on in the column picker.
+                TextColumn::make('loyalty_balance')
+                    ->label(__('loyalty.admin.column'))
+                    ->state(fn (Customer $record): int => $record->loyaltyAccount->balance ?? 0)
+                    ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('loyalty.view'))
                     ->toggleable(isToggledHiddenByDefault: true),
                 IconColumn::make('is_blocked')
                     ->label(__('customers.table.blocked'))
@@ -165,6 +173,11 @@ final class CustomersTable
                         false: fn (Builder $query): Builder => $query->whereDoesntHave('orders'),
                         blank: fn (Builder $query): Builder => $query,
                     ),
+                Filter::make('has_points')
+                    ->label(__('loyalty.admin.filter'))
+                    ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('loyalty.view'))
+                    ->query(fn (Builder $query): Builder => $query->whereHas('loyaltyAccount', fn (Builder $account): Builder => $account->where('balance', '>', 0)->orWhere('pending', '>', 0)))
+                    ->toggle(),
                 Filter::make('registered')
                     ->label(__('customers.filters.registered'))
                     ->schema([

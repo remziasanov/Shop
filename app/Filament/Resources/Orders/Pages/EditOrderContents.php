@@ -22,6 +22,8 @@ use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Delivery\ParcelEstimator;
+use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
 use App\Services\Orders\EditPlan;
@@ -31,6 +33,7 @@ use App\Services\Orders\OrderItemSearch;
 use App\Services\Orders\OrderService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\DeliveryOption;
+use App\Services\Users\PermissionService;
 use App\Settings\NotificationSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -214,6 +217,8 @@ class EditOrderContents extends Page
             'delivery_price' => Money::toRubles(Money::fromRubles($order->delivery_price)),
             'manual_discount' => Money::toRubles(Money::fromRubles((string) $order->manual_discount)),
             'auto_discounts' => ! $order->auto_discount_disabled,
+            // LP-17: left out of the state of an order that takes no points.
+            ...($this->maySpendPoints() ? ['points' => LoyaltyPayments::points($order)] : []),
             'customer_comment' => $order->customer_comment,
             'manager_comment' => $order->manager_comment,
             'notify' => $this->isInquiry() ? $notifications->notify_customer_new : $notifications->notify_customer_order_changed,
@@ -360,6 +365,12 @@ class EditOrderContents extends Page
                         Toggle::make('redeem_certificate')
                             ->label(fn (): string => __('certificates.order.top_up', ['amount' => Money::format(Money::fromRubles($this->order()->giftCertificate->balance ?? '0'))]))
                             ->visible(fn (): bool => $this->mayTopUpCertificate()),
+                        // LP-17: «Списать баллы покупателя»; a smaller number gives points back.
+                        TextInput::make('points')
+                            ->label(__('loyalty.order.staff_field'))
+                            ->helperText(fn (): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $this->order()->customer_id)['balance']]))
+                            ->numeric()->integer()->minValue(0)
+                            ->visible(fn (): bool => $this->maySpendPoints()),
                     ]),
 
                 Section::make(__('order_edit.page.contacts'))
@@ -375,6 +386,15 @@ class EditOrderContents extends Page
                             ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.page.notify_no_email')),
                     ]),
             ]);
+    }
+
+    private function maySpendPoints(): bool
+    {
+        $order = $this->order();
+
+        return ! $this->isInquiry() && $order->type === OrderType::Order && $order->customer_id !== null
+            && (app(LoyaltyFeatures::class)->enabled() || LoyaltyPayments::points($order) > 0)
+            && app(PermissionService::class)->allowsCurrent('loyalty.spend');
     }
 
     private function mayTopUpCertificate(): bool
@@ -802,6 +822,8 @@ class EditOrderContents extends Page
                 confirmDelivery: (bool) ($state['delivery_confirm'] ?? false),
                 pickupPointId: ! $reservation && is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
                 redeemCertificate: (bool) ($state['redeem_certificate'] ?? false),
+                // An untouched field leaves the points to the limit (LP-17).
+                points: $this->maySpendPoints() && is_numeric($state['points'] ?? null) && (int) $state['points'] !== LoyaltyPayments::points($order) ? (int) $state['points'] : null,
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

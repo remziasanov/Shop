@@ -25,6 +25,7 @@ use App\Mail\OrderReturnCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\PhoneVerificationAlertMail;
+use App\Mail\PointsExpiringMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\ShipmentStatusMail;
@@ -73,6 +74,7 @@ final class MailTemplateCatalog
                 MailTemplateKey::OrderReturn => OrderReturnCustomerMail::class,
                 MailTemplateKey::GiftCertificate => GiftCertificateMail::class,
                 MailTemplateKey::CertificateExpiring => CertificateExpiringMail::class,
+                MailTemplateKey::PointsExpiring => PointsExpiringMail::class,
                 MailTemplateKey::BackInStock => BackInStockMail::class,
                 MailTemplateKey::ReviewRequest => ReviewRequestMail::class,
                 MailTemplateKey::WholesaleApproved, MailTemplateKey::WholesaleRejected => WholesaleDecisionMail::class,
@@ -101,6 +103,7 @@ final class MailTemplateCatalog
                 MailTemplateKey::OrderReturn => [...$order, 'return_number', 'amount'],
                 MailTemplateKey::GiftCertificate => ['recipient_name', 'amount', 'code', 'expires', 'check_url'],
                 MailTemplateKey::CertificateExpiring => ['code_tail', 'balance', 'expires', 'check_url'],
+                MailTemplateKey::PointsExpiring => ['balance', 'expiring', 'date', 'account_url'],
                 MailTemplateKey::BackInStock => ['product_name', 'variant', 'price'],
                 MailTemplateKey::ReviewRequest => $order,
                 MailTemplateKey::WholesaleApproved => ['customer_name', 'group_name'],

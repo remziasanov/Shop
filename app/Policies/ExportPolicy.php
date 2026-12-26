@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Export\ExportManager;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
 use App\Settings\WarehouseSettings;
@@ -33,6 +34,12 @@ class ExportPolicy
         // GC-30: a file with certificate codes: the holders of `reveal` and the author of the batch, nobody else.
         if ($export->type->holdsCertificateCodes()) {
             return app(ExportManager::class)->mayExportBatch($user, (int) ($export->params['batch_id'] ?? 0));
+        }
+
+        // LP-33: the points operations need their right, whoever made the file.
+        if ($export->type === ExportType::LoyaltyTransactions
+            && (! $this->allows($user, 'loyalty.export') || ! app(LoyaltyFeatures::class)->enabled())) {
+            return false;
         }
 
         // GC-34: the list of certificates needs its right, whoever made it.
@@ -96,6 +103,7 @@ class ExportPolicy
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
             || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'))
             || $export->type === ExportType::Certificates
+            || $export->type === ExportType::LoyaltyTransactions
             // The view rights are checked above.
             || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns || $export->type === ExportType::SegmentCustomers;
     }

@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -127,19 +128,21 @@ final class CustomerOrdersExporter
         $tracking = app(OrderDeskSettings::class)->tracking_enabled;
         // RT-20: the column only while the buyer sees returns.
         $returns = self::showsReturns();
+        // LP-33.
+        $points = app(LoyaltyFeatures::class)->enabled();
 
         try {
             $book->sheet(__('customer_export.xlsx.orders_sheet'), [1 => 14, 2 => 14, 3 => 18, 4 => 20, 5 => 28, 6 => 14, 7 => 14, 8 => 16, 9 => 20, 10 => 22]);
             $book->header(array_map(
                 fn (string $key): string => __('customer_export.xlsx.orders.'.$key),
                 ['number', 'type', 'date', 'status', 'delivery_method', 'delivery_price', 'discount', 'total',
-                    ...($payments ? ['payment'] : []), ...($tracking ? ['tracking_number'] : []), ...($returns ? ['returned'] : [])],
+                    ...($payments ? ['payment'] : []), ...($tracking ? ['tracking_number'] : []), ...($returns ? ['returned'] : []), ...($points ? ['points_paid', 'points_accrued'] : [])],
             ));
 
             $this->query($customer, $params)
-                ->chunkById(self::ORDER_CHUNK, function ($orders) use ($book, &$rows, $payments, $tracking, $returns): void {
+                ->chunkById(self::ORDER_CHUNK, function ($orders) use ($book, &$rows, $payments, $tracking, $returns, $points): void {
                     foreach ($orders as $order) {
-                        $book->row($this->orderRow($order, $payments, $tracking, $returns));
+                        $book->row([...$this->orderRow($order, $payments, $tracking, $returns), ...($points ? [self::number($order->points_discount), (int) $order->points_accrued] : [])]);
                         $rows++;
                     }
                 }, 'orders.id', 'id');
@@ -225,7 +228,8 @@ final class CustomerOrdersExporter
      */
     private function orderRow(Order $order, bool $payments, bool $tracking, bool $returns): array
     {
-        $discount = Money::fromRubles((string) $order->auto_discount) + Money::fromRubles((string) $order->promo_discount) + Money::fromRubles((string) $order->manual_discount);
+        $discount = Money::fromRubles((string) $order->auto_discount) + Money::fromRubles((string) $order->promo_discount) + Money::fromRubles((string) $order->manual_discount)
+            + Money::fromRubles($order->points_discount ?? '0');
 
         return [
             self::safeText($order->number),

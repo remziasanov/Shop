@@ -24,6 +24,9 @@ final class PlannedLine
     /** This line's share of the promo discount (kopecks). */
     public int $promoDiscount = 0;
 
+    /** LP-14: the share of the points discount. */
+    public int $pointsDiscount = 0;
+
     /** BN-40: the composition of a bundle line, null for any other. */
     public ?PlannedBundle $bundle = null;
 

@@ -8,9 +8,11 @@ use App\Enums\AuditAction;
 use App\Enums\CertificateRefundMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Services\Certificates\CertificateFeatures;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Users\AuditLogger;
 use App\Settings\LoyaltySettings;
 use BackedEnum;
+use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -24,9 +26,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
 /**
- * Settings → «Сертификаты и бонусы» (NF-148, D-340): three tabs. The certificate switch is locked until certificates
- * can be used in orders (part 1b of stage 34); the points and «Приведи друга» tabs until their parts. The lock is
- * applied on save, not only by disabling the fields.
+ * Settings → «Сертификаты и бонусы» (NF-148, D-340): three tabs. «Приведи друга» is locked until its part of stage 34.
  */
 class ManageLoyaltySettings extends SettingsPage
 {
@@ -45,14 +45,57 @@ class ManageLoyaltySettings extends SettingsPage
         return $schema->components([
             Tabs::make('loyalty')->tabs([
                 Tab::make(__('certificates.settings.tab'))->schema($this->certificateFields()),
-                Tab::make(__('loyalty.settings.points_tab'))->schema([
-                    TextEntry::make('points_locked')->hiddenLabel()->state(__('loyalty.settings.points_locked')),
-                ]),
+                Tab::make(__('loyalty.settings.points_tab'))->schema($this->pointFields()),
                 Tab::make(__('loyalty.settings.referral_tab'))->schema([
                     TextEntry::make('referral_locked')->hiddenLabel()->state(__('loyalty.settings.referral_locked')),
                 ]),
             ]),
         ])->columns(1);
+    }
+
+    /**
+     * LP-01…LP-29 (NF-148).
+     *
+     * @return list<Component>
+     */
+    private function pointFields(): array
+    {
+        $number = fn (string $name, int $min, int $max): TextInput => TextInput::make($name)
+            ->label(__('loyalty.settings.fields.'.$name))
+            ->numeric()->integer()->required()->minValue($min)->maxValue($max);
+        $toggle = fn (string $name): Toggle => Toggle::make($name)->label(__('loyalty.settings.fields.'.$name));
+
+        return [
+            TextEntry::make('points_state')
+                ->hiddenLabel()
+                ->state(fn (): string => __(app(LoyaltyFeatures::class)->enabled() ? 'loyalty.settings.on' : 'loyalty.settings.off')),
+            $toggle('points_enabled'),
+            TextInput::make('points_accrual_percent')
+                ->label(__('loyalty.settings.fields.points_accrual_percent'))
+                ->required()->inputMode('decimal')->rule('numeric')->rule('min:0.1')->rule('max:50')->rule('decimal:0,2'),
+            $number('points_min_order', 0, 10000000),
+            $toggle('points_accrue_on_certificate'),
+            $number('points_hold_days', 0, 60),
+            $number('points_expiry_days', 0, 1095)->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if ((int) $value !== 0 && (int) $value < 30) {
+                    $fail(__('loyalty.settings.expiry_invalid'));
+                }
+            }),
+            $number('points_spend_limit_percent', 1, 99),
+            $number('points_spend_min_order', 0, 10000000),
+            $toggle('points_with_promo'),
+            $toggle('points_restore_on_return'),
+            $number('points_restore_days', 0, 90),
+            $toggle('points_expiry_reminder'),
+            $number('points_expiry_reminder_days', 3, 60),
+            $number('points_reminder_min', 1, 100000),
+            $toggle('points_show_hints'),
+            $number('points_manual_max', 1, 1000000),
+            Textarea::make('points_terms')
+                ->label(__('loyalty.settings.fields.points_terms'))
+                ->rows(4)
+                ->maxLength(2000),
+        ];
     }
 
     /**
@@ -137,6 +180,27 @@ class ManageLoyaltySettings extends SettingsPage
 
         if (array_key_exists('certificate_terms', $data)) {
             $data['certificate_terms'] = trim((string) $data['certificate_terms']);
+        }
+
+        foreach (['points_min_order', 'points_hold_days', 'points_expiry_days', 'points_spend_limit_percent', 'points_spend_min_order',
+            'points_restore_days', 'points_expiry_reminder_days', 'points_reminder_min', 'points_manual_max'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = (int) $data[$key];
+            }
+        }
+
+        foreach (['points_enabled', 'points_accrue_on_certificate', 'points_with_promo', 'points_restore_on_return', 'points_expiry_reminder', 'points_show_hints'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = (bool) $data[$key];
+            }
+        }
+
+        if (array_key_exists('points_accrual_percent', $data)) {
+            $data['points_accrual_percent'] = bcadd(str_replace(',', '.', (string) $data['points_accrual_percent']), '0', 2);
+        }
+
+        if (array_key_exists('points_terms', $data)) {
+            $data['points_terms'] = trim((string) $data['points_terms']);
         }
 
         // Locked (part 1b): the switch keeps the stored value, whatever the request holds.

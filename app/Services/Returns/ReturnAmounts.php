@@ -19,8 +19,8 @@ final class ReturnAmounts
     public function __construct(private readonly ManualDiscountAllocator $allocator) {}
 
     /**
-     * Net amount of every position: its total less the automatic discount, the promo code and its share of the manual
-     * discount of the order.
+     * Net amount of every position: its total less the automatic discount, the promo code, the points and its share of
+     * the manual discount of the order.
      *
      * @param  iterable<OrderItem>  $items
      * @return array<int, int> item id => kopecks
@@ -30,11 +30,13 @@ final class ReturnAmounts
         $bases = [];
 
         foreach ($items as $item) {
-            $bases[$item->id] = Money::fromRubles((string) $item->total) - Money::fromRubles($item->auto_discount) - Money::fromRubles($item->promo_discount);
+            $bases[$item->id] = Money::fromRubles((string) $item->total) - Money::fromRubles($item->auto_discount) - Money::fromRubles($item->promo_discount)
+                - Money::fromRubles($item->points_discount ?? '0');
         }
 
         $goods = max(0, Money::fromRubles((string) $order->items_total) - Money::fromRubles($order->auto_discount)
-            - Money::fromRubles($order->promo_discount) - Money::fromRubles((string) $order->manual_discount));
+            - Money::fromRubles($order->promo_discount) - Money::fromRubles((string) $order->manual_discount)
+            - Money::fromRubles($order->points_discount ?? '0'));
         $shares = $this->allocator->allocate($bases, array_sum($bases) - $goods);
         $nets = [];
 

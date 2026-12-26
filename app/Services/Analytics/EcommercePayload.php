@@ -156,11 +156,13 @@ final class EcommercePayload
         $price = Money::fromRubles($item->price);
         $auto = Money::fromRubles((string) $item->auto_discount);
 
-        if ($auto <= 0 || $item->qty < 1) {
+        $points = Money::fromRubles($item->points_discount ?? '0');
+
+        if ($auto + $points <= 0 || $item->qty < 1) {
             return $price;
         }
 
-        return intdiv(max(0, Money::fromRubles((string) $item->total) - $auto - Money::fromRubles((string) $item->promo_discount)), $item->qty);
+        return intdiv(max(0, Money::fromRubles((string) $item->total) - $auto - Money::fromRubles((string) $item->promo_discount) - $points), $item->qty);
     }
 
     /**

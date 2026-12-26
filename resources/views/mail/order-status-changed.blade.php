@@ -8,6 +8,10 @@
 @endif
 {{ __('notifications.mail.status_text', ['number' => $order->number, 'status' => $statusLabel]) }}
 
+<?php if (! empty($accrued)): ?>
+{{ $accrued }}
+
+<?php endif; ?>
 @if ($order->type === \App\Enums\OrderType::Reservation && $order->reserved_until && $order->status === \App\Enums\OrderStatus::Reserved)
 **{{ __('notifications.mail.reserved_until', ['date' => $order->reserved_until->format('d.m.Y H:i')]) }}**
 

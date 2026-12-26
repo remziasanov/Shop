@@ -86,6 +86,11 @@ final class EditPlan
 
     public int $manualDiscount = 0;
 
+    /** LP-17: the points of the order before and after the save (whole points). */
+    public int $oldPoints = 0;
+
+    public int $points = 0;
+
     /** GC-20: what saving gives back to the certificate / takes from it (kopecks). */
     public int $certificateRestore = 0;
 

@@ -16,6 +16,7 @@ use App\Models\Review;
 use App\Models\Shipment;
 use App\Models\WholesaleApplication;
 use App\Services\Delivery\Shipments\ShipmentText;
+use App\Services\Loyalty\LoyaltyNotices;
 use App\Services\Notifications\HtmlEscaper;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
@@ -76,6 +77,11 @@ class CustomerTelegramMessageBuilder
         return $this->join($lines);
     }
 
+    public function plain(string $text): string
+    {
+        return $this->e($text);
+    }
+
     public function status(Order $order, OrderStatus $to): string
     {
         $lines = [
@@ -85,6 +91,11 @@ class CustomerTelegramMessageBuilder
 
         if ($order->type === OrderType::Reservation && $to === OrderStatus::Reserved && $order->reserved_until !== null) {
             $lines[] = $this->e(__('telegram_notify.reserved_until')).': '.$this->e($order->reserved_until->format('d.m.Y H:i'));
+        }
+
+        // LP-09.
+        if ($to === OrderStatus::Completed && $order->points_accrued > 0) {
+            $lines[] = $this->e(app(LoyaltyNotices::class)->accruedLine($order));
         }
 
         // TR-06: the status «Отправлен» carries the service and the number.

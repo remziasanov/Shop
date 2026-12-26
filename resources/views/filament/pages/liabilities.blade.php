@@ -30,6 +30,7 @@
         <p style="margin-top: .75rem">{{ $range->from->format('d.m.Y') }} – {{ $range->to->format('d.m.Y') }}</p>
     </x-filament::section>
 
+<?php if ($certificates !== null): ?>
     <x-filament::section :heading="__('certificates.plural')">
         <dl style="display: grid; gap: .5rem; grid-template-columns: 1fr max-content" data-liabilities-certificates>
             <dt>{{ __('reports.liabilities.issued') }}</dt>
@@ -48,4 +49,19 @@
             <dd>{{ Money::format($certificates['voided']) }}</dd>
         </dl>
     </x-filament::section>
+<?php endif; ?>
+<?php if ($points !== null): ?>
+    <x-filament::section :heading="__('loyalty.liabilities.title')">
+        <dl style="display: grid; gap: .5rem; grid-template-columns: 1fr max-content" data-liabilities-points>
+            @foreach (['accrued', 'spent', 'restored', 'revoked', 'expired', 'adjusted', 'referrals', 'balance', 'pending', 'debt'] as $key)
+                <dt>{{ __('loyalty.liabilities.'.$key) }}</dt>
+                <dd>{{ $points[$key] }}</dd>
+            @endforeach
+            <dt style="font-weight: 700">{{ __('loyalty.liabilities.owed') }}</dt>
+            <dd style="font-weight: 700">{{ Money::format(($points['balance'] + $points['pending']) * 100) }}</dd>
+            <dt>{{ __('loyalty.liabilities.expiring') }}</dt>
+            <dd>{{ $points['expiring'] }}</dd>
+        </dl>
+    </x-filament::section>
+<?php endif; ?>
 </x-filament-panels::page>

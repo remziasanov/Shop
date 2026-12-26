@@ -296,6 +296,11 @@ final class OrderInfolist
                         TextEntry::make('manual_discount')
                             ->label(__('promo_admin.order.manual_discount'))
                             ->formatStateUsing(fn (?string $state): string => self::money($state ?? '0', '—')),
+                        // LP-16: only for an order paid with points.
+                        TextEntry::make('points_discount')
+                            ->label(__('loyalty.order.paid'))
+                            ->visible(fn (Order $record): bool => bccomp((string) $record->points_discount, '0', 2) > 0)
+                            ->formatStateUsing(fn (?string $state): string => self::money($state ?? '0', '—')),
                         TextEntry::make('promo_link_id')
                             ->label(__('promo_admin.order.link'))
                             ->state(fn (Order $record): string => $record->promoLink !== null ? $record->promoLink->name.' (/go/'.$record->promoLink->slug.')' : '—')
@@ -571,7 +576,8 @@ final class OrderInfolist
             || $order->promo_link_id !== null
             || bccomp((string) $order->auto_discount, '0', 2) > 0
             || bccomp((string) $order->promo_discount, '0', 2) > 0
-            || bccomp((string) $order->manual_discount, '0', 2) > 0;
+            || bccomp((string) $order->manual_discount, '0', 2) > 0
+            || bccomp((string) $order->points_discount, '0', 2) > 0;
     }
 
     private static function digits(Order $order): string

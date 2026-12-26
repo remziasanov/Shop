@@ -23,6 +23,8 @@ enum ExportType: string
     case Returns = 'returns';
     /** SG-09. */
     case SegmentCustomers = 'segment_customers';
+    /** LP-33: the points operations of a period; no comments. */
+    case LoyaltyTransactions = 'loyalty_transactions';
     /** GC-34: the list of certificates, never with codes. */
     case Certificates = 'certificates';
     /** GC-30: the printable certificates of a batch (codes inside; 24 hours). */

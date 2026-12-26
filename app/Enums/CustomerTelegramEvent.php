@@ -6,6 +6,7 @@ namespace App\Enums;
 
 use App\Services\Delivery\DeliveryFeatures;
 use App\Settings\DeliverySettings;
+use App\Settings\LoyaltySettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\WarehouseSettings;
@@ -34,6 +35,8 @@ enum CustomerTelegramEvent: string
     case ReviewRequest = 'review_request';
     /** RT-19. */
     case OrderReturned = 'order_returned';
+    /** LP-26. */
+    case Loyalty = 'loyalty';
 
     /** PS-07, TR-06, RV-25, RV-26: the events of a switched-off feature do not exist (NF-81, NF-89). */
     public function featureEnabled(): bool
@@ -46,6 +49,7 @@ enum CustomerTelegramEvent: string
             self::ReviewStatus, self::ReviewReply => app(ReviewSettings::class)->enabled,
             self::ReviewRequest => app(ReviewSettings::class)->enabled && app(ReviewSettings::class)->requests_enabled,
             self::OrderReturned => app(WarehouseSettings::class)->returns_enabled && app(WarehouseSettings::class)->returns_notify_customer,
+            self::Loyalty => app(LoyaltySettings::class)->points_enabled && app(LoyaltySettings::class)->points_expiry_reminder,
             default => true,
         };
     }

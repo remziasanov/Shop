@@ -11,6 +11,7 @@ use App\Enums\PhoneVerificationPurpose;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\Concerns\HandlesCertificate;
+use App\Livewire\Storefront\Concerns\HandlesPoints;
 use App\Livewire\Storefront\Concerns\HandlesPromoCode;
 use App\Livewire\Storefront\Concerns\RequiresOpenShop;
 use App\Livewire\Storefront\Concerns\SalesFormSupport;
@@ -27,6 +28,7 @@ use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Delivery\Destination;
 use App\Services\Discounts\AutoDiscounts;
+use App\Services\Loyalty\LoyaltyHints;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\OrderService;
 use App\Services\PhoneVerification\PhoneVerificationGate;
@@ -47,6 +49,7 @@ use Throwable;
 class CheckoutForm extends Component
 {
     use HandlesCertificate;
+    use HandlesPoints;
     use HandlesPromoCode;
     use RequiresOpenShop;
     use SalesFormSupport;
@@ -303,6 +306,8 @@ class CheckoutForm extends Component
         // GC-14: a page that showed nothing showed zero: a certificate that applies only now is not debited unseen.
         $shownCertificate = (int) ($shownRows[self::SHOWN_CERTIFICATE] ?? 0);
         unset($shownRows[self::SHOWN_CERTIFICATE]);
+        $shownPoints = isset($shownRows[self::SHOWN_POINTS]) ? (int) $shownRows[self::SHOWN_POINTS] : null;
+        unset($shownRows[self::SHOWN_POINTS]);
 
         try {
             $result = $orders->checkoutFromCart($cart, new CheckoutData(
@@ -329,10 +334,11 @@ class CheckoutForm extends Component
                 shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
                 pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
                 shownCertificate: $shownCertificate,
+                shownPoints: $shownPoints,
             ));
         } catch (CartChangedException $e) {
             // GC-14: only the certificate changed: the page is shown again with the new figures.
-            if ($e->certificate) {
+            if ($e->certificate || $e->points) {
                 $this->addError('form', $e->reasons[0]);
 
                 return;
@@ -383,6 +389,15 @@ class CheckoutForm extends Component
         $this->shownDiscount = app(AutoDiscounts::class)->enabled() ? $autoDiscount + $promo['discount'] : null;
         $reviews = app(ReviewSettings::class);
         $total = ($summary !== null ? $summary->itemsTotal : 0) - $autoDiscount - $promo['discount'] + $deliveryPrice;
+        // LP-13: the points after the promo code, before the certificate pays the total.
+        $points = $this->pointsState($cart, $summary, $promo['pricing'], $promo['discount'], $hasOrder);
+        $spent = ($points['points'] ?? 0) * 100;
+        $total -= $spent;
+
+        if ($points !== null && ! $points['guest']) {
+            $this->shownTargets[self::SHOWN_POINTS] = (string) $points['points'];
+        }
+
         $certificate = $this->certificateState($cart, $total, $hasOrder);
 
         if ($certificate !== null) {
@@ -398,6 +413,9 @@ class CheckoutForm extends Component
             'promo' => $promo,
             'total' => $total,
             'certificate' => $certificate,
+            'points' => $points,
+            // LP-29: empty while the hints are off.
+            'accrualHint' => $hasOrder ? app(LoyaltyHints::class)->estimate($customer, app(ViewerContext::class)->group(), $summary->itemsTotal - $autoDiscount - $promo['discount'] - $spent, $total, $certificate['amount'] ?? 0) : null,
             // GC-13: the hint of the reservation block of a mixed cart.
             'certificateReservationHint' => $hasOrder && $hasReservation && app(CertificateFeatures::class)->enabled(),
             'askReviewRequest' => $reviews->enabled && $reviews->requests_enabled,

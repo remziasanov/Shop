@@ -40,7 +40,7 @@ class ManageTelegramSettings extends SettingsPage
         'initdata_ttl_customer', 'initdata_ttl_staff',
         'notify_order_created', 'notify_status_changed', 'notify_reservation_expiring', 'notify_reservation_expired',
         'notify_items_changed', 'notify_wholesale_decision', 'notify_export_ready', 'notify_back_in_stock',
-        'notify_payment_changed', 'notify_tracking_updated', 'notify_shipment_arrived', 'notify_shipment_courier', 'notify_order_returned',
+        'notify_payment_changed', 'notify_tracking_updated', 'notify_shipment_arrived', 'notify_shipment_courier', 'notify_order_returned', 'notify_loyalty',
     ];
 
     protected static string $settings = TelegramSettings::class;

@@ -11,6 +11,8 @@ use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Http\Requests\Account\CodeRequest;
 use App\Services\Customers\AccountDeletionService;
 use App\Services\Customers\CustomerAuthService;
+use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Settings\CustomerSettings;
 use App\Support\PiiMask;
 use Illuminate\Contracts\View\View;
@@ -25,9 +27,13 @@ class SecurityController extends Controller
 {
     use RendersAccountPages;
 
-    public function show(CustomerSettings $settings): View
+    public function show(Request $request, CustomerSettings $settings, LoyaltyFeatures $points, LoyaltyPayments $loyalty): View
     {
+        // LP-32: what the deletion burns; nothing is read while points are off.
+        $account = $points->enabled() ? $loyalty->view($this->currentCustomer($request)->id) : null;
+
         return $this->page('security', __('account.security.title'), [
+            'burningPoints' => $account === null ? 0 : $account['balance'] + $account['pending'],
             'graceDays' => $settings->deletion_grace_days,
         ]);
     }
