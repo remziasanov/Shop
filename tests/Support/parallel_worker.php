@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0; the last four tell the attempts that were rolled back. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId>; the last five tell the attempts that were rolled back. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -32,6 +32,7 @@ use App\Services\Certificates\CertificateExpiry;
 use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
+use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Loyalty\LoyaltyAdjustments;
 use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Marketing\MarketingDispatcher;
@@ -67,7 +68,7 @@ $app->make(Kernel::class)->bootstrap();
 $extra = array_slice($argv, 3);
 
 // A deadlock would be retried silently (NF-152): these actions tell that an attempt was rolled back.
-if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty'], true)) {
+if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize'], true)) {
     Event::listen(TransactionRolledBack::class, function (): void {
         echo 'ROLLBACK ';
     });
@@ -117,6 +118,8 @@ try {
         'points-edit' => $edit(),
         // points-loyalty 0: one run of the points step of `shop:loyalty` (LP-25).
         'points-loyalty' => app(LoyaltyMaintenance::class)->run(),
+        // points-anonymize <customerId>: the anonymization against a points operation of the same customer (NF-154).
+        'points-anonymize' => app(CustomerAnonymizer::class)->anonymize(Customer::query()->findOrFail((int) $id)),
         // stocktake-post <stocktakeId> <userId>: posting while another process changes the same stock (IV-09).
         'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
         // stocktake-chunk <stocktakeId>: one link of the posting chain (IV-10).

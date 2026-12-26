@@ -101,9 +101,10 @@ final class ShipmentLabels
         $path = $shipment->getAttribute('label_path');
 
         if ($path !== null) {
-            Storage::disk('local')->delete($path);
             Shipment::query()->whereKey($shipment->id)->update(['label_path' => null]);
             $shipment->setAttribute('label_path', null)->syncOriginalAttribute('label_path');
+            // After the commit of the caller's transaction (at once without one): a rollback keeps the file.
+            DB::afterCommit(fn () => Storage::disk('local')->delete($path));
         }
     }
 

@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\AuditAction;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -208,5 +210,25 @@ it('burns lapsed points beside a checkout of the same account', function (): voi
 
     expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(0)
         ->and((int) DB::table('loyalty_transactions')->where('kind', 'expire')->sum('points'))->toBe(-100);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('anonymizes a customer whose account a points operation holds, retrying the deadlock', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+
+    $output = raceHoldingAccount($this, $customer, function () use ($customer): void {
+        // A heavier transaction: MySQL rolls back the anonymization, not this one.
+        foreach (range(1, 200) as $i) {
+            app(AuditLogger::class)->record(AuditAction::LoyaltySettingsChanged);
+        }
+
+        // The journal row takes the foreign-key lock of the customer, whom the anonymization holds.
+        givePoints($customer, 10);
+    }, 'points-anonymize', $customer->id, []);
+
+    expect($output)->toBe('ROLLBACK OK')
+        ->and($customer->refresh()->anonymized_at)->not->toBeNull()
+        ->and(pointsAccount($customer)->balance)->toBe(0);
     expectSoundPoints($customer);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

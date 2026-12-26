@@ -58,6 +58,12 @@ final class CustomerAnonymizer
     /** Filler for the NOT NULL consent IP of a request. */
     public const NO_IP = '0.0.0.0';
 
+    /**
+     * Attempts after a deadlock: the customer is locked before the points account here, while a journal row of points
+     * takes the customer's foreign-key lock after the account. Files are removed after commit only, so a retry is safe.
+     */
+    private const ATTEMPTS = 3;
+
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly OrderLinker $linker,
@@ -194,7 +200,7 @@ final class CustomerAnonymizer
             $this->audit->record(AuditAction::CustomerAnonymized, $actor, $locked, ['source' => $source]);
 
             return true;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
