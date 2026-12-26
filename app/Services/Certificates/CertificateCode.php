@@ -20,6 +20,9 @@ final class CertificateCode
 
     public const GROUP = 4;
 
+    /** Label of the sub-key of the lookup hash, so the application key is not used for two purposes. */
+    private const HASH_PURPOSE = 'gift-certificate-code';
+
     public function __construct(private readonly Encrypter $encrypter) {}
 
     public function generate(): string
@@ -51,7 +54,7 @@ final class CertificateCode
 
     public function hash(#[\SensitiveParameter] string $code): string
     {
-        return hash_hmac('sha256', $code, $this->encrypter->getKey());
+        return hash_hmac('sha256', $code, hash_hmac('sha256', self::HASH_PURPOSE, $this->encrypter->getKey(), true));
     }
 
     /** «K7MQ-2PRX-9WTD-7KQ2». */
@@ -66,12 +69,16 @@ final class CertificateCode
     }
 
     /**
-     * The stored code of a certificate (lists do not select the column). Callers check the right and write the journal.
+     * The stored code of a certificate (lists do not select the column; a bulk reader may select it to save the query).
+     * Callers check the right and write the journal.
      *
      * @throws DecryptException the application key has changed
      */
     public function decrypt(GiftCertificate $certificate): string
     {
-        return Crypt::decryptString((string) GiftCertificate::query()->whereKey($certificate->getKey())->value('code_encrypted'));
+        $encrypted = $certificate->getAttributes()['code_encrypted']
+            ?? GiftCertificate::query()->whereKey($certificate->getKey())->value('code_encrypted');
+
+        return Crypt::decryptString((string) $encrypted);
     }
 }

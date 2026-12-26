@@ -70,12 +70,19 @@ final class CertificatePdf
 
         /** @var PDF $pdf */
         $pdf = app('dompdf.wrapper');
+        // GC-30: subsetting the fonts costs about 10 MB of peak memory; the whole fonts add under 1 MB to the file.
+        $pdf->setOption('isFontSubsettingEnabled', false);
         $pdf->loadHTML($html)->setPaper('a5', 'landscape');
 
         $dompdf = $pdf->getDomPDF();
         $dompdf->render();
+        $output = (string) $dompdf->output(['compress' => 1]);
 
-        return (string) $dompdf->output(['compress' => 1]);
+        // The frame tree is full of reference cycles: free it now, or the next job of the same worker pays for it.
+        unset($dompdf, $pdf, $html, $cards);
+        gc_collect_cycles();
+
+        return $output;
     }
 
     private function logo(): ?string

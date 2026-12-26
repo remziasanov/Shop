@@ -24,8 +24,13 @@ afterEach(function (): void {
     }
 });
 
-/** Commits the fixtures, runs `$parent` in an open transaction and the worker beside it. */
-function raceCertificate(object $test, Closure $parent, string $action, int $id, int $amount): string
+/**
+ * Commits the fixtures, runs `$parent` in an open transaction and the worker beside it; `$then` runs in the same
+ * transaction once the worker is waiting.
+ *
+ * @param  list<int>  $extra  more arguments of the worker
+ */
+function raceCertificate(object $test, Closure $parent, string $action, int $id, int $amount, array $extra = [], ?Closure $then = null): string
 {
     DB::commit();
     $test->committedFixtures = true;
@@ -33,12 +38,17 @@ function raceCertificate(object $test, Closure $parent, string $action, int $id,
     DB::beginTransaction();
     $parent();
 
-    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $id, (string) $amount], base_path());
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $id, (string) $amount, ...array_map(strval(...), $extra)], base_path());
     $child->setTimeout(60);
     $child->start();
     usleep(1_500_000);
 
     expect($child->isRunning())->toBeTrue();
+
+    if ($then !== null) {
+        $then();
+    }
+
     DB::commit();
     $child->wait();
 
@@ -74,4 +84,25 @@ it('holds the daily limit between two concurrent issues', function (): void {
     $output = raceCertificate($this, fn () => issueCertificate(['amount' => 100000], $admin), 'certificate-issue', $admin->id, 100000);
 
     expect($output)->toBe('REFUSED')->and(GiftCertificate::query()->count())->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('does not deadlock a raising correction with a debit by the same staff member (NF-152, D-345)', function (): void {
+    certificatesOn();
+    $admin = User::factory()->admin()->create();
+    $certificate = issueCertificate([], $admin);
+
+    // The debit holds the certificate and writes its journal row only after the correction is waiting.
+    $output = raceCertificate(
+        $this,
+        fn () => app(CertificateLedger::class)->lock($certificate->id),
+        'certificate-adjust',
+        $certificate->id,
+        5000,
+        [$admin->id, 1],
+        fn () => app(CertificateLedger::class)->redeem($certificate->id, 70000, null, $admin->id),
+    );
+
+    expect($output)->toBe('OK')
+        ->and(GiftCertificate::query()->whereKey($certificate->id)->value('balance'))->toBe('350.00')
+        ->and(app(CertificateAudit::class)->broken([$certificate->id]))->toBe([]);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

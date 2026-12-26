@@ -302,6 +302,15 @@ final class ExportManager
         $this->notify($export, failed: true);
     }
 
+    /**
+     * GC-30: a file with codes is not handed out after its term, whether or not the cleanup has removed it yet.
+     */
+    public function codeFileExpired(Export $export): bool
+    {
+        return $export->type->holdsCertificateCodes()
+            && ($export->created_at === null || $export->created_at->lessThan(now()->subHours(self::CODE_FILES_HOURS)));
+    }
+
     public function fileExists(Export $export): bool
     {
         return $export->status === ExportStatus::Completed

@@ -8,7 +8,6 @@ use App\Enums\BlogPostStatus;
 use App\Enums\CarrierCheckResult;
 use App\Enums\CheckStatus;
 use App\Enums\FeedBuildStatus;
-use App\Enums\GiftCertificateStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
 use App\Enums\StocktakeStatus;
@@ -889,9 +888,15 @@ class EnvironmentChecker
         $sample = GiftCertificate::query()->listed()->orderByDesc('id')->first();
 
         if ($sample !== null) {
+            // With APP_PREVIOUS_KEYS the copy still decrypts after a key change, but the code is no longer found.
             try {
-                app(CertificateCode::class)->decrypt($sample);
+                $codes = app(CertificateCode::class);
+                $found = hash_equals((string) GiftCertificate::query()->whereKey($sample->id)->value('code_hash'), $codes->hash($codes->decrypt($sample)));
             } catch (Throwable) {
+                $found = false;
+            }
+
+            if (! $found) {
                 return $this->result('certificates', CheckStatus::Error, __('system.values.certificates_key'), __('system.hints.certificates_key'));
             }
         }
@@ -902,7 +907,7 @@ class EnvironmentChecker
             return $this->result('certificates', CheckStatus::Warning, __('system.values.certificates_guessing', ['count' => $failures]), __('system.hints.certificates_guessing'));
         }
 
-        $owed = (string) GiftCertificate::query()->where('status', GiftCertificateStatus::Active->value)->sum('balance');
+        $owed = (string) GiftCertificate::query()->owed()->sum('balance');
 
         return $this->result('certificates', CheckStatus::Ok, __('system.values.certificates_ok', ['money' => Money::format(Money::fromRubles($owed))]));
     }

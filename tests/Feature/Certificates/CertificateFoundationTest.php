@@ -92,7 +92,39 @@ it('leaves a Manager role the owner has changed alone (NF-149)', function (): vo
     expect(DB::table('role_permissions')->where('role_id', $id)->where('permission', 'gift_certificates.view')->exists())->toBeTrue();
 });
 
+/**
+ * Ways PHP code could write the balance of a certificate, in a file that works with certificates at all.
+ */
+function certificateBalanceWrite(string $source): bool
+{
+    if (preg_match('/GiftCertificate|gift_certificates/', $source) !== 1) {
+        return false;
+    }
+
+    foreach ([
+        '/->balance\s*(=(?!=)|\+=|-=)/',
+        '/\[\s*[\'"]balance[\'"]\s*\]\s*=(?!=)/',
+        '/\b(forceFill|fill|update|insert|insertOrIgnore|upsert|create|forceCreate|updateOrCreate|updateOrInsert)\s*\(([^;]|;(?=[^\n]))*?[\'"]balance[\'"]\s*=>/',
+        '/\b(increment|decrement|setAttribute)\s*\(\s*[\'"]balance[\'"]/',
+    ] as $pattern) {
+        if (preg_match($pattern, $source) === 1) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 it('writes balances only through the certificate services (NF-153)', function (): void {
+    foreach ([
+        '$c = GiftCertificate::find(1); $c->balance = "0";',
+        '$certificate = new GiftCertificate; $certificate->forceFill(["balance" => 1])->save();',
+        "DB::table('gift_certificates')->where('id', 1)->update(['status' => 'used', 'balance' => 0]);",
+        "GiftCertificate::query()->whereKey(1)->increment('balance', 100);",
+    ] as $sample) {
+        expect(certificateBalanceWrite($sample))->toBeTrue($sample);
+    }
+
     $allowed = ['CertificateLedger.php', 'CertificateIssuing.php'];
 
     foreach (Finder::create()->files()->name('*.php')->in(app_path()) as $file) {
@@ -100,7 +132,8 @@ it('writes balances only through the certificate services (NF-153)', function ()
             continue;
         }
 
-        // No other class writes the balance or the journal of a certificate.
-        expect(preg_match("/GiftCertificateTransaction::(query\(\)->)?(create|insert|update|upsert|delete)|GiftCertificate::(query\(\)->)?[^;]{0,80}(update|upsert|insert)\(\[?[^;]*'balance'/s", $file->getContents()))->toBe(0, $file->getRelativePathname());
+        expect(certificateBalanceWrite($file->getContents()))->toBeFalse($file->getRelativePathname())
+            // The journal has one writer too.
+            ->and(preg_match('/GiftCertificateTransaction::(query\(\)->)?(create|insert|update|upsert|delete)/', $file->getContents()))->toBe(0, $file->getRelativePathname());
     }
 });

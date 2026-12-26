@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\GiftCertificates\Pages;
 
-use App\Enums\GiftCertificateStatus;
 use App\Filament\Resources\GiftCertificateBatches\GiftCertificateBatchResource;
 use App\Filament\Resources\GiftCertificates\GiftCertificateResource;
 use App\Filament\Resources\GiftCertificates\Support\CertificateActions;
@@ -18,7 +17,7 @@ class ListGiftCertificates extends ListRecords
     protected static string $resource = GiftCertificateResource::class;
 
     /**
-     * GC-28: the liabilities: what is still on active certificates and what ends within 30 days (one query).
+     * GC-28: the liabilities (active and blocked certificates) and what of them ends within 30 days (one query).
      */
     public function getSubheading(): ?string
     {
@@ -26,12 +25,11 @@ class ListGiftCertificates extends ListRecords
         $now = now()->toDateTimeString();
 
         $row = GiftCertificate::query()
+            ->owed()
             ->toBase()
-            ->where('status', GiftCertificateStatus::Active->value)
-            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>=', $now))
             ->selectRaw('count(*) as total, coalesce(sum(balance), 0) as money')
-            ->selectRaw('coalesce(sum(case when expires_at is not null and expires_at <= ? then 1 else 0 end), 0) as soon_total', [$soon])
-            ->selectRaw('coalesce(sum(case when expires_at is not null and expires_at <= ? then balance else 0 end), 0) as soon_money', [$soon])
+            ->selectRaw('coalesce(sum(case when expires_at >= ? and expires_at <= ? then 1 else 0 end), 0) as soon_total', [$now, $soon])
+            ->selectRaw('coalesce(sum(case when expires_at >= ? and expires_at <= ? then balance else 0 end), 0) as soon_money', [$now, $soon])
             ->first();
 
         return __('certificates.summary', [

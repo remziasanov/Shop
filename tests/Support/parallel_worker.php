@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -18,6 +18,7 @@ use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
 use App\Jobs\PostStocktakeChunk;
 use App\Models\Cart;
+use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -98,6 +99,10 @@ try {
         'stocktake-chunk' => (new PostStocktakeChunk((int) $id))->handle(app(StocktakePoster::class)),
         // certificate-debit <certificateId> <kopecks>: a debit for an order (GC-14, NF-152).
         'certificate-debit' => app(CertificateLedger::class)->redeem((int) $id, (int) $extra[0]),
+        // certificate-adjust <certificateId> <kopecks> <userId> <expectedVersion>: a correction of the balance (GC-26).
+        'certificate-adjust' => app(CertificateService::class)->adjust(
+            User::query()->findOrFail((int) $extra[1]), GiftCertificate::query()->findOrFail((int) $id), (int) $extra[0], 'Параллельно', (int) $extra[2],
+        ),
         // certificate-issue <userId> <kopecks>: an issue under the daily limit (GC-08).
         'certificate-issue' => app(CertificateService::class)->issue(
             User::query()->findOrFail((int) $id),

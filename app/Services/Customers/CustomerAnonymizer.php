@@ -159,12 +159,13 @@ final class CustomerAnonymizer
             $this->eraseTelegram($locked);
             // NF-122: queued advertising, segment figures, personal codes.
             app(MarketingAccountErasure::class)->erase($locked);
-            // NF-154 (stage 34): named certificates are unbound; nothing while none was ever issued.
-            app(CertificatePersonalData::class)->anonymize($locked);
 
             foreach (Cart::query()->where('customer_id', $locked->id)->pluck('id') as $cartId) {
                 Cart::query()->whereKey($cartId)->delete();
             }
+
+            // NF-154 (stage 34), after the carts (NF-152: certificates are locked last); nothing while none was issued.
+            app(CertificatePersonalData::class)->anonymize($locked, $oldEmail);
 
             $locked->forceFill([
                 'name' => self::DELETED_NAME,

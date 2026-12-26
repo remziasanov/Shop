@@ -17,9 +17,11 @@ use App\Models\User;
 use App\Services\Certificates\CertificateAudit;
 use App\Services\Certificates\CertificateBatchService;
 use App\Services\Certificates\CertificateCode;
+use App\Services\Certificates\CertificateExpiry;
 use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Promo\PromoBatchGenerator;
+use App\Services\Users\PermissionService;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -341,4 +343,79 @@ it('refuses a batch outside 2…500, paid offline, without the right or with the
 
     certificatesOn(['certificates_enabled' => false]);
     expect(fn () => $create($this->admin, 5))->toThrow(CertificateException::class)->and(GiftCertificateBatch::query()->count())->toBe(0);
+});
+
+it('hashes a code with a sub-key of the application key (GC-03, D-342)', function (): void {
+    $code = 'K7MQ2PRX9WTD7KQ2';
+    $key = app('encrypter')->getKey();
+
+    expect(app(CertificateCode::class)->hash($code))
+        ->toBe(hash_hmac('sha256', $code, hash_hmac('sha256', 'gift-certificate-code', $key, true)))
+        ->not->toBe(hash_hmac('sha256', $code, $key));
+});
+
+it('burns at once what comes back to an expired certificate when the restore term is 0 (GC-24, D2)', function (CertificateOperation $kind): void {
+    certificatesOn(['certificate_restore_days' => 0]);
+    $ledger = app(CertificateLedger::class);
+    $certificate = issueCertificate(['expiresAt' => now()->addDays(2)], $this->admin);
+    $spent = issueCertificate(['expiresAt' => now()->addDays(2)], $this->admin);
+    $ledger->redeem($certificate->id, 30000);
+    $ledger->redeem($spent->id, 100000);
+    $this->travel(3)->days();
+    app(CertificateExpiry::class)->run();
+
+    foreach ([$certificate, $spent] as $expired) {
+        $result = $ledger->post($expired->id, $kind, 20000);
+
+        expect($result->balance)->toBe('0.00')->and($result->status)->toBe(GiftCertificateStatus::Expired)
+            ->and($expired->transactions()->orderByDesc('id')->limit(2)->pluck('amount')->all())->toBe(['-200.00', '200.00'])
+            ->and($expired->transactions()->orderByDesc('id')->first()->kind)->toBe(CertificateOperation::Expire);
+    }
+
+    expect(app(CertificateAudit::class)->all()['broken'])->toBe([]);
+
+    // Extending later gives back everything that burnt since the last extension (D3).
+    $certificate->refresh();
+    $extended = $this->service->extend($this->admin, $certificate, now()->addDays(30), $certificate->version);
+    expect($extended->balance)->toBe('900.00')->and($extended->status)->toBe(GiftCertificateStatus::Active);
+})->with([CertificateOperation::Restore, CertificateOperation::Refund]);
+
+it('moves a near or passed term when money comes back and the restore term is set (GC-24)', function (): void {
+    certificatesOn(['certificate_restore_days' => 30]);
+    $ledger = app(CertificateLedger::class);
+    $expired = issueCertificate(['expiresAt' => now()->addDays(2)], $this->admin);
+    $long = issueCertificate(['expiresAt' => now()->addYear()], $this->admin);
+    $blocked = issueCertificate(['expiresAt' => now()->addDays(5)], $this->admin);
+    $ledger->redeem($long->id, 30000);
+    $ledger->redeem($blocked->id, 30000);
+    $this->service->block($this->admin, $blocked->refresh(), 'x', $blocked->version);
+    $this->travel(3)->days();
+    app(CertificateExpiry::class)->run();
+
+    $restored = $ledger->post($expired->id, CertificateOperation::Refund, 20000);
+    expect($restored->status)->toBe(GiftCertificateStatus::Active)->and($restored->balance)->toBe('200.00')
+        ->and($restored->expires_at->toDateString())->toBe(now()->addDays(30)->toDateString())
+        ->and($expired->transactions()->orderByDesc('id')->first()->only(['kind', 'amount']))->toBe(['kind' => CertificateOperation::Extend, 'amount' => '0.00']);
+
+    $untouched = $ledger->post($long->id, CertificateOperation::Restore, 30000);
+    expect($untouched->expires_at->toDateString())->toBe($long->expires_at->toDateString())
+        ->and($long->transactions()->where('kind', CertificateOperation::Extend->value)->count())->toBe(0);
+
+    $held = $ledger->post($blocked->id, CertificateOperation::Restore, 30000);
+    expect($held->status)->toBe(GiftCertificateStatus::Blocked)->and($held->balance)->toBe('1000.00')
+        ->and($held->expires_at->toDateString())->toBe(now()->addDays(30)->toDateString())
+        ->and(app(CertificateAudit::class)->all()['broken'])->toBe([]);
+});
+
+it('stops a batch whose author has lost the right (NF-149)', function (): void {
+    Queue::fake();
+    $service = app(CertificateBatchService::class);
+    $author = staffWith(['gift_certificates.view', 'gift_certificates.create']);
+    $batch = $service->create($author, 'П', 150, 10000, null, CertificateBasis::Gift, 'Акция');
+    $service->run($batch->id, microtime(true) - 1);
+    $author->forceFill(['is_active' => false])->save();
+    app(PermissionService::class)->flush();
+
+    expect($service->run($batch->id))->toBeTrue()
+        ->and($batch->refresh()->status)->toBe(CertificateBatchStatus::Failed)->and($batch->issued)->toBe(CertificateBatchService::CHUNK);
 });

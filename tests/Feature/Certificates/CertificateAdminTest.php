@@ -79,7 +79,7 @@ it('lists certificates with the liabilities and no code (GC-28)', function (): v
     $component = Livewire::test(ListGiftCertificates::class)
         ->assertCanSeeTableRecords([$certificate])
         ->assertSee('••••'.$certificate->code_tail)
-        ->assertSee('Действует: 1 на сумму')
+        ->assertSee('Обязательства (действующие и заблокированные): 1 на сумму')
         ->searchTable($certificate->code_tail)->assertCanSeeTableRecords([$certificate])
         ->searchTable('Анна')->assertCanSeeTableRecords([$certificate])
         ->filterTable('status', GiftCertificateStatus::Voided->value)->assertCanNotSeeTableRecords([$certificate]);

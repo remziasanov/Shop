@@ -166,8 +166,10 @@ final class CertificateBatchService
                 return true;
             }
 
-            // Switched off or the author is gone: nothing more is issued (GC-01).
-            if (! $this->features->enabled() || $batch->issued_by_user_id === null) {
+            $author = $batch->issuer;
+
+            // Switched off, or the author is gone or has lost the right: nothing more is issued (GC-01, NF-149).
+            if (! $this->features->enabled() || $author === null || ! $this->permissions->allows($author, 'gift_certificates.create')) {
                 $batch->forceFill(['status' => CertificateBatchStatus::Failed])->save();
 
                 return true;
@@ -176,7 +178,7 @@ final class CertificateBatchService
             $want = max(0, min(self::CHUNK, $batch->count - $batch->issued));
 
             for ($i = 0; $i < $want; $i++) {
-                $this->issuing->create(Money::fromRubles($batch->amount), $batch->basis, $batch->reason, $batch->expires_at, $batch->issued_by_user_id, ['batch_id' => $batch->id]);
+                $this->issuing->create(Money::fromRubles($batch->amount), $batch->basis, $batch->reason, $batch->expires_at, $author->id, ['batch_id' => $batch->id]);
             }
 
             if ($want > 0) {

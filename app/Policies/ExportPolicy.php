@@ -102,7 +102,7 @@ class ExportPolicy
 
     public function download(User $user, Export $export): bool
     {
-        return $this->view($user, $export);
+        return $this->view($user, $export) && ! app(ExportManager::class)->codeFileExpired($export);
     }
 
     public function create(User $user): bool

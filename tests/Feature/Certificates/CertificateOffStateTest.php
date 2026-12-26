@@ -2,9 +2,19 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Dashboard;
+use App\Filament\Resources\Customers\CustomerResource;
+use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Resources\Exports\ExportResource;
+use App\Filament\Resources\Exports\Pages\ListExports;
+use App\Filament\Widgets\CertificateGuessWidget;
+use App\Models\Customer;
+use App\Models\Export;
 use App\Models\User;
 use App\Services\Orders\OrderService;
+use App\Settings\LoyaltySettings;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 /**
  * NF-148, NF-151 (part 1a): with everything off the storefront makes no certificate query. The HTML of the pages is
@@ -19,15 +29,34 @@ it('makes no certificate or points query on the storefront and in a checkout whi
     $this->withCookie('cart', $cart->token)->get('/checkout')->assertOk();
     app(OrderService::class)->createFromCart($cart, checkoutData());
 
-    $queries = collect(DB::getQueryLog())->pluck('query')
-        ->filter(fn (string $sql): bool => preg_match('/gift_certificate(?!_id)|loyalty_/', $sql) === 1);
+    $queries = collect(DB::getQueryLog())
+        ->filter(fn (array $query): bool => preg_match('/gift_certificate(?!_id)|loyalty_/', $query['query']) === 1 || in_array('loyalty', $query['bindings'], true));
 
     expect($queries->values()->all())->toBe([]);
 });
 
-it('shows nothing of certificates in the admin while off', function (): void {
-    $this->actingAs(User::factory()->admin()->create());
+it('shows nothing of certificates on the dashboard, the customer card and the exports list while off (NF-148)', function (): void {
+    $admin = User::factory()->admin()->create();
+    $customer = Customer::factory()->create();
+    Export::factory()->create(['user_id' => $admin->id]);
+    $this->actingAs($admin);
+    // The settings group is read once and then comes from the settings cache, as on the hosting.
+    app(LoyaltySettings::class)->certificates_enabled;
+    DB::enableQueryLog();
 
-    $html = (string) $this->get('/'.trim((string) config('shop.admin_path'), '/').'/marketing-messages')->getContent();
-    expect($html)->not->toContain('certificates');
+    foreach ([Dashboard::getUrl(), CustomerResource::getUrl('view', ['record' => $customer]), ExportResource::getUrl('index')] as $url) {
+        // The menu entry of the settings page is the one thing NF-148 allows.
+        $html = str_replace(__('shop.settings.loyalty.title'), '', (string) $this->get($url)->assertOk()->getContent());
+        expect($html)->not->toContain('certificate')->not->toContain('Сертификат')->not->toContain('сертификат');
+    }
+
+    Livewire::test(Dashboard::class)->assertDontSee('сертификат');
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])->assertDontSee('Сертификат');
+    Livewire::test(ListExports::class)->assertDontSee('Сертификат');
+
+    $queries = collect(DB::getQueryLog());
+
+    expect($queries->filter(fn (array $query): bool => preg_match('/gift_certificate(?!_id)|loyalty_/', $query['query']) === 1)->values()->all())->toBe([])
+        ->and($queries->filter(fn (array $query): bool => str_contains($query['query'], 'settings') && in_array('loyalty', $query['bindings'], true))->values()->all())->toBe([])
+        ->and(CertificateGuessWidget::canView())->toBeFalse();
 });

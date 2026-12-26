@@ -155,14 +155,18 @@ final class CertificateService
                 throw new CertificateException(__('certificates.errors.adjust_zero'));
             }
 
-            // The sequence lock before the certificate lock (NF-152).
+            // Lock order of a raise (NF-152, D-345): the sequence, then the certificate, then the day's sum. Reading the
+            // sum first would lock ledger ranges a debit of this certificate inserts into, and the two would deadlock.
             if ($delta > 0) {
                 $this->issuing->lockIssuing();
-                $this->issuing->assertDailyLimit($actor->id, $delta);
             }
 
             return $this->change($actor, 'gift_certificates.adjust', $certificate, $version, function (GiftCertificate $locked) use ($actor, $delta, $reason): GiftCertificate {
                 $this->assertStatus($locked, GiftCertificateStatus::Active, GiftCertificateStatus::Used, GiftCertificateStatus::Blocked);
+
+                if ($delta > 0) {
+                    $this->issuing->assertDailyLimit($actor->id, $delta);
+                }
 
                 if ($locked->status !== GiftCertificateStatus::Blocked && $locked->hasExpired()) {
                     throw new CertificateException(__('certificates.errors.expired_adjust'));
@@ -321,17 +325,26 @@ final class CertificateService
     }
 
     /**
-     * The sum the last expiry wrote off, unless an extension has already dealt with it.
+     * D3: what expiries wrote off since the last extension (the balance itself, and amounts returned to an expired
+     * certificate afterwards).
      */
     private function burnt(GiftCertificate $certificate): int
     {
-        $last = GiftCertificateTransaction::query()
+        $extended = (int) GiftCertificateTransaction::query()
             ->where('gift_certificate_id', $certificate->id)
-            ->whereIn('kind', [CertificateOperation::Expire->value, CertificateOperation::Extend->value])
-            ->orderByDesc('id')
-            ->first();
+            ->where('kind', CertificateOperation::Extend->value)
+            ->max('id');
+        $burnt = 0;
 
-        return $last !== null && $last->kind === CertificateOperation::Expire ? -Money::fromRubles($last->amount) : 0;
+        foreach (GiftCertificateTransaction::query()
+            ->where('gift_certificate_id', $certificate->id)
+            ->where('kind', CertificateOperation::Expire->value)
+            ->where('id', '>', $extended)
+            ->pluck('amount') as $amount) {
+            $burnt -= Money::fromRubles((string) $amount);
+        }
+
+        return $burnt;
     }
 
     /**

@@ -3,18 +3,28 @@
 declare(strict_types=1);
 
 use App\Enums\CertificateBasis;
+use App\Enums\ExportStatus;
 use App\Enums\ExportType;
+use App\Filament\Resources\Exports\Pages\ListExports;
+use App\Filament\Resources\GiftCertificateBatches\Pages\ListGiftCertificateBatches;
+use App\Jobs\ExportCertificateBatchPdf;
 use App\Models\AdminAuditEntry;
 use App\Models\Export;
+use App\Models\GiftCertificateBatch;
 use App\Models\User;
 use App\Services\Certificates\CertificateBatchService;
 use App\Services\Certificates\CertificateCode;
 use App\Services\Certificates\CertificatePdf;
+use App\Services\Export\CertificateBatchExporter;
 use App\Services\Export\ExportManager;
 use App\Services\Themes\ActiveTheme;
 use App\Settings\GeneralSettings;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Spatie\SimpleExcel\SimpleExcelReader;
 
 /** GC-30, GC-34, GC-32, NF-150: the PDF, the list export and the batch files. */
@@ -106,4 +116,56 @@ it('keeps codes out of the export journal (GC-30)', function (): void {
     app(ExportManager::class)->request(ExportType::CertificateBatchXlsx, ['batch_id' => $batch->id], $this->admin);
 
     expect(Export::query()->firstOrFail()->params)->toBe(['batch_id' => $batch->id]);
+});
+
+it('refuses a file with codes after 24 hours even before the cleanup removes it (GC-30)', function (): void {
+    $batch = app(CertificateBatchService::class)->create($this->admin, 'П', 2, 10000, null, CertificateBasis::Gift, 'Акция');
+    $table = app(ExportManager::class)->request(ExportType::CertificateBatchXlsx, ['batch_id' => $batch->id], $this->admin)->refresh();
+    $list = app(ExportManager::class)->request(ExportType::Certificates, [], $this->admin)->refresh();
+
+    $this->travel(23)->hours();
+    $this->get(route('admin.exports.download', $table))->assertOk();
+    Livewire::test(ListExports::class)->assertTableActionVisible('download', $table);
+
+    $this->travel(2)->hours();
+    $this->get(route('admin.exports.download', $table))->assertForbidden();
+    Livewire::test(ListExports::class)->assertTableActionHidden('download', $table)->assertTableActionVisible('download', $list);
+    expect($table->refresh()->file_path)->not->toBeNull();
+});
+
+it('splits the PDF of a batch into files of 25 and announces them once (GC-30)', function (): void {
+    Queue::fake();
+    $batches = app(CertificateBatchService::class);
+    $batch = $batches->create($this->admin, 'П', 60, 10000, null, CertificateBasis::Gift, 'Акция');
+    $batches->run($batch->id);
+
+    Livewire::test(ListGiftCertificateBatches::class)->callTableAction('batch_pdf', $batch->refresh())->assertNotified();
+
+    expect(Export::query()->orderBy('id')->get()->map(fn (Export $export): array => $export->params)->all())
+        // MySQL returns the keys of a JSON column in its own order.
+        ->toEqual([['batch_id' => $batch->id, 'offset' => 0], ['batch_id' => $batch->id, 'offset' => 25], ['batch_id' => $batch->id, 'offset' => 50]]);
+    Queue::assertPushed(ExportCertificateBatchPdf::class, 3);
+});
+
+it('leaves the export failed when the worker of the job died (GC-30, NF-150)', function (): void {
+    config(['queue.default' => 'database']);
+    $batch = GiftCertificateBatch::factory()->create(['issued_by_user_id' => $this->admin->id]);
+    $export = app(ExportManager::class)->request(ExportType::CertificateBatchPdf, ['batch_id' => $batch->id, 'offset' => 0], $this->admin);
+    // A worker killed by the memory limit: the job stays reserved, the export «processing».
+    $export->update(['status' => ExportStatus::Processing]);
+    DB::table('jobs')->update(['attempts' => 1, 'reserved_at' => now()->subMinutes(10)->getTimestamp()]);
+
+    Artisan::call('queue:work', ['--once' => true]);
+
+    expect($export->refresh()->status)->toBe(ExportStatus::Failed)->and(DB::table('failed_jobs')->count())->toBe(1);
+});
+
+it('reads the codes of a batch without a query per certificate (GC-30)', function (): void {
+    $batch = app(CertificateBatchService::class)->create($this->admin, 'П', 30, 10000, null, CertificateBasis::Gift, 'Акция');
+    $path = Storage::disk('local')->path('table.xlsx');
+    DB::enableQueryLog();
+
+    app(CertificateBatchExporter::class)->exportTable(['batch_id' => $batch->id], $path);
+
+    expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(2);
 });

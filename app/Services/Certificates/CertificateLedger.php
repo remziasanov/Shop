@@ -9,6 +9,7 @@ use App\Enums\GiftCertificateStatus;
 use App\Exceptions\CertificateException;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateTransaction;
+use App\Settings\LoyaltySettings;
 use App\Support\Money;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,10 @@ final class CertificateLedger
 {
     private const ATTEMPTS = 3;
 
-    public function __construct(private readonly CertificateFeatures $features) {}
+    public function __construct(
+        private readonly CertificateFeatures $features,
+        private readonly LoyaltySettings $settings,
+    ) {}
 
     /**
      * The first row of a certificate that was just inserted with `balance = initial_amount`, in the same transaction.
@@ -39,6 +43,11 @@ final class CertificateLedger
     /**
      * Changes the balance by `$delta` kopecks (0 for a change of state only) and writes the row. `$change` is applied to
      * the locked certificate after the status has been derived from the new balance and may override it.
+     *
+     * Money coming back to a certificate (`restore`, `refund`) also applies GC-24: with «Срок после возврата» set, a term
+     * ending sooner is moved to today plus that many days (an `extend` row of 0 follows, an expired certificate works
+     * again); with 0, an amount returned to an expired certificate burns at once (an `expire` row of the same sum).
+     * A voided certificate is left as it is.
      *
      * @param  Context  $context
      * @param  (Closure(GiftCertificate): mixed)|null  $change
@@ -72,6 +81,10 @@ final class CertificateLedger
             $locked->forceFill(['version' => $locked->version + 1])->save();
             $this->write($locked->id, $kind, $delta, $balance, $context);
 
+            if ($delta > 0 && in_array($kind, [CertificateOperation::Restore, CertificateOperation::Refund], true)) {
+                $this->afterReturn($locked, $delta, $context);
+            }
+
             return $locked;
         }, self::ATTEMPTS);
     }
@@ -97,6 +110,56 @@ final class CertificateLedger
 
             return $this->post($certificateId, CertificateOperation::Redeem, -$amount, ['order_id' => $orderId, 'user_id' => $userId]);
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * GC-24 for the row just written, under the same lock.
+     *
+     * @param  Context  $context
+     */
+    private function afterReturn(GiftCertificate $locked, int $returned, array $context): void
+    {
+        if ($locked->status === GiftCertificateStatus::Voided) {
+            return;
+        }
+
+        $days = $this->settings->certificate_restore_days;
+        $balance = Money::fromRubles($locked->balance);
+        $context = ['comment' => null] + $context;
+
+        if ($days > 0) {
+            $until = now()->addDays($days)->endOfDay()->startOfSecond();
+
+            if ($locked->expires_at === null || ! $locked->expires_at->lessThan($until)) {
+                return;
+            }
+
+            $locked->forceFill(['expires_at' => $until, 'expiry_notified_at' => null]);
+
+            if ($locked->status === GiftCertificateStatus::Expired) {
+                $locked->forceFill(['status' => GiftCertificateStatus::Active]);
+            }
+
+            $locked->save();
+            $this->write($locked->id, CertificateOperation::Extend, 0, $balance, $context);
+
+            return;
+        }
+
+        // A blocked one keeps its money until it is unblocked (and then expires as a whole).
+        if ($locked->status === GiftCertificateStatus::Blocked || ($locked->status !== GiftCertificateStatus::Expired && ! $locked->hasExpired())) {
+            return;
+        }
+
+        $balance -= $returned;
+        $locked->forceFill(['balance' => Money::toRubles($balance)]);
+
+        if ($balance === 0) {
+            $locked->forceFill(['status' => GiftCertificateStatus::Expired]);
+        }
+
+        $locked->save();
+        $this->write($locked->id, CertificateOperation::Expire, -$returned, $balance, $context);
     }
 
     public function lock(int $certificateId): GiftCertificate

@@ -101,6 +101,21 @@ class GiftCertificate extends Model
         return $query->select(array_map(fn (string $column): string => 'gift_certificates.'.$column, self::LISTED));
     }
 
+    /**
+     * GC-28, GC-33: the liabilities: active certificates within their term and blocked ones (their money waits).
+     *
+     * @param  Builder<GiftCertificate>  $query
+     * @return Builder<GiftCertificate>
+     */
+    public function scopeOwed(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $owed): Builder => $owed
+            ->where('status', GiftCertificateStatus::Blocked->value)
+            ->orWhere(fn (Builder $active): Builder => $active
+                ->where('status', GiftCertificateStatus::Active->value)
+                ->where(fn (Builder $term): Builder => $term->whereNull('expires_at')->orWhere('expires_at', '>=', now()))));
+    }
+
     public function hasExpired(?CarbonInterface $at = null): bool
     {
         return $this->expires_at !== null && $this->expires_at->lessThan($at ?? now());

@@ -23,12 +23,20 @@ final class CertificatePersonalData
 
     /**
      * Anonymization of a customer: named certificates lose the recipient data and the binding and stay valid for the
-     * holder of the code. Inside the anonymizer's transaction.
+     * holder of the code; certificates sent to the customer's address (gifts from the shop to a person without a
+     * binding) lose the recipient data too. Inside the anonymizer's transaction.
      */
-    public function anonymize(Customer $customer): void
+    public function anonymize(Customer $customer, ?string $email = null): void
     {
         if (! $this->features->used()) {
             return;
+        }
+
+        $empty = ['recipient_name' => null, 'recipient_email' => null, 'message' => null, 'version' => DB::raw('version + 1')];
+        $email = mb_strtolower(trim((string) $email));
+
+        if ($email !== '') {
+            DB::table('gift_certificates')->whereRaw('lower(recipient_email) = ?', [$email])->update($empty);
         }
 
         $ids = GiftCertificate::query()->where('customer_id', $customer->id)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
@@ -38,10 +46,7 @@ final class CertificatePersonalData
         }
 
         $this->ledger->eraseComments($ids);
-        DB::table('gift_certificates')->whereIn('id', $ids)->update([
-            'customer_id' => null, 'recipient_name' => null, 'recipient_email' => null, 'message' => null,
-            'version' => DB::raw('version + 1'),
-        ]);
+        DB::table('gift_certificates')->whereIn('id', $ids)->update(['customer_id' => null] + $empty);
     }
 
     /**

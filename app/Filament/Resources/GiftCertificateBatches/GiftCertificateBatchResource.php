@@ -109,7 +109,7 @@ class GiftCertificateBatchResource extends Resource
     }
 
     /**
-     * «PDF» (one file per 100 certificates) and «Таблица»: queued through the export journal.
+     * «PDF» (one file per 25 certificates) and «Таблица»: queued through the export journal.
      */
     private static function files(ExportType $type, string $label): Action
     {
@@ -130,9 +130,19 @@ class GiftCertificateBatchResource extends Resource
 
                 $parts = $type === ExportType::CertificateBatchPdf ? range(0, max(0, $record->issued - 1), CertificateBatchExporter::PDF_PAGES) : [0];
 
-                foreach ($parts as $offset) {
-                    ListExports::start(['batch_id' => $record->id, 'offset' => $offset], $user, $type);
+                if (count($parts) === 1) {
+                    ListExports::start(['batch_id' => $record->id, 'offset' => 0], $user, $type);
+
+                    return;
                 }
+
+                foreach ($parts as $offset) {
+                    app(ExportManager::class)->request($type, ['batch_id' => $record->id, 'offset' => $offset], $user);
+                }
+
+                Notification::make()->success()
+                    ->title(__('certificates.notifications.parts_queued', ['count' => count($parts), 'size' => CertificateBatchExporter::PDF_PAGES]))
+                    ->send();
             });
     }
 

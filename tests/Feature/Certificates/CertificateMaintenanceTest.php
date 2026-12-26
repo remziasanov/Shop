@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Enums\CertificateOperation;
 use App\Enums\GiftCertificateStatus;
+use App\Filament\Resources\GiftCertificates\Pages\ListGiftCertificates;
+use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\GiftCertificate;
 use App\Models\User;
@@ -13,8 +15,12 @@ use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Certificates\CertificateService;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\System\EnvironmentChecker;
+use App\Support\Money;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 /** GC-24…GC-26, NF-150, NF-154, NF-157: expiry, the command, personal data and the doctor. */
 beforeEach(function (): void {
@@ -125,4 +131,61 @@ it('forgets recipients without an account 180 days after the certificate is fini
     expect($purge())->toBe(1)
         ->and($finished->refresh()->recipient_name)->toBeNull()->and($live->refresh()->recipient_name)->toBe('Борис')
         ->and(GiftCertificate::query()->count())->toBe(2);
+});
+
+it('reports a changed application key even while the old one still decrypts (GC-03)', function (): void {
+    issueCertificate([], $this->admin);
+    $check = fn () => collect(app(EnvironmentChecker::class)->run())->firstWhere('key', 'certificates');
+    $old = app('encrypter')->getKey();
+
+    // APP_KEY replaced, the old one kept in APP_PREVIOUS_KEYS.
+    $new = str_repeat('n', 32);
+    $encrypter = (new Encrypter($new, config('app.cipher')))->previousKeys([$old]);
+    $this->app->instance('encrypter', $encrypter);
+    $this->app->instance(Illuminate\Contracts\Encryption\Encrypter::class, $encrypter);
+    Crypt::clearResolvedInstances();
+
+    expect($check()->value)->toBe(__('system.values.certificates_key'));
+});
+
+it('counts active and blocked certificates as liabilities (GC-28)', function (): void {
+    $blocked = issueCertificate([], $this->admin);
+    issueCertificate(['amount' => 200000, 'expiresAt' => now()->addDays(10)], $this->admin);
+    $void = issueCertificate([], $this->admin);
+    issueCertificate(['expiresAt' => now()->addDays(2)], $this->admin);
+    app(CertificateService::class)->block($this->admin, $blocked, 'x', 0);
+    app(CertificateService::class)->void($this->admin, $void, 'x', 0);
+    $this->travel(3)->days();
+    $this->actingAs($this->admin);
+
+    Livewire::test(ListGiftCertificates::class)->assertSee(__('certificates.summary', [
+        'count' => 2, 'money' => Money::format(300000), 'soon' => 1, 'soon_money' => Money::format(200000),
+    ]));
+
+    expect(collect(app(EnvironmentChecker::class)->run())->firstWhere('key', 'certificates')->value)
+        ->toBe(__('system.values.certificates_ok', ['money' => Money::format(300000)]));
+});
+
+it('forgets the recipient of certificates sent to the address of an anonymized customer (NF-154)', function (): void {
+    $customer = Customer::factory()->create(['email' => 'anna@example.test']);
+    $gift = issueCertificate(['recipientName' => 'Анна', 'recipientEmail' => 'Anna@Example.test', 'message' => 'Анне'], $this->admin);
+    $other = issueCertificate(['recipientName' => 'Борис', 'recipientEmail' => 'boris@example.test'], $this->admin);
+
+    app(CustomerAnonymizer::class)->anonymize($customer);
+
+    expect([$gift->refresh()->recipient_name, $gift->recipient_email, $gift->message])->toBe([null, null, null])
+        ->and($gift->balance)->toBe('1000.00')->and($other->refresh()->recipient_name)->toBe('Борис');
+});
+
+it('touches certificates after the carts on anonymization (NF-152)', function (): void {
+    $customer = Customer::factory()->create();
+    Cart::factory()->create(['customer_id' => $customer->id]);
+    issueCertificate(['customerId' => $customer->id], $this->admin);
+    DB::enableQueryLog();
+
+    app(CustomerAnonymizer::class)->anonymize($customer);
+
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    expect($queries->search(fn (string $sql): bool => str_starts_with($sql, 'delete from') && str_contains($sql, 'carts')))
+        ->toBeLessThan($queries->search(fn (string $sql): bool => str_contains($sql, 'gift_certificates')));
 });
