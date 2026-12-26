@@ -80,10 +80,23 @@ final class DiscountEngine
                 $remainders[$i] = $lines[$i]->total() - $state[$i]['given'];
             }
 
+            $pairs = null;
+
+            if ($rule->type === DiscountRuleType::Together) {
+                $pairs = $this->pairs($lines, $remainders, $state, $rule);
+
+                if ($pairs === null) {
+                    $skipped[] = new SkippedRule($rule, 'no_pair');
+
+                    continue;
+                }
+            }
+
             $amounts = match ($rule->type) {
                 DiscountRuleType::Percent => array_map(fn (int $base): int => DiscountMath::percentOf($base, $rule->value), $remainders),
                 DiscountRuleType::Fixed => array_combine($free, DiscountMath::fixedShares(array_values($remainders), $rule->value)),
                 DiscountRuleType::NthItem => $this->nthItem($lines, $remainders, $state, $rule),
+                DiscountRuleType::Together => $pairs['amounts'],
             };
 
             // «Не больше, ₽»: the rule's limit, split in proportion to the calculated discounts.
@@ -92,6 +105,7 @@ final class DiscountEngine
             }
 
             $perLine = [];
+            $given = [];
 
             foreach ($amounts as $i => $amount) {
                 $amount = min($amount, $remainders[$i]);
@@ -105,6 +119,7 @@ final class DiscountEngine
                 if ($amount > 0) {
                     $perLine[$lines[$i]->key] = $amount;
                     $state[$i]['given'] += $amount;
+                    $given[] = $i;
                 }
             }
 
@@ -115,13 +130,15 @@ final class DiscountEngine
             }
 
             // DS-09: every row the rule counted is taken, also the ones it gave nothing (the paid units of «2+1»).
-            foreach ($free as $i) {
+            // BT-03: of a «together» rule only the main rows that made pairs and the discounted rows are taken.
+            foreach ($pairs === null ? $free : array_values(array_unique([...$pairs['mains'], ...$given])) as $i) {
                 $state[$i]['used'] = true;
                 $state[$i]['shared'] = $state[$i]['shared'] && $rule->stackable;
                 $state[$i]['by'] ??= $rule->name();
             }
 
-            $applied[] = new AppliedRule($rule, array_sum($perLine), $perLine);
+            $units = $pairs === null ? null : array_sum(array_map(fn (int $i): int => $pairs['units'][$i] ?? 0, $given));
+            $applied[] = new AppliedRule($rule, array_sum($perLine), $perLine, $units);
         }
 
         $totals = [];
@@ -153,7 +170,8 @@ final class DiscountEngine
         foreach ($current->skipped as $skip) {
             $rule = $skip->rule;
 
-            if (! in_array($skip->reason, ['subtotal', 'qty'], true)) {
+            // BT-06: the «add the companion» hint of a «together» rule is built apart, with the product it names.
+            if (! in_array($skip->reason, ['subtotal', 'qty'], true) || $rule->type === DiscountRuleType::Together) {
                 continue;
             }
 
@@ -247,7 +265,7 @@ final class DiscountEngine
         $discounted = false;
 
         foreach ($lines as $i => $line) {
-            if (! $rule->inScope($line->productId, $line->categoryId, $line->brand) || $line->manual) {
+            if ((! $rule->inScope($line->productId, $line->categoryId, $line->brand) && ! $rule->isCompanion($line->productId)) || $line->manual) {
                 continue;
             }
 
@@ -307,6 +325,75 @@ final class DiscountEngine
         }
 
         return $amounts;
+    }
+
+    /**
+     * BT-03: pairs of a main unit and a companion unit. A row that is both counts as main. The dearest companion units
+     * get the discount (ties by the row key), one per pair; the main rows that made the pairs are the dearest too.
+     *
+     * @param  list<DiscountLine>  $lines
+     * @param  array<int, int>  $remainders  row index => what is left of the row
+     * @param  array<int, array{given: int, used: bool, shared: bool, by: string|null}>  $state
+     * @return array{amounts: array<int, int>, units: array<int, int>, mains: list<int>}|null null without a pair
+     */
+    private function pairs(array $lines, array $remainders, array $state, DiscountRuleData $rule): ?array
+    {
+        $mains = [];
+        $companions = [];
+
+        foreach (array_keys($remainders) as $i) {
+            $line = $lines[$i];
+            $row = ['index' => $i, 'qty' => $line->qty, 'key' => $line->key, 'price' => $state[$i]['given'] > 0 ? intdiv($remainders[$i], $line->qty) : $line->unitPrice];
+
+            if ($rule->inScope($line->productId, $line->categoryId, $line->brand)) {
+                $mains[] = $row;
+            } else {
+                $companions[] = $row;
+            }
+        }
+
+        $count = min(array_sum(array_column($mains, 'qty')), array_sum(array_column($companions, 'qty')));
+
+        if ($rule->maxRepeats !== null) {
+            $count = min($count, $rule->maxRepeats);
+        }
+
+        if ($count <= 0) {
+            return null;
+        }
+
+        $dearest = fn (array $a, array $b): int => $b['price'] <=> $a['price'] ?: $a['key'] <=> $b['key'];
+        usort($mains, $dearest);
+        usort($companions, $dearest);
+        $used = [];
+        $left = $count;
+
+        foreach ($mains as $row) {
+            if ($left <= 0) {
+                break;
+            }
+
+            $used[] = $row['index'];
+            $left -= $row['qty'];
+        }
+
+        $amounts = [];
+        $units = [];
+        $left = $count;
+
+        foreach ($companions as $row) {
+            $taken = min($left, $row['qty']);
+
+            if ($taken <= 0) {
+                break;
+            }
+
+            $amounts[$row['index']] = $taken * DiscountMath::percentOf($row['price'], $rule->value);
+            $units[$row['index']] = $taken;
+            $left -= $taken;
+        }
+
+        return ['amounts' => $amounts, 'units' => $units, 'mains' => $used];
     }
 
     /** DS-11: how much more the automatic discounts may take from the row. */

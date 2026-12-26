@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Discounts;
 
 use App\Enums\DiscountRuleType;
+use App\Enums\DiscountTargetRole;
 use App\Enums\OrderChannel;
 use App\Enums\PromoScope;
 use App\Enums\PromoTargetType;
@@ -24,6 +25,7 @@ final readonly class DiscountRuleData
      * @param  list<string>  $brands  lower case, trimmed
      * @param  list<int>  $groupIds
      * @param  list<string>  $channels  empty = every channel
+     * @param  list<int>  $companionIds  BT-02: the companion products of a «together» rule, in the order of the list
      */
     public function __construct(
         public int $id,
@@ -50,12 +52,16 @@ final readonly class DiscountRuleData
         public bool $appliesToDiscounted,
         public ?int $maxDiscount,
         public bool $showHint,
+        public array $companionIds = [],
     ) {}
 
     /** The rule with its targets and groups (they must be loaded). */
     public static function fromModel(DiscountRule $rule): self
     {
-        $ids = fn (PromoTargetType $type): array => array_values($rule->targets->where('target_type', $type)->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->all());
+        $scoped = $rule->targets->where('role', DiscountTargetRole::Scope);
+        $ids = fn (PromoTargetType $type): array => array_values($scoped->where('target_type', $type)->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->all());
+        $companions = array_values($rule->targets->where('role', DiscountTargetRole::Companion)->sortBy(fn (DiscountRuleTarget $t): int => (int) $t->id)
+            ->map(fn (DiscountRuleTarget $t): int => (int) $t->target_id)->all());
 
         return new self(
             (int) $rule->id,
@@ -69,7 +75,7 @@ final readonly class DiscountRuleData
             $rule->include_subcategories,
             $ids(PromoTargetType::Category),
             $ids(PromoTargetType::Product),
-            array_values($rule->targets->where('target_type', PromoTargetType::Brand)->map(fn (DiscountRuleTarget $t): string => mb_strtolower(trim((string) $t->target_value)))->all()),
+            array_values($scoped->where('target_type', PromoTargetType::Brand)->map(fn (DiscountRuleTarget $t): string => mb_strtolower(trim((string) $t->target_value)))->all()),
             $rule->min_subtotal === null ? null : Money::fromRubles($rule->min_subtotal),
             $rule->min_qty,
             array_values($rule->groups->modelKeys()),
@@ -82,6 +88,7 @@ final readonly class DiscountRuleData
             $rule->applies_to_discounted,
             $rule->max_discount === null ? null : Money::fromRubles($rule->max_discount),
             $rule->show_hint,
+            $companions,
         );
     }
 
@@ -132,6 +139,12 @@ final readonly class DiscountRuleData
         return ($this->startsAt === null || $this->startsAt <= $timestamp) && ($this->endsAt === null || $this->endsAt >= $timestamp);
     }
 
+    /** BT-02: whether the product is a companion of a «together» rule. */
+    public function isCompanion(int $productId): bool
+    {
+        return $this->type === DiscountRuleType::Together && in_array($productId, $this->companionIds, true);
+    }
+
     /** DS-04: whether the row is inside the scope. A limited scope without targets never matches. */
     public function inScope(int $productId, ?int $categoryId, ?string $brand): bool
     {
@@ -145,6 +158,10 @@ final readonly class DiscountRuleData
 
     public function hasTargets(): bool
     {
+        if ($this->type === DiscountRuleType::Together && $this->companionIds === []) {
+            return false;
+        }
+
         return match ($this->scope) {
             PromoScope::All => true,
             PromoScope::Categories => $this->categoryIds !== [],

@@ -16,5 +16,7 @@ final readonly class AppliedRule
         public DiscountRuleData $rule,
         public int $amount,
         public array $lines,
+        /** BT-11: the discounted units of a «together» rule (pairs sold); null for the other kinds. */
+        public ?int $units = null,
     ) {}
 }

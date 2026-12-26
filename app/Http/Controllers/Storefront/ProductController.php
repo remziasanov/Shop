@@ -15,11 +15,13 @@ use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundleShowcase;
+use App\Services\Bundles\BundleUpsell;
 use App\Services\Catalog\Breadcrumbs;
 use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\RelatedProducts;
 use App\Services\Catalog\SpecLinker;
 use App\Services\Discounts\ProductDiscountHints;
+use App\Services\Discounts\TogetherOffers;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Variants\VariantPicker;
 use App\Settings\CatalogSettings;
@@ -32,7 +34,7 @@ class ProductController extends Controller
      * SF-30…SF-32, SF-34…SF-36. Inactive or soft-deleted products and products of invisible
      * categories are 404 (SF-16); the redirect handler may still turn that into a 301 (SF-80).
      */
-    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog, ProductDiscountHints $discountHints, BundleAvailability $availability, BundleShowcase $showcase, BundleFeatures $bundles): View
+    public function show(string $slug, Request $request, VariantPicker $variants, ProductPresenter $presenter, Breadcrumbs $breadcrumbs, SeoBuilder $seo, AgeGate $ageGate, ViewerContext $viewer, SpecLinker $specLinks, RelatedProducts $related, CatalogSettings $catalog, ProductDiscountHints $discountHints, BundleAvailability $availability, BundleShowcase $showcase, BundleFeatures $bundles, TogetherOffers $together, BundleUpsell $upsell): View
     {
         $viewer->requireSection(StorefrontSection::Catalog);
 
@@ -54,7 +56,11 @@ class ProductController extends Controller
         $blocks = $related->forProduct($product);
         $blockProducts = [...$blocks['bought_together'], ...$blocks['similar']];
         $partUnits = array_values(array_filter(array_map(fn (BundlePart $part) => $part->unit(), $parts)));
-        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits]);
+        // BT-04, BN-26: the companions and the bundles of the product join the page's one price load.
+        $companions = $together->companions($product, $request);
+        // The variant the page opens with is among those looked up, whatever its place.
+        $inBundles = $upsell->find($product, $picker === null ? null : array_values(array_unique([$picker->selectedId, ...array_column($picker->variants, 'id')])));
+        $book = $presenter->priceBook([$product, ...$blockProducts, ...$partUnits, ...$companions['products'], ...array_merge([], ...array_values($companions['variants'])), ...$together->units($companions['parts']), ...$inBundles['products']]);
         // 0: a bundle whose sum may not be told shows no struck price (NF-143), whatever its card caches.
         $partsSum = $quote === null ? null : ($showcase->sum($product, $parts, $book) ?? 0);
         $view = $presenter->present($product, true, $picker?->selected, null, $book, partsSum: $partsSum);
@@ -85,6 +91,15 @@ class ProductController extends Controller
         $ageGate->setPageLevel($view->age);
         $trail = $breadcrumbs->forCategory($product->category_id, $product->name);
         $cards = $presenter->many($blockProducts, book: $book);
+        $offers = $together->block($product, $view, $companions, $book, $picker, $parts);
+        $boughtTogether = array_slice($cards, 0, count($blocks['bought_together']));
+
+        // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают».
+        if ($offers !== null) {
+            // Of a card with variants, those offered for the variant the page opens with.
+            $shown = array_column(array_filter($offers['offers'], fn (array $offer): bool => $picker === null || isset($offer['variants'][$picker->selectedId])), 'id');
+            $boughtTogether = array_values(array_filter($boughtTogether, fn ($card): bool => ! in_array((int) $card->product->id, $shown, true)));
+        }
 
         return view('storefront.product.show', [
             'product' => $product,
@@ -97,7 +112,9 @@ class ProductController extends Controller
             'picker' => $picker,
             'specs' => $specLinks->link($product, $product->category, $product->specs()),
             'description' => $product->safeDescription(),
-            'boughtTogether' => array_slice($cards, 0, count($blocks['bought_together'])),
+            'boughtTogether' => $boughtTogether,
+            'together' => $offers,
+            'inBundles' => $upsell->cards($inBundles, $book),
             'similar' => array_slice($cards, count($blocks['bought_together'])),
             'recentlyViewed' => $catalog->recently_viewed_enabled,
             'breadcrumbs' => $trail,

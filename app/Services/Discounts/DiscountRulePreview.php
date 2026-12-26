@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Discounts;
 
+use App\Enums\DiscountRuleType;
 use App\Enums\OrderChannel;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
@@ -78,7 +79,8 @@ final class DiscountRulePreview
 
         $rules = $this->repository->active();
 
-        if ($draft !== null) {
+        // BT-01: an unsaved «together» rule is not calculated while the feature does not work.
+        if ($draft !== null && ($draft->type !== DiscountRuleType::Together || app(TogetherFeature::class)->enabled())) {
             $rules = [...array_values(array_filter($rules, fn (DiscountRuleData $rule): bool => $rule->id !== $draft->id)), $draft];
         }
 

@@ -1466,6 +1466,8 @@ final class OrderService
                 'value' => $applied->rule->rawValue,
                 'amount' => Money::toRubles($applied->amount),
                 'position' => $position,
+                // Written only for «together» rules: the insert of the others is as before.
+                ...($applied->units === null ? [] : ['units' => $applied->units]),
             ]);
         }
 

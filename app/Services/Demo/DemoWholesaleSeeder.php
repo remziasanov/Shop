@@ -8,6 +8,7 @@ use App\Enums\AttributeType;
 use App\Enums\CategoryAccessMode;
 use App\Enums\FilterSource;
 use App\Enums\OptionDisplayType;
+use App\Enums\ProductKind;
 use App\Enums\PromoLinkTargetType;
 use App\Enums\PromoScope;
 use App\Enums\PromoType;
@@ -190,7 +191,7 @@ final class DemoWholesaleSeeder
         $ids = array_values(array_filter(array_map(fn (string $key): ?int => $categoryIds[$key] ?? null, self::TIERED_CATEGORIES)));
 
         $targets = Product::query()->whereIn('category_id', $ids)->where('sku', 'like', DemoCatalogSeeder::SKU_PREFIX.'%')
-            ->where('price_on_request', false)->where('has_variants', false)->get();
+            ->where('price_on_request', false)->where('has_variants', false)->where('kind', ProductKind::Simple->value)->get();
 
         foreach ($targets as $product) {
             $this->tiers->replace($product, $opt, $this->rows((string) $product->base_price, ['1' => '0.90', '10' => '0.80', '50' => '0.70']));

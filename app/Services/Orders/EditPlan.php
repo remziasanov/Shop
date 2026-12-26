@@ -61,8 +61,8 @@ final class EditPlan
     public ?DiscountResult $discounts = null;
 
     /**
-     * @var array<int, array{amount: int, rule: DiscountRuleData|null}> existing `order_discounts` row id => amount after
-     *                                                                  the edit; `rule` when the snapshot is refreshed
+     * @var array<int, array{amount: int, rule: DiscountRuleData|null, units?: int|null}> existing `order_discounts` row id => amount after
+     *                                                                                    the edit; `rule` when the snapshot is refreshed
      */
     public array $discountRows = [];
 

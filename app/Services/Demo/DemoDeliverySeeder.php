@@ -9,6 +9,7 @@ use App\Enums\CarrierService;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PickupPointType;
+use App\Enums\ProductKind;
 use App\Models\Category;
 use App\Models\DeliveryZone;
 use App\Models\Order;
@@ -108,7 +109,7 @@ final class DemoDeliverySeeder
 
     private function weights(): void
     {
-        $products = Product::query()->where('sku', 'like', DemoCatalogSeeder::SKU_PREFIX.'%')->whereNull('weight_g')->orderBy('id')->get(['id']);
+        $products = Product::query()->where('sku', 'like', DemoCatalogSeeder::SKU_PREFIX.'%')->whereNull('weight_g')->where('kind', ProductKind::Simple->value)->orderBy('id')->get(['id']);
 
         foreach ($products as $index => $product) {
             // Every third product keeps the weight of its category, so the chain can be seen.

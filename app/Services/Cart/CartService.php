@@ -38,6 +38,7 @@ use App\Support\Money;
 use App\Support\QtyLimit;
 use App\Support\StorefrontCookie;
 use App\Support\TelegramMode;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
@@ -206,6 +207,68 @@ final class CartService
 
             return $item;
         });
+    }
+
+    /**
+     * BT-05: «Добавить оба»: the main product (its chosen variant) once, when the cart has none of it yet, and one
+     * companion. Both rows pass the checks of {@see add()} in one transaction: when either fails, neither is added.
+     *
+     * @return list<CartItem> the rows something was added to, with `addedQty`
+     *
+     * @throws SalesException
+     */
+    public function addTogether(Cart $cart, Product $main, Product $companion, ?int $variantId = null): array
+    {
+        $this->viewer->assertNotPreview();
+
+        return DB::transaction(function () use ($cart, $main, $companion, $variantId): array {
+            $this->lockCart($cart);
+            // D-129: both cards are locked in one ascending query before any variant, as at checkout.
+            Product::query()->whereKey([$main->id, $companion->id])->orderBy('id')->lockForUpdate()->get(['id']);
+
+            $added = [];
+
+            // The chosen variant counts, not the card: another variant in the cart may get no discount.
+            if (! CartItem::query()->where('cart_id', $cart->id)->where('product_id', $main->id)->where('variant_key', $variantId ?? 0)->exists()) {
+                $added[] = $this->add($cart, $main, 1, $variantId);
+            }
+
+            $added[] = $this->add($cart, $companion);
+
+            foreach ($added as $item) {
+                if ($item->addedQty < 1) {
+                    throw new SalesException(__('discounts.together.no_more', ['name' => (int) $item->product_id === (int) $main->id ? $main->name : $companion->name]));
+                }
+            }
+
+            return $added;
+        });
+    }
+
+    /**
+     * The rows of the visitor's cart as a query to read from (the cart is not created or changed); null when the visitor
+     * cannot have one, so nothing has to be asked.
+     *
+     * @return Builder<CartItem>|null
+     */
+    public function visitorItems(Request $request): ?Builder
+    {
+        $customer = $this->viewer->customer();
+        $accountId = TelegramMode::accountId();
+        $token = $request->cookie(self::COOKIE);
+        $token = is_string($token) && Str::isUuid($token) ? $token : null;
+
+        if ($customer === null && $accountId === null && $token === null) {
+            return null;
+        }
+
+        $query = CartItem::query()->join('carts', 'carts.id', '=', 'cart_items.cart_id');
+
+        return match (true) {
+            $customer !== null => $query->where('carts.customer_id', $customer->id),
+            $accountId !== null => $query->whereNull('carts.customer_id')->where('carts.telegram_account_id', $accountId),
+            default => $query->whereNull('carts.customer_id')->where('carts.token', $token),
+        };
     }
 
     /**

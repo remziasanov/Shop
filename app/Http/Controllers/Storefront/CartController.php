@@ -12,6 +12,9 @@ use App\Services\Access\ViewerContext;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Cart\CartService;
+use App\Services\Discounts\TogetherOffers;
+use App\Services\Sales\AvailabilityService;
+use App\Settings\SalesSettings;
 use App\Support\QtyLimit;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -70,6 +73,77 @@ class CartController extends Controller
         if ($unit !== null) {
             // Read once by storefront/partials/metrika.blade.php on the page the visitor returns to.
             $request->session()->flash(EcommercePayload::FLASH_ADD, EcommercePayload::encode($events->add($unit)));
+        }
+
+        return back()->with('cart_flash', __('storefront_sales.toast.added'));
+    }
+
+    /**
+     * BT-05: «Добавить оба в корзину». The request carries ids only; the pair must be offered to this viewer now, and
+     * prices and discounts are the server's.
+     */
+    public function together(Request $request, CartService $carts, ViewerContext $viewer, TogetherOffers $offers, MetrikaConfig $metrika, EcommercePayload $events, AvailabilityService $availability, SalesSettings $settings): JsonResponse|RedirectResponse
+    {
+        $data = $request->validate([
+            'product_id' => ['required', 'integer'],
+            'companion_id' => ['required', 'integer'],
+            'variant_id' => ['nullable', 'integer'],
+        ]);
+
+        try {
+            $viewer->assertNotPreview();
+            $main = Product::query()->storefront()->find((int) $data['product_id'])
+                ?? throw new SalesException(__('storefront_sales.add.not_found'));
+
+            $companion = Product::query()->storefront()->find((int) $data['companion_id'])
+                ?? throw new SalesException(__('discounts.together.not_offered'));
+
+            if ($companion->has_variants) {
+                throw new SalesException(__('discounts.together.needs_choice', ['name' => $companion->name]));
+            }
+
+            $variantId = isset($data['variant_id']) ? (int) $data['variant_id'] : null;
+            $variant = null;
+
+            if ($main->has_variants) {
+                $inCart = $variantId ?? (int) $carts->visitorItems($request)?->where('cart_items.product_id', $main->id)->orderBy('cart_items.id')->value('cart_items.variant_id');
+                $variant = ProductVariant::query()->where('product_id', $main->id)->where('is_active', true)->find($inCart)
+                    ?? throw new SalesException(__('variant_storefront.errors.required', ['name' => $main->name]));
+                $variant->setRelation('product', $main);
+            }
+
+            // BT-05: only the pair the card would offer now. A companion that merely ran out is told so.
+            if (! $offers->cardOffers($main, $variant, $companion, $request)) {
+                $offered = isset($offers->offered($main)[$companion->id]);
+
+                throw new SalesException($offered && $availability->actionsFor($companion)->cartKind($settings->reservation_via_cart) === null
+                    ? __('sales.cart.out_of_stock', ['name' => $companion->name])
+                    : __('discounts.together.not_offered'));
+            }
+
+            $items = $carts->addTogether($carts->getOrCreate($request), $main, $companion, $variant->id ?? $variantId);
+        } catch (SalesException $e) {
+            return $request->expectsJson()
+                ? response()->json(['message' => $e->getMessage()], 422)
+                : back()->with('cart_error', $e->getMessage());
+        }
+
+        // AN-06: one «add» product per row that got something.
+        $units = [];
+
+        if ($metrika->tracksEcommerce()) {
+            foreach ($items as $item) {
+                $product = (int) $item->product_id === (int) $main->id ? $main : $companion;
+                $units[] = $events->cartUnit($product, $item->variant_id === null ? null : ProductVariant::query()->find($item->variant_id), $item->qty, $item->addedQty);
+            }
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => __('storefront_sales.toast.added'), ...($units === [] ? [] : ['ecommerce_list' => $units])]);
+        }
+
+        if ($units !== []) {
+            $request->session()->flash(EcommercePayload::FLASH_ADD, EcommercePayload::encode($events->addMany($units)));
         }
 
         return back()->with('cart_flash', __('storefront_sales.toast.added'));

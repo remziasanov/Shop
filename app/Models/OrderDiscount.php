@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $value the parameter of the rule (decimal string)
  * @property string $amount the discount given (decimal string)
  * @property int $position
+ * @property int|null $units discounted units of a «together» rule (BT-11)
  */
 class OrderDiscount extends Model
 {
@@ -29,7 +30,7 @@ class OrderDiscount extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['order_id', 'discount_rule_id', 'name', 'type', 'value', 'amount', 'position'];
+    protected $fillable = ['order_id', 'discount_rule_id', 'name', 'type', 'value', 'amount', 'position', 'units'];
 
     /**
      * @return array<string, string>
@@ -43,6 +44,7 @@ class OrderDiscount extends Model
             'value' => 'decimal:2',
             'amount' => 'decimal:2',
             'position' => 'integer',
+            'units' => 'integer',
         ];
     }
 

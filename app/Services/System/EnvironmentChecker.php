@@ -22,6 +22,7 @@ use App\Models\ReportDay;
 use App\Models\Review;
 use App\Models\StockMovement;
 use App\Models\Stocktake;
+use App\Services\Bundles\BundleDoctor;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
@@ -130,6 +131,7 @@ class EnvironmentChecker
             'blog' => fn () => $this->blog(),
             'collections' => fn () => $this->collectionsState(),
             'content_run' => fn () => $this->contentRun(),
+            'bundles' => fn () => $this->bundles(),
             'warehouse' => fn () => $this->warehouse(),
             'stock_journal' => fn () => $this->stockJournal(),
             'stock_journal_match' => fn () => $this->stockJournalMatch(),
@@ -827,6 +829,28 @@ class EnvironmentChecker
 
         return $this->result('content_run', $stale ? CheckStatus::Warning : CheckStatus::Ok,
             $last->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'), $stale ? __('system.hints.cron') : null);
+    }
+
+    /** NF-142: the invariants of the bundles and of their snapshots in the orders. */
+    private function bundles(): CheckResult
+    {
+        $report = app(BundleDoctor::class)->run();
+
+        if (! $report['cards']) {
+            return $this->result('bundles', CheckStatus::Ok, __('system.values.bundles_none'));
+        }
+
+        if ($report['problems'] === []) {
+            return $this->result('bundles', CheckStatus::Ok, __('system.values.bundles_ok'));
+        }
+
+        $lines = [];
+
+        foreach ($report['problems'] as $key => $found) {
+            $lines[] = trim(__('system.values.bundles_problem.'.$key).' '.implode(', ', array_filter($found)));
+        }
+
+        return $this->result('bundles', CheckStatus::Warning, implode('; ', $lines), __('system.hints.bundles'));
     }
 
     /** NF-112: the features of stage 29 that are switched on. */

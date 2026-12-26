@@ -42,6 +42,7 @@ final class DiscountTexts
             DiscountRuleType::Percent => __('discounts.reward.percent', ['percent' => self::percent($rule->value)]),
             DiscountRuleType::Fixed => __('discounts.reward.fixed', ['amount' => Money::format($rule->value)]),
             DiscountRuleType::NthItem => __('discounts.reward.nth', ['short' => self::nth($rule)]),
+            DiscountRuleType::Together => __('discounts.reward.percent', ['percent' => self::percent($rule->value)]),
         };
     }
 
@@ -52,6 +53,7 @@ final class DiscountTexts
             DiscountRuleType::Percent => '−'.self::percent($rule->value).' %',
             DiscountRuleType::Fixed => '−'.Money::format($rule->value),
             DiscountRuleType::NthItem => self::nth($rule),
+            DiscountRuleType::Together => __('discounts.short.together', ['percent' => self::percent($rule->value)]),
         };
     }
 
@@ -70,7 +72,7 @@ final class DiscountTexts
                 'percent' => self::percent($rule->value),
             ]);
         } else {
-            $value = $rule->type === DiscountRuleType::Percent ? self::percent($rule->value).' %' : Money::format($rule->value);
+            $value = $rule->type === DiscountRuleType::Fixed ? Money::format($rule->value) : self::percent($rule->value).' %';
             $line = match (true) {
                 $qty !== null => __($rule->type === DiscountRuleType::Percent ? 'discounts.product.qty_percent' : 'discounts.product.qty_fixed', ['qty' => $qty, 'value' => $value]),
                 default => __($rule->type === DiscountRuleType::Percent ? 'discounts.product.percent' : 'discounts.product.fixed', ['value' => $value]),

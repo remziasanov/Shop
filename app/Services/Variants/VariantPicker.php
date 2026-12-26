@@ -85,6 +85,7 @@ final class VariantPicker
         $axisIds = array_keys($axes);
         $records = [];
         $offers = [];
+        $lines = [];
 
         // GP-10: tiers and group prices of all variants of the card at once; GP-20: none for a group that sees no prices.
         $book = $product->price_on_request || ! $this->viewer->access()->showsPrices() ? null : $this->prices->preload($variants, $this->viewer->group());
@@ -115,6 +116,11 @@ final class VariantPicker
               + ($state['tiers'] !== [] ? ['t' => $state['tiers']] : [])
               + ($state['retail'] !== null ? ['r' => $state['retail']] : [])
               + ($state['notify'] ? ['n' => 1] : []);
+
+            if ($state['kop'] !== null) {
+                $cost = $variant->cost_price ?? $product->cost_price;
+                $lines[$variant->id] = ['price' => $state['kop'], 'promo' => $state['promo'], 'cost' => $cost === null ? null : Money::fromRubles((string) $cost), 'cart' => $state['can']['cart']];
+            }
 
             $offers[] = [
                 // The offer carries the viewer's price (the page of a group is private); a group without prices has none to hide.
@@ -153,6 +159,7 @@ final class VariantPicker
             offers: $offers,
             colorTypeId: $colorTypeId,
             selected: $variants->firstWhere('id', $selectedId) ?? $variants->first(),
+            lines: $lines,
         );
     }
 

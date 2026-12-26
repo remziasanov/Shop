@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\DiscountRules\Support;
 
+use App\Enums\DiscountRuleType;
+use App\Enums\DiscountTargetRole;
 use App\Enums\OrderChannel;
 use App\Enums\PromoScope;
 use App\Models\DiscountRule;
@@ -40,6 +42,15 @@ final class DiscountRuleSummary
 
     public static function scope(DiscountRule $rule): string
     {
+        if ($rule->type === DiscountRuleType::Together) {
+            $companions = $rule->targets->where('role', DiscountTargetRole::Companion)->count();
+            $main = $rule->targets->count() - $companions;
+
+            return $main === 0 || $companions === 0
+                ? $rule->scope->label().': '.__('discounts.admin.no_targets')
+                : __('discounts.admin.together_scope', ['scope' => $rule->scope->label(), 'main' => $main, 'companions' => $companions]);
+        }
+
         if ($rule->scope !== PromoScope::All && $rule->targets->isEmpty()) {
             return $rule->scope->label().': '.__('discounts.admin.no_targets');
         }

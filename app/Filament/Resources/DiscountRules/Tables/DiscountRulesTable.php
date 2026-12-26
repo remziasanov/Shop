@@ -12,6 +12,7 @@ use App\Models\DiscountRule;
 use App\Models\User;
 use App\Services\Discounts\DiscountRuleSaver;
 use App\Services\Discounts\DiscountRuleStats;
+use App\Services\Discounts\TogetherFeature;
 use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -57,9 +58,14 @@ final class DiscountRulesTable
                 IconColumn::make('combines_with_promo')->label(__('discounts.admin.short.combines'))->boolean(),
                 TextColumn::make('stats')->label(__('discounts.admin.fields.stats30'))
                     ->state(fn (DiscountRule $record, $livewire): string => self::stats30($record, $livewire)),
+                // BT-11: the discounted units of «Купите вместе» rules.
+                TextColumn::make('pairs')->label(__('discounts.admin.fields.pairs30'))
+                    ->visible(fn (): bool => app(TogetherFeature::class)->enabled())
+                    ->state(fn (DiscountRule $record, $livewire): string => $record->type === DiscountRuleType::Together
+                        ? (string) (self::statsRow($record, $livewire)['units'] ?? 0) : '—'),
             ])
             ->filters([
-                SelectFilter::make('type')->label(__('discounts.admin.fields.type'))->options(DiscountRuleType::options()),
+                SelectFilter::make('type')->label(__('discounts.admin.fields.type'))->options(fn (): array => DiscountRuleType::options(app(TogetherFeature::class)->enabled())),
                 SelectFilter::make('status')->label(__('discounts.admin.fields.status'))
                     ->options(collect(['draft', 'scheduled', 'running', 'finished', 'archived'])->mapWithKeys(fn (string $s): array => [$s => __('discounts.admin.statuses.'.$s)])->all())
                     ->query(fn (Builder $query, array $data): Builder => self::filterStatus($query, $data['value'] ?? null)),
@@ -102,6 +108,14 @@ final class DiscountRulesTable
     /** One statistics query for the whole page of the list. */
     private static function stats30(DiscountRule $record, object $livewire): string
     {
+        $row = self::statsRow($record, $livewire);
+
+        return $row['orders'].' / '.Money::format($row['discount']);
+    }
+
+    /** @return array{orders: int, discount: int, units?: int} */
+    private static function statsRow(DiscountRule $record, object $livewire): array
+    {
         static $cache = new WeakMap;
 
         if (! isset($cache[$livewire]) || ! array_key_exists($record->id, $cache[$livewire])) {
@@ -116,9 +130,7 @@ final class DiscountRulesTable
             $cache[$livewire] = $rows;
         }
 
-        $row = $cache[$livewire][$record->id] ?? ['orders' => 0, 'discount' => 0];
-
-        return $row['orders'].' / '.Money::format($row['discount']);
+        return $cache[$livewire][$record->id] ?? ['orders' => 0, 'discount' => 0];
     }
 
     public static function duplicateAction(): Action
@@ -127,7 +139,9 @@ final class DiscountRulesTable
             ->label(__('discounts.admin.actions.duplicate'))
             ->icon('heroicon-o-document-duplicate')
             ->color('gray')
-            ->visible(fn (): bool => Gate::allows('create', DiscountRule::class))
+            // BT-01: no new «together» rule while the feature does not work.
+            ->visible(fn (DiscountRule $record): bool => Gate::allows('create', DiscountRule::class)
+                && ($record->type !== DiscountRuleType::Together || app(TogetherFeature::class)->enabled()))
             ->action(function (DiscountRule $record): void {
                 abort_unless(Gate::allows('create', DiscountRule::class), 403);
                 $copy = app(DiscountRuleSaver::class)->duplicate($record, self::actor());
