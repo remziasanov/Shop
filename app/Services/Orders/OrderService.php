@@ -1208,7 +1208,7 @@ final class OrderService
 
             $this->history($fresh, $fresh->status, $fresh->status, $user, __('sales.history.deleted'), $source);
             $fresh->delete();
-        });
+        }, self::DEADLOCK_ATTEMPTS);
 
         $order->refresh();
     }
@@ -1346,7 +1346,7 @@ final class OrderService
             DB::afterCommit(fn () => OrderStatusChanged::dispatch($fresh, $from, $to, $user, $bySystem, $quiet));
 
             return true;
-        });
+        }, self::DEADLOCK_ATTEMPTS);
 
         $order->refresh();
 

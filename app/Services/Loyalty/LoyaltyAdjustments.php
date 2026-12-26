@@ -55,7 +55,7 @@ final class LoyaltyAdjustments
         }
 
         if (abs($points) > $max) {
-            throw new LoyaltyException(__('loyalty.errors.manual_limit', ['max' => $max]));
+            throw new LoyaltyException(trans_choice('loyalty.errors.manual_limit', $max, ['count' => $max]));
         }
 
         $customer = Customer::query()->find($customerId);

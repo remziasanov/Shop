@@ -1545,7 +1545,9 @@ final class OrderEditor
         }
 
         $loyalty = app(LoyaltyPayments::class);
-        $plan->points = $loyalty->editorPoints($order, $rests, $plan->manualDiscount, $discountsChanged, $data->points, $actor);
+        // LP-12: a new manual discount lowers what the goods can take.
+        $discountsChanged = $discountsChanged || $plan->manualDiscount !== Money::fromRubles((string) $order->manual_discount);
+        $plan->points = $loyalty->editorPoints($order, $rests, $plan->promoDiscount, $plan->manualDiscount, $discountsChanged, $data->points, $actor);
 
         if (! $discountsChanged && $plan->points === $plan->oldPoints) {
             foreach ($plan->lines as $line) {

@@ -33,8 +33,6 @@ class LoyaltyCommand extends Command
 
             $orders = $audit->allOrders();
 
-            $orders = $audit->allOrders();
-
             foreach ($orders as $number) {
                 $this->error(__('certificates.command.broken_order', ['number' => $number]));
             }

@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\CustomerNotificationType;
+use App\Enums\LoyaltyOperation;
 use App\Models\Customer;
+use App\Models\LoyaltyLot;
 use App\Models\Order;
 use App\Services\Customers\CustomerNotificationService;
-use App\Settings\LoyaltySettings;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -18,8 +19,6 @@ use Throwable;
  */
 final class LoyaltyNotices
 {
-    public function __construct(private readonly LoyaltySettings $settings) {}
-
     public function lots(int $customerId, int $activated, int $burned): void
     {
         if ($activated > 0) {
@@ -54,8 +53,10 @@ final class LoyaltyNotices
             return null;
         }
 
-        $hold = $this->settings->points_hold_days;
-        $from = $hold > 0 ? ($order->points_accrued_at ?? now())->copy()->addDays($hold)->format('d.m.Y') : null;
+        // The date of the lot: a later change of the setting does not move it (LP-07).
+        $available = LoyaltyLot::query()->where('order_id', $order->id)->where('source', LoyaltyOperation::Accrual->value)->orderBy('id')->first()?->available_at;
+        $from = $available !== null && $order->points_accrued_at !== null && $available->greaterThan($order->points_accrued_at->copy()->addMinute())
+            ? $available->format('d.m.Y') : null;
 
         return trans_choice($from === null ? 'loyalty.order.accrued' : 'loyalty.order.accrued_from', $points, ['count' => $points, 'date' => (string) $from]);
     }

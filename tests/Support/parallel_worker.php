@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0; the last four tell the attempts that were rolled back. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
+use App\Enums\OrderStatus;
 use App\Enums\StockDocumentType;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\CertificateException;
@@ -32,6 +33,7 @@ use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
 use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\Reengagement;
 use App\Services\Orders\CheckoutData;
@@ -64,6 +66,19 @@ $app->make(Kernel::class)->bootstrap();
 [, $action, $id] = $argv;
 $extra = array_slice($argv, 3);
 
+// A deadlock would be retried silently (NF-152): these actions tell that an attempt was rolled back.
+if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty'], true)) {
+    Event::listen(TransactionRolledBack::class, function (): void {
+        echo 'ROLLBACK ';
+    });
+}
+
+$edit = function () use ($id, $extra): void {
+    $order = Order::query()->with('items')->findOrFail((int) $id);
+    $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), (int) $extra[1])]]);
+    app(OrderEditor::class)->apply($order->id, (int) $extra[0], $data, User::query()->where('name', 'Редактор')->firstOrFail());
+};
+
 try {
     match ($action) {
         // mailings 0: one run of `shop:mailings` (ML-03).
@@ -95,11 +110,13 @@ try {
             User::query()->findOrFail((int) $id),
         ),
         // edit <orderId> <expectedVersion> <qty of the first item>: one order editor save (24.5, OE-08).
-        'edit' => (function () use ($id, $extra): void {
-            $order = Order::query()->with('items')->findOrFail((int) $id);
-            $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), (int) $extra[1])]]);
-            app(OrderEditor::class)->apply($order->id, (int) $extra[0], $data, User::query()->where('name', 'Редактор')->firstOrFail());
-        })(),
+        'edit' => $edit(),
+        // points-cancel | points-return | points-edit: give points back while another process spends them (LP-18, LP-21).
+        'points-cancel' => app(OrderService::class)->changeStatus(Order::query()->findOrFail((int) $id), OrderStatus::Cancelled, User::query()->findOrFail((int) $extra[0])),
+        'points-return' => app(ReturnService::class)->post((int) $id, (int) $extra[0], (int) $extra[1], User::query()->findOrFail((int) $extra[2])),
+        'points-edit' => $edit(),
+        // points-loyalty 0: one run of the points step of `shop:loyalty` (LP-25).
+        'points-loyalty' => app(LoyaltyMaintenance::class)->run(),
         // stocktake-post <stocktakeId> <userId>: posting while another process changes the same stock (IV-09).
         'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
         // stocktake-chunk <stocktakeId>: one link of the posting chain (IV-10).

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Livewire\Storefront\Concerns;
 
-use App\Enums\CheckoutChoice;
 use App\Models\Cart;
 use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartPricingResult;
@@ -59,7 +58,7 @@ trait HandlesPoints
             return $features->hints() ? ['guest' => true, 'balance' => 0, 'max' => 0, 'points' => 0, 'reason' => null] : null;
         }
 
-        $offer = app(LoyaltyPayments::class)->offer($viewer->customer(), $viewer->group(), self::pointsRests($summary, $pricing), $promoDiscount);
+        $offer = app(LoyaltyPayments::class)->offer($viewer->customer(), $viewer->group(), app(LoyaltyPayments::class)->cartRests($summary, $pricing), $promoDiscount);
         $points = $offer === null ? 0 : min((int) $cart->points_to_spend, $offer['max']);
 
         // The stored choice never exceeds the current limit.
@@ -68,25 +67,5 @@ trait HandlesPoints
         }
 
         return $offer === null ? null : ['guest' => false, 'balance' => $offer['balance'], 'max' => $offer['max'], 'points' => $points, 'reason' => $offer['reason']];
-    }
-
-    /**
-     * What is left of every line of the order part after the automatic discounts and the promo code.
-     *
-     * @return array<int, int>
-     */
-    public static function pointsRests(CartSummary $summary, ?CartPricingResult $pricing): array
-    {
-        $rests = [];
-
-        foreach ($summary->lines as $line) {
-            if ($line->product !== null && ! $line->unavailable && $line->target !== CheckoutChoice::Reservation) {
-                $rests[$line->item->id] = max(0, $line->lineTotal - ($pricing?->lineDiscount($line->item->id) ?? 0));
-            }
-        }
-
-        ksort($rests);
-
-        return $rests;
     }
 }

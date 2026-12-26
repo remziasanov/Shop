@@ -303,10 +303,10 @@ class CheckoutForm extends Component
         $summary = $this->summary();
         $hasOrder = $summary === null || $summary->hasOrder;
         $shownRows = $this->shownTargets;
-        // GC-14: a page that showed nothing showed zero: a certificate that applies only now is not debited unseen.
+        // GC-14, LP-15: a page that showed nothing showed zero: a certificate or points that apply only now are not taken unseen.
         $shownCertificate = (int) ($shownRows[self::SHOWN_CERTIFICATE] ?? 0);
         unset($shownRows[self::SHOWN_CERTIFICATE]);
-        $shownPoints = isset($shownRows[self::SHOWN_POINTS]) ? (int) $shownRows[self::SHOWN_POINTS] : null;
+        $shownPoints = (int) ($shownRows[self::SHOWN_POINTS] ?? 0);
         unset($shownRows[self::SHOWN_POINTS]);
 
         try {

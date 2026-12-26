@@ -388,13 +388,15 @@ final class LoyaltyLedger
     }
 
     /**
-     * The journal rows of one order, read under the account lock.
+     * The journal rows of one order. A plain read: the caller holds the lock of the order, which every writer of its
+     * spend, restore and accrual rows holds too, and the transaction has made no plain read before that lock. A locking
+     * read here would lock the journal before the account (D-345) and deadlock with a checkout.
      *
      * @return Collection<int, LoyaltyTransaction>
      */
     public function orderRows(int $customerId, int $orderId): Collection
     {
-        return LoyaltyTransaction::query()->where('customer_id', $customerId)->where('order_id', $orderId)->orderBy('id')->lockForUpdate()->get();
+        return LoyaltyTransaction::query()->where('customer_id', $customerId)->where('order_id', $orderId)->orderBy('id')->get();
     }
 
     /**
@@ -482,7 +484,8 @@ final class LoyaltyLedger
 
         if ($amount > 0) {
             $book->burned += $amount;
-            $this->write($book, LoyaltyOperation::Expire, -$amount, ['order_id' => $lot->order_id, 'lot_id' => $lot->id]);
+            // No `order_id`: its foreign key would lock that order after the account, against a return of it (D-345).
+            $this->write($book, LoyaltyOperation::Expire, -$amount, ['lot_id' => $lot->id]);
         }
     }
 

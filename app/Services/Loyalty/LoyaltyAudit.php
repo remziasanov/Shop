@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Loyalty;
 
+use App\Enums\LoyaltyOperation;
 use App\Support\Money;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -45,25 +46,36 @@ final class LoyaltyAudit
     }
 
     /**
-     * `orders.points_discount` = sum of the lines; `points_held` = spent less restored in the journal.
+     * `orders.points_discount` = sum of the lines and no more than the goods take (LP-12: a rouble stays in every line,
+     * the manual discount keeps its money); `points_held` = spent less restored in the journal.
      *
      * @param  list<int>  $orderIds
      * @return list<string>
      */
     public function brokenOrders(array $orderIds): array
     {
-        $items = DB::table('order_items')->whereIn('order_id', $orderIds)->groupBy('order_id')
-            ->selectRaw('order_id, sum(points_discount) as total')->pluck('total', 'order_id');
-        $held = DB::table('loyalty_transactions')->whereIn('order_id', $orderIds)->whereIn('kind', ['spend', 'restore'])->groupBy('order_id')
+        $items = DB::table('order_items')->whereIn('order_id', $orderIds)->get(['order_id', 'total', 'auto_discount', 'promo_discount', 'points_discount'])->groupBy('order_id');
+        $held = DB::table('loyalty_transactions')->whereIn('order_id', $orderIds)
+            ->whereIn('kind', [LoyaltyOperation::Spend->value, LoyaltyOperation::Restore->value])->groupBy('order_id')
             ->selectRaw('order_id, sum(points) as total')->pluck('total', 'order_id');
         $broken = [];
 
-        foreach (DB::table('orders')->whereIn('id', $orderIds)->get(['id', 'number', 'points_discount', 'points_held', 'customer_phone']) as $order) {
+        foreach (DB::table('orders')->whereIn('id', $orderIds)->get(['id', 'number', 'items_total', 'auto_discount', 'promo_discount', 'manual_discount', 'points_discount', 'points_held', 'customer_phone']) as $order) {
             $discount = Money::fromRubles((string) $order->points_discount);
-            $lines = Money::fromRubles(number_format((float) ($items[$order->id] ?? 0), 2, '.', ''));
+            $lines = 0;
+            $rows = 0;
+
+            foreach ($items->get($order->id, new Collection) as $item) {
+                $lines += Money::fromRubles((string) $item->points_discount);
+                $rows += Money::fromRubles((string) $item->total) > Money::fromRubles((string) $item->auto_discount) + Money::fromRubles((string) $item->promo_discount) ? 1 : 0;
+            }
+
+            $room = Money::fromRubles((string) $order->items_total) - Money::fromRubles((string) $order->auto_discount) - Money::fromRubles((string) $order->promo_discount)
+                - Money::fromRubles((string) $order->manual_discount) - $rows * LoyaltyCalculator::POINT_KOPECKS;
 
             // An erased customer's account was emptied by a forfeit row, not by a restore.
-            if ($discount !== $lines || (-1 * (int) ($held[$order->id] ?? 0) !== (int) $order->points_held && (string) $order->customer_phone !== '')) {
+            if ($discount !== $lines || ($discount > 0 && $discount > $room)
+                || (-1 * (int) ($held[$order->id] ?? 0) !== (int) $order->points_held && (string) $order->customer_phone !== '')) {
                 $broken[] = 'order '.$order->number;
             }
         }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Loyalty;
 
 use App\Enums\AuditAction;
+use App\Enums\CheckoutChoice;
+use App\Enums\LoyaltyOperation;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\LoyaltyException;
 use App\Exceptions\SalesException;
@@ -17,6 +19,8 @@ use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Models\User;
 use App\Services\Bundles\BundleAllocator;
+use App\Services\Cart\CartPricingResult;
+use App\Services\Cart\CartSummary;
 use App\Services\Returns\ReturnLineState;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -90,6 +94,36 @@ final class LoyaltyPayments
     }
 
     /**
+     * LP-12, LP-13: the sum the settings ask for and the combination with a promo code.
+     *
+     * @param  array<int|string, int>  $rests
+     */
+    private function maySpendOn(array $rests, int $promoDiscount): bool
+    {
+        return ! $this->blockedByPromo($promoDiscount) && array_sum($rests) >= $this->settings->points_spend_min_order * 100;
+    }
+
+    /**
+     * What is left of every line of the order part of a cart after the automatic discounts and the promo code.
+     *
+     * @return array<int, int> cart item id => kopecks
+     */
+    public function cartRests(CartSummary $summary, ?CartPricingResult $pricing): array
+    {
+        $rests = [];
+
+        foreach ($summary->lines as $line) {
+            if ($line->product !== null && ! $line->unavailable && $line->target !== CheckoutChoice::Reservation) {
+                $rests[$line->item->id] = max(0, $line->lineTotal - ($pricing?->lineDiscount($line->item->id) ?? 0));
+            }
+        }
+
+        ksort($rests);
+
+        return $rests;
+    }
+
+    /**
      * What the checkout or the cart page may offer (LP-11…LP-13). Null when the viewer takes no part.
      *
      * @param  array<int|string, int>  $rests  what is left of every line of the order part
@@ -144,8 +178,7 @@ final class LoyaltyPayments
         $rests = $this->rests($order->items);
         $points = 0;
 
-        if ($book !== null && $book->account->debt === 0 && ! $this->blockedByPromo(Money::fromRubles((string) $order->promo_discount))
-            && array_sum($rests) >= $this->settings->points_spend_min_order * 100) {
+        if ($book !== null && $book->account->debt === 0 && $this->maySpendOn($rests, Money::fromRubles((string) $order->promo_discount))) {
             $points = min($requested, LoyaltyCalculator::limit($book->account->balance, $rests, $this->settings->points_spend_limit_percent));
         }
 
@@ -195,11 +228,10 @@ final class LoyaltyPayments
         }
 
         $account = $this->view($customer->id);
-        $max = $account['debt'] > 0 || $this->blockedByPromo($promoDiscount) ? 0
+        $max = $account['debt'] > 0 || ! $this->maySpendOn($rests, $promoDiscount) ? 0
             : LoyaltyCalculator::limit($account['balance'], $rests, $this->settings->points_spend_limit_percent, $manualDiscount);
-
         if ($requested > $max) {
-            throw new LoyaltyException(__('loyalty.errors.over_limit', ['max' => $max]));
+            throw new LoyaltyException(trans_choice('loyalty.errors.over_limit', $max, ['count' => $max]));
         }
 
         return $requested;
@@ -232,13 +264,15 @@ final class LoyaltyPayments
 
     /**
      * LP-17: the points of an edited order (whole points). Never more than the order already has unless the staff member
-     * asked for more; less when the limit fell.
+     * asked for more; less when the limit fell. The limit of the settings is applied again when `$changed` (positions,
+     * prices or a discount changed); that every line keeps a rouble and the manual discount its money is held on every
+     * save.
      *
      * @param  array<int, int>  $rests  what is left of every planned line after the automatic discounts and the promo code
      *
      * @throws SalesException
      */
-    public function editorPoints(Order $order, array $rests, int $manualDiscount, bool $changed, ?int $requested, User $actor): int
+    public function editorPoints(Order $order, array $rests, int $promoDiscount, int $manualDiscount, bool $changed, ?int $requested, User $actor): int
     {
         $old = self::points($order);
 
@@ -249,7 +283,7 @@ final class LoyaltyPayments
         }
 
         if ($requested === null && ! $changed) {
-            return $old;
+            return min($old, LoyaltyCalculator::limit(PHP_INT_MAX, $rests, 100, $manualDiscount));
         }
 
         $max = LoyaltyCalculator::limit(PHP_INT_MAX, $rests, $this->settings->points_spend_limit_percent, $manualDiscount);
@@ -259,7 +293,7 @@ final class LoyaltyPayments
         }
 
         if ($requested < 0) {
-            throw new LoyaltyException(__('loyalty.errors.over_limit', ['max' => $max]));
+            throw new LoyaltyException(trans_choice('loyalty.errors.over_limit', $max, ['count' => $max]));
         }
 
         if ($requested <= $old) {
@@ -273,10 +307,11 @@ final class LoyaltyPayments
         }
 
         $account = $this->view($customer->id);
-        $max = min($max, $old + ($account['debt'] > 0 ? 0 : $account['balance']));
+        // LP-12, LP-13: the same conditions as at checkout forbid taking more.
+        $max = min($max, $old + ($account['debt'] > 0 || ! $this->maySpendOn($rests, $promoDiscount) ? 0 : $account['balance']));
 
         if ($requested > $max) {
-            throw new LoyaltyException(__('loyalty.errors.over_limit', ['max' => $max]));
+            throw new LoyaltyException(trans_choice('loyalty.errors.over_limit', $max, ['count' => $max]));
         }
 
         return $requested;
@@ -376,7 +411,7 @@ final class LoyaltyPayments
         $revoke = 0;
 
         if ($accrued > 0) {
-            $original = (int) $rows->first(fn ($row): bool => $row->kind->value === 'accrual' && $row->order_return_id === null)?->points;
+            $original = (int) $rows->first(fn ($row): bool => $row->kind === LoyaltyOperation::Accrual && $row->order_return_id === null)?->points;
             $total = array_sum(array_map(fn (ReturnLineState $state): int => $state->net, $states));
             $revoke = LoyaltyCalculator::revocation($original, $accrued, $net, $total, $full);
         }

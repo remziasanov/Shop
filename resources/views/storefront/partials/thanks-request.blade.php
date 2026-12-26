@@ -43,7 +43,7 @@
 <?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
             <div class="flex justify-between gap-3" data-tender-line><dt>{{ $tenderLine['label'] }}</dt><dd>{{ $tenderLine['value'] }}</dd></div>
 <?php endforeach; ?>
-<?php $accrualHint = app(\App\Services\Loyalty\LoyaltyHints::class)->forOrder($order); if ($accrualHint !== null): ?>
+<?php if (($accrualHint ?? null) !== null): ?>
             <div class="text-sm text-ink-mid" data-accrual-hint>{{ $accrualHint }}</div>
 <?php endif; ?>
         </dl>

@@ -223,7 +223,7 @@ class CartPage extends Component
             return [];
         }
 
-        $rests = CheckoutForm::pointsRests($summary, $promo['pricing']);
+        $rests = app(LoyaltyPayments::class)->cartRests($summary, $promo['pricing']);
         $offer = app(LoyaltyPayments::class)->offer($customer, $viewer->group(), $rests, $promo['discount']);
 
         return array_values(array_filter([

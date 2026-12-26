@@ -29,7 +29,7 @@
                 @if (count($orders) > 1)
                     <h2 class="text-xl font-semibold">{{ __('storefront_sales.thanks.request_heading', ['type' => $placed->type->label(), 'number' => $placed->number]) }}</h2>
                 @endif
-                @include('storefront.partials.thanks-request', ['order' => $placed])
+                @include('storefront.partials.thanks-request', ['order' => $placed, 'accrualHint' => $accrualHints[$placed->id] ?? null])
             </div>
         @endforeach
 
