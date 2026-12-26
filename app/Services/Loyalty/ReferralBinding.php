@@ -1,0 +1,79 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Loyalty;
+
+use App\Enums\ReferralReject;
+use App\Enums\ReferralStatus;
+use App\Models\Customer;
+use App\Models\LoyaltyReferral;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * LP-39: the invitation is made only when a new account finishes its registration.
+ */
+final class ReferralBinding
+{
+    public function __construct(
+        private readonly ReferralFeatures $features,
+        private readonly ReferralAttribution $attribution,
+        private readonly ReferralChecks $checks,
+        private readonly ReferralRewards $rewards,
+    ) {}
+
+    /** Uses up the mark of the visitor who has just confirmed the registration. */
+    public function registered(Customer $friend, Request $request): void
+    {
+        if (! $this->features->enabled()) {
+            return;
+        }
+
+        $referrerId = $this->attribution->current($request);
+
+        if ($referrerId === null) {
+            return;
+        }
+
+        $this->attribution->forget($request);
+        $referrer = Customer::query()->find($referrerId);
+
+        if ($referrer !== null && $referrer->id !== $friend->id) {
+            $this->bind($friend, $referrer);
+        }
+    }
+
+    public function bind(Customer $friend, Customer $referrer): ?LoyaltyReferral
+    {
+        try {
+            $referral = DB::transaction(function () use ($friend, $referrer): LoyaltyReferral {
+                $referral = LoyaltyReferral::query()->create(['referrer_id' => $referrer->id, 'friend_id' => $friend->id, 'status' => ReferralStatus::Registered]);
+
+                $reason = match (true) {
+                    $referrer->is_blocked || $referrer->anonymized_at !== null => ReferralReject::Blocked,
+                    $this->checks->samePhone($referrer, $friend) => ReferralReject::SelfInvite,
+                    $this->checks->phoneReused($friend, $referral->id) => ReferralReject::PhoneReused,
+                    $this->checks->existingCustomer($friend, now()) => ReferralReject::ExistingCustomer,
+                    default => null,
+                };
+
+                if ($reason !== null) {
+                    $this->rewards->reject($referral, $reason);
+                } else {
+                    $this->rewards->suspect($referral, $this->checks->flags($referrer, $friend, null));
+                }
+
+                return $referral;
+            });
+        } catch (UniqueConstraintViolationException) {
+            // A customer has one inviter, for ever.
+            return null;
+        }
+
+        $this->features->markUsed();
+
+        return $referral;
+    }
+}

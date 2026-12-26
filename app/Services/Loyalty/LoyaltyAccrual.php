@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Services\Returns\ReturnAmounts;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,6 +23,8 @@ final class LoyaltyAccrual
         private readonly LoyaltySettings $settings,
         private readonly LoyaltyLedger $ledger,
         private readonly ReturnAmounts $amounts,
+        private readonly ReferralFeatures $referralFeatures,
+        private readonly ReferralRewards $referrals,
     ) {}
 
     /** Sets `points_accrued` and `points_accrued_at` on the request; the caller saves it. */
@@ -31,14 +34,31 @@ final class LoyaltyAccrual
             return;
         }
 
-        // One query: the positions, whether the customer may take part and the multiplier of the order's group.
+        // One query: the positions, whether the customer may take part, the multiplier of the order's group and, once
+        // invitations exist, the open invitation of this friend (LP-40).
         $items = OrderItem::query()->where('order_id', $order->id)->orderBy('id')
             ->select('order_items.*')
+            ->when($this->referralFeatures->used() && $this->referralFeatures->enabled(), fn ($query) => $query->selectSub(
+                DB::table('loyalty_referrals')->where('friend_id', $order->customer_id)->whereIn('status', ['registered', 'review'])->whereNull('order_id')->select('id'),
+                'loyalty_referral'))
             ->selectSub(DB::table('customers')->where('id', $order->customer_id)->where('is_blocked', false)->whereNull('anonymized_at')->selectRaw('count(*)'), 'loyalty_eligible')
             ->selectSub(DB::table('customer_groups')->where('id', (int) $order->customer_group_id)->select('loyalty_multiplier'), 'loyalty_multiplier')
             ->get();
         $first = $items->first();
+        // Both accounts of an invitation are locked before anything touches one of them (NF-152).
+        $referral = $first?->getAttribute('loyalty_referral') === null ? null : $this->referrals->lock((int) $first->getAttribute('loyalty_referral'));
+        $this->points($order, $items, $first);
 
+        if ($referral !== null) {
+            $this->referrals->orderCompleted($referral, $order);
+        }
+    }
+
+    /**
+     * @param  Collection<int, OrderItem>  $items
+     */
+    private function points(Order $order, Collection $items, ?OrderItem $first): void
+    {
         if ($first === null || (int) $first->getAttribute('loyalty_eligible') === 0) {
             return;
         }

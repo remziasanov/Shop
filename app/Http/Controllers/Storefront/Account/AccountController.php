@@ -11,6 +11,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Certificates\CertificateCabinet;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Loyalty\LoyaltyCabinet;
+use App\Services\Loyalty\ReferralCabinet;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ class AccountController extends Controller
 {
     use RendersAccountPages;
 
-    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty): View
+    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty, ReferralCabinet $referrals): View
     {
         $customer = $request->user('customer');
         abort_unless($customer instanceof Customer, 403);
@@ -36,6 +37,7 @@ class AccountController extends Controller
             'phoneLocked' => $gate->accountBlocked($customer),
             'hasCertificates' => $certificates->has($customer),
             'points' => $loyalty->summary($customer, $viewer->group()),
+            'referral' => $referrals->visible($customer, $viewer->group()),
         ]);
     }
 }

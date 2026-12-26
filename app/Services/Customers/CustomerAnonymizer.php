@@ -187,6 +187,7 @@ final class CustomerAnonymizer
                 'marketing_email_failed_at' => null,
                 'marketing_email_failures' => 0,
                 'loyalty_notices' => true,
+                'referral_code' => null,
                 'password' => Str::random(64),
                 'remember_token' => Str::random(60),
                 'is_blocked' => true,

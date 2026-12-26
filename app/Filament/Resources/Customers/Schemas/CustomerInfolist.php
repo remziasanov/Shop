@@ -7,10 +7,14 @@ namespace App\Filament\Resources\Customers\Schemas;
 use App\Enums\MarketingChannel;
 use App\Enums\MarketingConsentAction;
 use App\Enums\MarketingConsentSource;
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
+use App\Filament\Resources\Referrals\ReferralResource;
 use App\Models\Customer;
+use App\Models\LoyaltyReferral;
 use App\Models\MarketingConsent;
 use App\Models\User;
+use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Segments\SegmentMembers;
@@ -94,6 +98,26 @@ final class CustomerInfolist
                                     'time' => $record->consent_at->format('d.m.Y H:i'),
                                     'ip' => $record->consent_ip ?? __('customers.view.dash'),
                                 ])),
+                    ]),
+
+                // LP-45: only once invitations exist and the viewer may see them.
+                Section::make(__('loyalty.referral.admin.invited'))
+                    ->visible(fn (Customer $record): bool => app(ReferralFeatures::class)->used() && app(PermissionService::class)->allowsCurrent('loyalty.view'))
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->schema([
+                        TextEntry::make('referrals_invited')
+                            ->hiddenLabel()
+                            ->state(fn (Customer $record): string => __('loyalty.referral.admin.invited_value', ['count' => LoyaltyReferral::query()->where('referrer_id', $record->id)->count()]))
+                            ->url(fn (): string => ReferralResource::getUrl('index')),
+                        TextEntry::make('referrals_invited_by')
+                            ->label(__('loyalty.referral.admin.invited_by'))
+                            ->state(fn (Customer $record): ?string => LoyaltyReferral::query()->with('referrer:id,name')->where('friend_id', $record->id)->first()?->referrer?->name)
+                            ->url(function (Customer $record): ?string {
+                                $referrer = LoyaltyReferral::query()->with('referrer')->where('friend_id', $record->id)->first()?->referrer;
+
+                                return $referrer === null ? null : CustomerResource::getUrl('view', ['record' => $referrer]);
+                            })
+                            ->placeholder(__('customers.view.dash')),
                     ]),
 
                 // SB-10: only while consent is collected; the page itself needs `customers.view`.

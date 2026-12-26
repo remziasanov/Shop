@@ -40,6 +40,7 @@ require_once __DIR__.'/Support/shipments.php';
 require_once __DIR__.'/Support/bundles.php';
 require_once __DIR__.'/Support/certificates.php';
 require_once __DIR__.'/Support/loyalty.php';
+require_once __DIR__.'/Support/referrals.php';
 require_once __DIR__.'/Support/together.php';
 
 // CI runs the suites without a Vite build: storefront pages must not need public/build in tests.

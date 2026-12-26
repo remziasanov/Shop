@@ -16,6 +16,8 @@ enum ReferralReject: string
     case Expired = 'expired';
     case Limit = 'limit';
     case Returned = 'returned';
+    case SmallOrder = 'small_order';
+    case Suspicious = 'suspicious';
     case Manual = 'manual';
 
     public function label(): string

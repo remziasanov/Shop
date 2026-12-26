@@ -17,6 +17,8 @@ use App\Models\CustomerGroup;
 use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
 use App\Services\Cart\CartService;
+use App\Services\Loyalty\ReferralBinding;
+use App\Services\Loyalty\ReferralRewards;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Reviews\ReviewLinker;
@@ -226,6 +228,9 @@ final class CustomerAuthService
                     userAgent: is_string($payload['user_agent'] ?? null) ? $payload['user_agent'] : null,
                 );
             }
+
+            // LP-39: an invitation is made only for a new account; a failure never breaks the registration.
+            rescue(fn () => app(ReferralBinding::class)->registered($customer, request()));
 
             CustomerEmailVerified::dispatch($customer);
         }
@@ -503,7 +508,17 @@ final class CustomerAuthService
 
         $customer->forceFill($fill)->save();
 
+        if ($verified) {
+            $this->phoneVerified($customer);
+        }
+
         return $customer;
+    }
+
+    /** LP-40: an invitation may wait for this number; never breaks the profile. */
+    private function phoneVerified(Customer $customer): void
+    {
+        rescue(fn () => app(ReferralRewards::class)->phoneVerified($customer));
     }
 
     /**
@@ -512,6 +527,7 @@ final class CustomerAuthService
     public function markPhoneVerified(Customer $customer): Customer
     {
         $customer->forceFill(['phone_verified_at' => now()])->save();
+        $this->phoneVerified($customer);
 
         return $customer;
     }

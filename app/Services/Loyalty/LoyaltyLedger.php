@@ -140,6 +140,64 @@ final class LoyaltyLedger
     }
 
     /**
+     * LP-42, NF-152: locks the accounts of several customers (creating the missing ones) in the order of the customer
+     * ids, before anything is done with any of them.
+     *
+     * @param  list<int>  $customerIds
+     */
+    public function lockAccounts(array $customerIds): void
+    {
+        sort($customerIds);
+
+        foreach (array_unique($customerIds) as $customerId) {
+            if ($this->lockAccount($customerId) === null) {
+                $now = now();
+                DB::table('loyalty_accounts')->insertOrIgnore(['customer_id' => $customerId, 'created_at' => $now, 'updated_at' => $now]);
+                $this->lockAccount($customerId);
+            }
+        }
+    }
+
+    /** LP-42: a waiting lot of the bonus for a friend; `$base` is the basis of the order in kopecks. */
+    public function award(LoyaltyBook $book, int $orderId, int $points, int $base, LoyaltyOperation $kind): void
+    {
+        $now = now();
+        $available = $now->copy()->addDays($this->settings->points_hold_days);
+        $expires = $this->settings->points_expiry_days > 0 ? $available->copy()->addDays($this->settings->points_expiry_days)->endOfDay()->startOfSecond() : null;
+        $lot = $this->addLot($book, $orderId, $kind, $points, $available, $expires, $this->settings->points_hold_days === 0);
+        $book->account->earned_total += $points;
+        $this->write($book, $kind, $points, ['order_id' => $orderId, 'lot_id' => $lot->id, 'base' => $base]);
+        $this->features->markUsed();
+    }
+
+    /**
+     * LP-42: gives a cancelled bonus back with the terms of the lot it had: what was left of the waiting time, the same
+     * expiry and the same day of award (the limits of LP-43 count by it).
+     */
+    public function reaward(LoyaltyBook $book, LoyaltyLot $original, int $points, int $base, int $returnId, int $userId): void
+    {
+        $lot = $this->addLot($book, (int) $original->order_id, $original->source, $points, $original->available_at, $original->expires_at, $original->available_at->lessThanOrEqualTo(now()));
+        $lot->setAttribute('created_at', $original->created_at);
+        $book->account->earned_total += $points;
+        $this->write($book, $original->source, $points, ['order_id' => $lot->order_id, 'order_return_id' => $returnId, 'lot_id' => $lot->id, 'base' => $base, 'user_id' => $userId]);
+        $this->features->markUsed();
+    }
+
+    /** LP-42: a lot that still waits is taken back; an available one stays. */
+    public function cancelWaiting(LoyaltyBook $book, LoyaltyLot $lot, ?int $returnId = null, ?int $userId = null): void
+    {
+        if ($lot->closed_at !== null || $lot->activated_at !== null || $lot->remaining === 0) {
+            return;
+        }
+
+        $amount = $lot->remaining;
+        $book->account->pending = max(0, $book->account->pending - $amount);
+        $this->reduce($lot, $amount, now());
+        $book->account->earned_total = max(0, $book->account->earned_total - $amount);
+        $this->write($book, LoyaltyOperation::Revoke, -$amount, ['order_id' => $lot->order_id, 'order_return_id' => $returnId, 'lot_id' => $lot->id, 'user_id' => $userId]);
+    }
+
+    /**
      * LP-15: takes points from the available lots, the one that burns first first. With `$strict` a shortage refuses;
      * without it the rest becomes debt (LP-24).
      *

@@ -34,6 +34,7 @@ use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Loyalty\LoyaltyAudit;
 use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Promo\AttemptScope;
@@ -46,6 +47,7 @@ use App\Services\Variants\VariantAggregator;
 use App\Settings\ContentSettings;
 use App\Settings\DeliverySettings;
 use App\Settings\DiscountSettings;
+use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
@@ -198,6 +200,17 @@ class EnvironmentChecker
 
         if ($points) {
             $checks['loyalty'] = fn () => $this->loyalty();
+        }
+
+        // LP-36, NF-157: the state of the three features and what «Приведи друга» lacks, once it is switched on or used.
+        try {
+            $invitations = app(LoyaltySettings::class)->referral_enabled || app(ReferralFeatures::class)->used();
+        } catch (Throwable) {
+            $invitations = false;
+        }
+
+        if ($invitations) {
+            $checks['referral'] = fn () => $this->referral();
         }
 
         // TG-12: HTTPS, webhook address, pending updates, webhook errors, startapp links, work chat.
@@ -947,6 +960,29 @@ class EnvironmentChecker
         $owed = (int) DB::table('loyalty_accounts')->sum(DB::raw('balance + pending'));
 
         return $this->result('loyalty', CheckStatus::Ok, __('system.values.loyalty_ok', ['points' => $owed]));
+    }
+
+    private function referral(): CheckResult
+    {
+        $settings = app(LoyaltySettings::class);
+        $features = app(ReferralFeatures::class);
+        $broken = app(LoyaltyAudit::class)->brokenReferrals(DB::table('loyalty_referrals')->whereIn('status', ['qualified', 'rewarded'])
+            ->inRandomOrder()->limit(200)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+
+        if ($broken !== []) {
+            return $this->result('referral', CheckStatus::Error, __('system.values.loyalty_broken', ['numbers' => implode(', ', array_slice($broken, 0, 5))]), __('system.hints.loyalty'));
+        }
+
+        $state = __('system.values.referral_state', [
+            'certificates' => __('system.values.'.($settings->certificates_enabled ? 'on' : 'off')),
+            'points' => __('system.values.'.($settings->points_enabled ? 'on' : 'off')),
+            'referral' => __('system.values.'.($settings->referral_enabled ? 'on' : 'off')),
+        ]);
+        $missing = $settings->referral_enabled ? $features->missing() : [];
+
+        return $missing === []
+            ? $this->result('referral', CheckStatus::Ok, $state)
+            : $this->result('referral', CheckStatus::Warning, $state.' '.__('loyalty.settings.referral_missing', ['list' => implode('; ', array_map(fn (string $key): string => __('loyalty.settings.referral_needs.'.$key), $missing))]), __('system.hints.referral'));
     }
 
     /** NF-112: the features of stage 29 that are switched on. */

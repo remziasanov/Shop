@@ -33,6 +33,7 @@ use App\Services\Bundles\BundleAllocator;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Certificates\CertificateSplit;
 use App\Services\Loyalty\LoyaltyPayments;
+use App\Services\Loyalty\ReferralRewards;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -594,8 +595,16 @@ final class ReturnService
                 $this->certificates->refund($order, $return, $part, $user->id);
             }
 
+            // LP-42: the accounts of an invitation are locked in order before either is touched.
+            $referrals = app(ReferralRewards::class);
+            $referral = $referrals->lockForReturn($order);
+
             if ($points !== null) {
                 $this->loyalty->postReturn($order, $return, $points, $user->id);
+            }
+
+            if ($referral !== null) {
+                $referrals->returnPosted($referral, $order, $return->id, $user->id);
             }
 
             $this->audit->record(AuditAction::OrderReturnPosted, $user, $return, $this->auditData($return, $order, $lines));
@@ -678,8 +687,16 @@ final class ReturnService
                 }
             }
 
+            // LP-42: the accounts of an invitation are locked in order before either is touched.
+            $referrals = app(ReferralRewards::class);
+            $referral = $referrals->lockForReturnCancel($order);
+
             // LP-24: the points after the certificate (D-345).
             $this->loyalty->cancelReturn($order, $return, $user->id);
+
+            if ($referral !== null) {
+                $referrals->returnCancelled($referral, $order, $return->id, $user);
+            }
 
             $this->saveOrder($order, $user);
             $this->log($order, $user, [

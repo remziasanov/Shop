@@ -16,6 +16,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Blog\BlogPosts;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Collections\Collections;
+use App\Services\Loyalty\ReferralLinks;
 use App\Services\Promo\PromoCodeNormalizer;
 use App\Services\Telegram\TelegramBotSetup;
 use App\Settings\ContentSettings;
@@ -32,7 +33,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * the same checks, so the unsigned hint grants nothing a signed parameter would not (CA-28 for orders); the exception is `check` and
  * `staff*`, which only the signed parameter may carry (they prove the Main Mini App setup / the staff role).
  *
- * Grammar: `p_{id}`, `p_{id}_{variant}`, `c_{id}`, `cart`, `orders`, `o_{uuid}`, `promo_{code}`, `go_{slug}`, `check`, `staff`,
+ * Grammar: `p_{id}`, `p_{id}_{variant}`, `c_{id}`, `cart`, `orders`, `o_{uuid}`, `promo_{code}`, `go_{slug}`, `ref_{code}`, `check`, `staff`,
  * `staff_o_{id}`, `blog`, `b_{id}` (article), `k_{id}` (collection). Numeric ids, not slugs: short and stable under renaming. An unknown, inactive or hidden object leads
  * to the home page with «Товар недоступен».
  */
@@ -75,6 +76,7 @@ final class TelegramStartParamResolver
             preg_match('/^o_([0-9a-fA-F-]{36})$/', $param, $m) === 1 => $this->order(strtolower($m[1])),
             str_starts_with($param, 'promo_') => $this->promo(substr($param, 6), $request),
             str_starts_with($param, 'go_') => $this->promoLink(substr($param, 3), $request),
+            str_starts_with($param, 'ref_') => $this->referral(substr($param, 4), $request),
             default => $this->unavailable(),
         };
     }
@@ -178,6 +180,14 @@ final class TelegramStartParamResolver
 
         /** @var RedirectResponse */
         return app()->call(PromoLinkController::class, ['request' => $request, 'slug' => $slug]);
+    }
+
+    /** LP-37: the same mark as `/r/{code}`; an unknown code and a switched off function change nothing. */
+    private function referral(string $code, Request $request): RedirectResponse
+    {
+        app(ReferralLinks::class)->accept($request, $code);
+
+        return redirect()->route('home');
     }
 
     /** TG-03: the startapp link worked. */

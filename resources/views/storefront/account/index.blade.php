@@ -55,6 +55,14 @@
                     </a>
                 </li>
 <?php endif; ?>
+<?php if ($referral ?? false): ?>
+                <li>
+                    <a href="{{ route('customer.bonuses') }}#referral" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-referral-link>
+                        <span class="block font-semibold">{{ __('loyalty.referral.tile') }}</span>
+                        <span class="block text-sm text-ink-mid">{{ __('loyalty.referral.tile_hint') }}</span>
+                    </a>
+                </li>
+<?php endif; ?>
 <?php if ($hasCertificates): ?>
                 <li>
                     <a href="{{ route('customer.certificates') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificates-link>

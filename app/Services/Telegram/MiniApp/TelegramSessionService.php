@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\TelegramAccount;
 use App\Services\Cart\CartMerger;
 use App\Services\Customers\CustomerAuthService;
+use App\Services\Loyalty\ReferralAttribution;
 use App\Services\Telegram\TelegramAccountService;
 use App\Services\Telegram\TelegramLinkService;
 use App\Services\Wishlist\WishlistCookie;
@@ -253,6 +254,7 @@ final class TelegramSessionService
         // for the browser and dropped from this request, so nothing below can merge them).
         $this->wishlistCookie->forget(request());
         request()->cookies->remove(WishlistCookie::NAME);
+        app(ReferralAttribution::class)->forget(request());
     }
 
     /**

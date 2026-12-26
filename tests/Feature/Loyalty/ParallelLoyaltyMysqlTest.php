@@ -3,11 +3,14 @@
 declare(strict_types=1);
 
 use App\Enums\AuditAction;
+use App\Enums\OrderStatus;
 use App\Models\Cart;
 use App\Models\Customer;
+use App\Models\LoyaltyReferral;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Orders\OrderService;
 use App\Services\Users\AuditLogger;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +19,8 @@ use Symfony\Component\Process\Process;
 require_once __DIR__.'/../../Support/sales.php';
 require_once __DIR__.'/../../Support/returns.php';
 require_once __DIR__.'/../../Support/warehouse.php';
+require_once __DIR__.'/../../Support/referrals.php';
+require_once __DIR__.'/../../Support/phone_verification.php';
 
 /**
  * NF-152: two PHP processes on one points account (MySQL only; SQLite ignores FOR UPDATE). The second waits for the
@@ -122,6 +127,56 @@ it('posts a return beside a new spend of the same account', function (): void {
 
     expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(40)->and(pointsAccount($customer)->pending)->toBe(0);
     expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+/** A request of a friend one step before «Выполнен». */
+function readyOrder(Customer $friend, User $admin): Order
+{
+    // The checkout's own IP: a shared one is a sign of review.
+    $order = buy($friend, cartWith(sellable(['base_price' => '1500.00'])), 0, ['email' => $friend->email, 'phone' => (string) $friend->phone, 'ip' => (string) $friend->consent_ip]);
+
+    foreach ([OrderStatus::Confirmed, OrderStatus::Ready] as $status) {
+        app(OrderService::class)->changeStatus($order, $status, $admin);
+    }
+
+    return $order->refresh();
+}
+
+it('pays two friends of one referrer at once without a deadlock and keeps the monthly limit (LP-43, NF-152)', function (): void {
+    referralOn(['referral_monthly_limit' => 1]);
+    $admin = returnAdmin();
+    $anna = verifiedCustomer();
+    $boris = verifiedCustomer();
+    $vera = verifiedCustomer();
+    invite($anna, $boris);
+    invite($anna, $vera);
+    $first = readyOrder($boris, $admin);
+    $second = readyOrder($vera, $admin);
+
+    $output = racePoints($this, fn () => app(OrderService::class)->changeStatus($first, OrderStatus::Completed, $admin), 'complete', $second->id, [$admin->id]);
+
+    expect($output)->toBe('OK')->and(pointsAccount($anna)->pending)->toBe(300)
+        ->and((int) LoyaltyReferral::query()->sum('friend_points'))->toBe(600)
+        ->and((int) LoyaltyReferral::query()->sum('referrer_points'))->toBe(300);
+    expectSoundPoints($anna, $boris, $vera);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('pays crossing invitations A to B and C to A without a deadlock (NF-152)', function (): void {
+    referralOn();
+    $admin = returnAdmin();
+    $anna = verifiedCustomer();
+    $boris = verifiedCustomer();
+    $carl = verifiedCustomer();
+    invite($anna, $boris);
+    invite($carl, $anna);
+    $first = readyOrder($boris, $admin);
+    $second = readyOrder($anna, $admin);
+
+    $output = racePoints($this, fn () => app(OrderService::class)->changeStatus($first, OrderStatus::Completed, $admin), 'complete', $second->id, [$admin->id]);
+
+    expect($output)->toBe('OK')->and((int) LoyaltyReferral::query()->sum('referrer_points'))->toBe(600)
+        ->and(pointsAccount($anna)->pending)->toBe(675);
+    expectSoundPoints($anna, $boris, $carl);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
 
 /**

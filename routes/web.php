@@ -57,6 +57,7 @@ use App\Http\Controllers\Storefront\PriceListController;
 use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
 use App\Http\Controllers\Storefront\PromoLinkController;
+use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\ReviewController;
 use App\Http\Controllers\Storefront\RobotsController;
 use App\Http\Controllers\Storefront\SearchController;
@@ -326,6 +327,9 @@ Route::post('/preview-as/{group}', [ViewerPreviewController::class, 'enter'])->w
 Route::post('/theme-preview/step', [ThemePreviewController::class, 'step'])->name('theme.preview.step');
 Route::post('/theme-preview/apply', [ThemePreviewController::class, 'apply'])->name('theme.preview.apply');
 Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->name('theme.preview.exit');
+
+// «Приведи друга» (stage 34, LP-37): the personal link of a customer; the limit is in the controller.
+Route::get('/r/{code}', ReferralLinkController::class)->where('code', '[A-Za-z0-9]{1,12}')->name('referral');
 
 // Sales (stage 4): cart, checkout and the "thank you" page addressed by the order UUID (SF-40…47).
 Route::get('/cart', [CartController::class, 'show'])->name('cart');

@@ -15,10 +15,14 @@ final class LoyaltyPersonalData
     public function __construct(
         private readonly LoyaltyFeatures $features,
         private readonly LoyaltyLedger $ledger,
+        private readonly ReferralPersonalData $referrals,
     ) {}
 
     public function anonymize(Customer $customer): void
     {
+        // Before the own account is emptied: the other side of an invitation loses its waiting bonus.
+        $this->referrals->anonymize($customer);
+
         if (! $this->features->used()) {
             return;
         }

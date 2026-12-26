@@ -100,6 +100,12 @@ class LoyaltySettings extends Settings
 
     public string $referral_terms;
 
+    /** LP-42: cancelling a return re-creates the bonus the return had cancelled. */
+    public bool $referral_restore_on_return_cancel;
+
+    /** Written by the referral services only (NF-151): there is at least one invitation. */
+    public ?string $referral_used_at;
+
     public static function group(): string
     {
         return 'loyalty';

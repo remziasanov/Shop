@@ -139,6 +139,10 @@ enum AuditAction: string
     /** LP-17, LP-30. */
     case LoyaltySpentByStaff = 'loyalty.spent_by_staff';
     case LoyaltyAdjusted = 'loyalty.adjusted';
+    /** LP-45. */
+    case ReferralApproved = 'referral.approved';
+    case ReferralRejected = 'referral.rejected';
+    case ReferralBonusRestored = 'referral.bonus_restored';
 
     public function label(): string
     {

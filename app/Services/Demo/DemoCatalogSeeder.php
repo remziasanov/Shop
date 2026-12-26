@@ -139,7 +139,7 @@ final class DemoCatalogSeeder
      * Create or update the demo data.
      *
      * @param  int|null  $limit  only the first N products (categories are always created)
-     * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>}
+     * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>, certificate_codes?: list<string>}
      */
     public function run(bool $withImages = true, ?int $limit = null): array
     {
@@ -151,7 +151,7 @@ final class DemoCatalogSeeder
     }
 
     /**
-     * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>}
+     * @return array{categories_created: int, categories_updated: int, products_created: int, products_updated: int, images_created: int, images_skipped: int, wholesale_prices: int, variants: int, promo: int, filters: int, warnings: list<string>, certificate_codes?: list<string>}
      */
     private function seed(bool $withImages, ?int $limit): array
     {
@@ -221,6 +221,9 @@ final class DemoCatalogSeeder
                 // After the requests: returns come from completed ones.
                 array_push($report['warnings'], ...app(DemoWarehouseSeeder::class)->run());
                 array_push($report['warnings'], ...app(DemoDeliverySeeder::class)->run());
+                $loyalty = app(DemoLoyaltySeeder::class)->run();
+                array_push($report['warnings'], ...$loyalty['warnings']);
+                $report['certificate_codes'] = $loyalty['codes'];
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.2: '.$e->getMessage();
             }
@@ -242,6 +245,8 @@ final class DemoCatalogSeeder
         // Before the products: the demo requests refer to them; the returns before the requests (RT-21).
         app(DemoWarehouseSeeder::class)->fresh();
         app(DemoOrderSeeder::class)->fresh();
+        // After the requests (they hold a certificate), before the marketing data (it removes demo customers).
+        app(DemoLoyaltySeeder::class)->fresh();
         // The rules point at demo categories; the demo reviews go with the demo products (cascade).
         app(DemoDiscountSeeder::class)->fresh();
         app(DemoContentSeeder::class)->fresh();
