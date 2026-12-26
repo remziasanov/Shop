@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class BundleFeatures
 {
+    /** BN-56: the switches a sale re-reads under its locks; the settings page locks them first, in the order of the names. */
+    public const LOCKED_SWITCHES = ['bundle_choice_enabled', 'bundles_enabled'];
+
     public const MAX_ITEMS_LIMIT = 20;
 
     public const MIN_ITEMS_LIMIT = 2;
@@ -54,7 +57,7 @@ final class BundleFeatures
     public function syncUnderLock(): void
     {
         $stored = DB::table('settings')->where('group', CatalogSettings::group())
-            ->whereIn('name', ['bundles_enabled', 'bundle_choice_enabled'])->orderBy('name')->sharedLock()->pluck('payload', 'name');
+            ->whereIn('name', self::LOCKED_SWITCHES)->orderBy('name')->sharedLock()->pluck('payload', 'name');
 
         foreach ($stored as $name => $payload) {
             $this->settings->adoptStored((string) $name, (bool) json_decode((string) $payload, true));

@@ -516,3 +516,36 @@ it('rolls the choice back and forward, dropping the lines the old key cannot hol
     $migration->up();
     expect(DB::table('cart_items')->value('bundle_choice'))->toBe('');
 })->skip(fn () => DB::getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL');
+
+it('takes over every later change of the bundle switches stored by another process (BN-56)', function (): void {
+    $settings = app(CatalogSettings::class);
+    $features = app(BundleFeatures::class);
+    $store = fn (string $name, bool $value) => DB::table('settings')
+        ->where('group', CatalogSettings::group())->where('name', $name)->update(['payload' => json_encode($value)]);
+
+    expect($settings->bundle_choice_enabled)->toBeFalse();
+
+    // Another process turns the choice on, then off again, while this one keeps its settings object.
+    $store('bundle_choice_enabled', true);
+    $features->syncUnderLock();
+    expect($settings->bundle_choice_enabled)->toBeTrue();
+
+    $store('bundle_choice_enabled', false);
+    $features->syncUnderLock();
+    expect($settings->bundle_choice_enabled)->toBeFalse();
+});
+
+it('keeps a switch this process changed and did not save (BN-56)', function (): void {
+    $settings = app(CatalogSettings::class);
+    $settings->bundles_enabled = true;
+
+    app(BundleFeatures::class)->syncUnderLock();
+
+    expect($settings->bundles_enabled)->toBeTrue();
+});
+
+it('locks the two switches with the service fields when the catalog settings are saved (BN-56)', function (): void {
+    expect(BundleFeatures::LOCKED_SWITCHES)->toBe(['bundle_choice_enabled', 'bundles_enabled'])
+        ->and(file_get_contents(app_path('Filament/Pages/Settings/ManageCatalogSettings.php')))
+        ->toContain('...BundleFeatures::LOCKED_SWITCHES');
+});

@@ -115,6 +115,8 @@ class CatalogSettings extends Settings
 
         if ($this->originalValues?->get($name) === $current) {
             $this->{$name} = $value;
+            // The stored value is now the original one: the next change by another process is adopted too.
+            $this->originalValues?->put($name, $value);
         }
     }
 

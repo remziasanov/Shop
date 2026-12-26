@@ -190,7 +190,11 @@ class ManageCatalogSettings extends SettingsPage
 
     protected function beforeSave(): void
     {
-        $stored = DB::table('settings')->where('group', CatalogSettings::group())->whereIn('name', self::SERVICE_FIELDS)
+        // The two switches are locked with the service fields, in the order of the names: a sale re-reads them under a
+        // shared lock in that same order (BundleFeatures::syncUnderLock()), so the upsert of the group never waits on a
+        // reader that waits on it (BN-56).
+        $stored = DB::table('settings')->where('group', CatalogSettings::group())
+            ->whereIn('name', [...self::SERVICE_FIELDS, ...BundleFeatures::LOCKED_SWITCHES])
             ->orderBy('name')->lockForUpdate()->pluck('payload', 'name');
         $settings = app(CatalogSettings::class);
 
