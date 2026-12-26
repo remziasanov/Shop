@@ -236,6 +236,8 @@ it('stays on the checkout when the balance changed between the page and the subm
 });
 
 it('answers an unknown, a blocked and a foreign code the same way and pauses guessing (GC-11)', function (): void {
+    // The pause is counted in whole seconds: a frozen clock keeps a slow run from reading «59 с».
+    $this->freezeTime();
     $cart = cartWith(sellable(['name' => 'Товар']));
     $blocked = issueCertificate();
     $blocked->forceFill(['status' => GiftCertificateStatus::Blocked])->save();
