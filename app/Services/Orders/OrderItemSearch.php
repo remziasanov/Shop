@@ -35,6 +35,8 @@ final class OrderItemSearch
         $products = Product::query()->where('is_active', true)
             ->when($features->used() && ! $features->active(), fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value))
             ->when($features->active(), fn ($query) => $query->where(fn ($query) => $query->where('kind', '!=', ProductKind::Bundle->value)->orWhereNull('bundle_issue')))
+            // BN-67: a bundle with a choice only while the choice works, whatever its cache says.
+            ->when($features->active() && ! $features->choiceAllowed(), fn ($query) => $query->where('bundle_has_choice', false))
             ->search($term)->limit($limit)->get();
         $variants = ProductVariant::query()
             ->where('is_active', true)

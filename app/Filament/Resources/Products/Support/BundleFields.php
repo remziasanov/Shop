@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Products\Support;
 
 use App\Enums\AgeRestriction;
+use App\Enums\BundleChoiceMode;
 use App\Enums\BundlePriceMode;
 use App\Filament\Resources\Products\Pages\CreateProduct;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundlePreview;
 use App\Services\Users\PermissionService;
+use App\Services\Variants\VariantLabel;
 use App\Services\Warehouse\UnitSearch;
 use App\Support\Money;
 use Filament\Forms\Components\Repeater;
@@ -60,6 +63,40 @@ final class BundleFields
         return $value instanceof BundlePriceMode ? $value : (BundlePriceMode::tryFrom((string) $value) ?? BundlePriceMode::Percent);
     }
 
+    private static function isChoiceRow(Get $get): bool
+    {
+        return str_starts_with((string) $get('unit'), 'c:');
+    }
+
+    private static function choiceOf(Get $get): BundleChoiceMode
+    {
+        $value = $get('choice');
+
+        return $value instanceof BundleChoiceMode ? $value : (BundleChoiceMode::tryFrom((string) $value) ?? BundleChoiceMode::Any);
+    }
+
+    /**
+     * The variants of the card of a «c:» row, the switched off ones marked.
+     *
+     * @return array<int, string>
+     */
+    private static function variantOptions(string $unit): array
+    {
+        if (! str_starts_with($unit, 'c:')) {
+            return [];
+        }
+
+        $variants = ProductVariant::query()->where('product_id', (int) substr($unit, 2))->orderBy('sort_order')->orderBy('id')->get();
+        $labels = app(VariantLabel::class)->forMany($variants);
+        $options = [];
+
+        foreach ($variants as $variant) {
+            $options[$variant->id] = ($labels[$variant->id] ?? $variant->sku).' · '.$variant->sku.($variant->is_active ? '' : ' ('.__('bundles.admin.row_inactive').')');
+        }
+
+        return $options;
+    }
+
     public static function tab(): Tab
     {
         return Tab::make(__('bundles.admin.tab'))
@@ -82,6 +119,23 @@ final class BundleFields
                             ->default(1)
                             ->required()
                             ->live(onBlur: true),
+                        // BN-57, BN-69: of a «c:» row the buyer picks the variant.
+                        Select::make('choice')
+                            ->label(__('bundles.choice.admin.mode'))
+                            ->options([BundleChoiceMode::Any->value => BundleChoiceMode::Any->label(), BundleChoiceMode::List->value => BundleChoiceMode::List->label()])
+                            ->default(BundleChoiceMode::Any->value)
+                            ->selectablePlaceholder(false)
+                            ->native(false)
+                            ->live()
+                            ->visible(fn (Get $get): bool => self::isChoiceRow($get))
+                            ->columnSpan(2),
+                        Select::make('variants')
+                            ->label(__('bundles.choice.admin.variants'))
+                            ->multiple()
+                            ->options(fn (Get $get): array => self::variantOptions((string) $get('unit')))
+                            ->live()
+                            ->visible(fn (Get $get): bool => self::isChoiceRow($get) && self::choiceOf($get) === BundleChoiceMode::List)
+                            ->columnSpan(2),
                     ])
                     ->columns(['default' => 1, 'md' => 4])
                     ->maxItems(fn (): int => app(BundleFeatures::class)->maxItems())
@@ -132,15 +186,32 @@ final class BundleFields
         ['quote' => $quote, 'sum' => $sum, 'price' => $price, 'cost' => $cost, 'untracked' => $untracked] = $result;
         $lines = [];
 
+        $choiceRow = false;
+
+        foreach ((array) $get(self::STATE) as $row) {
+            $choiceRow = $choiceRow || (is_array($row) && str_starts_with((string) ($row['unit'] ?? ''), 'c:'));
+        }
+
+        // BN-69: a saved choosable row while the choice is off.
+        if ($choiceRow && ! app(BundleFeatures::class)->choiceAllowed()) {
+            $lines[] = __('bundles.choice.admin.off');
+        }
+
         foreach ($quote->parts as $part) {
-            $lines[] = self::partInfo($part);
+            array_push($lines, ...($part->isOpen() ? self::openInfo($part) : [self::partInfo($part)]));
         }
 
         $lines[] = $quote->qty === null ? __('bundles.admin.can_assemble_any') : __('bundles.admin.can_assemble', ['qty' => $quote->qty]);
         $limiting = $quote->limiting;
 
-        if ($limiting !== null && ($unit = $limiting->unit()) !== null) {
-            $lines[] = __('bundles.admin.limited_by', ['name' => $limiting->name(), 'available' => max($unit->stock_qty - $unit->reserved_qty, 0), 'need' => $limiting->qty]);
+        if ($limiting !== null) {
+            $available = 0;
+
+            foreach ($limiting->isOpen() ? $limiting->options : [$limiting] as $option) {
+                $available += max((int) ($option->unit()?->stock_qty - $option->unit()?->reserved_qty), 0);
+            }
+
+            $lines[] = __('bundles.admin.limited_by', ['name' => $limiting->name(), 'available' => $available, 'need' => $limiting->qty]);
         }
 
         if ($sum !== null) {
@@ -156,13 +227,16 @@ final class BundleFields
         }
 
         if ($cost !== null && $price !== null && app(PermissionService::class)->allowsCurrent('reports.margin')) {
-            $lines[] = __('bundles.admin.cost', [
-                'cost' => Money::format($cost),
-                'margin' => Money::format($price - $cost),
-                'percent' => $price > 0 ? number_format(($price - $cost) * 100 / $price, 1, ',', '') : '0',
-            ]);
+            [$least, $most] = $cost;
+            $percent = fn (int $value): string => $price > 0 ? number_format(($price - $value) * 100 / $price, 1, ',', '') : '0';
 
-            if ($price < $cost) {
+            $lines[] = $least === $most ? __('bundles.admin.cost', [
+                'cost' => Money::format($least),
+                'margin' => Money::format($price - $least),
+                'percent' => $percent($least),
+            ]) : __('bundles.choice.admin.cost_range', ['from' => Money::format($least), 'to' => Money::format($most)]);
+
+            if ($price < $most) {
                 $lines[] = __('bundles.admin.warn_below_cost');
             }
         }
@@ -180,6 +254,38 @@ final class BundleFields
         }
 
         return new HtmlString(implode('<br>', array_map(fn (string $line): string => e($line), $lines)));
+    }
+
+    /**
+     * BN-61, BN-69: what a choosable row gives: the stock per variant, the price spread and the lack of a choice.
+     *
+     * @return list<string>
+     */
+    private static function openInfo(BundlePart $part): array
+    {
+        $stocks = [];
+        $prices = [];
+
+        foreach ($part->options as $option) {
+            $unit = $option->unit();
+            $stocks[] = __('bundles.choice.admin.stock_of', [
+                'label' => $option->label ?? $unit->sku ?? '?',
+                'stock' => $unit?->stock_qty === null ? __('bundles.admin.row_untracked') : (string) max($unit->stock_qty - $unit->reserved_qty, 0),
+            ]);
+            $prices[] = Money::fromRubles((string) $unit?->final_price);
+        }
+
+        $lines = [__('bundles.choice.admin.row', ['name' => $part->name(), 'qty' => $part->qty, 'stocks' => implode(', ', $stocks)])];
+
+        if ($prices !== [] && min($prices) !== max($prices)) {
+            $lines[] = __('bundles.choice.admin.price_spread.'.app(BundleFeatures::class)->choicePriceBase()->value, ['from' => Money::format(min($prices)), 'to' => Money::format(max($prices))]);
+        }
+
+        if (count($part->options) === 1) {
+            $lines[] = __('bundles.choice.admin.single', ['name' => $part->name()]);
+        }
+
+        return $lines;
     }
 
     private static function partInfo(BundlePart $part): string

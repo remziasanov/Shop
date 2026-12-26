@@ -28,6 +28,8 @@ function variantMigrationFiles(): array
         '2026_11_15_100004_add_variant_columns_to_cart_items',
         '2026_11_15_100005_add_variant_columns_to_order_items_and_price_history',
         '2026_11_15_100006_add_option_type_foreign_key_to_category_filters',
+        // BN-57: its cart index and list table build on the variant columns.
+        '2026_12_31_100001_add_bundle_choice',
     ];
 }
 
@@ -57,8 +59,8 @@ it('has the tables, columns and indexes of 19.3', function (): void {
         ->and(uniqueIndexColumns('option_types'))->toContain(['slug']);
 });
 
-it('has the cart unique key (cart, product, variant_key) and no longer (cart, product) (VR-12)', function (): void {
-    expect(uniqueIndexColumns('cart_items'))->toContain(['cart_id', 'product_id', 'variant_key'])
+it('has the cart unique key (cart, product, variant_key, bundle_choice) and no longer (cart, product) (VR-12, BN-57)', function (): void {
+    expect(uniqueIndexColumns('cart_items'))->toContain(['cart_id', 'product_id', 'variant_key', 'bundle_choice'])
         ->not->toContain(['cart_id', 'product_id']);
 });
 
@@ -129,7 +131,7 @@ it('rolls every variant migration back and forward again on SQLite, cart index s
     }
 
     expect(Schema::hasTable('product_variants'))->toBeTrue()
-        ->and(uniqueIndexColumns('cart_items'))->toContain(['cart_id', 'product_id', 'variant_key'])->not->toContain(['cart_id', 'product_id'])
+        ->and(uniqueIndexColumns('cart_items'))->toContain(['cart_id', 'product_id', 'variant_key', 'bundle_choice'])->not->toContain(['cart_id', 'product_id'])
         ->and(Schema::hasColumn('products', 'final_price_max'))->toBeTrue();
 })->skip(fn () => DB::getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL');
 

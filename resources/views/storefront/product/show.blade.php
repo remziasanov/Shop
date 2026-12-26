@@ -201,6 +201,12 @@
                     @foreach ($view->actions as $action)
                         @if ($action['disabled'])
                             <button type="button" disabled class="cursor-not-allowed rounded-btn bg-line px-6 py-3 font-medium text-muted" data-action="{{ $action['key'] }}">{{ $action['label'] }}</button>
+                        @elseif ($action['key'] === 'cart' && $product->bundle_has_choice)
+                            <livewire:storefront.bundle-add-to-cart :product-id="$product->id" :show-qty="true" :key="'cart-'.$product->id" />
+                        @elseif ($action['key'] === 'reservation' && $product->bundle_has_choice)
+                            <livewire:storefront.bundle-reservation-form :product-id="$product->id" :open="request()->boolean('reserve')" :key="'reserve-'.$product->id" />
+                        @elseif ($action['key'] === 'inquiry' && $product->bundle_has_choice)
+                            <livewire:storefront.bundle-inquiry-form :product-id="$product->id" :open="request()->boolean('inquiry')" :key="'inquiry-'.$product->id" />
                         @elseif ($action['key'] === 'cart')
                             <livewire:storefront.add-to-cart :product-id="$product->id" :show-qty="true" :key="'cart-'.$product->id" />
                         @elseif ($action['key'] === 'notify')

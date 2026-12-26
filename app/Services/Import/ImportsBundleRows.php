@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Import;
 
 use App\Enums\AgeRestriction;
+use App\Enums\BundleChoiceMode;
 use App\Enums\BundlePriceMode;
 use App\Enums\ImportField;
 use App\Enums\ImportIssueLevel;
@@ -22,6 +23,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleEditor;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Bundles\BundleLoader;
 use App\Services\Catalog\CatalogVersion;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -321,10 +323,11 @@ trait ImportsBundleRows
         };
         $amount = $mode === BundlePriceMode::Fixed ? null : ($discount['value'] ?? ($product->bundle_discount ?? '0'));
         $editor = app(BundleEditor::class);
-        $current = $product === null ? [] : array_values($product->bundleItems()->get()->map(fn (BundleItem $item): array => [
-            'unit' => $item->variant_id === null ? 'p:'.$item->product_id : 'v:'.$item->variant_id,
-            'qty' => $item->qty,
-        ])->all());
+        // A choosable row keeps its mode and list: a row changing only the discount names the composition as it is.
+        $current = $product === null ? [] : array_map(
+            fn (BundleItem $item): array => self::ordered($item->formRow()),
+            app(BundleLoader::class)->rows([$product->id], true)[$product->id] ?? [],
+        );
         $rows ??= $current;
 
         if ($product === null) {
@@ -398,12 +401,13 @@ trait ImportsBundleRows
      * @param  string  $own  the article of the bundle itself
      * @param  array<string, bool>  $staged  dry run: see {@see stagedSkus()}; those articles are left out of the rows
      * @param  bool  $complete  set to false when an article of the file was left out
-     * @return list<array{unit: string, qty: int}>
+     * @return list<array<string, mixed>>
      */
     private function bundleRows(array $entries, string $own, array $staged, bool &$complete): array
     {
         $rows = [];
         $left = [];
+        $choiceCards = [];
 
         foreach ($entries as $entry) {
             $entry = (string) $entry;
@@ -413,6 +417,20 @@ trait ImportsBundleRows
             if ($unit === null && preg_match('/^(.+?)(?:\s*[×*]\s*|\s+[xх]\s*)(\d{1,3})$/iu', $entry, $match) === 1) {
                 [$sku, $qty] = [$match[1], (int) $match[2]];
                 $unit = $this->unitOf($sku);
+            }
+
+            // BN-70: the third step, only for what neither of the two read as an article: «CARD[*]», «CARD[A|B]».
+            // An article that a row of the same file creates is an article, brackets and all (dry run).
+            if ($unit === null && ! isset($staged[mb_strtolower($sku, 'UTF-8')]) && preg_match('/^(.+?)\s*\[(.*)\]$/u', $sku, $match) === 1) {
+                $choice = $this->choiceRow(trim($match[1]), trim($match[2]), $qty, $own, $staged, $complete, $choiceCards);
+
+                if ($choice !== false) {
+                    if ($choice !== null) {
+                        $rows[] = $choice;
+                    }
+
+                    continue;
+                }
             }
 
             // Told the same way whether the card exists yet or not.
@@ -450,6 +468,123 @@ trait ImportsBundleRows
         }
 
         return $rows;
+    }
+
+    /**
+     * The row of «CARD[…]». False: the article before the brackets is no card, so the entry is an unknown article; null:
+     * a card or a variant is further down in the file of a dry run.
+     *
+     * @param  array<string, bool>  $staged
+     * @param  array<string, bool>  $cards  choosable cards met so far, to count the rows and refuse a repeat
+     * @return array{unit: string, qty: int, choice: string, variants?: list<int>}|false|null
+     */
+    private function choiceRow(string $sku, string $inside, int $qty, string $own, array $staged, bool &$complete, array &$cards): array|false|null
+    {
+        $key = mb_strtolower($sku, 'UTF-8');
+        $card = Product::query()->where('sku', $sku)->first(['id', 'has_variants', 'kind']);
+
+        if ($card === null && ! isset($staged[$key])) {
+            return false;
+        }
+
+        $features = app(BundleFeatures::class);
+
+        // What the real run would say, told in the dry run too.
+        if (! $features->choiceAllowed()) {
+            throw new ImportRowException(__('bundles.errors.choice_off'));
+        }
+
+        if ($key === mb_strtolower($own, 'UTF-8')) {
+            throw new ImportRowException(__('bundles.errors.self'));
+        }
+
+        if (isset($cards[$key])) {
+            throw new ImportRowException(__('bundles.errors.duplicate'));
+        }
+
+        $cards[$key] = true;
+
+        if (count($cards) > $features->choiceMaxRows()) {
+            throw new ImportRowException(__('bundles.errors.choice_rows', ['max' => $features->choiceMaxRows()]));
+        }
+
+        if ($qty < 1 || $qty > BundleFeatures::MAX_PART_QTY) {
+            throw new ImportRowException(__('bundles.errors.qty', ['max' => BundleFeatures::MAX_PART_QTY]));
+        }
+
+        $any = in_array(mb_strtolower($inside, 'UTF-8'), ['*', 'все', 'all'], true);
+        $names = $any ? [] : array_values(array_unique(array_filter(array_map(trim(...), explode('|', $inside)), fn (string $name): bool => $name !== '')));
+
+        if (! $any && count($names) < 2) {
+            throw new ImportRowException(__('bundles.errors.choice_list_min'));
+        }
+
+        if (count($names) > $features->choiceMaxVariants()) {
+            throw new ImportRowException(__('bundles.errors.choice_variants', ['max' => $features->choiceMaxVariants()]));
+        }
+
+        $later = $card === null || (! $card->has_variants && isset($staged[$key]));
+        $ids = [];
+
+        // One query for the whole list.
+        $found = [];
+
+        if (! $later && $names !== []) {
+            foreach (ProductVariant::query()->where('product_id', $card->id)->whereIn('sku', $names)->get(['id', 'sku']) as $variant) {
+                $found[mb_strtolower($variant->sku, 'UTF-8')] = $variant->id;
+            }
+        }
+
+        foreach ($later ? [] : $names as $name) {
+            $id = $found[mb_strtolower($name, 'UTF-8')] ?? null;
+
+            if ($id === null) {
+                if (! isset($staged[mb_strtolower($name, 'UTF-8')])) {
+                    throw new ImportRowException(__('bundles.errors.choice_foreign'));
+                }
+
+                $later = true;
+
+                break;
+            }
+
+            $ids[] = (int) $id;
+        }
+
+        if ($later) {
+            $complete = false;
+
+            return null;
+        }
+
+        return ['unit' => 'c:'.$card->id, 'qty' => $qty, 'choice' => $any ? BundleChoiceMode::Any->value : BundleChoiceMode::List->value,
+            ...($any ? [] : ['variants' => self::sorted($ids)])];
+    }
+
+    /**
+     * A stored row in the form the file rows are compared in: the list in one order.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private static function ordered(array $row): array
+    {
+        if (isset($row['variants'])) {
+            $row['variants'] = self::sorted(array_map('intval', (array) $row['variants']));
+        }
+
+        return $row;
+    }
+
+    /**
+     * @param  array<array-key, int>  $ids
+     * @return list<int>
+     */
+    private static function sorted(array $ids): array
+    {
+        sort($ids);
+
+        return $ids;
     }
 
     private function unitOf(string $sku): ?string

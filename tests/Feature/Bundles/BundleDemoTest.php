@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\BundleIssue;
 use App\Enums\DiscountRuleType;
 use App\Enums\OrderStatus;
 use App\Enums\ProductKind;
@@ -31,8 +32,12 @@ it('creates two bundles, a rule and a completed order once, with every switch of
     $bundles = Product::query()->where('kind', ProductKind::Bundle->value)->orderBy('sku')->get();
     $order = Order::query()->where('customer_email', 'demo-order-41@example.com')->sole();
 
-    expect($bundles->pluck('sku')->all())->toBe([DemoBundleSeeder::PACK_SKU, DemoBundleSeeder::SET_SKU])
-        ->and(BundleItem::query()->count())->toBe(4)
+    $choice = $bundles->firstWhere('sku', DemoBundleSeeder::CHOICE_SKU);
+
+    expect($bundles->pluck('sku')->all())->toBe([DemoBundleSeeder::CHOICE_SKU, DemoBundleSeeder::PACK_SKU, DemoBundleSeeder::SET_SKU])
+        ->and(BundleItem::query()->count())->toBe(6)
+        // 3.6.1: a set with a choosable row, stored with the switch off and not for sale until it is turned on.
+        ->and([$choice->bundle_has_choice, $choice->bundle_issue, $settings->bundle_choice_enabled])->toBe([true, BundleIssue::ChoiceOff, false])
         ->and(DiscountRule::query()->where('type', DiscountRuleType::Together->value)->where('is_active', false)->count())->toBe(1)
         ->and($order->status)->toBe(OrderStatus::Completed)
         ->and(OrderItem::query()->where('order_id', $order->id)->sole()->components()->count())->toBe(3)
@@ -41,6 +46,6 @@ it('creates two bundles, a rule and a completed order once, with every switch of
 
     $this->artisan('shop:demo', ['--no-images' => true, '--force' => true, '--fresh' => true])->assertSuccessful();
 
-    expect(Product::query()->where('kind', ProductKind::Bundle->value)->count())->toBe(2)
+    expect(Product::query()->where('kind', ProductKind::Bundle->value)->count())->toBe(3)
         ->and(Order::query()->where('customer_email', 'demo-order-41@example.com')->count())->toBe(1);
 });

@@ -6,6 +6,7 @@ namespace App\Observers;
 
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleAggregator;
+use App\Services\Bundles\BundleFeatures;
 use App\Services\Pricing\PriceHistoryRecorder;
 use App\Services\Pricing\ProductPriceUpdater;
 use App\Services\Variants\VariantAggregator;
@@ -40,7 +41,9 @@ final class ProductVariantObserver
             $this->aggregator->refresh($variant->product_id);
         }
 
-        if ($variant->wasChanged(['is_active', 'final_price', 'cost_price', 'deleted_at'])) {
+        // BN-58: a new variant joins the rows that let the buyer choose «any».
+        if ($variant->wasChanged(['is_active', 'final_price', 'cost_price', 'deleted_at'])
+            || ($variant->wasRecentlyCreated && app(BundleFeatures::class)->choiceAllowed())) {
             app(BundleAggregator::class)->touch([$variant->product_id]);
         }
     }

@@ -26,6 +26,7 @@ final class BundleAvailability
         private readonly AgeRestrictionResolver $age,
         private readonly DeliveryFeatures $delivery,
         private readonly ItemMeasures $measures,
+        private readonly BundleFeatures $features,
     ) {}
 
     /**
@@ -50,8 +51,8 @@ final class BundleAvailability
 
         $missing = array_values(array_diff($bundleIds, array_keys($cards)));
         $products = $this->loader->products(array_values(array_unique([...$this->loader->productIds($rows), ...$missing])));
-        [$variants, $labels] = $this->loader->labelledVariants($this->loader->variantIds($rows));
-        $parts = $this->loader->assemble($rows, $products, $variants, $labels);
+        [$variants, $labels, $axes] = $this->loader->labelledVariants($this->loader->variantIds($rows), $this->loader->openProductIds($rows));
+        $parts = $this->loader->assemble($rows, $products, $variants, $labels, $axes);
         $quotes = [];
 
         foreach ($bundleIds as $id) {
@@ -82,15 +83,9 @@ final class BundleAvailability
 
         if ($tracking ?? $this->sales->stock_tracking) {
             foreach ($parts as $part) {
-                $unit = $part->unit();
+                $possible = $part->isOpen() ? $this->openCapacity($part) : $this->capacity($part);
 
-                if ($unit === null || $unit->stock_qty === null) {
-                    continue;
-                }
-
-                $possible = intdiv(max($unit->stock_qty - $unit->reserved_qty, 0), $part->qty);
-
-                if ($qty === null || $possible < $qty) {
+                if ($possible !== null && ($qty === null || $possible < $qty)) {
                     $qty = $possible;
                     $limiting = $part;
                 }
@@ -98,6 +93,34 @@ final class BundleAvailability
         }
 
         return new BundleQuote($bundle, null, $qty, $limiting, $parts);
+    }
+
+    /** How many bundles one fixed part allows, null when nothing limits it. */
+    private function capacity(BundlePart $part): ?int
+    {
+        $unit = $part->unit();
+
+        return $unit === null || $unit->stock_qty === null ? null : intdiv(max($unit->stock_qty - $unit->reserved_qty, 0), $part->qty);
+    }
+
+    /**
+     * BN-60 (a): of a choosable row the sum over its allowed variants; a variant without stock tracking lifts the limit.
+     */
+    private function openCapacity(BundlePart $part): ?int
+    {
+        $sum = 0;
+
+        foreach ($part->options as $option) {
+            $possible = $this->capacity($option);
+
+            if ($possible === null) {
+                return null;
+            }
+
+            $sum += $possible;
+        }
+
+        return $sum;
     }
 
     /**
@@ -119,7 +142,7 @@ final class BundleAvailability
 
             if ($product === null || $product->trashed() || ($part->variantId !== null && ($variant === null || $variant->trashed()))) {
                 $issues[BundleIssue::ComponentDeleted->value] = BundleIssue::ComponentDeleted;
-            } elseif (($part->variantId === null) === (bool) $product->has_variants) {
+            } elseif (($part->variantId === null && ! $part->isOpen()) === (bool) $product->has_variants) {
                 $issues[BundleIssue::ComponentVariants->value] = BundleIssue::ComponentVariants;
             } elseif (! $product->is_active || ($variant !== null && ! $variant->is_active)) {
                 $issues[BundleIssue::ComponentInactive->value] = BundleIssue::ComponentInactive;
@@ -131,6 +154,19 @@ final class BundleAvailability
         foreach ([BundleIssue::ComponentDeleted, BundleIssue::ComponentVariants, BundleIssue::ComponentInactive, BundleIssue::ComponentRequest] as $issue) {
             if (isset($issues[$issue->value])) {
                 return $issue;
+            }
+        }
+
+        // BN-59: decided by the switch of this moment, never by the cache.
+        $open = BundleChoice::open($parts);
+
+        if ($open !== [] && ! $this->features->choiceAllowed()) {
+            return BundleIssue::ChoiceOff;
+        }
+
+        foreach ($open as $part) {
+            if ($part->options === []) {
+                return BundleIssue::ChoiceEmpty;
             }
         }
 
@@ -180,7 +216,8 @@ final class BundleAvailability
      */
     private function weight(Product $bundle, array $parts): array
     {
-        if ($bundle->weight_g !== null || $parts === [] || ! $this->delivery->dimensions()) {
+        // A choosable row has no weight until it is resolved.
+        if ($bundle->weight_g !== null || $parts === [] || BundleChoice::open($parts) !== [] || ! $this->delivery->dimensions()) {
             return [];
         }
 
@@ -261,7 +298,7 @@ final class BundleAvailability
 
         foreach ($quotes as $quote) {
             foreach ($quote->parts as $part) {
-                $unit = $part->unit();
+                $unit = $part->isOpen() ? null : $part->unit();
 
                 if ($unit !== null) {
                     $units[$part->unitKey()] = $unit;

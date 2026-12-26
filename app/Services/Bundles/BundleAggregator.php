@@ -89,6 +89,20 @@ final class BundleAggregator
     }
 
     /**
+     * BN-56, NF-159: the switch or the price base of the choice changed; what exceeds the batch waits for
+     * `shop:bundles`.
+     */
+    public function refreshChoices(): void
+    {
+        if (! $this->features->active()) {
+            return;
+        }
+
+        $this->refresh(Product::query()->where('kind', ProductKind::Bundle->value)->where('bundle_has_choice', true)
+            ->orderBy('id')->limit(self::LIMIT)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+    }
+
+    /**
      * Recompute and write what differs.
      *
      * @param  list<int>  $bundleIds
@@ -102,7 +116,7 @@ final class BundleAggregator
 
         $rows = $this->loader->rows($bundleIds);
         $products = $this->loader->products(array_values(array_unique([...$bundleIds, ...$this->loader->productIds($rows)])));
-        $parts = $this->loader->assemble($rows, $products, $this->loader->variants($this->loader->variantIds($rows)));
+        $parts = $this->loader->assemble($rows, $products, $this->loader->variants($this->loader->variantIds($rows), $this->loader->openProductIds($rows)));
         $changed = 0;
         $stockChanged = false;
 
@@ -116,7 +130,14 @@ final class BundleAggregator
             $own = $parts[$id] ?? [];
             // The cache mirrors the raw figures of the units, like the columns of any product.
             $quote = $this->availability->evaluate($bundle, $own, true);
-            $sum = $this->pricer->retailSum($own);
+            // BN-61: a choosable row counts at the price of its base variant.
+            $base = BundleChoice::base($own, $this->features->choicePriceBase());
+            $sum = $base === null ? null : $this->pricer->retailSum($base);
+            // Without a variant to take the price of, the last sum stays.
+            if ($base === null) {
+                $sum = $bundle->bundle_parts_price === null ? null : Money::fromRubles($bundle->bundle_parts_price);
+            }
+
             $wanted = [
                 'stock_qty' => $quote->qty,
                 'reserved_qty' => 0,
@@ -153,7 +174,7 @@ final class BundleAggregator
     private function reprice(Product $bundle, ?BundleIssue $issue, ?int $sum): bool
     {
         // A composition with a missing part keeps its last price.
-        if (in_array($issue, [BundleIssue::Empty, BundleIssue::ComponentDeleted, BundleIssue::ComponentVariants], true)) {
+        if (in_array($issue, [BundleIssue::Empty, BundleIssue::ComponentDeleted, BundleIssue::ComponentVariants, BundleIssue::ChoiceOff, BundleIssue::ChoiceEmpty], true)) {
             return false;
         }
 

@@ -61,7 +61,8 @@ final class AvailablePositions
                 $positions[] = [
                     'product' => $line->product,
                     'variant' => $line->variant,
-                    'label' => $line->variantLabel,
+                    // BN-64: two lines of one bundle differ by the chosen variants only.
+                    'label' => $line->item->bundle_choice !== '' && $line->bundle !== null ? $line->bundle->text() : $line->variantLabel,
                     'qty' => $line->qty,
                     'price' => $actions->showPrice ? $line->currentPrice : null,
                     'total' => $line->lineTotal,

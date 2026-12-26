@@ -1,4 +1,4 @@
-<div class="flex flex-col gap-2" data-add-to-cart>
+<div class="flex flex-col gap-2" data-add-to-cart{!! ($bundleChoice ?? false) ? ' x-effect="$wire.choice = $store.bundleChoice.snapshot()"' : '' !!}>
     @if ($product !== null && $actions !== null && $product->has_variants)
         {{-- VR-09: the variant picker around this component (Alpine `variantPicker`) decides what is shown; the selected id goes to the server with the next click, which checks it again. --}}
         <div x-effect="$wire.variantId = current ? current.id : 0" x-cloak x-show="current && current.can.cart" class="flex flex-wrap items-end gap-2">

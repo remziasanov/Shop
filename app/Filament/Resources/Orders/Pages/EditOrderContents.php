@@ -9,6 +9,7 @@ use App\Enums\OrderType;
 use App\Enums\QuoteMode;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
+use App\Filament\Resources\Orders\Concerns\ChoosesBundleVariants;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\DestinationFields;
 use App\Models\Order;
@@ -17,6 +18,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Bundles\BundleAvailability;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
@@ -26,6 +28,7 @@ use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
+use App\Services\Orders\EditorBundles;
 use App\Services\Orders\EditPlan;
 use App\Services\Orders\EditPreviewPresenter;
 use App\Services\Orders\OrderEditor;
@@ -77,6 +80,7 @@ use Livewire\Attributes\Locked;
  */
 class EditOrderContents extends Page
 {
+    use ChoosesBundleVariants;
     use InteractsWithRecord;
 
     protected static string $resource = OrderResource::class;
@@ -186,7 +190,7 @@ class EditOrderContents extends Page
                 // BN-37: the composition of a bundle line from its snapshot; an inquiry takes the current one.
                 'parts' => match (true) {
                     $item->is_bundle => implode(', ', $order->partLines($item)),
-                    $this->isInquiry() && $item->product_id !== null => $editor->describeUnit($item->product_id, $item->variant_id)['parts'] ?? null,
+                    $this->isInquiry() && $item->product_id !== null => $editor->describeUnit($item->product_id, $item->variant_id, BundleChoice::parse($item->bundle_choice))['parts'] ?? null,
                     default => null,
                 },
                 'qty' => $item->qty,
@@ -196,6 +200,7 @@ class EditOrderContents extends Page
                 'price_touched' => false,
                 'recalc' => false,
                 'recalc_price' => null,
+                ...($item->bundle_choice === null ? [] : ['choice' => $item->bundle_choice]),
             ];
         }
 
@@ -268,13 +273,15 @@ class EditOrderContents extends Page
                                 Hidden::make('sku'),
                                 Hidden::make('unit'),
                                 Hidden::make('parts'),
+                                // BN-67: only rows with a choice carry it.
+                                Hidden::make('choice')->visible(fn (Get $get): bool => filled($get('choice'))),
                                 Hidden::make('stored_price'),
                                 Hidden::make('list_price'),
                                 Hidden::make('price_touched'),
                                 Hidden::make('recalc'),
                                 Hidden::make('recalc_price'),
                                 Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')
-                                    .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '')),
+                                    .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '').(filled($get('choice')) ? ' · '.__('bundles.choice.admin.row_hint') : '')),
                                 TextInput::make('qty')
                                     ->hiddenLabel()
                                     ->numeric()
@@ -450,7 +457,14 @@ class EditOrderContents extends Page
                 $variants = ProductVariant::withTrashed()->findMany(array_filter(array_column((array) ($this->data['items'] ?? []), 'variant_id')))->keyBy('id');
 
                 foreach ((array) ($this->data['items'] ?? []) as $row) {
-                    $lines[] = ['product' => $products->get((int) ($row['product_id'] ?? 0)), 'variant' => $variants->get((int) ($row['variant_id'] ?? 0)), 'qty' => max(0, (int) ($row['qty'] ?? 0))];
+                    $product = $products->get((int) ($row['product_id'] ?? 0));
+
+                    // A bundle with a choice weighs what the chosen variants weigh.
+                    if ($product !== null && filled($row['choice'] ?? null)) {
+                        $product = app(EditorBundles::class)->chosenCard($product, BundleChoice::parse((string) $row['choice']));
+                    }
+
+                    $lines[] = ['product' => $product, 'variant' => $variants->get((int) ($row['variant_id'] ?? 0)), 'qty' => max(0, (int) ($row['qty'] ?? 0))];
                 }
 
                 $parcel = app(DeliveryFeatures::class)->dimensions() ? app(ParcelEstimator::class)->estimate($lines) : null;
@@ -599,8 +613,29 @@ class EditOrderContents extends Page
 
         [$productId, $variantId] = $parsed;
 
+        if ($variantId === null && $this->offerBundleChoice($productId)) {
+            return;
+        }
+
+        $this->putUnit($productId, $variantId);
+    }
+
+    protected function addChosenBundle(int $productId, array $choice): void
+    {
+        $this->putUnit($productId, null, $choice);
+    }
+
+    /**
+     * A new row, or +1 on the row of the same unit and the same choice.
+     *
+     * @param  array<int, int>  $choice
+     */
+    private function putUnit(int $productId, ?int $variantId, array $choice = []): void
+    {
+        $line = BundleChoice::canonical($choice);
+
         foreach ($this->data['items'] ?? [] as $rowKey => $row) {
-            if ((int) ($row['product_id'] ?? 0) === $productId && ((int) ($row['variant_id'] ?? 0) ?: null) === $variantId) {
+            if ((int) ($row['product_id'] ?? 0) === $productId && ((int) ($row['variant_id'] ?? 0) ?: null) === $variantId && (string) ($row['choice'] ?? '') === $line) {
                 $qty = min(QtyLimit::MAX, (int) $row['qty'] + 1);
                 $this->data['items'][$rowKey]['qty'] = $qty;
                 $this->repriceNewRowData($rowKey, $row, $qty);
@@ -610,7 +645,7 @@ class EditOrderContents extends Page
         }
 
         $editor = app(OrderEditor::class);
-        $info = $editor->describeUnit($productId, $variantId);
+        $info = $editor->describeUnit($productId, $variantId, $choice);
 
         if ($info === null) {
             return;
@@ -633,6 +668,7 @@ class EditOrderContents extends Page
             'price_touched' => false,
             'recalc' => false,
             'recalc_price' => null,
+            ...($line === '' ? [] : ['choice' => $line]),
         ];
     }
 
@@ -800,6 +836,7 @@ class EditOrderContents extends Page
                     (int) ($row['qty'] ?? 0),
                     $recalc ? null : $price,
                     $recalc,
+                    $itemId === null ? BundleChoice::parse((string) ($row['choice'] ?? '')) : [],
                 );
             }
 

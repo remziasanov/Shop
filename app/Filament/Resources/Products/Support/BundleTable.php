@@ -35,9 +35,9 @@ final class BundleTable
             return null;
         }
 
-        return $record->bundle_issue === null
-            ? __('bundles.kinds.bundle')
-            : __('bundles.kinds.bundle').' · '.$record->bundle_issue->label();
+        $note = __('bundles.kinds.bundle').($record->bundle_has_choice ? ' · '.__('bundles.choice.admin.with_choice') : '');
+
+        return $record->bundle_issue === null ? $note : $note.' · '.$record->bundle_issue->label();
     }
 
     public static function stockState(Product $record): string
@@ -59,6 +59,10 @@ final class BundleTable
                 ->label(__('bundles.admin.attention'))
                 ->query(fn (Builder $query) => $query->where('products.kind', ProductKind::Bundle->value)->whereNotNull('products.bundle_issue'))
                 ->visible(fn (): bool => self::enabled()),
+            Filter::make('bundle_choice')
+                ->label(__('bundles.choice.admin.filter'))
+                ->query(fn (Builder $query) => $query->where('products.bundle_has_choice', true))
+                ->visible(fn (): bool => app(BundleFeatures::class)->choiceAllowed()),
         ];
     }
 

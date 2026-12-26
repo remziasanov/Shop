@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleAllocator;
 use App\Services\Bundles\BundleAvailability;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundlePricer;
 use App\Services\Bundles\BundleQuote;
@@ -34,15 +35,19 @@ final class EditorBundles
         private readonly BundleAllocator $allocator,
         private readonly BundlePricer $pricer,
         private readonly PriceResolver $resolver,
+        private readonly BundleChoice $choice,
     ) {}
 
     /**
      * BN-40: the live quote of a bundle that may be added now: the switch and the mark, the card active, no reason of
-     * BN-06. Also puts the live figures (and weight) on the card.
+     * BN-06. Also puts the live figures (and weight) on the card. A bundle with choosable rows needs `$choice` (BN-67):
+     * the quote then holds the chosen variants and its own copy of the card.
+     *
+     * @param  array<int, int>  $choice  variant id by card id
      *
      * @throws SalesException
      */
-    public function quoteNew(Product $bundle): BundleQuote
+    public function quoteNew(Product $bundle, array $choice = []): BundleQuote
     {
         if (! $this->features->active() || $bundle->trashed() || ! $bundle->is_active || $bundle->price_on_request || $bundle->has_variants) {
             throw new SalesException(__('bundles.errors.editor_unavailable', ['name' => $bundle->name]));
@@ -55,13 +60,74 @@ final class EditorBundles
             throw new SalesException(__('bundles.errors.editor_unavailable', ['name' => $bundle->name]));
         }
 
-        return $quote;
+        if ($choice === [] && BundleChoice::open($quote->parts) === []) {
+            return $quote;
+        }
+
+        // NF-161: a choosable row is never added unresolved.
+        $resolved = $this->choice->resolve($quote->parts, $choice)
+            ?? throw new SalesException($this->choice->refusal($quote->parts, $choice));
+
+        return $this->availability->evaluate($this->choice->card($bundle, $resolved), $resolved);
     }
 
     /**
-     * «Турка × 1, Кофе 250 г × 2» of the current composition, for the form.
+     * BN-67: what staff choose from when adding this bundle: the choosable rows with their allowed variants and what is
+     * free of each. Empty for a bundle without a choice.
+     *
+     * @return list<array{product: int, name: string, options: array<int, string>}>
+     *
+     * @throws SalesException the bundle cannot be added at all
      */
-    public function describe(Product $bundle): ?string
+    public function choosableRows(Product $bundle): array
+    {
+        if (! $bundle->bundle_has_choice || ! $this->features->choiceAllowed()) {
+            return [];
+        }
+
+        if (! $this->features->active() || $bundle->trashed() || ! $bundle->is_active) {
+            throw new SalesException(__('bundles.errors.editor_unavailable', ['name' => $bundle->name]));
+        }
+
+        $quote = $this->availability->quote([$bundle->id], [$bundle])[$bundle->id];
+        $rows = [];
+
+        foreach (BundleChoice::open($quote->parts) as $part) {
+            $options = [];
+
+            foreach ($part->options as $option) {
+                $unit = $option->unit();
+                $free = $unit?->stock_qty === null ? null : max($unit->stock_qty - $unit->reserved_qty, 0);
+                $label = (string) ($option->label ?? $option->variant?->sku);
+                $options[(int) $option->variantId] = $free === null ? $label : __('bundles.choice.admin.stock_of', ['label' => $label, 'stock' => $free]);
+            }
+
+            $rows[] = ['product' => $part->productId, 'name' => $part->product->name ?? '', 'options' => $options];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The card of a bundle line that is being added, with the weight of the chosen variants; the card as it is when the
+     * choice is not accepted.
+     *
+     * @param  array<int, int>  $choice
+     */
+    public function chosenCard(Product $bundle, array $choice): Product
+    {
+        $quote = $this->availability->quote([$bundle->id], [$bundle])[$bundle->id] ?? null;
+        $resolved = $quote === null ? null : $this->choice->resolve($quote->parts, $choice);
+
+        return $resolved === null ? $bundle : $this->choice->card($bundle, $resolved);
+    }
+
+    /**
+     * «Турка × 1, Кофе 250 г × 2» of the current composition, for the form; with a choice, its variants.
+     *
+     * @param  array<int, int>  $choice
+     */
+    public function describe(Product $bundle, array $choice = []): ?string
     {
         if (! $this->features->active()) {
             return null;
@@ -69,16 +135,18 @@ final class EditorBundles
 
         $quote = $this->availability->quote([$bundle->id], [$bundle])[$bundle->id];
 
-        return $quote->parts === [] ? null : implode(', ', array_map(
+        $parts = $choice === [] ? $quote->parts : ($this->choice->resolve($quote->parts, $choice) ?? $quote->parts);
+
+        return $parts === [] ? null : implode(', ', array_map(
             fn ($part): string => __('bundles.part_line', ['name' => $part->name(), 'qty' => $part->qty]),
-            $quote->parts,
+            $parts,
         ));
     }
 
     /**
      * The composition of an added line, from the current catalog.
      */
-    public function fromQuote(BundleQuote $quote, CustomerGroup $group): PlannedBundle
+    public function fromQuote(BundleQuote $quote, CustomerGroup $group, string $choice = ''): PlannedBundle
     {
         $components = [];
         $sum = 0;
@@ -106,7 +174,7 @@ final class EditorBundles
             );
         }
 
-        return new PlannedBundle($components, $this->pricer->cost($quote->parts), $sum, $quote->bundle->bundle_version);
+        return new PlannedBundle($components, $this->pricer->cost($quote->parts), $sum, $quote->bundle->bundle_version, $choice);
     }
 
     /**
@@ -322,20 +390,27 @@ final class EditorBundles
         $variantIds = array_values(array_unique(array_filter(array_map(fn (StockChange $change): ?int => $change->variantId, $plan->stockChanges))));
         $variants = $variantIds === [] ? collect() : ProductVariant::withTrashed()->whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
+        // An added bundle is sold by the switches of this moment, not of when the plan was built.
+        if (array_filter($plan->lines, fn (PlannedLine $line): bool => $line->item === null && $line->bundle !== null) !== []) {
+            $this->features->syncUnderLock();
+        }
+
         foreach ($plan->lines as $line) {
             if ($line->item !== null || $line->bundle === null || $line->product === null) {
                 continue;
             }
 
             $card = $products->get($line->product->id);
-            $stale = $card === null || $card->trashed() || ! $card->is_active || ! $card->isBundle()
-                || $card->bundle_version !== $line->bundle->version;
+            $stale = ! $this->features->active() || $card === null || $card->trashed() || ! $card->is_active || ! $card->isBundle()
+                || $card->bundle_version !== $line->bundle->version
+                // BN-56: the choice switched off meanwhile.
+                || ($line->bundle->choice !== '' && ! $this->features->choiceAllowed());
 
             foreach ($line->bundle->components as $part) {
                 $product = $products->get((int) $part->productId);
                 $variant = $part->variantId === null ? null : $variants->get($part->variantId);
                 $stale = $stale || $product === null || $product->trashed() || ! $product->is_active || $product->price_on_request
-                    || ($part->variantId === null ? $product->has_variants : $variant === null || $variant->trashed() || ! $variant->is_active);
+                    || ($part->variantId === null ? $product->has_variants : $variant === null || $variant->trashed() || ! $variant->is_active || (int) $variant->product_id !== (int) $part->productId);
             }
 
             if ($stale) {

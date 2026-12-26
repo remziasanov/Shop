@@ -23,6 +23,8 @@ final class PlannedBundle
         public readonly ?int $sum,
         /** The composition version read for an added line, checked again under the lock (BN-34). */
         public readonly ?int $version = null,
+        /** BN-66: the canonical choice of an added line with choosable rows, empty otherwise. */
+        public readonly string $choice = '',
     ) {}
 
     /**

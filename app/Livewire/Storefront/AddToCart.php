@@ -79,7 +79,7 @@ class AddToCart extends Component
 
         try {
             app(ViewerContext::class)->assertNotPreview();
-            $item = $carts->add($carts->getOrCreate(request()), $product, $qty, $this->selectedVariantId());
+            $item = $carts->add($carts->getOrCreate(request()), $product, $qty, $this->selectedVariantId(), $this->chosenVariants());
         } catch (SalesException $e) {
             $this->addError('cart', $e->getMessage());
 
@@ -90,6 +90,16 @@ class AddToCart extends Component
         $this->qty = 1;
         $this->dispatch('cart-updated');
         $this->dispatch('cart-toast', message: __('storefront_sales.toast.added'));
+    }
+
+    /**
+     * BN-64: the variants of the choosable rows; only {@see BundleAddToCart} has any.
+     *
+     * @return array<int, int>
+     */
+    protected function chosenVariants(): array
+    {
+        return [];
     }
 
     /**

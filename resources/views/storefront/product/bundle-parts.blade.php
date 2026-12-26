@@ -15,7 +15,7 @@
                     @else
                         <p class="break-words">{{ $row['name'] }}</p>
                     @endif
-                    <p class="text-sm text-muted">{{ __('bundles.storefront.part_qty', ['qty' => $row['qty']]) }}@if ($row['price']) · {{ $row['price'] }}@endif</p>
+                    <p class="text-sm text-muted">{{ __('bundles.storefront.part_qty', ['qty' => $row['qty']]) }}@if ($row['price']) · {{ $row['price'] }}@endif</p>{{ isset($row['choice']) ? view('storefront.product.bundle-choice', ['choice' => $row['choice']]) : '' }}
                 </div>
             </li>
         @endforeach

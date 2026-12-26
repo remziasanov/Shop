@@ -64,8 +64,9 @@ final class CartMerger
             return;
         }
 
-        // A row is a product or one of its variants: both parts form the key (VR-12).
-        $ownItems = CartItem::query()->where('cart_id', $own->id)->get()->keyBy(fn (CartItem $item): string => $item->product_id.':'.$item->variant_key);
+        // A row is a product, one of its variants or one choice of a bundle: all three form the key (VR-12, BN-64).
+        $lineKey = fn (CartItem $item): string => $item->product_id.':'.$item->variant_key.':'.$item->bundle_choice;
+        $ownItems = CartItem::query()->where('cart_id', $own->id)->get()->keyBy($lineKey);
         $guestItems = CartItem::query()->where('cart_id', $guest->id)->orderBy('id')->get();
         // Lock order: products, then variants, by ascending id (as in StockService).
         $products = Product::query()->whereIn('id', $guestItems->pluck('product_id')->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -80,7 +81,7 @@ final class CartMerger
                 continue;
             }
 
-            $existing = $ownItems->get($item->product_id.':'.$item->variant_key);
+            $existing = $ownItems->get($lineKey($item));
             $total = min(($existing->qty ?? 0) + $item->qty, QtyLimit::MAX);
             $cap = $this->stockCap($variant ?? $product);
 
@@ -93,13 +94,13 @@ final class CartMerger
                 $existing->qty = max($total, $existing->qty);
                 $existing->save();
             } elseif ($total >= 1) {
-                CartItem::query()->create([
+                (new CartItem([
                     'cart_id' => $own->id,
                     'product_id' => $product->id,
                     'variant_id' => $variant?->id,
                     'qty' => $total,
                     'price_at_add' => $item->price_at_add,
-                ]);
+                ]))->forceFill(['bundle_choice' => $item->bundle_choice])->save();
             }
         }
 
