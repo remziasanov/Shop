@@ -91,6 +91,11 @@
                 'delivery' => [$totals['delivery'], $previous['delivery'] ?? null, ReportFormat::money($totals['delivery'])],
             ];
 
+            // GC-33: only when such sales happened.
+            if ($totals['certificate'] > 0) {
+                $tiles['certificate'] = [$totals['certificate'], $previous['certificate'] ?? null, ReportFormat::money($totals['certificate'])];
+            }
+
             if ($margin) {
                 $tiles['margin'] = [$marginOf($totals), $previous === null ? null : $marginOf($previous), ReportFormat::money($marginOf($totals))];
                 $tiles['margin_percent'] = [$marginOf($totals), null, ReportFormat::percent($marginOf($totals), $totals['costed'])];

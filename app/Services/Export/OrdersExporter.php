@@ -9,11 +9,14 @@ use App\Enums\ShipmentState;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\OrderQuery;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
+use App\Support\Money;
+use App\Support\OrderTenderLines;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -78,6 +81,8 @@ final class OrdersExporter
             $returns = app(WarehouseSettings::class)->returns_enabled;
             // BN-45: «Состав комплекта» only while bundles are on.
             $bundles = app(BundleFeatures::class)->enabled();
+            // GC-34: «Оплачено сертификатом» and «К оплате» only while certificates are on.
+            $certificates = app(CertificateFeatures::class)->enabled();
             $book->header(array_map(
                 fn (string $key): string => __('admin_orders.export.columns.'.$key),
                 ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
@@ -88,15 +93,16 @@ final class OrdersExporter
                     ...($discounts ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : []),
                     ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : []),
                     ...($shipments ? ['carrier_cost', 'delivery_state'] : []),
-                    ...($bundles ? ['bundle_parts'] : [])],
+                    ...($bundles ? ['bundle_parts'] : []),
+                    ...($certificates ? ['certificate_amount', 'to_pay'] : [])],
             ));
 
             $this->query($params)
                 ->with(['items', ...($bundles ? ['items.components'] : []), ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles): void {
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles, $certificates): void {
                     foreach ($orders as $order) {
                         if ($order->items->isEmpty()) {
-                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : [])]);
+                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : []), ...($certificates ? self::certificateCells($order) : [])]);
                             $rows++;
 
                             continue;
@@ -106,6 +112,7 @@ final class OrdersExporter
                             $book->row([
                                 ...$this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments),
                                 ...($bundles ? [$item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
+                                ...($certificates ? self::certificateCells($order) : []),
                             ]);
                             $rows++;
                         }
@@ -164,6 +171,12 @@ final class OrdersExporter
             ...($returns ? [$item?->returned_qty, self::number($order->returned_amount), $order->return_state->label()] : []),
             ...($shipments ? self::shipmentCells($order) : []),
         ];
+    }
+
+    /** @return array{0: float|null, 1: float|null} */
+    private static function certificateCells(Order $order): array
+    {
+        return [self::number($order->certificate_amount), self::number(Money::toRubles(OrderTenderLines::due($order)))];
     }
 
     /** @return array{0: float|null, 1: string|null} */

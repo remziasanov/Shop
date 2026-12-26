@@ -60,7 +60,7 @@ final class CertificateBatchExporter
 
         file_put_contents($path, $this->pdf->render($certificates->map(
             fn (GiftCertificate $certificate): array => ['certificate' => $certificate, 'code' => $this->codes->decrypt($certificate)],
-        )));
+        ), batch: true));
 
         return $certificates->count();
     }

@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Services\Certificates\CertificateAudit;
 use App\Services\Certificates\CertificateExpiry;
+use App\Services\Certificates\CertificateReminders;
 use Illuminate\Console\Command;
 
 /**
@@ -17,7 +18,7 @@ class LoyaltyCommand extends Command
 
     protected $description = 'Expire gift certificates (TZ section 8, NF-150)';
 
-    public function handle(CertificateExpiry $expiry, CertificateAudit $audit): int
+    public function handle(CertificateExpiry $expiry, CertificateAudit $audit, CertificateReminders $reminders): int
     {
         if ($this->option('audit')) {
             $result = $audit->all();
@@ -26,12 +27,19 @@ class LoyaltyCommand extends Command
                 $this->error(__('certificates.command.broken', ['number' => $number]));
             }
 
-            $this->line(__('certificates.command.audit', ['checked' => $result['checked'], 'broken' => count($result['broken'])]));
+            $orders = $audit->allOrders();
 
-            return $result['broken'] === [] ? self::SUCCESS : self::FAILURE;
+            foreach ($orders as $number) {
+                $this->error(__('certificates.command.broken_order', ['number' => $number]));
+            }
+
+            $this->line(__('certificates.command.audit', ['checked' => $result['checked'], 'broken' => count($result['broken']) + count($orders)]));
+
+            return $result['broken'] === [] && $orders === [] ? self::SUCCESS : self::FAILURE;
         }
 
         $summary = $expiry->run();
+        $reminders->run();
 
         $this->line($summary['enabled']
             ? __('certificates.command.run', ['expired' => $summary['expired']])

@@ -47,6 +47,14 @@
                         <span class="block text-sm text-ink-mid">{{ __('account.index.orders_hint') }}</span>
                     </a>
                 </li>
+<?php if ($hasCertificates): ?>
+                <li>
+                    <a href="{{ route('customer.certificates') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificates-link>
+                        <span class="block font-semibold">{{ __('certificates.cabinet.title') }}</span>
+                        <span class="block text-sm text-ink-mid">{{ __('certificates.cabinet.menu_hint') }}</span>
+                    </a>
+                </li>
+<?php endif; ?>
                 @if ($wishlistEnabled ?? false)
                     <li>
                         <a href="{{ route('favorites') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-wl-cabinet>

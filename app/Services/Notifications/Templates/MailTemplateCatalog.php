@@ -6,11 +6,13 @@ namespace App\Services\Notifications\Templates;
 
 use App\Enums\MailTemplateKey;
 use App\Mail\BackInStockMail;
+use App\Mail\CertificateExpiringMail;
 use App\Mail\CustomerAccountExistsMail;
 use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
 use App\Mail\CustomerEmailChangedMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\GiftCertificateMail;
 use App\Mail\LowStockDigestMail;
 use App\Mail\MarketingMail;
 use App\Mail\MarketingTestMail;
@@ -69,6 +71,8 @@ final class MailTemplateCatalog
                 MailTemplateKey::Tracking => OrderTrackingCustomerMail::class,
                 MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => ShipmentStatusMail::class,
                 MailTemplateKey::OrderReturn => OrderReturnCustomerMail::class,
+                MailTemplateKey::GiftCertificate => GiftCertificateMail::class,
+                MailTemplateKey::CertificateExpiring => CertificateExpiringMail::class,
                 MailTemplateKey::BackInStock => BackInStockMail::class,
                 MailTemplateKey::ReviewRequest => ReviewRequestMail::class,
                 MailTemplateKey::WholesaleApproved, MailTemplateKey::WholesaleRejected => WholesaleDecisionMail::class,
@@ -95,6 +99,8 @@ final class MailTemplateCatalog
                 MailTemplateKey::PaymentReceived, MailTemplateKey::PaymentRefunded => [...$order, 'amount', 'total'],
                 MailTemplateKey::Tracking, MailTemplateKey::ShipmentArrived, MailTemplateKey::ShipmentCourier => [...$order, 'carrier', 'tracking_number'],
                 MailTemplateKey::OrderReturn => [...$order, 'return_number', 'amount'],
+                MailTemplateKey::GiftCertificate => ['recipient_name', 'amount', 'code', 'expires', 'check_url'],
+                MailTemplateKey::CertificateExpiring => ['code_tail', 'balance', 'expires', 'check_url'],
                 MailTemplateKey::BackInStock => ['product_name', 'variant', 'price'],
                 MailTemplateKey::ReviewRequest => $order,
                 MailTemplateKey::WholesaleApproved => ['customer_name', 'group_name'],

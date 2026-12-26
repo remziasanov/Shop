@@ -57,5 +57,7 @@ final readonly class CheckoutData
         public ?int $shownDeliveryPrice = null,
         /** PP-09: the chosen pickup point of a pickup method; checked on the server. */
         public ?int $pickupPointId = null,
+        /** GC-14: what the form showed as paid with the certificate (kopecks); null = not compared. */
+        public ?int $shownCertificate = null,
     ) {}
 }

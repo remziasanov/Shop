@@ -37,6 +37,9 @@ class LoyaltySettings extends Settings
 
     public ?string $certificates_used_at;
 
+    /** GC-25: the day of the last reminder run, written by the command only. */
+    public ?string $certificates_reminded_on;
+
     public bool $points_enabled;
 
     public string $points_accrual_percent;

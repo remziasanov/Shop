@@ -44,6 +44,22 @@ final class CertificateLedger
      * Changes the balance by `$delta` kopecks (0 for a change of state only) and writes the row. `$change` is applied to
      * the locked certificate after the status has been derived from the new balance and may override it.
      *
+     * @param  Context  $context
+     * @param  (Closure(GiftCertificate): mixed)|null  $change
+     *
+     * @throws CertificateException the balance would become negative
+     */
+    public function post(int $certificateId, CertificateOperation $kind, int $delta, array $context = [], ?Closure $change = null): GiftCertificate
+    {
+        return DB::transaction(
+            fn (): GiftCertificate => $this->apply($this->lock($certificateId), $kind, $delta, $context, $change),
+            self::ATTEMPTS,
+        );
+    }
+
+    /**
+     * {@see post()} on a certificate the caller has already locked with {@see lock()} in its own transaction.
+     *
      * Money coming back to a certificate (`restore`, `refund`) also applies GC-24: with «Срок после возврата» set, a term
      * ending sooner is moved to today plus that many days (an `extend` row of 0 follows, an expired certificate works
      * again); with 0, an amount returned to an expired certificate burns at once (an `expire` row of the same sum).
@@ -54,39 +70,43 @@ final class CertificateLedger
      *
      * @throws CertificateException the balance would become negative
      */
-    public function post(int $certificateId, CertificateOperation $kind, int $delta, array $context = [], ?Closure $change = null): GiftCertificate
+    public function apply(GiftCertificate $locked, CertificateOperation $kind, int $delta, array $context = [], ?Closure $change = null): GiftCertificate
     {
-        return DB::transaction(function () use ($certificateId, $kind, $delta, $context, $change): GiftCertificate {
-            $locked = $this->lock($certificateId);
-            $balance = Money::fromRubles($locked->balance) + $delta;
+        if ($delta > 0 && $this->returnsToLapsed($locked, $kind)) {
+            // GC-24: what had lapsed before the money came back burns as the expiry would burn it; the term is then
+            // extended for the returned money only.
+            $this->apply($locked, CertificateOperation::Expire, -Money::fromRubles($locked->balance), [],
+                fn (GiftCertificate $row) => $row->forceFill(['status' => GiftCertificateStatus::Expired]));
+        }
 
-            if ($balance < 0) {
-                throw new CertificateException(__('certificates.errors.insufficient'));
-            }
+        $balance = Money::fromRubles($locked->balance) + $delta;
 
-            $locked->forceFill(['balance' => Money::toRubles($balance)]);
+        if ($balance < 0) {
+            throw new CertificateException(__('certificates.errors.insufficient'));
+        }
 
-            if (in_array($locked->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true)) {
-                $locked->forceFill(['status' => $balance === 0 ? GiftCertificateStatus::Used : GiftCertificateStatus::Active]);
-            }
+        $locked->forceFill(['balance' => Money::toRubles($balance)]);
 
-            if ($kind === CertificateOperation::Redeem) {
-                $locked->forceFill(['last_used_at' => now()]);
-            }
+        if (in_array($locked->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true)) {
+            $locked->forceFill(['status' => $balance === 0 ? GiftCertificateStatus::Used : GiftCertificateStatus::Active]);
+        }
 
-            if ($change !== null) {
-                $change($locked);
-            }
+        if ($kind === CertificateOperation::Redeem) {
+            $locked->forceFill(['last_used_at' => now()]);
+        }
 
-            $locked->forceFill(['version' => $locked->version + 1])->save();
-            $this->write($locked->id, $kind, $delta, $balance, $context);
+        if ($change !== null) {
+            $change($locked);
+        }
 
-            if ($delta > 0 && in_array($kind, [CertificateOperation::Restore, CertificateOperation::Refund], true)) {
-                $this->afterReturn($locked, $delta, $context);
-            }
+        $locked->forceFill(['version' => $locked->version + 1])->save();
+        $this->write($locked->id, $kind, $delta, $balance, $context);
 
-            return $locked;
-        }, self::ATTEMPTS);
+        if ($delta > 0 && in_array($kind, [CertificateOperation::Restore, CertificateOperation::Refund], true)) {
+            $this->afterReturn($locked, $delta, $context);
+        }
+
+        return $locked;
     }
 
     /**
@@ -97,19 +117,41 @@ final class CertificateLedger
      */
     public function redeem(int $certificateId, int $amount, ?int $orderId = null, ?int $userId = null): GiftCertificate
     {
+        return DB::transaction(
+            fn (): GiftCertificate => $this->debit($this->lock($certificateId), $amount, $orderId, $userId),
+            self::ATTEMPTS,
+        );
+    }
+
+    /**
+     * {@see redeem()} on a certificate the caller has already locked in its own transaction.
+     *
+     * @throws CertificateException
+     */
+    public function debit(GiftCertificate $locked, int $amount, ?int $orderId = null, ?int $userId = null): GiftCertificate
+    {
         if (! $this->features->enabled()) {
             throw new CertificateException(__('certificates.errors.disabled'));
         }
 
-        return DB::transaction(function () use ($certificateId, $amount, $orderId, $userId): GiftCertificate {
-            $locked = $this->lock($certificateId);
+        if ($locked->status !== GiftCertificateStatus::Active || $locked->hasExpired() || $amount <= 0 || Money::fromRubles($locked->balance) < $amount) {
+            throw new CertificateException(__('certificates.errors.balance_changed'));
+        }
 
-            if ($locked->status !== GiftCertificateStatus::Active || $locked->hasExpired() || $amount <= 0 || Money::fromRubles($locked->balance) < $amount) {
-                throw new CertificateException(__('certificates.errors.balance_changed'));
-            }
+        return $this->apply($locked, CertificateOperation::Redeem, -$amount, ['order_id' => $orderId, 'user_id' => $userId]);
+    }
 
-            return $this->post($certificateId, CertificateOperation::Redeem, -$amount, ['order_id' => $orderId, 'user_id' => $userId]);
-        }, self::ATTEMPTS);
+    /**
+     * Money coming back, with a restore term, to a certificate past its term that `shop:loyalty` has not expired yet and
+     * that still holds a balance.
+     */
+    private function returnsToLapsed(GiftCertificate $locked, CertificateOperation $kind): bool
+    {
+        return in_array($kind, [CertificateOperation::Restore, CertificateOperation::Refund], true)
+            && $this->settings->certificate_restore_days > 0
+            && in_array($locked->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true)
+            && $locked->hasExpired()
+            && Money::fromRubles($locked->balance) > 0;
     }
 
     /**

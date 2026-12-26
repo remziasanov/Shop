@@ -48,6 +48,8 @@ return [
         'items_total' => 'Товары',
         'delivery_price' => 'Доставка',
         'total' => 'Итого к оплате',
+        'total_before_certificate' => 'Итого',
+        'covered_by_certificate' => 'Счёт не формируется: заказ полностью оплачен подарочным сертификатом.',
         'total_in_words' => 'Всего прописью',
         'signature_seller' => 'Продавец (подпись, печать)',
         'signature_customer' => 'Покупатель (подпись)',

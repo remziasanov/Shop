@@ -6,17 +6,21 @@ namespace App\Filament\Resources\Orders\Pages;
 
 use App\Enums\ConsentSource;
 use App\Enums\DeliveryKind;
+use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\DestinationFields;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
+use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeGate;
+use App\Services\Certificates\CertificateFeatures;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Discounts\AutoDiscounts;
 use App\Services\Orders\EditItem;
@@ -49,6 +53,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -140,6 +145,10 @@ class CreateOrder extends Page
     {
         return __('order_desk.manual.title');
     }
+
+    /** GC-18: the certificate of the typed code; the code itself is not kept. Re-checked on the server at the save. */
+    #[Locked]
+    public ?int $certificateId = null;
 
     public function form(Schema $schema): Schema
     {
@@ -266,6 +275,10 @@ class CreateOrder extends Page
                     ->step('0.01')
                     ->suffix('₽')
                     ->readOnly(! $canPrices),
+                Text::make(fn (): string => $this->certificateText())
+                    ->visible(fn (): bool => $this->certificateId !== null && $this->mayUseCertificates()),
+                Actions::make([$this->addCertificateAction(), $this->removeCertificateAction()])
+                    ->visible(fn (): bool => $this->mayUseCertificates()),
             ]);
     }
 
@@ -496,6 +509,54 @@ class CreateOrder extends Page
         $this->redirect(OrderResource::getUrl('view', ['record' => $order]));
     }
 
+    private function mayUseCertificates(): bool
+    {
+        return app(CertificateFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('gift_certificates.redeem');
+    }
+
+    private function certificateText(): string
+    {
+        $certificate = GiftCertificate::query()->listed()->find($this->certificateId);
+
+        return $certificate === null ? '' : __('certificates.order.manual_applied', [
+            'code' => $certificate->maskedCode(),
+            'balance' => Money::format(Money::fromRubles($certificate->balance)),
+        ]);
+    }
+
+    /** GC-18: the code is typed in a modal of its own, so that it is not part of the form of the order. */
+    private function addCertificateAction(): Action
+    {
+        return Action::make('addCertificate')
+            ->label(__('certificates.order.manual_add'))
+            ->color('gray')
+            ->visible(fn (): bool => $this->certificateId === null)
+            ->modalHeading(__('certificates.order.manual_field'))
+            ->schema([TextInput::make('code')->label(__('certificates.find.label'))->required()->maxLength(100)->autocomplete(false)])
+            ->action(function (array $data): void {
+                $order = new Order;
+                $order->type = OrderType::Order;
+                $order->status = OrderStatus::New;
+                $existing = ($this->data['buyer_mode'] ?? 'new') === 'existing' && $this->canSearchCustomers();
+                $order->customer_id = $existing && filled($this->data['customer_id'] ?? null) ? (int) $this->data['customer_id'] : null;
+
+                try {
+                    $this->certificateId = app(CertificatePayments::class)->lookup($this->actor(), $order, (string) ($data['code'] ?? ''), (string) request()->ip())->certificate->id;
+                } catch (SalesException|AuthorizationException $e) {
+                    Notification::make()->danger()->title($e->getMessage())->send();
+                }
+            });
+    }
+
+    private function removeCertificateAction(): Action
+    {
+        return Action::make('removeCertificate')
+            ->label(__('certificates.order.manual_remove'))
+            ->color('gray')
+            ->visible(fn (): bool => $this->certificateId !== null)
+            ->action(fn () => $this->certificateId = null);
+    }
+
     private function fail(string $title, string $body): void
     {
         Notification::make()->danger()->persistent()->title($title)->body($body)->send();
@@ -565,6 +626,7 @@ class CreateOrder extends Page
             reviewRequest: (bool) ($state['review_request'] ?? false),
             destination: DestinationFields::destination($state),
             pickupPointId: is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
+            certificateId: $this->certificateId,
         );
     }
 

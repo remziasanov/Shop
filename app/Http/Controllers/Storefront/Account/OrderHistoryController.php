@@ -13,6 +13,7 @@ use App\Services\Cart\CartService;
 use App\Services\Customers\CustomerOrderHistory;
 use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Export\CustomerOrdersExporter;
+use App\Services\Export\OrderPdfRenderer;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewCabinet;
@@ -102,7 +103,7 @@ class OrderHistoryController extends Controller
             'showRefundState' => CustomerOrdersExporter::showsPayment(),
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.
-            'canDownloadBlank' => $customer->effectiveGroup()->allow_order_blank === true && $order->total !== null,
+            'canDownloadBlank' => $customer->effectiveGroup()->allow_order_blank === true && $order->total !== null && app(OrderPdfRenderer::class)->unavailableReason($order) === null,
             // RV-22: «Оставить отзыв» / «Ваш отзыв» next to the positions of a completed request.
             'reviewMarks' => app(ReviewSettings::class)->enabled ? app(ReviewCabinet::class)->orderMarks($customer, $order) : [],
         ]);

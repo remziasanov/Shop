@@ -36,6 +36,10 @@ enum MailTemplateKey: string
     case ChainWelcome = 'chain_welcome';
     case ChainWinback = 'chain_winback';
     case ChainRepeat = 'chain_repeat';
+    /** GC-31. */
+    case GiftCertificate = 'gift_certificate';
+    /** GC-25. */
+    case CertificateExpiring = 'certificate_expiring';
 
     /** Texts of advertising messages: edited on their settings tabs, independent of the editor switch (ET-01). */
     public function isAdvertising(): bool
@@ -60,6 +64,12 @@ enum MailTemplateKey: string
             OrderType::Reservation => self::ReservationPlaced,
             OrderType::Inquiry => self::InquiryPlaced,
         };
+    }
+
+    /** GC-31, GC-25: listed only while certificates exist. */
+    public function isCertificate(): bool
+    {
+        return $this === self::GiftCertificate || $this === self::CertificateExpiring;
     }
 
     public static function forKind(MarketingMessageKind $kind): ?self

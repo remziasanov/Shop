@@ -43,6 +43,9 @@
         </ul>
         @if ($order->total !== null)
             <p class="mt-3 flex justify-between font-semibold"><span>{{ __('telegram_staff.workplace.total') }}</span><span>{{ \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) }}</span></p>
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+            <p class="flex justify-between gap-3 text-sm" data-tender-line><span>{{ $tenderLine['label'] }}</span><span>{{ $tenderLine['value'] }}</span></p>
+<?php endforeach; ?>
         @endif
     </section>
 
@@ -51,7 +54,9 @@
             <h2 id="staff-payment" class="font-semibold">{{ __('payments.title') }}</h2>
             <p class="mt-2 text-sm font-medium">{{ $payment->notRequired() ? __('payments.not_required') : $payment->status->label() }}</p>
             @unless ($payment->notRequired())
+<?php if ($payment->certificate === 0 || $payment->total > 0): ?>
                 <p class="text-sm">{{ __('payments.paid_of', ['paid' => \App\Support\Money::format($payment->paid), 'total' => \App\Support\Money::format($payment->total)]) }}</p>
+<?php endif; ?>
                 @if ($payment->remaining() > 0)
                     <p class="text-sm text-ink-mid">{{ __('payments.remaining', ['amount' => \App\Support\Money::format($payment->remaining())]) }}</p>
                 @endif

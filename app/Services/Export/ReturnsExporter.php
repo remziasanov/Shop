@@ -8,6 +8,7 @@ use App\Enums\StockDocumentStatus;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Returns\ReturnPresenter;
 use App\Services\Returns\ReturnQuery;
 use App\Support\Money;
@@ -39,29 +40,36 @@ final class ReturnsExporter
         $rows = 0;
         // BN-45: the «Комплект» column only while bundles are on.
         $bundles = app(BundleFeatures::class)->enabled();
+        // GC-23: «На сертификат» while certificates are on, or when the export holds such a return.
+        $certificates = app(CertificateFeatures::class)->enabled() || $this->query($params)->where('order_returns.certificate_refund', '>', 0)->exists();
 
         try {
             $book->sheet(__('returns.export.sheet'), [1 => 14, 2 => 12, 3 => 12, 4 => 18, 5 => 44, 9 => 24, 11 => 30]);
             $book->header(array_map(
                 fn (string $key): string => __('returns.export.columns.'.$key),
-                ['number', 'date', 'order', 'sku', 'item', 'qty', 'disposition', 'amount', 'reason', 'status', 'money', ...($bundles ? ['bundle'] : [])],
+                ['number', 'date', 'order', 'sku', 'item', 'qty', 'disposition', 'amount', 'reason', 'status', 'money', ...($bundles ? ['bundle'] : []), ...($certificates ? ['certificate_refund'] : [])],
             ));
 
             $this->query($params)
                 ->with(['order:id,number', 'items.orderItem', 'items.component', 'refundPayment'])
-                ->chunkById(self::CHUNK, function ($returns) use ($book, &$rows, $bundles): void {
+                ->chunkById(self::CHUNK, function ($returns) use ($book, &$rows, $bundles, $certificates): void {
                     /** @var iterable<OrderReturn> $returns */
                     foreach ($returns as $return) {
+                        // The part on the certificate is shown once per return, on its first row.
+                        $part = $certificates && (float) $return->certificate_refund > 0 ? $book->money(Money::fromRubles($return->certificate_refund)) : null;
+
                         foreach ($return->items as $item) {
                             $book->row([
                                 ...$this->row($return, $item->articleText(), $item->titleText(), $item->qty, $item->disposition->label(), $item->amount, $book),
                                 ...($bundles ? [$item->order_item_component_id === null ? '' : CustomerOrdersExporter::safeText((string) $item->orderItem?->sku)] : []),
+                                ...($certificates ? [$part] : []),
                             ]);
+                            $part = null;
                             $rows++;
                         }
 
                         if ($return->delivery_refund !== '0.00') {
-                            $book->row([...$this->row($return, '', __('returns.export.delivery'), null, '', $return->delivery_refund, $book), ...($bundles ? [''] : [])]);
+                            $book->row([...$this->row($return, '', __('returns.export.delivery'), null, '', $return->delivery_refund, $book), ...($bundles ? [''] : []), ...($certificates ? [$part] : [])]);
                             $rows++;
                         }
                     }

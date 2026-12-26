@@ -17,6 +17,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Bundles\BundleAvailability;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryPricing;
@@ -355,6 +356,10 @@ class EditOrderContents extends Page
                             ->helperText(__('order_edit.page.auto_discounts_help'))
                             ->visible($hasRules)
                             ->disabled(! $canPrices),
+                        // GC-20: offered only for an order with a usable certificate and to who may debit it; off by default.
+                        Toggle::make('redeem_certificate')
+                            ->label(fn (): string => __('certificates.order.top_up', ['amount' => Money::format(Money::fromRubles($this->order()->giftCertificate->balance ?? '0'))]))
+                            ->visible(fn (): bool => $this->mayTopUpCertificate()),
                     ]),
 
                 Section::make(__('order_edit.page.contacts'))
@@ -370,6 +375,14 @@ class EditOrderContents extends Page
                             ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.page.notify_no_email')),
                     ]),
             ]);
+    }
+
+    private function mayTopUpCertificate(): bool
+    {
+        $user = $this->actor();
+
+        return $user !== null && ! $this->isInquiry() && $this->order()->gift_certificate_id !== null
+            && app(CertificatePayments::class)->mayTopUp($this->order(), $user);
     }
 
     /** The chosen method when it is priced for an address: zones or a delivery service (the order stores the name). */
@@ -788,6 +801,7 @@ class EditOrderContents extends Page
                 destination: $reservation ? null : DestinationFields::destination($state),
                 confirmDelivery: (bool) ($state['delivery_confirm'] ?? false),
                 pickupPointId: ! $reservation && is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
+                redeemCertificate: (bool) ($state['redeem_certificate'] ?? false),
             );
         } catch (InvalidArgumentException) {
             Notification::make()->danger()->title(__('order_edit.errors.amount_invalid'))->send();

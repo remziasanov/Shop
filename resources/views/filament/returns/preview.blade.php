@@ -32,6 +32,9 @@
         </table>
     </div>
     <p>{{ __('returns.preview.totals', ['goods' => Money::format($preview['goods']), 'delivery' => Money::format($preview['delivery']), 'refund' => Money::format($preview['refund'])]) }}</p>
+<?php if (($preview['certificate'] ?? null) !== null): ?>
+    <p>{{ __('returns.tender.preview', ['amount' => Money::format($preview['certificate']['part'])]) }} · {{ __('returns.tender.money', ['amount' => Money::format($preview['refund'] - $preview['certificate']['part'])]) }}</p>
+<?php endif; ?>
     @if ($preview['applied'] !== [])
         <p class="text-gray-500 dark:text-gray-400">{{ __('returns.preview.applied', ['list' => implode(', ', $preview['applied'])]) }}</p>
     @endif

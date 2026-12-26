@@ -13,6 +13,7 @@ use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use App\Support\OrderDiscountLines;
+use App\Support\OrderTenderLines;
 use Barryvdh\DomPDF\PDF;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -95,6 +96,17 @@ final class OrderPdfRenderer
     }
 
     /**
+     * GC-16: why no document can be formed now, or null. An invoice asks for money; a certificate that covers the whole
+     * order leaves nothing to ask.
+     */
+    public function unavailableReason(Order $order): ?string
+    {
+        return (float) $order->certificate_amount > 0 && $this->legal->hasBankRequisites() && OrderTenderLines::due($order) === 0
+            ? __('pdf.document.covered_by_certificate')
+            : null;
+    }
+
+    /**
      * One order as a document (CX-10, CX-11, CX-13): invoice or blank.
      */
     public function document(Order $order): string
@@ -102,6 +114,13 @@ final class OrderPdfRenderer
         $order->loadMissing(['items', 'customer.company']);
 
         $total = $order->total === null ? null : Money::fromRubles($order->total);
+        $tenderLines = OrderTenderLines::for($order);
+        $invoice = $this->legal->hasBankRequisites();
+
+        // GC-16: an invoice asks for what is to be paid in money.
+        if ($invoice && $tenderLines !== []) {
+            $total = OrderTenderLines::due($order);
+        }
 
         $html = view('pdf.document', [
             'general' => $this->general,
@@ -110,7 +129,8 @@ final class OrderPdfRenderer
             'signature' => $this->imageDataUri($this->legal->signature_image, 'local'),
             'order' => $order,
             'title' => $this->documentTitle($order),
-            'invoice' => $this->legal->hasBankRequisites(),
+            'invoice' => $invoice,
+            'tenderLines' => $tenderLines,
             'company' => PayerSnapshot::companyFor($order),
             'money' => $this->moneyFormatter(),
             'discountLines' => OrderDiscountLines::for($order),

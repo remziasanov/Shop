@@ -19,6 +19,7 @@ use App\Enums\StatusChangeSource;
 use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderItemsChanged;
+use App\Exceptions\CertificateException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
 use App\Jobs\SendMailNotification;
@@ -37,6 +38,7 @@ use App\Models\User;
 use App\Services\Access\CatalogAccess;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Discounts\AutoDiscounts;
@@ -169,6 +171,7 @@ final class OrderEditor
         $plan = $this->build($order, $data, $actor, false);
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan);
+        $this->planCertificate($order, $data, $plan, $actor, warn: true);
 
         return $plan;
     }
@@ -247,6 +250,28 @@ final class OrderEditor
     }
 
     /**
+     * GC-20: what the certificate of the order moves by this save; nothing is read for an order without one.
+     */
+    private function planCertificate(Order $order, EditData $data, EditPlan $plan, User $actor, bool $warn = false): void
+    {
+        if ($order->gift_certificate_id === null) {
+            return;
+        }
+
+        $move = app(CertificatePayments::class)->editorPlan($order, $plan->newTotal, $data->redeemCertificate, $actor);
+        $plan->certificateRestore = $move['restore'];
+        $plan->certificateRedeem = $move['redeem'];
+
+        if ($warn && $move['restore'] > 0) {
+            $plan->warnings[] = __('certificates.order.editor_restore', ['amount' => Money::format($move['restore'])]);
+        }
+
+        if ($warn && $move['redeem'] > 0) {
+            $plan->warnings[] = __('certificates.order.editor_redeem', ['amount' => Money::format($move['redeem'])]);
+        }
+    }
+
+    /**
      * Saves the form (24.5).
      *
      * @throws ConcurrentEditException the order changed after the form was opened
@@ -267,6 +292,7 @@ final class OrderEditor
             $this->assertMayEdit($order, $actor);
 
             $plan = $this->build($order, $data, $actor, false);
+            $this->planCertificate($order, $data, $plan, $actor);
 
             if (! $plan->hasChanges()) {
                 return new EditResult($order, false, null, $plan->oldTotal, $plan->oldTotal);
@@ -280,6 +306,9 @@ final class OrderEditor
             if ($order->promo_code_id !== null) {
                 PromoCode::query()->whereKey($order->promo_code_id)->lockForUpdate()->first();
             }
+
+            // GC-20: the certificate after the promo code (D-345); the excess goes back by itself.
+            app(CertificatePayments::class)->applyEdit($order, $plan->newTotal, $data->redeemCertificate, $actor);
 
             // RP-12: the first staff member who saves an edit becomes responsible; persist() writes the order.
             $order->manager_id ??= $actor->id;
@@ -464,7 +493,8 @@ final class OrderEditor
 
         $plan = $this->build($order, $this->manualEditData($data, $context), $actor, true, $this->manualPricing($data, $context));
         $this->assertManualLines($plan, $data, $actor);
-        $this->manualPayment($data, $plan, $actor);
+        $certificate = $this->previewCertificate($data, $order, $plan, $actor);
+        $this->manualPayment($data, $plan, $actor, $certificate);
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan, $this->mayEditPrices($actor));
         $plan->warnings = [...$plan->warnings, ...$this->manualWarnings($plan, $context)];
@@ -555,6 +585,11 @@ final class OrderEditor
             $this->redemptions->record($order, $applied, $viewer);
         }
 
+        // GC-18: the certificate after the promo code (D-345).
+        if ($data->certificateId !== null) {
+            app(CertificatePayments::class)->payManual($order, $data->certificateId, $actor);
+        }
+
         OrderStatusHistory::query()->create([
             'order_id' => $order->id,
             'from_status' => null,
@@ -574,7 +609,7 @@ final class OrderEditor
         ]);
 
         // DO-06: «Оплата получена», in the same transaction. The created order is announced once, without a payment notice.
-        $received = $this->manualPayment($data, $plan, $actor);
+        $received = $this->manualPayment($data, $plan, $actor, Money::fromRubles($order->certificate_amount ?? '0'));
 
         if ($received !== null) {
             app(PaymentLedger::class)->recordPayment($order->id, 1, new PaymentData($received, method: $order->payment_method), $actor);
@@ -717,12 +752,31 @@ final class OrderEditor
     }
 
     /**
-     * DO-06: the amount of «Оплата получена» (the whole total when left empty), null when it is not ticked.
+     * GC-18: what the certificate of a manual order would pay, for the preview; the right and the code were checked when
+     * the code was typed and are checked again at the save.
+     *
+     * @throws AuthorizationException|CertificateException
+     */
+    private function previewCertificate(ManualOrderData $data, Order $order, EditPlan $plan, User $actor): int
+    {
+        if ($data->certificateId === null) {
+            return 0;
+        }
+
+        $payments = app(CertificatePayments::class);
+        $amount = $payments->previewManual($order, $data->certificateId, $plan->newTotal, $actor);
+        $plan->warnings[] = __('certificates.order.editor_redeem', ['amount' => Money::format($amount)]);
+
+        return $amount;
+    }
+
+    /**
+     * DO-06: the amount of «Оплата получена» (what the certificate leaves when empty), null when it is not ticked.
      *
      * @throws SalesException
      * @throws AuthorizationException
      */
-    private function manualPayment(ManualOrderData $data, EditPlan $plan, User $actor): ?int
+    private function manualPayment(ManualOrderData $data, EditPlan $plan, User $actor, int $certificate = 0): ?int
     {
         if (! $data->paymentReceived) {
             return null;
@@ -732,18 +786,20 @@ final class OrderEditor
             throw new AuthorizationException;
         }
 
-        if ($plan->newTotal === 0) {
+        $due = max(0, $plan->newTotal - $certificate);
+
+        if ($due === 0) {
             throw new SalesException(__('payments.errors.not_required'));
         }
 
-        $amount = $data->paymentAmount ?? $plan->newTotal;
+        $amount = $data->paymentAmount ?? $due;
 
         if ($amount <= 0) {
             throw new SalesException(__('payments.errors.amount_invalid'));
         }
 
-        if ($amount > $plan->newTotal) {
-            throw new SalesException(__('payments.errors.over_remainder', ['remaining' => Money::format($plan->newTotal)]));
+        if ($amount > $due) {
+            throw new SalesException(__('payments.errors.over_remainder', ['remaining' => Money::format($due)]));
         }
 
         return $amount;
@@ -1849,6 +1905,12 @@ final class OrderEditor
         $this->bundles->persist($plan, $saved);
 
         $order->forceFill($plan->orderFields)->save();
+
+        // GC-13, GC-20: money due again after the certificate covered the order: its method comes back.
+        if ($order->gift_certificate_id !== null) {
+            app(CertificatePayments::class)->syncMethod($order);
+        }
+
         $this->deliveryEditor->apply($order, $plan);
 
         foreach ($plan->discountRows as $rowId => $row) {
@@ -1881,7 +1943,7 @@ final class OrderEditor
         }
 
         // PS-03: a new total moves the status of a marked order (also while the switch is off, so the data stays true).
-        if ($order->payment_status !== PaymentStatus::Unpaid) {
+        if ($order->payment_status !== PaymentStatus::Unpaid || $order->gift_certificate_id !== null) {
             app(PaymentLedger::class)->sync($order);
         }
 

@@ -48,9 +48,10 @@ it('draws the PDF with the colors of the active theme, the code and the terms (G
     $code = app(CertificateCode::class)->format(certificateCode($certificate));
     $theme = app(ActiveTheme::class)->saved();
 
+    $text = fn (string $line): array => ['size' => 8.5, 'lines' => [$line]];
     $html = view('pdf.certificate', [
-        'cards' => [['number' => $certificate->number, 'amount' => '1 000 ₽', 'code' => $code, 'expires' => '31.12.2027', 'recipient' => 'Анна', 'message' => 'С праздником']],
-        'colors' => $theme->colors, 'radius' => $theme->shape['radius'], 'shop' => 'Лавка', 'logo' => null, 'site' => 'https://shop.test', 'checkUrl' => 'https://shop.test/gift-card', 'terms' => 'Условия',
+        'cards' => [['number' => $certificate->number, 'amount' => '1 000 ₽', 'code' => $code, 'expires' => '31.12.2027', 'recipient' => $text('Анна'), 'message' => $text('С праздником')]],
+        'colors' => $theme->colors, 'radius' => $theme->shape['radius'], 'shop' => $text('Лавка'), 'logo' => null, 'site' => 'https://shop.test', 'checkUrl' => 'https://shop.test/gift-card', 'terms' => $text('Условия'),
     ])->render();
 
     expect($html)->toContain($code, $theme->colors['primary'], $theme->colors['ink'], 'Анна', 'Условия');

@@ -271,6 +271,8 @@ return [
             'certificate.voided' => 'Сертификат аннулирован',
             'certificate.updated' => 'Изменён получатель сертификата',
             'certificate.code_revealed' => 'Показан код сертификата',
+            'certificate.redeemed_by_staff' => 'Оплата заказа сертификатом (сотрудник)',
+            'certificate.detached_by_staff' => 'Сертификат снят с заказа',
             'loyalty.settings_changed' => 'Изменены настройки сертификатов и бонусов',
             'segment.created' => 'Создан сегмент покупателей',
             'segment.updated' => 'Изменён сегмент покупателей',

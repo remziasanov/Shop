@@ -19,6 +19,7 @@ return [
     'values' => [
         'certificates_ok' => 'в порядке, обязательства :money',
         'certificates_broken' => 'баланс расходится с журналом: :numbers',
+        'certificates_orders_broken' => 'Оплата сертификатом расходится с журналом: :numbers',
         'certificates_key' => 'код сертификата не расшифровывается',
         'certificates_guessing' => 'неудачных попыток ввода кода за час: :count',
         'bundles_none' => 'комплектов нет',

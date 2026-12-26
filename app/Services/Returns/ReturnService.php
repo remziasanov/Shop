@@ -16,6 +16,7 @@ use App\Enums\StockDocumentStatus;
 use App\Enums\StockDocumentType;
 use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
+use App\Exceptions\CertificateException;
 use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
 use App\Exceptions\StockOperationException;
@@ -29,6 +30,8 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\Bundles\BundleAllocator;
+use App\Services\Certificates\CertificatePayments;
+use App\Services\Certificates\CertificateSplit;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -41,6 +44,7 @@ use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\DocumentNumberGenerator;
+use App\Settings\LoyaltySettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -80,6 +84,7 @@ final class ReturnService
         private readonly WarehouseSettings $settings,
         private readonly AuditLogger $audit,
         private readonly BundleAllocator $allocator,
+        private readonly CertificatePayments $certificates,
     ) {}
 
     /**
@@ -277,7 +282,7 @@ final class ReturnService
     /**
      * RT-06: what posting would do; nothing is written.
      *
-     * @return array{lines: list<array{title: string, qty: int, disposition: ReturnDisposition, amount: int, calculated: int, stock: int|null, after: int|null, warnings: list<string>}>, goods: int, delivery: int, refund: int, applied: list<string>}
+     * @return array{lines: list<array{title: string, qty: int, disposition: ReturnDisposition, amount: int, calculated: int, stock: int|null, after: int|null, warnings: list<string>}>, goods: int, delivery: int, refund: int, applied: list<string>, certificate: array{part: int, min: int, max: int}|null}
      */
     public function preview(OrderReturn $return): array
     {
@@ -340,20 +345,78 @@ final class ReturnService
             $applied[] = __('returns.preview.promo', ['code' => $order->promo_code]);
         }
 
-        return ['lines' => $lines, 'goods' => $goods, 'delivery' => $delivery, 'refund' => $goods + $delivery, 'applied' => array_values($applied)];
+        return ['lines' => $lines, 'goods' => $goods, 'delivery' => $delivery, 'refund' => $goods + $delivery, 'applied' => array_values($applied), 'certificate' => $this->certificateSplit($order, $return, $goods + $delivery)];
+    }
+
+    /**
+     * GC-22: the part of a draft that would go to the certificate by the setting (kopecks); the stored part of a posted
+     * return. 0, and no query, for an order without one.
+     */
+    public function certificatePart(OrderReturn $return): int
+    {
+        if ($return->status !== StockDocumentStatus::Draft) {
+            return Money::fromRubles($return->certificate_refund ?? '0');
+        }
+
+        return $this->certificateSplit($return->order, $return, Money::fromRubles($return->refund_amount))['part'] ?? 0;
+    }
+
+    /**
+     * GC-22: the calculated part and its bounds for a draft of `$refund` kopecks.
+     *
+     * @return array{part: int, min: int, max: int}|null null for an order not paid with a certificate
+     */
+    private function certificateSplit(Order $order, OrderReturn $return, int $refund): ?array
+    {
+        $certificate = Money::fromRubles($order->certificate_amount ?? '0');
+
+        if ($certificate <= 0) {
+            return null;
+        }
+
+        $returning = [];
+
+        foreach ($return->items()->get() as $line) {
+            $returning[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)] = $line->qty;
+        }
+
+        $full = $this->returnsAll($this->lineStates($order), $returning);
+        $left = max(0, Money::fromRubles((string) $order->total) - Money::fromRubles($order->returned_amount));
+        [$min, $max] = CertificateSplit::bounds($refund, $certificate, $left);
+
+        return ['part' => CertificateSplit::propose(app(LoyaltySettings::class)->certificate_refund_mode, $refund, $certificate, $left, $full), 'min' => $min, 'max' => $max];
+    }
+
+    /**
+     * Whether nothing of the order is left after these quantities come back.
+     *
+     * @param  array<int|string, ReturnLineState>  $states
+     * @param  array<int|string, int>  $returning  quantity by {@see ReturnLineState::keyOf()}
+     */
+    private function returnsAll(array $states, array $returning): bool
+    {
+        foreach ($states as $key => $state) {
+            if (($returning[$key] ?? 0) < $state->available()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
      * RT-06: posts the draft. `$orderVersion` and `$version` are what the person saw. `$markUsed` false is for the demo
      * data only: it leaves `returns_used_at` (RT-16) as it is, so a shop that never used returns sees none in reports.
+     * `$certificatePart` is the part the staff member chose to put back on the certificate (GC-22, kopecks); null takes
+     * the calculated one.
      *
      * @throws ReturnException|StaleDocumentException|AuthorizationException
      */
-    public function post(int $returnId, int $orderVersion, int $version, User $user, ?RefundMark $refund = null, bool $notify = false, bool $markUsed = true): OrderReturn
+    public function post(int $returnId, int $orderVersion, int $version, User $user, ?RefundMark $refund = null, bool $notify = false, bool $markUsed = true, ?int $certificatePart = null): OrderReturn
     {
         $orderId = $this->orderIdOf($returnId);
 
-        return DB::transaction(function () use ($orderId, $returnId, $orderVersion, $version, $user, $refund, $notify, $markUsed): OrderReturn {
+        return DB::transaction(function () use ($orderId, $returnId, $orderVersion, $version, $user, $refund, $notify, $markUsed, $certificatePart): OrderReturn {
             $order = $this->lockOrder($orderId);
             $return = $this->lockReturn($returnId);
             $this->authorize($user, 'post', $return);
@@ -410,6 +473,28 @@ final class ReturnService
                 $line->save();
             }
 
+            // GC-22: the part that goes back to the certificate, stored with the posting itself (NF-151); no query.
+            $certificateAmount = Money::fromRubles($order->certificate_amount ?? '0');
+            $part = 0;
+
+            if ($certificateAmount > 0) {
+                $left = max(0, Money::fromRubles((string) $order->total) - Money::fromRubles($order->returned_amount));
+                [$min, $max] = CertificateSplit::bounds($total, $certificateAmount, $left);
+                $returning = [];
+
+                foreach ($lines as $line) {
+                    $returning[ReturnLineState::keyOf($line->order_item_id, $line->order_item_component_id)] = $line->qty;
+                }
+
+                $part = $certificatePart ?? CertificateSplit::propose(app(LoyaltySettings::class)->certificate_refund_mode, $total, $certificateAmount, $left, $this->returnsAll($states, $returning));
+
+                if ($part < $min || $part > $max) {
+                    throw ReturnException::make('certificate_part', ['min' => Money::format($min), 'max' => Money::format($max)]);
+                }
+
+                $return->forceFill(['certificate_refund' => Money::toRubles($part)]);
+            }
+
             $return->forceFill([
                 'goods_amount' => Money::toRubles($goods),
                 'refund_amount' => Money::toRubles($total),
@@ -427,14 +512,20 @@ final class ReturnService
             $previous = $order->returned_amount;
             $this->summarise($order);
 
+            // Before the payment figures are recalculated.
+            if ($part > 0) {
+                $order->forceFill(['certificate_amount' => Money::toRubles($certificateAmount - $part)]);
+            }
+
             $payment = null;
 
-            if ($refund !== null) {
+            // All of it went to the certificate: there is no money to mark.
+            if ($refund !== null && ($part === 0 || PaymentLedger::moneyPart($return) > 0)) {
                 $payment = $this->payments->refundForReturn($order, $return, $refund, $user, StatusChangeSource::Admin);
                 $return->forceFill(['refund_payment_id' => $payment->id])->save();
             }
 
-            $this->saveOrder($order, $user);
+            $this->saveOrder($order, $user, $part > 0 ? true : null);
             $this->log($order, $user, [
                 ['return_posted', null, $return->number, null],
                 ...$lines->map(fn (OrderReturnItem $line): array => [
@@ -446,6 +537,11 @@ final class ReturnService
 
             if ($order->return_state === ReturnState::Full && $this->settings->returns_release_promo) {
                 $this->promos->releaseForReturn($order);
+            }
+
+            // GC-23: the certificate is locked last (D-345).
+            if ($part > 0) {
+                $this->certificates->refund($order, $return, $part, $user->id);
             }
 
             $this->audit->record(AuditAction::OrderReturnPosted, $user, $return, $this->auditData($return, $order, $lines));
@@ -518,6 +614,16 @@ final class ReturnService
 
             $previous = $order->returned_amount;
             $this->summarise($order);
+
+            // GC-23: what this return put on the certificate is taken back, or nothing is cancelled.
+            if (($part = Money::fromRubles($return->certificate_refund ?? '0')) > 0) {
+                try {
+                    $this->certificates->takeBack($order, $return, $part, $user->id);
+                } catch (CertificateException $e) {
+                    throw new ReturnException($e->getMessage());
+                }
+            }
+
             $this->saveOrder($order, $user);
             $this->log($order, $user, [
                 ['return_cancelled', null, $return->number, null],
@@ -847,11 +953,11 @@ final class ReturnService
     }
 
     /** RT-06: the version moves, the payment summary is recalculated in the same transaction (RT-12). */
-    private function saveOrder(Order $order, User $user): void
+    private function saveOrder(Order $order, User $user, ?bool $returnedToCertificate = null): void
     {
         $order->version = (int) $order->version + 1;
         $order->updated_by_user_id = $user->id;
-        $this->payments->sync($order);
+        $this->payments->sync($order, $returnedToCertificate);
     }
 
     /**

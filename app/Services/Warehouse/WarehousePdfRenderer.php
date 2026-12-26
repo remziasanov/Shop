@@ -10,6 +10,8 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\StockReceipt;
 use App\Services\Export\NumberToWordsRu;
+use App\Services\Returns\ReturnPresenter;
+use App\Services\Returns\ReturnService;
 use App\Settings\GeneralSettings;
 use App\Settings\LegalSettings;
 use App\Settings\WarehouseSettings;
@@ -113,6 +115,12 @@ final class WarehousePdfRenderer
         $this->blank(__('returns.pdf.reason_words'), 2);
 
         $amount = Money::fromRubles($return->refund_amount);
+
+        // GC-23: how much of it goes back to the certificate (a draft shows the calculated part).
+        foreach (ReturnPresenter::tenderLines($order, $return, app(ReturnService::class)->certificatePart($return)) as $splitLine) {
+            $this->paragraph($splitLine, $this->regular, self::SIZE, self::LINE);
+        }
+
         $this->space(8);
         $this->paragraph(__('returns.pdf.request', ['amount' => Money::format($amount), 'words' => (new NumberToWordsRu)->rubles($amount)]), $this->bold, self::SIZE, self::LINE);
         $this->space(8);

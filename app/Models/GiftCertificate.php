@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\CertificateBasis;
 use App\Enums\GiftCertificateStatus;
+use App\Services\Certificates\CertificateCabinet;
 use Carbon\CarbonInterface;
 use Database\Factories\GiftCertificateFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 
 /**
@@ -43,6 +45,8 @@ use LogicException;
  * @property string|null $blocked_reason
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $expiry_notified_at
+ * @property CarbonInterface|null $sent_at GC-31
+ * @property string|null $sent_email
  * @property int $version
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
@@ -59,7 +63,7 @@ class GiftCertificate extends Model
     public const LISTED = [
         'id', 'number', 'code_tail', 'initial_amount', 'balance', 'status', 'expires_at', 'basis', 'reason', 'sale_amount',
         'sale_document', 'customer_id', 'recipient_name', 'recipient_email', 'message', 'batch_id', 'issued_by_user_id',
-        'blocked_at', 'blocked_reason', 'last_used_at', 'expiry_notified_at', 'version', 'created_at', 'updated_at',
+        'blocked_at', 'blocked_reason', 'last_used_at', 'expiry_notified_at', 'sent_at', 'sent_email', 'version', 'created_at', 'updated_at',
     ];
 
     protected $fillable = ['recipient_name', 'recipient_email', 'message'];
@@ -70,6 +74,14 @@ class GiftCertificate extends Model
     {
         static::deleting(function (): never {
             throw new LogicException('A gift certificate is never deleted (GC-02).');
+        });
+
+        // GC-35: the cached «this customer has a certificate» follows the binding.
+        static::saved(function (GiftCertificate $certificate): void {
+            if ($certificate->wasRecentlyCreated || $certificate->wasChanged('customer_id')) {
+                $ids = [$certificate->customer_id, $certificate->getOriginal('customer_id')];
+                DB::afterCommit(fn () => CertificateCabinet::forget(...$ids));
+            }
         });
     }
 
@@ -88,6 +100,7 @@ class GiftCertificate extends Model
             'blocked_at' => 'datetime',
             'last_used_at' => 'datetime',
             'expiry_notified_at' => 'datetime',
+            'sent_at' => 'datetime',
             'version' => 'integer',
         ];
     }

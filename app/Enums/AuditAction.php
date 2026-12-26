@@ -132,6 +132,9 @@ enum AuditAction: string
     case CertificateVoided = 'certificate.voided';
     case CertificateUpdated = 'certificate.updated';
     case CertificateCodeRevealed = 'certificate.code_revealed';
+    /** GC-18, GC-34. */
+    case CertificateRedeemedByStaff = 'certificate.redeemed_by_staff';
+    case CertificateDetachedByStaff = 'certificate.detached_by_staff';
     case LoyaltySettingsChanged = 'loyalty.settings_changed';
 
     public function label(): string

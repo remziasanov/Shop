@@ -13,6 +13,10 @@
 @endforeach
 
 **{{ __('returns.mail.amount', ['amount' => $amount]) }}**
+<?php foreach ($splitLines as $splitLine): ?>
+
+{{ $splitLine }}
+<?php endforeach; ?>
 
 @if ($moneyText !== '')
 {!! \App\Support\MarkdownEscaper::escape($moneyText) !!}

@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Enums\MailTemplateKey;
 use App\Models\MailTemplate;
 use App\Models\User;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Notifications\Templates\MailTemplateSaver;
 use App\Settings\ReengagementSettings;
 use BackedEnum;
@@ -71,7 +72,7 @@ class MailTemplates extends Page
         $groups = [];
 
         foreach (MailTemplateKey::cases() as $key) {
-            if (! $saver->may($user, $key)) {
+            if (! $saver->may($user, $key) || ($key->isCertificate() && ! app(CertificateFeatures::class)->sectionVisible())) {
                 continue;
             }
 

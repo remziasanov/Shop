@@ -19,6 +19,7 @@ final class OrderPdfController
     public function __invoke(Order $order, OrderPdfRenderer $renderer): Response
     {
         Gate::authorize('view', $order);
+        abort_if(($reason = $renderer->unavailableReason($order)) !== null, 409, (string) $reason);
 
         $name = 'order-'.(preg_replace('/[^A-Za-z0-9._-]+/', '_', $order->number) ?? 'order').'.pdf';
 

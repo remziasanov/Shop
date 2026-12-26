@@ -52,6 +52,7 @@ use App\Services\Bundles\BundleLoader;
 use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundlePricer;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
@@ -144,6 +145,8 @@ final class OrderService
         private readonly BundleAllocator $allocator,
         private readonly BundleFeatures $bundleFeatures,
         private readonly VariantLabel $variantLabels,
+        private readonly CertificatePayments $certificates,
+        private readonly PaymentLedger $payments,
     ) {}
 
     /**
@@ -394,6 +397,12 @@ final class OrderService
                         $reservation->related_order_id = $order->id;
                         $order->syncOriginalAttribute('related_order_id');
                         $reservation->syncOriginalAttribute('related_order_id');
+                    }
+
+                    // GC-14, NF-152: the certificate is locked last, after the numbers of both parts and the promo code
+                    // (D-345). Nothing is read without one. Its mail and events go after commit with these figures.
+                    if ($order !== null && ($lockedCart->gift_certificate_id !== null || (int) $data->shownCertificate > 0)) {
+                        $this->certificates->checkout($order, $lockedCart, $data->shownCertificate);
                     }
 
                     CartItem::query()->where('cart_id', $cart->id)->delete();
@@ -1149,9 +1158,13 @@ final class OrderService
 
             $this->stock->settleForDeletion($fresh, StockContext::by($user, $source));
 
-            // A deleted active request gives its promo code back, like its stock (PM-12).
+            // A deleted active request gives its promo code back, like its stock (PM-12), and then its certificate (GC-21).
             if (! $fresh->status->isFinal()) {
                 $this->promos->release($fresh);
+
+                if ($this->certificates->restoreAll($fresh, __('certificates.comments.delete', ['number' => $fresh->number]), $user?->id)) {
+                    $this->payments->sync($fresh);
+                }
             }
 
             $this->history($fresh, $fresh->status, $fresh->status, $user, __('sales.history.deleted'), $source);
@@ -1265,6 +1278,10 @@ final class OrderService
             // PM-12: the promo code goes back last (order, products, variants, promo code).
             if (in_array($to, [OrderStatus::Cancelled, OrderStatus::Expired], true)) {
                 $this->promos->release($fresh);
+                // GC-21: and then the certificate (D-345), once: nothing without an amount.
+                if ($this->certificates->restoreAll($fresh, __('certificates.comments.cancel', ['number' => $fresh->number]), $user?->id)) {
+                    $this->payments->sync($fresh);
+                }
             }
 
             $fresh->status = $to;

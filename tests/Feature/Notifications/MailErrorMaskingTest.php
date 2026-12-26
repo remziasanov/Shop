@@ -8,6 +8,8 @@ require_once __DIR__.'/../../Support/reviews.php';
 use App\Enums\OrderStatus;
 use App\Enums\StockDocumentStatus;
 use App\Enums\VerificationPurpose;
+use App\Jobs\SendCertificateReminder;
+use App\Jobs\SendGiftCertificate;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderChangedMail;
 use App\Jobs\SendOrderPaymentMail;
@@ -133,6 +135,17 @@ $sends = array_map(
     'wholesale application job' => [fn () => dispatch(new SendWholesaleApplicationNotification(WholesaleApplication::factory()->create()->id, SendWholesaleApplicationNotification::MAIL, SECRET_EMAIL))],
     'review shop job' => [fn () => reviewsOn() && dispatch(new SendReviewNotification(Review::factory()->create()->id, SendReviewNotification::MAIL, SECRET_EMAIL))],
     'review request job' => [fn () => reviewsOn(['requests_enabled' => true]) && dispatch(new SendReviewRequest(boughtOrder(sellable(), null, ['customer_email' => SECRET_EMAIL, 'review_request_allowed' => true])->id))],
+    'certificate letter job' => [function (): void {
+        certificatesOn();
+        $certificate = issueCertificate(['recipientEmail' => SECRET_EMAIL]);
+        // As «Отправить» records it: the job writes to the recorded address.
+        $certificate->forceFill(['sent_at' => now(), 'sent_email' => SECRET_EMAIL])->save();
+        dispatch(new SendGiftCertificate($certificate->id));
+    }],
+    'certificate reminder job' => [function (): void {
+        certificatesOn();
+        dispatch(new SendCertificateReminder(issueCertificate(['recipientEmail' => SECRET_EMAIL, 'expiresAt' => now()->addDays(5)])->id));
+    }],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');
         $notification->url = 'https://shop.test/reset';
@@ -163,6 +176,8 @@ it('has a hand-listed case for every queued class of the application that sends 
     expect($found)->toEqualCanonicalizing([
         ...array_column($queuedMailables, 0),
         SendMailNotification::class,
+        SendCertificateReminder::class,
+        SendGiftCertificate::class,
         SendOrderChangedMail::class,
         SendOrderPaymentMail::class,
         SendOrderReturnMail::class,

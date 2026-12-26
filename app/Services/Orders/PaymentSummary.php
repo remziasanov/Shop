@@ -21,18 +21,22 @@ final readonly class PaymentSummary
         public int $total,
         public int $paid,
         public int $returned = 0,
+        public int $certificate = 0,
     ) {}
 
     public static function of(Order $order): self
     {
         $returned = Money::fromRubles($order->returned_amount ?? '0');
 
+        $certificate = Money::fromRubles($order->certificate_amount ?? '0');
+
         return new self(
             $order->payment_status,
-            // RT-12: what is still due after the posted returns.
-            max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - $returned),
-            Money::fromRubles($order->paid_amount),
+            // RT-12, D-341: what is still due in money after the posted returns and the certificate.
+            max(0, ($order->total === null ? 0 : Money::fromRubles($order->total)) - $returned - $certificate),
+            Money::fromRubles($order->paid_amount ?? '0'),
             $returned,
+            $certificate,
         );
     }
 
@@ -50,7 +54,7 @@ final readonly class PaymentSummary
     /** PS-03: «Оплата не требуется». */
     public function notRequired(): bool
     {
-        return $this->total === 0 && $this->paid === 0 && $this->returned === 0;
+        return $this->total === 0 && $this->paid === 0 && $this->returned === 0 && $this->certificate === 0;
     }
 
     /**

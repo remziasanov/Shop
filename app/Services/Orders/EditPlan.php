@@ -86,6 +86,11 @@ final class EditPlan
 
     public int $manualDiscount = 0;
 
+    /** GC-20: what saving gives back to the certificate / takes from it (kopecks). */
+    public int $certificateRestore = 0;
+
+    public int $certificateRedeem = 0;
+
     /** The order has a promo code whose row is gone: its stored discount is kept as it is (capped by the items total). */
     public bool $promoKept = false;
 
@@ -97,7 +102,7 @@ final class EditPlan
      */
     public function hasChanges(): bool
     {
-        if ($this->autoToggled) {
+        if ($this->autoToggled || $this->certificateRedeem > 0) {
             return true;
         }
 

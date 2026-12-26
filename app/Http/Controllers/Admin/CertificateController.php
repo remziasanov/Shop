@@ -14,6 +14,8 @@ use App\Services\Certificates\CertificateGrants;
 use App\Services\Certificates\CertificatePdf;
 use App\Services\Certificates\CertificateService;
 use App\Services\Users\PermissionService;
+use Filament\Notifications\Notification;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -56,8 +58,31 @@ final class CertificateController
             'code' => $codes->format($code),
             'issued' => $grant['issued'],
             'pdf' => $grant['issued'] || $this->permissions->allows($user, 'gift_certificates.reveal'),
+            'send' => $this->features->enabled() && filled($model->recipient_email) && $model->sent_at === null
+                && ($grant['issued'] || $this->permissions->allows($user, 'gift_certificates.reveal')),
             'back' => GiftCertificateResource::getUrl('view', ['record' => $model]),
         ], 200, self::NO_STORE);
+    }
+
+    /** GC-31: «Отправить» on the page that showed the code. */
+    public function send(Request $request, int $certificate): RedirectResponse
+    {
+        [$user, $model] = $this->certificate($request, $certificate);
+        $grant = $this->grants->pull($model->id, CertificateGrants::SEND, $user->id);
+
+        try {
+            $this->certificates->send($user, $model, $grant !== null && $grant['issued']);
+        } catch (CertificateException $e) {
+            Notification::make()->danger()->title($e->getMessage())->send();
+
+            return redirect(GiftCertificateResource::getUrl('view', ['record' => $model]));
+        } catch (AuthorizationException) {
+            abort(403);
+        }
+
+        Notification::make()->success()->title(__('certificates.sending.queued'))->send();
+
+        return redirect(GiftCertificateResource::getUrl('view', ['record' => $model]));
     }
 
     public function pdf(Request $request, int $certificate, CertificatePdf $pdf): Response
