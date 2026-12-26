@@ -111,7 +111,9 @@ class ListExports extends ListRecords
         if ($export->status === ExportStatus::Completed) {
             Notification::make()->success()
                 ->title(__('export.notifications.ready', ['rows' => $export->rows]))
-                ->body(__('export.notifications.ready_body', ['days' => config('shop.export_retention_days')]))
+                ->body($type->holdsCertificateCodes()
+                    ? __('certificates.export.ready_body', ['hours' => ExportManager::CODE_FILES_HOURS])
+                    : __('export.notifications.ready_body', ['days' => config('shop.export_retention_days')]))
                 ->actions([
                     Action::make('download')
                         ->label(__('export.notifications.download'))

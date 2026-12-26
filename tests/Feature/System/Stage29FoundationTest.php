@@ -143,7 +143,7 @@ it('has the columns with their defaults and seeds the document counters', functi
         ->and(Schema::hasColumns('product_variants', ['low_stock_threshold']))->toBeTrue()
         ->and(Schema::hasColumns('report_daily_sales', ['returns_count', 'returns_delivery_total']))->toBeTrue()
         ->and(Schema::hasColumns('report_daily_products', ['returns_qty', 'returns_cost_total']))->toBeTrue()
-        ->and(DocumentSequence::query()->orderBy('type')->pluck('type')->all())->toBe(['receipt', 'return', 'stocktake']);
+        ->and(DocumentSequence::query()->orderBy('type')->pluck('type')->all())->toBe(['gift_certificate', 'receipt', 'return', 'stocktake']);
 
     $order = Order::factory()->create()->fresh();
     $item = OrderItem::factory()->create()->fresh();

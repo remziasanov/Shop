@@ -61,6 +61,7 @@ describe('roles migration', function (): void {
         (require base_path('database/migrations/2026_12_26_100005_grant_manager_stage29_permissions.php'))->up();
         (require base_path('database/migrations/2026_12_27_100005_grant_manager_stage30_permissions.php'))->up();
         (require base_path('database/migrations/2026_12_28_100006_grant_manager_stage32_permissions.php'))->up();
+        (require base_path('database/migrations/2026_12_30_100005_grant_manager_stage34_permissions.php'))->up();
 
         $adminRole = (int) Role::query()->where('code', 'admin')->value('id');
         $managerRole = (int) Role::query()->where('code', 'manager')->value('id');

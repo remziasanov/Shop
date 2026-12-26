@@ -56,6 +56,9 @@ return [
         'stocktake' => 'Инвентаризация',
         'returns' => 'Возвраты',
         'segment_customers' => 'Покупатели сегмента',
+        'certificates' => 'Сертификаты',
+        'certificate_batch_pdf' => 'Сертификаты партии (PDF с кодами)',
+        'certificate_batch_xlsx' => 'Сертификаты партии (таблица с кодами)',
     ],
 
     'export_statuses' => [

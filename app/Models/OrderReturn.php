@@ -38,6 +38,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonInterface|null $created_at
  * @property Order $order
  * @property Collection<int, OrderReturnItem> $items
+ * @property string $certificate_refund GC-22
+ * @property int $points_restored
+ * @property int $points_revoked
  */
 class OrderReturn extends Model
 {
@@ -55,6 +58,9 @@ class OrderReturn extends Model
     protected function casts(): array
     {
         return [
+            'certificate_refund' => 'decimal:2',
+            'points_restored' => 'integer',
+            'points_revoked' => 'integer',
             'order_id' => 'integer',
             'status' => StockDocumentStatus::class,
             'reason' => ReturnReason::class,

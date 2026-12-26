@@ -45,6 +45,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read Order $order
  * @property-read Product|null $product
  * @property-read ProductVariant|null $variant
+ * @property string $points_discount LP-16
  */
 class OrderItem extends Model implements StockRow
 {
@@ -67,6 +68,7 @@ class OrderItem extends Model implements StockRow
     protected function casts(): array
     {
         return [
+            'points_discount' => 'decimal:2',
             'price' => 'decimal:2',
             'total' => 'decimal:2',
             'qty' => 'integer',

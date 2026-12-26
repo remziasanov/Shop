@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $revenue
  * @property string $costed_goods_total
  * @property string $cost_total
+ * @property string $certificate_total
+ * @property string $points_total
  */
 class ReportDailySale extends Model
 {
@@ -53,6 +55,8 @@ class ReportDailySale extends Model
     protected function casts(): array
     {
         return [
+            'certificate_total' => 'decimal:2',
+            'points_total' => 'decimal:2',
             'dimension' => ReportDimension::class,
             'orders_count' => 'integer',
             'items_qty' => 'integer',

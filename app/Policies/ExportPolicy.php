@@ -9,6 +9,7 @@ use App\Models\Export;
 use App\Models\Stocktake;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Export\ExportManager;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
@@ -29,6 +30,17 @@ class ExportPolicy
 
     public function view(User $user, Export $export): bool
     {
+        // GC-30: a file with certificate codes: the holders of `reveal` and the author of the batch, nobody else.
+        if ($export->type->holdsCertificateCodes()) {
+            return app(ExportManager::class)->mayExportBatch($user, (int) ($export->params['batch_id'] ?? 0));
+        }
+
+        // GC-34: the list of certificates needs its right, whoever made it.
+        if ($export->type === ExportType::Certificates
+            && (! $this->allows($user, 'gift_certificates.export') || ! app(CertificateFeatures::class)->sectionVisible())) {
+            return false;
+        }
+
         // NF-82, NF-85: a sales report holds staff names, so it needs `reports.view` to be opened, and with cost and
         // margin also `reports.margin`, whoever made it.
         if ($export->type === ExportType::SalesReport
@@ -83,13 +95,14 @@ class ExportPolicy
             || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))
             || ($export->type === ExportType::StockMovements && $this->allows($user, 'stock_movements.export'))
+            || $export->type === ExportType::Certificates
             // The view rights are checked above.
             || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns || $export->type === ExportType::SegmentCustomers;
     }
 
     public function download(User $user, Export $export): bool
     {
-        return $this->view($user, $export);
+        return $this->view($user, $export) && ! app(ExportManager::class)->codeFileExpired($export);
     }
 
     public function create(User $user): bool

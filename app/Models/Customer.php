@@ -49,6 +49,8 @@ use Illuminate\Support\Str;
  * @property int $marketing_email_failures
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
+ * @property string|null $referral_code LP-38
+ * @property bool $loyalty_notices LP-26
  */
 #[Fillable(['name', 'phone'])]
 #[Hidden(['password', 'remember_token', 'blocked_reason'])]
@@ -72,6 +74,7 @@ class Customer extends Authenticatable
     protected function casts(): array
     {
         return [
+            'loyalty_notices' => 'boolean',
             'customer_group_id' => 'integer',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
@@ -242,5 +245,15 @@ class Customer extends Authenticatable
     {
         $this->increment('auth_version');
         $this->forceFill(['remember_token' => Str::random(60)])->save();
+    }
+
+    /**
+     * Named certificates (GC-07).
+     *
+     * @return HasMany<GiftCertificate, $this>
+     */
+    public function giftCertificates(): HasMany
+    {
+        return $this->hasMany(GiftCertificate::class);
     }
 }

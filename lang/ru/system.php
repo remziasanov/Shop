@@ -17,6 +17,10 @@ return [
         'error' => 'Ошибка',
     ],
     'values' => [
+        'certificates_ok' => 'в порядке, обязательства :money',
+        'certificates_broken' => 'баланс расходится с журналом: :numbers',
+        'certificates_key' => 'код сертификата не расшифровывается',
+        'certificates_guessing' => 'неудачных попыток ввода кода за час: :count',
         'bundles_none' => 'комплектов нет',
         'bundles_ok' => 'расхождений нет',
         'bundles_problem' => [
@@ -91,6 +95,7 @@ return [
         'collections' => 'Подборки',
         'content_run' => 'Блог и подборки: последний запуск shop:content',
         'bundles' => 'Комплекты: целостность',
+        'certificates' => 'Сертификаты',
         'warehouse' => 'Склад и возвраты',
         'stock_journal' => 'Журнал движения остатков',
         'stock_journal_match' => 'Сверка журнала с остатками',
@@ -140,6 +145,9 @@ return [
         'failed' => 'Кэш не прогрет (:reason): страницы заполнят его при первом открытии.',
     ],
     'hints' => [
+        'certificates' => 'Проверьте все сертификаты: `php artisan shop:loyalty --audit`.',
+        'certificates_key' => 'Коды зашифрованы ключом APP_KEY: верните прежний ключ.',
+        'certificates_guessing' => 'Возможен перебор кодов сертификатов.',
         'bundles' => 'Кэш остатка чинит `php artisan shop:bundles`; расхождения в заказах разберите по номерам.',
         'stock_journal' => 'В журнале больше 5 млн строк: уменьшите срок хранения в «Настройки → Склад и возвраты».',
         'stock_journal_match' => 'Остаток изменён в обход сервиса остатков (правка базы вручную?). Откройте движение остатка товара.',

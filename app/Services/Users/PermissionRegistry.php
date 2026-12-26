@@ -20,7 +20,7 @@ final class PermissionRegistry
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery', 'loyalty'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -65,6 +65,9 @@ final class PermissionRegistry
         'delivery_zones.view',
         'shipments.view', 'shipments.create',
         'pickup_points.view',
+        // NF-149, D-355: the Manager accepts a certificate and spends points; issue, adjustments and codes stay with the administrator.
+        'gift_certificates.view', 'gift_certificates.redeem',
+        'loyalty.view', 'loyalty.spend',
     ];
 
     /** @var array<string, list<string>>|null */
@@ -122,6 +125,8 @@ final class PermissionRegistry
             'delivery_zones' => self::CRUD,
             'shipments' => ['view', 'create'],
             'pickup_points' => ['view'],
+            'gift_certificates' => ['view', 'create', 'update', 'adjust', 'reveal', 'redeem', 'export'],
+            'loyalty' => ['view', 'adjust', 'spend', 'referrals', 'export'],
         ];
 
         foreach (self::SETTINGS_PAGES as $page) {

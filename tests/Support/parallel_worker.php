@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
+use App\Enums\CertificateBasis;
 use App\Enums\StockDocumentType;
 use App\Exceptions\CartChangedException;
+use App\Exceptions\CertificateException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
@@ -16,11 +18,15 @@ use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
 use App\Jobs\PostStocktakeChunk;
 use App\Models\Cart;
+use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Stocktake;
 use App\Models\User;
+use App\Services\Certificates\CertificateLedger;
+use App\Services\Certificates\CertificateService;
+use App\Services\Certificates\IssueData;
 use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\Reengagement;
 use App\Services\Orders\EditData;
@@ -43,6 +49,7 @@ use Illuminate\Support\Facades\Event;
 require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
 require_once __DIR__.'/manual_order.php';
+require_once __DIR__.'/certificates.php';
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
@@ -90,6 +97,17 @@ try {
         'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
         // stocktake-chunk <stocktakeId>: one link of the posting chain (IV-10).
         'stocktake-chunk' => (new PostStocktakeChunk((int) $id))->handle(app(StocktakePoster::class)),
+        // certificate-debit <certificateId> <kopecks>: a debit for an order (GC-14, NF-152).
+        'certificate-debit' => app(CertificateLedger::class)->redeem((int) $id, (int) $extra[0]),
+        // certificate-adjust <certificateId> <kopecks> <userId> <expectedVersion>: a correction of the balance (GC-26).
+        'certificate-adjust' => app(CertificateService::class)->adjust(
+            User::query()->findOrFail((int) $extra[1]), GiftCertificate::query()->findOrFail((int) $id), (int) $extra[0], 'Параллельно', (int) $extra[2],
+        ),
+        // certificate-issue <userId> <kopecks>: an issue under the daily limit (GC-08).
+        'certificate-issue' => app(CertificateService::class)->issue(
+            User::query()->findOrFail((int) $id),
+            new IssueData((int) $extra[0], CertificateBasis::Gift, 'Параллельно'),
+        ),
     };
 
     echo 'OK';
@@ -97,7 +115,7 @@ try {
     echo 'CONFLICT';
 } catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';
-} catch (StocktakeException|ReturnException) {
+} catch (StocktakeException|ReturnException|CertificateException) {
     echo 'REFUSED';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';

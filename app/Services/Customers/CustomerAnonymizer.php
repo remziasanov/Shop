@@ -21,6 +21,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
+use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Export\CustomerExportService;
@@ -162,6 +163,9 @@ final class CustomerAnonymizer
             foreach (Cart::query()->where('customer_id', $locked->id)->pluck('id') as $cartId) {
                 Cart::query()->whereKey($cartId)->delete();
             }
+
+            // NF-154 (stage 34), after the carts (NF-152: certificates are locked last); nothing while none was issued.
+            app(CertificatePersonalData::class)->anonymize($locked, $oldEmail);
 
             $locked->forceFill([
                 'name' => self::DELETED_NAME,

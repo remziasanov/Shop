@@ -15,6 +15,7 @@ use App\Models\BlogPost;
 use App\Models\Collection;
 use App\Models\DiscountRule;
 use App\Models\FeedBuild;
+use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -24,12 +25,17 @@ use App\Models\StockMovement;
 use App\Models\Stocktake;
 use App\Services\Bundles\BundleDoctor;
 use App\Services\Catalog\AttributeMigrationState;
+use App\Services\Certificates\CertificateAudit;
+use App\Services\Certificates\CertificateCode;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
+use App\Services\Promo\AttemptScope;
+use App\Services\Promo\PromoAttemptGuard;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowQueue;
 use App\Services\Telegram\TelegramDoctor;
@@ -42,6 +48,7 @@ use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\WarehouseSettings;
+use App\Support\Money;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
@@ -168,6 +175,18 @@ class EnvironmentChecker
             'variant_aggregates' => fn () => $this->variantAggregates(),
             'dompdf' => fn () => $this->dompdf(),
         ];
+
+        // GC-03, GC-11, NF-152: only once a certificate exists. Reading the settings may itself fail on a broken
+        // cache store, which the cache_store row reports; the certificate row is then left out.
+        try {
+            $certificates = app(CertificateFeatures::class)->used();
+        } catch (Throwable) {
+            $certificates = false;
+        }
+
+        if ($certificates) {
+            $checks['certificates'] = fn () => $this->certificates();
+        }
 
         // TG-12: HTTPS, webhook address, pending updates, webhook errors, startapp links, work chat.
         foreach (TelegramDoctor::KEYS as $key) {
@@ -851,6 +870,46 @@ class EnvironmentChecker
         }
 
         return $this->result('bundles', CheckStatus::Warning, implode('; ', $lines), __('system.hints.bundles'));
+    }
+
+    /**
+     * GC-03, GC-11, NF-152: a sample of 200 balances against the journal, one code must decrypt (a changed APP_KEY
+     * breaks every code), the failed attempts and the liabilities.
+     */
+    private function certificates(): CheckResult
+    {
+        $ids = GiftCertificate::query()->inRandomOrder()->limit(200)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $broken = app(CertificateAudit::class)->broken($ids);
+
+        if ($broken !== []) {
+            return $this->result('certificates', CheckStatus::Error, __('system.values.certificates_broken', ['numbers' => implode(', ', array_slice($broken, 0, 5))]), __('system.hints.certificates'));
+        }
+
+        $sample = GiftCertificate::query()->listed()->orderByDesc('id')->first();
+
+        if ($sample !== null) {
+            // With APP_PREVIOUS_KEYS the copy still decrypts after a key change, but the code is no longer found.
+            try {
+                $codes = app(CertificateCode::class);
+                $found = hash_equals((string) GiftCertificate::query()->whereKey($sample->id)->value('code_hash'), $codes->hash($codes->decrypt($sample)));
+            } catch (Throwable) {
+                $found = false;
+            }
+
+            if (! $found) {
+                return $this->result('certificates', CheckStatus::Error, __('system.values.certificates_key'), __('system.hints.certificates_key'));
+            }
+        }
+
+        $failures = app(PromoAttemptGuard::class)->siteFailures();
+
+        if ($failures >= AttemptScope::SITE_WARNING) {
+            return $this->result('certificates', CheckStatus::Warning, __('system.values.certificates_guessing', ['count' => $failures]), __('system.hints.certificates_guessing'));
+        }
+
+        $owed = (string) GiftCertificate::query()->owed()->sum('balance');
+
+        return $this->result('certificates', CheckStatus::Ok, __('system.values.certificates_ok', ['money' => Money::format(Money::fromRubles($owed))]));
     }
 
     /** NF-112: the features of stage 29 that are switched on. */
