@@ -152,8 +152,26 @@ final class LoyaltyLedger
     }
 
     /**
+     * NF-152: makes missing accounts, in the order of the customer ids, without reading them first. A locking read of a
+     * missing account locks a gap of the index, and two transactions that hold such a gap deadlock on their inserts:
+     * so the accounts of an invitation are made at registration (LP-39, each in a short transaction of its own), and a
+     * first accrual makes its account before it locks it.
+     *
+     * @param  list<int>  $customerIds
+     */
+    public function ensureAccounts(array $customerIds): void
+    {
+        sort($customerIds);
+
+        foreach ($customerIds as $customerId) {
+            $now = now();
+            DB::table('loyalty_accounts')->insertOrIgnore(['customer_id' => $customerId, 'created_at' => $now, 'updated_at' => $now]);
+        }
+    }
+
+    /**
      * LP-42, NF-152: locks the accounts of several customers in the order of the customer ids, before anything is done
-     * with any of them. No account is made here: a missing one is made when points are first put on it.
+     * with any of them. No account is made here (those of an open invitation exist since {@see ensureAccounts()}).
      *
      * @param  list<int>  $customerIds
      * @return array<int, LoyaltyAccount> by customer id

@@ -22,6 +22,7 @@ final class ReferralBinding
         private readonly ReferralAttribution $attribution,
         private readonly ReferralChecks $checks,
         private readonly ReferralRewards $rewards,
+        private readonly LoyaltyLedger $ledger,
     ) {}
 
     /** The referrer of the visitor's mark, taken before the registration is confirmed; null while the function is off. */
@@ -68,6 +69,11 @@ final class ReferralBinding
         }
 
         $this->features->markUsed();
+
+        // Only an invitation that can still earn a bonus: a refused one never touches an account.
+        if ($referral->status !== ReferralStatus::Rejected) {
+            $this->ledger->ensureAccounts([$referrer->id, $friend->id]);
+        }
 
         return $referral;
     }

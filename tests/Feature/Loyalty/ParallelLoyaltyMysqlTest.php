@@ -325,3 +325,32 @@ it('completes a first order beside a return and a return cancel on the referrer 
         ->and(LoyaltyReferral::query()->where('friend_id', $galina->id)->value('status'))->toBe(ReferralStatus::Qualified);
     expectSoundPoints($anna, $boris, $galina);
 })->with(['return', 'cancel'])->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+/**
+ * Two friends of a referrer who never had points complete their first orders at once. The parent stands where a
+ * completion stands after its locking read of the referrer's account: had the account not been made at binding, that
+ * read would lock a gap, and the two inserts of the account would deadlock (review of PR #106, N1).
+ */
+it('completes first orders of two friends of a referrer without points at once without a deadlock (NF-152)', function (): void {
+    referralOn();
+    $admin = returnAdmin();
+    $anna = verifiedCustomer();
+    $boris = verifiedCustomer();
+    $vera = verifiedCustomer();
+    invite($anna, $boris);
+    invite($anna, $vera);
+    $first = readyOrder($boris, $admin);
+    $second = readyOrder($vera, $admin);
+    $rollbacks = 0;
+    Event::listen(TransactionRolledBack::class, function () use (&$rollbacks): void {
+        $rollbacks++;
+    });
+
+    $output = raceHoldingAccount($this, $anna, fn () => app(OrderService::class)->changeStatus($first, OrderStatus::Completed, $admin),
+        'complete', $second->id, [$admin->id]);
+
+    expect($output)->toBe('OK')->and($rollbacks)->toBe(0)
+        ->and((int) LoyaltyReferral::query()->sum('referrer_points'))->toBe(600)
+        ->and(pointsAccount($anna)->pending)->toBe(600);
+    expectSoundPoints($anna, $boris, $vera);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

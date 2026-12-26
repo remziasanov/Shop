@@ -44,6 +44,7 @@ final class LoyaltyAccrual
                 'loyalty_referral'))
             ->selectSub(DB::table('customers')->where('id', $order->customer_id)->where('is_blocked', false)->whereNull('anonymized_at')->selectRaw('count(*)'), 'loyalty_eligible')
             ->selectSub(DB::table('customer_groups')->where('id', (int) $order->customer_group_id)->select('loyalty_multiplier'), 'loyalty_multiplier')
+            ->selectSub(DB::table('loyalty_accounts')->where('customer_id', $order->customer_id)->selectRaw('count(*)'), 'loyalty_account')
             ->get();
         $first = $items->first();
         // Both accounts of an invitation are locked before anything touches one of them (NF-152).
@@ -81,6 +82,12 @@ final class LoyaltyAccrual
 
         if ($points === 0) {
             return;
+        }
+
+        // A first accrual makes the account before any locking read of it: such a read of a missing row locks a gap of
+        // the index, and first accruals of different customers then deadlock (NF-152).
+        if ($lock === null && (int) $first->getAttribute('loyalty_account') === 0) {
+            $this->ledger->ensureAccounts([(int) $order->customer_id]);
         }
 
         // With an invitation the book is shared with the bonus and written once (NF-151).

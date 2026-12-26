@@ -9,6 +9,7 @@ use App\Enums\ReferralStatus;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
 use App\Models\Order;
+use Illuminate\Database\DeadlockException;
 
 /**
  * NF-154: an anonymized customer on either side: the signs of review go, open invitations are refused and the waiting
@@ -45,6 +46,15 @@ final class ReferralPersonalData
         }
 
         $referrals = LoyaltyReferral::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
+
+        // The order ids above come from a snapshot taken before these locks: a bonus paid meanwhile names an order that
+        // is not locked. Start again, as after a deadlock (the anonymizer retries).
+        $unlocked = $referrals->contains(fn (LoyaltyReferral $referral): bool => $referral->status === ReferralStatus::Qualified
+            && $referral->order_id !== null && ! in_array($referral->order_id, array_map(intval(...), $orderIds), true));
+
+        if ($unlocked) {
+            throw new DeadlockException('Deadlock found when trying to get lock: an invitation was paid while it was being erased.');
+        }
 
         $this->ledger->lockAccounts([$customer->id, ...$referrals->pluck('referrer_id')->all(), ...$referrals->pluck('friend_id')->all()]);
 
