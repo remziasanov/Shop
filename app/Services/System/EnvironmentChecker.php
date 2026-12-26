@@ -885,6 +885,13 @@ class EnvironmentChecker
             return $this->result('certificates', CheckStatus::Error, __('system.values.certificates_broken', ['numbers' => implode(', ', array_slice($broken, 0, 5))]), __('system.hints.certificates'));
         }
 
+        // NF-152: what the orders say they were paid with certificates against the journal.
+        $orders = app(CertificateAudit::class)->brokenOrders(Order::withTrashed()->whereNotNull('gift_certificate_id')->inRandomOrder()->limit(200)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all());
+
+        if ($orders !== []) {
+            return $this->result('certificates', CheckStatus::Error, __('system.values.certificates_orders_broken', ['numbers' => implode(', ', array_slice($orders, 0, 5))]), __('system.hints.certificates'));
+        }
+
         $sample = GiftCertificate::query()->listed()->orderByDesc('id')->first();
 
         if ($sample !== null) {

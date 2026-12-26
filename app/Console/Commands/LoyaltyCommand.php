@@ -27,9 +27,15 @@ class LoyaltyCommand extends Command
                 $this->error(__('certificates.command.broken', ['number' => $number]));
             }
 
-            $this->line(__('certificates.command.audit', ['checked' => $result['checked'], 'broken' => count($result['broken'])]));
+            $orders = $audit->allOrders();
 
-            return $result['broken'] === [] ? self::SUCCESS : self::FAILURE;
+            foreach ($orders as $number) {
+                $this->error(__('certificates.command.broken_order', ['number' => $number]));
+            }
+
+            $this->line(__('certificates.command.audit', ['checked' => $result['checked'], 'broken' => count($result['broken']) + count($orders)]));
+
+            return $result['broken'] === [] && $orders === [] ? self::SUCCESS : self::FAILURE;
         }
 
         $summary = $expiry->run();

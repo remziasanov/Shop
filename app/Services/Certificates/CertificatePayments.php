@@ -107,7 +107,7 @@ final class CertificatePayments
 
         $this->ledger->debit($locked, $quote->amount, $order->id);
         $this->attach($order, $locked->id, $quote->amount);
-        $this->recordMethod($order);
+        $this->syncMethod($order, mayReplace: true);
 
         $cart->forceFill(['gift_certificate_id' => null])->save();
         // No relation is left on the model: the caller reloads it, the letters read the certificate when they need it.
@@ -144,7 +144,7 @@ final class CertificatePayments
             throw new CertificateException($quote->error);
         }
 
-        $this->grants->put($certificate->id, CertificateGrants::REDEEM, $actor->id);
+        $this->grants->allowRedeem($certificate->id, $order->exists ? $order->id : null, $actor->id);
 
         return $quote;
     }
@@ -159,7 +159,7 @@ final class CertificatePayments
         return DB::transaction(function () use ($orderId, $expectedVersion, $certificateId, $expected, $actor): Order {
             $order = $this->lockForStaff($orderId, $expectedVersion, $actor);
 
-            if (! $this->grants->has($certificateId, CertificateGrants::REDEEM, $actor->id)) {
+            if (! $this->grants->mayRedeem($certificateId, $order->id, $actor->id)) {
                 throw new CertificateException(__('certificates.messages.not_found'));
             }
 
@@ -181,9 +181,10 @@ final class CertificatePayments
 
             $this->ledger->debit($locked, $quote->amount, $order->id, $actor->id);
             $this->attach($order, $locked->id, $quote->amount);
+            $this->syncMethod($order);
             $order->setRelation('giftCertificate', $locked);
             $operation = $this->saveStaffChange($order, $locked, $quote->amount, 'certificate', AuditAction::CertificateRedeemedByStaff, $actor);
-            $this->grants->pull($locked->id, CertificateGrants::REDEEM, $actor->id);
+            $this->grants->spendRedeem($locked->id, $order->id);
 
             $event = $order->payment_status === PaymentStatus::Paid ? PaymentLedger::EVENT_PAID : PaymentLedger::EVENT_PARTIAL;
             $summary = PaymentSummary::of($order);
@@ -218,6 +219,7 @@ final class CertificatePayments
             }
 
             $certificate = $this->restore($order, $amount, __('certificates.comments.detach', ['number' => $order->number]), $actor->id);
+            $this->syncMethod($order);
             $this->saveStaffChange($order, $certificate, $amount, 'certificate_return', AuditAction::CertificateDetachedByStaff, $actor);
 
             return $order;
@@ -233,7 +235,7 @@ final class CertificatePayments
     {
         $this->assertStaff($actor, $order);
 
-        if (! $this->grants->has($certificateId, CertificateGrants::REDEEM, $actor->id)) {
+        if (! $this->grants->mayRedeem($certificateId, null, $actor->id)) {
             throw new CertificateException(__('certificates.messages.not_found'));
         }
 
@@ -246,12 +248,12 @@ final class CertificatePayments
 
         $this->ledger->debit($locked, $quote->amount, $order->id, $actor->id);
         $this->attach($order, $locked->id, $quote->amount);
-        $this->recordMethod($order);
+        $this->syncMethod($order, mayReplace: true);
         $order->setRelation('giftCertificate', $locked);
         $order->save();
         $this->history($order, 'certificate', $locked, $quote->amount, $actor->id);
         $this->audit->record(AuditAction::CertificateRedeemedByStaff, $actor, $order, $this->auditData($order, $locked, $quote->amount));
-        $this->grants->pull($locked->id, CertificateGrants::REDEEM, $actor->id);
+        $this->grants->spendRedeem($locked->id, null);
     }
 
     /**
@@ -262,7 +264,7 @@ final class CertificatePayments
     public function previewManual(Order $order, int $certificateId, int $total, User $actor): int
     {
         $this->assertStaff($actor, $order);
-        $certificate = $this->grants->has($certificateId, CertificateGrants::REDEEM, $actor->id) ? GiftCertificate::query()->listed()->find($certificateId) : null;
+        $certificate = $this->grants->mayRedeem($certificateId, null, $actor->id) ? GiftCertificate::query()->listed()->find($certificateId) : null;
 
         if ($certificate === null) {
             throw new CertificateException(__('certificates.messages.not_found'));
@@ -456,12 +458,33 @@ final class CertificatePayments
         $order->forceFill(['payment_status' => $paid ? PaymentStatus::Paid : PaymentStatus::Partial, 'paid_at' => $paid ? ($order->paid_at ?? now()) : null]);
     }
 
-    /** GC-13: nothing left to pay by another method, the certificate is recorded as the method. */
-    private function recordMethod(Order $order): void
+    /**
+     * GC-13: the payment method of an order whose certificate replaced it. With nothing due in money the method is the
+     * certificate; when money becomes due again (the editor raised the total, the certificate was taken off) the replaced
+     * method returns, next to the certificate while that still pays something. `$mayReplace` is for a new order only
+     * (checkout, manual order). The order is saved by the caller.
+     */
+    public function syncMethod(Order $order, bool $mayReplace = false): void
     {
-        if (PaymentSummary::of($order)->total === 0) {
-            $order->forceFill(['payment_method' => __('certificates.payment_method')]);
+        $original = $order->certificate_payment_method;
+        $summary = PaymentSummary::of($order);
+        $covered = $summary->certificate > 0 && $summary->total === 0;
+
+        if ($original === null) {
+            if ($mayReplace && $covered) {
+                $order->forceFill(['certificate_payment_method' => (string) $order->payment_method, 'payment_method' => __('certificates.payment_method')]);
+            }
+
+            return;
         }
+
+        $method = match (true) {
+            $covered => __('certificates.payment_method'),
+            $summary->certificate > 0 && $original !== '' => mb_substr(__('certificates.payment_method_with', ['method' => $original]), 0, 255),
+            $summary->certificate > 0 => __('certificates.payment_method'),
+            default => $original === '' ? null : $original,
+        };
+        $order->forceFill(['payment_method' => $method]);
     }
 
     /**

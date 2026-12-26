@@ -148,7 +148,7 @@
             {{-- MR-06: one term for the whole reservation, one optional desired date; no delivery and payment. --}}
             <div class="space-y-3 rounded-card border border-line p-4" data-reservation-fields>
                 <p class="text-sm text-ink-soft">{{ __('storefront_sales.checkout.reservation_text', ['date' => $reservedUntil->format('d.m.Y H:i')]) }}</p>
-<?php if ($hasOrder && app(\App\Services\Certificates\CertificateFeatures::class)->enabled()): ?>
+<?php if ($certificateReservationHint): ?>
                 <p class="text-sm text-ink-mid" data-certificate-reservation-hint>{{ __('certificates.checkout.reservation_hint') }}</p>
 <?php endif; ?>
                 <x-storefront.field prefix="co" name="desiredDate" type="date" :label="__('storefront_sales.reservation.desired_date')" :min="now()->format('Y-m-d')" :max="$reservedUntil->format('Y-m-d')"

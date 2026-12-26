@@ -51,6 +51,7 @@ final class CertificatePersonalData
             return;
         }
 
+        DB::afterCommit(fn () => CertificateCabinet::forget($customer->id));
         $this->ledger->eraseComments($ids);
         DB::table('gift_certificates')->whereIn('id', $ids)->update(['customer_id' => null] + $empty);
     }

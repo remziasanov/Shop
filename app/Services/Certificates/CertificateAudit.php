@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Certificates;
 
+use App\Enums\CertificateOperation;
 use App\Enums\GiftCertificateStatus;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateTransaction;
 use App\Support\Money;
+use Illuminate\Support\Facades\DB;
 
 /**
  * NF-152: the invariants of certificates (read only) for `shop:loyalty --audit` and `shop:doctor`.
@@ -54,6 +56,39 @@ final class CertificateAudit
     }
 
     /**
+     * Numbers of the orders among the ids whose `certificate_amount` is not what the journal says: the debits less the
+     * money put back (`redeem`, `restore`, `refund`; an undone return is a `redeem`). Two queries.
+     *
+     * @param  list<int>  $orderIds
+     * @return list<string>
+     */
+    public function brokenOrders(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+
+        $sums = DB::table('gift_certificate_transactions')
+            ->whereIn('order_id', $orderIds)
+            ->whereIn('kind', [CertificateOperation::Redeem->value, CertificateOperation::Restore->value, CertificateOperation::Refund->value])
+            ->groupBy('order_id')
+            ->selectRaw('order_id, sum(amount) as amount')
+            ->pluck('amount', 'order_id');
+        $broken = [];
+
+        foreach (DB::table('orders')->whereIn('id', $orderIds)->orderBy('id')->get(['id', 'number', 'certificate_amount']) as $order) {
+            // SQLite sums decimals as floats, MySQL as strings.
+            $journal = Money::fromRubles(number_format((float) ($sums[$order->id] ?? 0), 2, '.', ''));
+
+            if (-$journal !== Money::fromRubles((string) $order->certificate_amount)) {
+                $broken[] = (string) $order->number;
+            }
+        }
+
+        return $broken;
+    }
+
+    /**
      * Every certificate, in chunks.
      *
      * @return array{checked: int, broken: list<string>}
@@ -70,5 +105,21 @@ final class CertificateAudit
         });
 
         return ['checked' => $checked, 'broken' => $broken];
+    }
+
+    /**
+     * {@see brokenOrders()} over every order paid with a certificate, in chunks.
+     *
+     * @return list<string>
+     */
+    public function allOrders(): array
+    {
+        $orders = [];
+
+        DB::table('orders')->select('id')->whereNotNull('gift_certificate_id')->chunkById(self::CHUNK, function ($chunk) use (&$orders): void {
+            array_push($orders, ...$this->brokenOrders($chunk->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()));
+        });
+
+        return $orders;
     }
 }

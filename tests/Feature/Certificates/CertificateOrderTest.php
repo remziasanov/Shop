@@ -98,7 +98,7 @@ it('refuses a debit without the typed code, the right, the status or the version
     app()->forgetInstance(PermissionService::class);
     expect(fn () => app(CertificatePayments::class)->lookup($plain, $order, certificateCode($certificate), '127.0.0.1'))->toThrow(AuthorizationException::class);
 
-    app(CertificateGrants::class)->put($certificate->id, CertificateGrants::REDEEM, $this->admin->id);
+    app(CertificateGrants::class)->allowRedeem($certificate->id, $order->id, $this->admin->id);
     expect(fn () => $payments->redeemByStaff($order->id, (int) $order->version + 1, $certificate->id, 50000, $this->admin))->toThrow(ConcurrentEditException::class);
 
     $order->forceFill(['status' => OrderStatus::Completed])->save();
@@ -126,7 +126,7 @@ it('pays a manual order with a certificate, the rest in money (GC-18, DO)', func
     manualOrders();
     payments();
     $certificate = issueCertificate(['amount' => 40000]);
-    app(CertificateGrants::class)->put($certificate->id, CertificateGrants::REDEEM, $this->admin->id);
+    app(CertificateGrants::class)->allowRedeem($certificate->id, null, $this->admin->id);
 
     $order = createManual(manualData([manualItem(sellable(['base_price' => '1000.00']))], ['certificateId' => $certificate->id, 'paymentReceived' => true]), $this->admin);
 

@@ -525,7 +525,7 @@ final class ReturnService
                 $return->forceFill(['refund_payment_id' => $payment->id])->save();
             }
 
-            $this->saveOrder($order, $user);
+            $this->saveOrder($order, $user, $part > 0 ? true : null);
             $this->log($order, $user, [
                 ['return_posted', null, $return->number, null],
                 ...$lines->map(fn (OrderReturnItem $line): array => [
@@ -953,11 +953,11 @@ final class ReturnService
     }
 
     /** RT-06: the version moves, the payment summary is recalculated in the same transaction (RT-12). */
-    private function saveOrder(Order $order, User $user): void
+    private function saveOrder(Order $order, User $user, ?bool $returnedToCertificate = null): void
     {
         $order->version = (int) $order->version + 1;
         $order->updated_by_user_id = $user->id;
-        $this->payments->sync($order);
+        $this->payments->sync($order, $returnedToCertificate);
     }
 
     /**

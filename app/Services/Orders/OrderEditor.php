@@ -1905,6 +1905,12 @@ final class OrderEditor
         $this->bundles->persist($plan, $saved);
 
         $order->forceFill($plan->orderFields)->save();
+
+        // GC-13, GC-20: money due again after the certificate covered the order: its method comes back.
+        if ($order->gift_certificate_id !== null) {
+            app(CertificatePayments::class)->syncMethod($order);
+        }
+
         $this->deliveryEditor->apply($order, $plan);
 
         foreach ($plan->discountRows as $rowId => $row) {

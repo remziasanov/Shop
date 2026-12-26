@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateTransaction;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * GC-35: the certificates bound to a customer, as the cabinet shows them: never a code, never a bearer certificate, and
@@ -17,12 +18,30 @@ final class CertificateCabinet
 {
     public const OPERATIONS = 50;
 
+    private const CACHE_SECONDS = 86400;
+
     public function __construct(private readonly CertificateFeatures $features) {}
 
+    /**
+     * GC-35: whether the cabinet shows the section. The answer is cached per customer and forgotten when a certificate is
+     * bound or unbound ({@see forget()}), so the cabinet page asks nothing about a customer without one.
+     */
     public function has(Customer $customer): bool
     {
         return $this->features->enabled() && $this->features->used()
-            && GiftCertificate::query()->where('customer_id', $customer->id)->exists();
+            && Cache::remember(self::key($customer->id), self::CACHE_SECONDS, fn (): bool => GiftCertificate::query()->where('customer_id', $customer->id)->exists());
+    }
+
+    public static function forget(?int ...$customerIds): void
+    {
+        foreach (array_unique(array_filter($customerIds)) as $id) {
+            Cache::forget(self::key($id));
+        }
+    }
+
+    private static function key(int $customerId): string
+    {
+        return 'certificates.holder.'.$customerId;
     }
 
     /**

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\GiftCertificateStatus;
+use App\Enums\OrderStatus;
 use App\Models\Cart;
 use App\Models\GiftCertificate;
 use App\Models\Order;
@@ -178,4 +180,24 @@ it('does not deadlock a raising correction with a debit by the same staff member
     expect($output)->toBe('OK')
         ->and(GiftCertificate::query()->whereKey($certificate->id)->value('balance'))->toBe('350.00')
         ->and(app(CertificateAudit::class)->broken([$certificate->id]))->toBe([]);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('lets an order cancel and the expiry step meet on one certificate (GC-21, GC-24, GC-25)', function (): void {
+    sales(['min_order_amount' => 0]);
+    certificatesOn(['certificate_restore_days' => 30]);
+    $admin = User::factory()->admin()->create();
+    $certificate = issueCertificate(['amount' => 100000]);
+    $order = app(OrderService::class)->createFromCart(certificateCartOf($certificate), checkoutData());
+    // The term has passed with 300 left on it: the expiry step is due, and the cancel brings 700 back.
+    GiftCertificate::query()->whereKey($certificate->id)->update(['expires_at' => now()->subDay()]);
+
+    $output = raceCertificate($this, fn () => app(OrderService::class)->changeStatus($order->fresh(), OrderStatus::Cancelled, $admin), 'certificate-expire', 0, 0);
+
+    $certificate = GiftCertificate::query()->findOrFail($certificate->id);
+    // The cancel burnt the lapsed 300 and extended the term for the 700; the step then found nothing to expire.
+    expect($output)->toBe('OK')
+        ->and($certificate->balance)->toBe('700.00')
+        ->and($certificate->status)->toBe(GiftCertificateStatus::Active)
+        ->and(app(CertificateAudit::class)->broken([$certificate->id]))->toBe([])
+        ->and(app(CertificateAudit::class)->brokenOrders([$order->id]))->toBe([]);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

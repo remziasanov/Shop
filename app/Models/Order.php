@@ -116,6 +116,7 @@ use Illuminate\Support\Str;
  * @property-read Collection<int, TelegramMessage> $telegramMessages
  * @property int|null $gift_certificate_id GC-15, written by the certificate services only
  * @property string $certificate_amount GC-15: currently paid with the certificate
+ * @property string|null $certificate_payment_method GC-13: the method replaced by the certificate
  * @property string $points_discount LP-16
  * @property int $points_held
  * @property int $points_accrued

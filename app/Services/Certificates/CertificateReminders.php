@@ -8,7 +8,7 @@ use App\Enums\GiftCertificateStatus;
 use App\Jobs\SendCertificateReminder;
 use App\Models\GiftCertificate;
 use App\Settings\LoyaltySettings;
-use Illuminate\Contracts\Cache\Repository;
+use Carbon\CarbonInterface;
 
 /**
  * GC-25, NF-150: one reminder per certificate, queued once a day after 10:00, at most 50 a run. Nothing, not even a
@@ -20,12 +20,10 @@ final class CertificateReminders
 
     public const HOUR = 10;
 
-    public const DAY_KEY = 'loyalty.certificates.reminded';
-
     public function __construct(
         private readonly CertificateFeatures $features,
         private readonly LoyaltySettings $settings,
-        private readonly Repository $cache,
+        private readonly LoyaltyState $state,
     ) {}
 
     public function run(): int
@@ -33,18 +31,19 @@ final class CertificateReminders
         $days = $this->settings->certificate_expiry_reminder_days;
 
         if ($days <= 0 || ! $this->features->enabled() || ! $this->features->used()
-            || now()->hour < self::HOUR || $this->cache->get(self::DAY_KEY) === now()->toDateString()) {
+            || now()->hour < self::HOUR || $this->settings->certificates_reminded_on === now()->toDateString()) {
             return 0;
         }
 
-        $this->cache->put(self::DAY_KEY, now()->toDateString(), now()->endOfDay());
+        // In the settings, not the cache: a cleared cache must not repeat the day's run.
+        $this->state->write(['certificates_reminded_on' => now()->toDateString()]);
 
         $ids = GiftCertificate::query()
             ->where('status', GiftCertificateStatus::Active->value)
             ->where('balance', '>', 0)
             ->whereNull('expiry_notified_at')
             ->where('expires_at', '>', now())
-            ->where('expires_at', '<=', now()->addDays($days)->endOfDay())
+            ->where('expires_at', '<=', self::windowEnd($days))
             ->where(fn ($query) => $query->whereNotNull('recipient_email')->orWhereNotNull('customer_id'))
             ->orderBy('expires_at')
             ->orderBy('id')
@@ -59,6 +58,12 @@ final class CertificateReminders
         }
 
         return count($ids);
+    }
+
+    /** The last term the reminder is about. */
+    public static function windowEnd(int $days): CarbonInterface
+    {
+        return now()->addDays($days)->endOfDay();
     }
 
     /** The recipient of the certificate, else the customer it is bound to; null without an address. */

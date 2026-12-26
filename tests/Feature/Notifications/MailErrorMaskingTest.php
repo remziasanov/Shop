@@ -138,11 +138,13 @@ $sends = array_map(
     'certificate letter job' => [function (): void {
         certificatesOn();
         $certificate = issueCertificate(['recipientEmail' => SECRET_EMAIL]);
+        // As «Отправить» records it: the job writes to the recorded address.
+        $certificate->forceFill(['sent_at' => now(), 'sent_email' => SECRET_EMAIL])->save();
         dispatch(new SendGiftCertificate($certificate->id));
     }],
     'certificate reminder job' => [function (): void {
         certificatesOn();
-        dispatch(new SendCertificateReminder(issueCertificate(['recipientEmail' => SECRET_EMAIL])->id));
+        dispatch(new SendCertificateReminder(issueCertificate(['recipientEmail' => SECRET_EMAIL, 'expiresAt' => now()->addDays(5)])->id));
     }],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');

@@ -47,7 +47,8 @@ class SendGiftCertificate implements ShouldQueue
     {
         $certificate = GiftCertificate::query()->listed()->find($this->certificateId);
 
-        if ($certificate === null || ! $features->enabled() || blank($certificate->recipient_email)
+        // The address recorded when «Отправить» was pressed (what the card shows), not one typed since.
+        if ($certificate === null || ! $features->enabled() || blank($certificate->sent_email)
             || ! in_array($certificate->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true)) {
             return;
         }
@@ -61,7 +62,7 @@ class SendGiftCertificate implements ShouldQueue
         }
 
         // A mail server never quotes the letter back; its addresses are masked like those of every other letter.
-        Mail::to((string) $certificate->recipient_email)->send($mail);
+        Mail::to((string) $certificate->sent_email)->send($mail);
     }
 
     public function failed(Throwable $e): void

@@ -399,6 +399,12 @@ final class OrderService
                         $reservation->syncOriginalAttribute('related_order_id');
                     }
 
+                    // GC-14, NF-152: the certificate is locked last, after the numbers of both parts and the promo code
+                    // (D-345). Nothing is read without one. Its mail and events go after commit with these figures.
+                    if ($order !== null && ($lockedCart->gift_certificate_id !== null || (int) $data->shownCertificate > 0)) {
+                        $this->certificates->checkout($order, $lockedCart, $data->shownCertificate);
+                    }
+
                     CartItem::query()->where('cart_id', $cart->id)->delete();
 
                     return new CheckoutResult($order, $reservation);
@@ -599,11 +605,6 @@ final class OrderService
         }
 
         $this->stock->deductForOrder($order, StockContext::customer());
-
-        // GC-14: the certificate is locked last, after the promo code (D-345). Nothing is read without one.
-        if ($lockedCart->gift_certificate_id !== null || (int) $data->shownCertificate > 0) {
-            $this->certificates->checkout($order, $lockedCart, $data->shownCertificate);
-        }
 
         return $this->finishCreate($order);
     }

@@ -31,6 +31,7 @@ use App\Services\Reports\CertificateLiabilities;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportBuilder;
 use App\Services\Reports\SalesReportQuery;
+use App\Services\Telegram\CustomerTelegramMessageBuilder;
 use App\Settings\LegalSettings;
 use App\Support\Money;
 use App\Support\OrderTenderLines;
@@ -39,6 +40,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\View;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../../Support/sales.php';
@@ -77,6 +79,28 @@ it('shows the certificate lines on the order card, the print view, the PDF, the 
     expect((new NewRequestMessage)->render($order->fresh(['items'])))->toContain($paid)->toContain(__('certificates.tender.due'));
 
     expect((new OrderPlacedCustomerMail($order->fresh(['items'])))->render())->toContain($order->giftCertificate->maskedCode());
+
+    // The «Спасибо» page, the Telegram message to the buyer and the PDF document.
+    $this->get(route('order.thanks', ['uuid' => $order->uuid]))->assertOk()->assertSee($paid)->assertSee(__('certificates.tender.due'));
+    expect(app(CustomerTelegramMessageBuilder::class)->created($order->fresh(['items'])))->toContain($paid);
+
+    $html = '';
+    View::composer('pdf.document', function ($view) use (&$html): void {
+        static $rendering = false;
+
+        if (! $rendering) {
+            $rendering = true;
+            $html = view('pdf.document', $view->getData())->render();
+        }
+    });
+    expect(app(OrderPdfRenderer::class)->document($order->fresh()))->toStartWith('%PDF-')
+        ->and($html)->toContain($paid, __('certificates.tender.due'));
+
+    // The account of the buyer.
+    $customer = Customer::factory()->create();
+    $order->forceFill(['customer_id' => $customer->id])->save();
+    signInCustomer($this, $customer);
+    $this->get(route('customer.orders.show', $order->uuid))->assertOk()->assertSee($paid)->assertSee(__('certificates.tender.due'));
 });
 
 it('warns on the card of a voided certificate (GC-21)', function (): void {
@@ -229,7 +253,7 @@ it('reports what certificates paid in the sales report and keeps revenue (GC-33)
     expect($totals['certificate'])->toBe(40000)->and($totals['revenue'])->toBe(100000)->and($totals['discount'])->toBe(0);
 });
 
-it('counts the obligations from the journal in three queries (GC-33)', function (): void {
+it('counts the obligations from the journal in four queries (GC-33)', function (): void {
     tenderOrder();
     $blocked = issueCertificate(['amount' => 20000]);
     $blocked->forceFill(['status' => GiftCertificateStatus::Blocked])->save();

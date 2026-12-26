@@ -10,6 +10,7 @@ use App\Enums\OrderType;
 use App\Enums\PaymentKind;
 use App\Enums\PaymentStatus;
 use App\Enums\StatusChangeSource;
+use App\Enums\StockDocumentStatus;
 use App\Events\OrderChangedForReports;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
@@ -197,9 +198,10 @@ final class PaymentLedger
 
     /**
      * PS-03: the summary of the order from the journal. The caller holds the lock of the order inside a transaction.
-     * Only the dirty columns of the order are written, the version is left to the caller.
+     * Only the dirty columns of the order are written, the version is left to the caller. `$returnedToCertificate`
+     * spares the query when the caller knows that a posted return has put money on the certificate.
      */
-    public function sync(Order $order): void
+    public function sync(Order $order, ?bool $returnedToCertificate = null): void
     {
         $rows = $this->activeRows($order->id);
         $payments = $this->sum($rows, PaymentKind::Payment);
@@ -214,8 +216,9 @@ final class PaymentLedger
             // GC-15: paid in full by the certificate (with or without money), or partly and nothing else.
             $certificate > 0 && $paid >= $total => PaymentStatus::Paid,
             $certificate > 0 => PaymentStatus::Partial,
-            // Everything went back to the certificate by a return.
-            $paid === 0 && $total === 0 && $returned > 0 && $order->gift_certificate_id !== null => PaymentStatus::Refunded,
+            // Everything went back to the certificate by a return: only when a return really put money on it.
+            $paid === 0 && $total === 0 && $returned > 0 && $order->gift_certificate_id !== null
+                && ($returnedToCertificate ?? $this->returnedToCertificate($order->id)) => PaymentStatus::Refunded,
             $paid === 0 => $refunds > 0 ? PaymentStatus::Refunded : PaymentStatus::Unpaid,
             $paid >= $total => PaymentStatus::Paid,
             default => PaymentStatus::Partial,
@@ -235,6 +238,11 @@ final class PaymentLedger
         }
 
         $order->forceFill(['payment_status' => $status, 'paid_amount' => Money::toRubles($paid), 'paid_at' => $paidAt])->save();
+    }
+
+    private function returnedToCertificate(int $orderId): bool
+    {
+        return OrderReturn::query()->where('order_id', $orderId)->where('status', StockDocumentStatus::Posted->value)->where('certificate_refund', '>', 0)->exists();
     }
 
     /**

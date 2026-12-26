@@ -21,6 +21,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
+use App\Services\Certificates\CertificateFeatures;
 use App\Services\Customers\CustomerAddressService;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
@@ -299,7 +300,8 @@ class CheckoutForm extends Component
         $summary = $this->summary();
         $hasOrder = $summary === null || $summary->hasOrder;
         $shownRows = $this->shownTargets;
-        $shownCertificate = isset($shownRows[self::SHOWN_CERTIFICATE]) ? (int) $shownRows[self::SHOWN_CERTIFICATE] : null;
+        // GC-14: a page that showed nothing showed zero: a certificate that applies only now is not debited unseen.
+        $shownCertificate = (int) ($shownRows[self::SHOWN_CERTIFICATE] ?? 0);
         unset($shownRows[self::SHOWN_CERTIFICATE]);
 
         try {
@@ -326,7 +328,7 @@ class CheckoutForm extends Component
                 destination: $hasOrder ? $this->chosenDestination() : null,
                 shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
                 pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
-                shownCertificate: $hasOrder ? $shownCertificate : null,
+                shownCertificate: $shownCertificate,
             ));
         } catch (CartChangedException $e) {
             // GC-14: only the certificate changed: the page is shown again with the new figures.
@@ -396,6 +398,8 @@ class CheckoutForm extends Component
             'promo' => $promo,
             'total' => $total,
             'certificate' => $certificate,
+            // GC-13: the hint of the reservation block of a mixed cart.
+            'certificateReservationHint' => $hasOrder && $hasReservation && app(CertificateFeatures::class)->enabled(),
             'askReviewRequest' => $reviews->enabled && $reviews->requests_enabled,
             'hasOrder' => $hasOrder,
             'hasReservation' => $hasReservation,
