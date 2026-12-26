@@ -26,7 +26,7 @@ final class NotifyCustomerOfStatusChange
 
         $expiredBySystem = $event->to === OrderStatus::Expired && $event->bySystem;
 
-        if (! $expiredBySystem && ! OrderStatusChangedCustomerMail::shouldNotify($event->to)) {
+        if (! $expiredBySystem && ! OrderStatusChangedCustomerMail::shouldNotify($event->to, $event->order)) {
             return;
         }
 

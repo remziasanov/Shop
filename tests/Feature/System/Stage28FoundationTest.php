@@ -19,6 +19,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Users\PermissionRegistry;
 use App\Settings\ContentSettings;
+use App\Settings\LoyaltySettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,8 @@ function baselineCatalog(): void
 function baselineDocument(string $url): string
 {
     Cache::flush();
+    // LP-29: the product card reads the loyalty settings group; in production it comes from the settings cache.
+    app(LoyaltySettings::class)->points_enabled;
     DB::flushQueryLog();
     DB::enableQueryLog();
     $response = test()->get($url)->assertOk();

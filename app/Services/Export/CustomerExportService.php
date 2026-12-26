@@ -23,6 +23,7 @@ use App\Settings\CustomerSettings;
 use App\Support\AtomicRateLimiter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -460,7 +461,9 @@ final class CustomerExportService
      */
     public function purgeForCustomer(Customer $customer): int
     {
-        Storage::disk(self::DISK)->deleteDirectory('exports/customers/'.$customer->uuid);
+        // After commit: a rolled back (or retried) transaction keeps its files.
+        $directory = 'exports/customers/'.$customer->uuid;
+        DB::afterCommit(fn () => Storage::disk(self::DISK)->deleteDirectory($directory));
         ExportTombstone::query()->where('customer_id', $customer->id)->delete();
 
         return Export::query()->where('customer_id', $customer->id)->delete();

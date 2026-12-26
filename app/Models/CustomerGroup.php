@@ -53,7 +53,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 #[Fillable([
     'code', 'name', 'description', 'is_active', 'sort_order', 'visible_sections', 'category_access_mode',
     'price_display', 'allowed_sales_modes', 'min_order_amount', 'allowed_delivery_codes', 'allowed_payment_codes',
-    'stock_display', 'require_login_to_order', 'default_discount_percent', 'show_retail_price', 'allow_order_blank',
+    'stock_display', 'require_login_to_order', 'default_discount_percent', 'show_retail_price', 'allow_order_blank', 'loyalty_multiplier',
 ])]
 class CustomerGroup extends Model
 {

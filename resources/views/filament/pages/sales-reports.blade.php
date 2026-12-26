@@ -92,6 +92,11 @@
             ];
 
             // GC-33: only when such sales happened.
+            // LP-33.
+            if ($totals['points'] > 0) {
+                $tiles['points'] = [$totals['points'], $previous['points'] ?? null, ReportFormat::money($totals['points'])];
+            }
+
             if ($totals['certificate'] > 0) {
                 $tiles['certificate'] = [$totals['certificate'], $previous['certificate'] ?? null, ReportFormat::money($totals['certificate'])];
             }

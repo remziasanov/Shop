@@ -55,6 +55,8 @@ final readonly class ManualOrderData
         public ?int $pickupPointId = null,
         /** GC-18: the certificate whose code the staff member typed. */
         public ?int $certificateId = null,
+        /** LP-17: «Списать баллы покупателя», whole points. */
+        public int $points = 0,
     ) {}
 
     /**

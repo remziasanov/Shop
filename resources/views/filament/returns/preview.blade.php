@@ -35,6 +35,12 @@
 <?php if (($preview['certificate'] ?? null) !== null): ?>
     <p>{{ __('returns.tender.preview', ['amount' => Money::format($preview['certificate']['part'])]) }} · {{ __('returns.tender.money', ['amount' => Money::format($preview['refund'] - $preview['certificate']['part'])]) }}</p>
 <?php endif; ?>
+<?php if (($preview['points'] ?? null) !== null): ?>
+    <p data-return-points>{{ __('returns.tender.points', ['restore' => $preview['points']['restore'], 'revoke' => $preview['points']['revoke']]) }}</p>
+<?php if ($preview['points']['kept']): ?>
+    <p class="text-warning-600">{{ __('returns.tender.points_kept') }}</p>
+<?php endif; ?>
+<?php endif; ?>
     @if ($preview['applied'] !== [])
         <p class="text-gray-500 dark:text-gray-400">{{ __('returns.preview.applied', ['list' => implode(', ', $preview['applied'])]) }}</p>
     @endif

@@ -133,6 +133,18 @@ class CustomerTelegramNotifier
         );
     }
 
+    /** LP-26: the plain text of the service reminder. */
+    public function pointsExpiring(Customer $customer, string $text, string $key): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::Loyalty,
+            null,
+            $customer,
+            $key,
+            fn (): array => [$this->builder->plain($text), $this->builder->markup(null)],
+        );
+    }
+
     /** TR-06: one message per number. */
     public function trackingUpdated(Order $order): ?TelegramMessage
     {

@@ -12,6 +12,7 @@ use App\Services\Bundles\BundleFeatures;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Discounts\AutoDiscounts;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
@@ -83,6 +84,8 @@ final class OrdersExporter
             $bundles = app(BundleFeatures::class)->enabled();
             // GC-34: «Оплачено сертификатом» and «К оплате» only while certificates are on.
             $certificates = app(CertificateFeatures::class)->enabled();
+            // LP-33: the points columns only while points are on.
+            $points = app(LoyaltyFeatures::class)->enabled();
             $book->header(array_map(
                 fn (string $key): string => __('admin_orders.export.columns.'.$key),
                 ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
@@ -94,15 +97,16 @@ final class OrdersExporter
                     ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : []),
                     ...($shipments ? ['carrier_cost', 'delivery_state'] : []),
                     ...($bundles ? ['bundle_parts'] : []),
-                    ...($certificates ? ['certificate_amount', 'to_pay'] : [])],
+                    ...($certificates ? ['certificate_amount', 'to_pay'] : []),
+                    ...($points ? ['points_paid', 'points_accrued'] : [])],
             ));
 
             $this->query($params)
                 ->with(['items', ...($bundles ? ['items.components'] : []), ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles, $certificates): void {
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles, $certificates, $points): void {
                     foreach ($orders as $order) {
                         if ($order->items->isEmpty()) {
-                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : []), ...($certificates ? self::certificateCells($order) : [])]);
+                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : []), ...($certificates ? self::certificateCells($order) : []), ...($points ? self::pointsCells($order) : [])]);
                             $rows++;
 
                             continue;
@@ -113,6 +117,7 @@ final class OrdersExporter
                                 ...$this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments),
                                 ...($bundles ? [$item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
                                 ...($certificates ? self::certificateCells($order) : []),
+                                ...($points ? self::pointsCells($order) : []),
                             ]);
                             $rows++;
                         }
@@ -171,6 +176,12 @@ final class OrdersExporter
             ...($returns ? [$item?->returned_qty, self::number($order->returned_amount), $order->return_state->label()] : []),
             ...($shipments ? self::shipmentCells($order) : []),
         ];
+    }
+
+    /** @return array{0: float|null, 1: int} */
+    private static function pointsCells(Order $order): array
+    {
+        return [self::number($order->points_discount), (int) $order->points_accrued];
     }
 
     /** @return array{0: float|null, 1: float|null} */

@@ -11,6 +11,9 @@
         <section aria-labelledby="security-delete-title">
             <h2 id="security-delete-title" class="text-lg font-semibold">{{ __('account.security.delete_title') }}</h2>
             <p class="mt-2 text-sm text-ink-soft">{{ __('account.security.delete_text', ['days' => $graceDays]) }}</p>
+<?php if (($burningPoints ?? 0) > 0): ?>
+            <p class="mt-2 text-sm text-warn-ink" data-points-delete-warning>{{ __('loyalty.cabinet.delete_warning', ['count' => $burningPoints]) }}</p>
+<?php endif; ?>
             <form method="POST" action="{{ route('customer.security.delete.request') }}" class="mt-4">
                 @csrf
                 <x-account.button variant="secondary">{{ __('account.security.delete_button') }}</x-account.button>

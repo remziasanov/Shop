@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\ReturnStatementController;
 use App\Http\Controllers\Admin\ShipmentLabelController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
+use App\Http\Controllers\Storefront\Account\BonusesController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
 use App\Http\Controllers\Storefront\Account\CertificatesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
@@ -256,6 +257,10 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
 
         // GC-35: certificates bound to the customer.
         Route::get('/certificates', CertificatesController::class)->name('customer.certificates');
+
+        // LP-28: the points of the customer.
+        Route::get('/bonuses', [BonusesController::class, 'show'])->name('customer.bonuses');
+        Route::post('/bonuses/notices', [BonusesController::class, 'notices'])->name('customer.bonuses.notices');
 
         // CA-10: company requisites.
         Route::get('/company', [CompanyController::class, 'show'])->name('customer.company');

@@ -9,6 +9,7 @@ use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Customers\RelationManagers\AddressesRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\GiftCertificatesRelationManager;
+use App\Filament\Resources\Customers\RelationManagers\LoyaltyRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\MarketingMessagesRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\WholesaleApplicationsRelationManager;
@@ -101,6 +102,7 @@ class CustomerResource extends Resource
             WholesaleApplicationsRelationManager::class,
             MarketingMessagesRelationManager::class,
             GiftCertificatesRelationManager::class,
+            LoyaltyRelationManager::class,
         ];
     }
 

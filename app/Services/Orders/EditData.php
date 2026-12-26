@@ -40,6 +40,8 @@ final readonly class EditData
         public ?int $pickupPointId = null,
         /** GC-20: «Списать с сертификата ещё» — the staff member ticks it at the buyer's request. */
         public bool $redeemCertificate = false,
+        /** LP-17: «Списать баллы покупателя», whole points; null = leave as the limit leaves them. */
+        public ?int $points = null,
     ) {}
 
     /**
@@ -86,6 +88,7 @@ final readonly class EditData
             'confirmDelivery' => $this->confirmDelivery,
             'pickupPointId' => $this->pickupPointId,
             'redeemCertificate' => $this->redeemCertificate,
+            'points' => $this->points,
         ], $changes));
     }
 }

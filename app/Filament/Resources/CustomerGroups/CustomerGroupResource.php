@@ -14,6 +14,7 @@ use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Access\CustomerGroupService;
 use App\Services\Access\ViewerPreview;
+use App\Services\Loyalty\LoyaltyFeatures;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -93,6 +94,9 @@ class CustomerGroupResource extends Resource
                 TextColumn::make('default_discount_percent')
                     ->label(__('admin_group_prices.group.discount_column'))
                     ->state(fn (CustomerGroup $record): string => bccomp((string) $record->default_discount_percent, '0', 2) > 0 ? rtrim(rtrim((string) $record->default_discount_percent, '0'), '.').' %' : '—'),
+                TextColumn::make('loyalty_multiplier')
+                    ->label(__('loyalty.group.multiplier'))
+                    ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled()),
                 IconColumn::make('is_active')
                     ->label(__('customer_groups.fields.is_active'))
                     ->boolean(),

@@ -83,6 +83,9 @@ class TelegramSettings extends Settings
     /** RT-19. */
     public bool $notify_order_returned;
 
+    /** LP-26. */
+    public bool $notify_loyalty;
+
     /** TR-06: on; acts only while tracking is on. */
     public bool $notify_tracking_updated;
 

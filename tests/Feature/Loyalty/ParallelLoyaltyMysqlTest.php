@@ -1,0 +1,234 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AuditAction;
+use App\Models\Cart;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Users\AuditLogger;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
+
+require_once __DIR__.'/../../Support/sales.php';
+require_once __DIR__.'/../../Support/returns.php';
+require_once __DIR__.'/../../Support/warehouse.php';
+
+/**
+ * NF-152: two PHP processes on one points account (MySQL only; SQLite ignores FOR UPDATE). The second waits for the
+ * account row and works with what the first committed.
+ */
+beforeEach(function (): void {
+    $this->committedFixtures = false;
+});
+
+afterEach(function (): void {
+    if (DB::getDriverName() === 'mysql' && $this->committedFixtures) {
+        Artisan::call('migrate:fresh');
+    }
+});
+
+/**
+ * Commits the fixtures, runs `$parent` in an open transaction and the worker beside it.
+ *
+ * @param  list<int|string>  $arguments
+ */
+function racePoints(object $test, Closure $parent, string $action, int $id, array $arguments): string
+{
+    DB::commit();
+    $test->committedFixtures = true;
+
+    DB::beginTransaction();
+    $parent();
+
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $id, ...array_map(strval(...), $arguments)], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+
+    expect($child->isRunning())->toBeTrue();
+
+    DB::commit();
+    $child->wait();
+
+    return $child->getOutput().$child->getErrorOutput();
+}
+
+/** A guest cart (the worker signs the customer in) of one product wanting `$points`. */
+function pointsCart(int $points): Cart
+{
+    $cart = cartWith(sellable(['base_price' => '1000.00']));
+    $cart->forceFill(['points_to_spend' => $points])->save();
+
+    return $cart;
+}
+
+beforeEach(function (): void {
+    sales(['min_order_amount' => 0]);
+    pointsOn();
+});
+
+it('lets only one of two checkouts spend the same points', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    $second = pointsCart(100);
+    $first = pointsCart(100);
+
+    $output = racePoints($this, fn () => buy($customer, $first, 100, ['shownPoints' => 100]), 'points-checkout', $second->id, [100, $customer->id]);
+
+    expect($output)->toBe('ROLLBACK CHANGED')
+        ->and(Order::query()->count())->toBe(1)
+        ->and(pointsAccount($customer)->balance)->toBe(0);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('refuses a checkout racing a manual removal of the points', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    $admin = returnAdmin();
+    $cart = pointsCart(100);
+
+    $output = racePoints($this, fn () => app(LoyaltyAdjustments::class)->adjust($admin, $customer->id, -50, 'Параллельно'), 'points-checkout', $cart->id, [100, $customer->id]);
+
+    expect($output)->toBe('ROLLBACK CHANGED')->and(pointsAccount($customer)->balance)->toBe(50);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('spends beside an accrual of the same account without a deadlock', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    $order = buy($customer, cartWith(sellable(['base_price' => '2000.00'])));
+    $cart = pointsCart(100);
+
+    $output = racePoints($this, fn () => completeOrder($order, returnAdmin()), 'points-checkout', $cart->id, [100, $customer->id]);
+
+    expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(0)->and(pointsAccount($customer)->pending)->toBe(100);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('posts a return beside a new spend of the same account', function (): void {
+    returnsOn();
+    $admin = returnAdmin();
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    $order = completeOrder(buy($customer, cartWith(sellable(['base_price' => '1000.00'])), 40, ['shownPoints' => 40]), $admin);
+    $return = draftReturn($order, [0 => 1], [], $admin)->refresh();
+    $cart = pointsCart(60);
+
+    $output = racePoints($this, fn () => buy($customer, $cart, 60, ['shownPoints' => 60]), 'return', $return->id, [$order->refresh()->version, $return->version, $admin->id]);
+
+    expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(40)->and(pointsAccount($customer)->pending)->toBe(0);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+/**
+ * The parent is a checkout that holds the account and only then does its work; the child gives points of the same
+ * customer back. A journal or order lock taken by the child before the account would deadlock here (D-345).
+ *
+ * @param  list<int|string>  $arguments
+ */
+function raceHoldingAccount(object $test, Customer $customer, Closure $checkout, string $action, int $id, array $arguments): string
+{
+    DB::commit();
+    $test->committedFixtures = true;
+
+    DB::beginTransaction();
+    DB::table('loyalty_accounts')->where('customer_id', $customer->id)->lockForUpdate()->first();
+
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $id, ...array_map(strval(...), $arguments)], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(2_000_000);
+
+    expect($child->isRunning())->toBeTrue();
+
+    $checkout();
+    DB::commit();
+    $child->wait();
+
+    return $child->getOutput().$child->getErrorOutput();
+}
+
+it('cancels an order beside a checkout of the same account without a deadlock', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    $order = buy($customer, cartWith(sellable(['base_price' => '1000.00'])), 40, ['shownPoints' => 40]);
+    $admin = returnAdmin();
+    $cart = pointsCart(60);
+
+    $output = raceHoldingAccount($this, $customer, fn () => buy($customer, $cart, 60, ['shownPoints' => 60]), 'points-cancel', $order->id, [$admin->id]);
+
+    expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(40);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('reduces an order in the editor beside a checkout of the same account without a deadlock', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 1000);
+    $cart = cartWith(sellable(['base_price' => '1000.00']));
+    $cart->items()->update(['qty' => 3]);
+    $order = buy($customer, $cart, 900, ['shownPoints' => 900]);
+    User::factory()->admin()->create(['name' => 'Редактор']);
+    $second = pointsCart(100);
+
+    $output = raceHoldingAccount($this, $customer, fn () => buy($customer, $second, 100, ['shownPoints' => 100]), 'points-edit', $order->id, [$order->refresh()->version, 1]);
+
+    // 300 of 900 stay on the order, 600 come back, 100 were spent beside it.
+    expect($output)->toBe('OK')->and($order->refresh()->points_held)->toBe(300)->and(pointsAccount($customer)->balance)->toBe(600);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('posts a return of an order whose lapsed points a checkout is burning, without a deadlock', function (): void {
+    returnsOn();
+    pointsOn(['points_hold_days' => 0]);
+    $admin = returnAdmin();
+    $customer = Customer::factory()->create();
+    // The accrual of the first order: a lot that carries its order.
+    $order = completeOrder(buy($customer, cartWith(sellable(['base_price' => '2000.00']))), $admin);
+    givePoints($customer, 100);
+    DB::table('loyalty_lots')->where('order_id', $order->id)->update(['expires_at' => now()->subDay()]);
+    $return = draftReturn($order, [0 => 1], [], $admin)->refresh();
+    $cart = pointsCart(50);
+
+    $output = raceHoldingAccount($this, $customer, fn () => buy($customer, $cart, 50, ['shownPoints' => 50]), 'points-return', $return->id, [$order->refresh()->version, $return->version, $admin->id]);
+
+    expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(0)->and(pointsAccount($customer)->debt)->toBe(50);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('burns lapsed points beside a checkout of the same account', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+    givePoints($customer, 30);
+    DB::table('loyalty_lots')->where('amount', 100)->update(['expires_at' => now()->subDay()]);
+    $cart = pointsCart(30);
+
+    $output = raceHoldingAccount($this, $customer, fn () => buy($customer, $cart, 30, ['shownPoints' => 30]), 'points-loyalty', 0, []);
+
+    expect($output)->toBe('OK')->and(pointsAccount($customer)->balance)->toBe(0)
+        ->and((int) DB::table('loyalty_transactions')->where('kind', 'expire')->sum('points'))->toBe(-100);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('anonymizes a customer whose account a points operation holds, retrying the deadlock', function (): void {
+    $customer = Customer::factory()->create();
+    givePoints($customer, 100);
+
+    $output = raceHoldingAccount($this, $customer, function () use ($customer): void {
+        // A heavier transaction: MySQL rolls back the anonymization, not this one.
+        foreach (range(1, 200) as $i) {
+            app(AuditLogger::class)->record(AuditAction::LoyaltySettingsChanged);
+        }
+
+        // The journal row takes the foreign-key lock of the customer, whom the anonymization holds.
+        givePoints($customer, 10);
+    }, 'points-anonymize', $customer->id, []);
+
+    expect($output)->toBe('ROLLBACK OK')
+        ->and($customer->refresh()->anonymized_at)->not->toBeNull()
+        ->and(pointsAccount($customer)->balance)->toBe(0);
+    expectSoundPoints($customer);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');

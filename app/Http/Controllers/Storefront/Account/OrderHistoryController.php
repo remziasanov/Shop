@@ -14,6 +14,8 @@ use App\Services\Customers\CustomerOrderHistory;
 use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Export\CustomerOrdersExporter;
 use App\Services\Export\OrderPdfRenderer;
+use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\LoyaltyNotices;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Services\Reviews\ReviewCabinet;
@@ -93,6 +95,8 @@ class OrderHistoryController extends Controller
 
         return $this->page('order', $order->number, [
             'order' => $order,
+            // LP-09, LP-01: nothing about the accrual while points are off.
+            'accruedLine' => app(LoyaltyFeatures::class)->enabled() ? app(LoyaltyNotices::class)->accruedLine($order) : null,
             // PS-08, TR-07: the «Оплата» and «Доставка» blocks, null while there is nothing to show.
             'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
             'tracking' => app(TrackingLink::class)->block($order),

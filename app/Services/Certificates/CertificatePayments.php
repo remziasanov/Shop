@@ -81,7 +81,7 @@ final class CertificatePayments
      *
      * @throws CartChangedException
      */
-    public function checkout(Order $order, Cart $cart, ?int $shown): void
+    public function checkout(Order $order, Cart $cart, ?int $shown, ?GiftCertificate $locked = null): void
     {
         $id = $cart->gift_certificate_id;
 
@@ -93,7 +93,7 @@ final class CertificatePayments
             return;
         }
 
-        $locked = $this->ledger->lock($id);
+        $locked ??= $this->ledger->lock($id);
         $total = Money::fromRubles((string) $order->total);
         $quote = $this->quote($locked, $order->customer_id, $total);
 
@@ -112,6 +112,14 @@ final class CertificatePayments
         $cart->forceFill(['gift_certificate_id' => null])->save();
         // No relation is left on the model: the caller reloads it, the letters read the certificate when they need it.
         $order->save();
+    }
+
+    /**
+     * D-345: the certificate is locked before the points account; the lock is held until the transaction ends.
+     */
+    public function lock(int $certificateId): GiftCertificate
+    {
+        return $this->ledger->lock($certificateId);
     }
 
     /**

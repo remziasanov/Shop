@@ -145,6 +145,9 @@
 <?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
                 <div class="flex justify-between gap-3" data-tender-line><dt>{{ $tenderLine['label'] }}</dt><dd>{{ $tenderLine['value'] }}</dd></div>
 <?php endforeach; ?>
+<?php if (($accruedLine ?? null) !== null): ?>
+                <div class="text-sm text-ink-mid" data-accrued>{{ $accruedLine }}</div>
+<?php endif; ?>
             </dl>
         </section>
 

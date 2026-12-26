@@ -17,6 +17,7 @@ use App\Mail\OrderPlacedCustomerMail;
 use App\Mail\OrderReturnCustomerMail;
 use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\OrderTrackingCustomerMail;
+use App\Mail\PointsExpiringMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\ShipmentStatusMail;
 use App\Mail\WholesaleDecisionMail;
@@ -65,6 +66,7 @@ final class MailTemplateDemo
                 MailTemplateKey::OrderReturn => $this->returnMail(),
                 MailTemplateKey::GiftCertificate => new GiftCertificateMail($this->certificate(), 'ABCD-EFGH-JKMN-PQRS'),
                 MailTemplateKey::CertificateExpiring => new CertificateExpiringMail($this->certificate()),
+                MailTemplateKey::PointsExpiring => new PointsExpiringMail(180, 120, now()->addDays(14)->format('d.m.Y')),
                 MailTemplateKey::BackInStock => new BackInStockMail(__('mail_templates.demo.product'), null, $url, '990 ₽'),
                 MailTemplateKey::ReviewRequest => new ReviewRequestMail(
                     $this->order(OrderType::Order, OrderStatus::Completed),

@@ -32,6 +32,8 @@ use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Loyalty\LoyaltyAudit;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Promo\AttemptScope;
@@ -186,6 +188,16 @@ class EnvironmentChecker
 
         if ($certificates) {
             $checks['certificates'] = fn () => $this->certificates();
+        }
+
+        try {
+            $points = app(LoyaltyFeatures::class)->used();
+        } catch (Throwable) {
+            $points = false;
+        }
+
+        if ($points) {
+            $checks['loyalty'] = fn () => $this->loyalty();
         }
 
         // TG-12: HTTPS, webhook address, pending updates, webhook errors, startapp links, work chat.
@@ -917,6 +929,24 @@ class EnvironmentChecker
         $owed = (string) GiftCertificate::query()->owed()->sum('balance');
 
         return $this->result('certificates', CheckStatus::Ok, __('system.values.certificates_ok', ['money' => Money::format(Money::fromRubles($owed))]));
+    }
+
+    /** NF-152: a sample of 200 accounts and orders against the journal of points. */
+    private function loyalty(): CheckResult
+    {
+        $audit = app(LoyaltyAudit::class);
+        $broken = [
+            ...$audit->broken(DB::table('loyalty_accounts')->inRandomOrder()->limit(200)->pluck('customer_id')->map(fn (mixed $id): int => (int) $id)->all()),
+            ...$audit->brokenOrders(DB::table('orders')->where('points_discount', '>', 0)->inRandomOrder()->limit(200)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()),
+        ];
+
+        if ($broken !== []) {
+            return $this->result('loyalty', CheckStatus::Error, __('system.values.loyalty_broken', ['numbers' => implode(', ', array_slice($broken, 0, 5))]), __('system.hints.loyalty'));
+        }
+
+        $owed = (int) DB::table('loyalty_accounts')->sum(DB::raw('balance + pending'));
+
+        return $this->result('loyalty', CheckStatus::Ok, __('system.values.loyalty_ok', ['points' => $owed]));
     }
 
     /** NF-112: the features of stage 29 that are switched on. */

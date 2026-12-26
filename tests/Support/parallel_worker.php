@@ -4,30 +4,37 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId>; the last five tell the attempts that were rolled back. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
+use App\Enums\OrderStatus;
 use App\Enums\StockDocumentType;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\CertificateException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
+use App\Exceptions\LoyaltyException;
 use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
 use App\Jobs\PostStocktakeChunk;
 use App\Models\Cart;
+use App\Models\Customer;
 use App\Models\GiftCertificate;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Stocktake;
 use App\Models\User;
+use App\Services\Access\ViewerContext;
 use App\Services\Certificates\CertificateExpiry;
 use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
+use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\Reengagement;
 use App\Services\Orders\CheckoutData;
@@ -46,6 +53,7 @@ use App\Services\Warehouse\StocktakePoster;
 use App\Services\Warehouse\StocktakeService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 
 require __DIR__.'/../../vendor/autoload.php';
@@ -58,6 +66,19 @@ $app->make(Kernel::class)->bootstrap();
 
 [, $action, $id] = $argv;
 $extra = array_slice($argv, 3);
+
+// A deadlock would be retried silently (NF-152): these actions tell that an attempt was rolled back.
+if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize'], true)) {
+    Event::listen(TransactionRolledBack::class, function (): void {
+        echo 'ROLLBACK ';
+    });
+}
+
+$edit = function () use ($id, $extra): void {
+    $order = Order::query()->with('items')->findOrFail((int) $id);
+    $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), (int) $extra[1])]]);
+    app(OrderEditor::class)->apply($order->id, (int) $extra[0], $data, User::query()->where('name', 'Редактор')->firstOrFail());
+};
 
 try {
     match ($action) {
@@ -90,11 +111,15 @@ try {
             User::query()->findOrFail((int) $id),
         ),
         // edit <orderId> <expectedVersion> <qty of the first item>: one order editor save (24.5, OE-08).
-        'edit' => (function () use ($id, $extra): void {
-            $order = Order::query()->with('items')->findOrFail((int) $id);
-            $data = EditData::fromOrder($order)->with(['items' => [EditItem::fromItem($order->items->first(), (int) $extra[1])]]);
-            app(OrderEditor::class)->apply($order->id, (int) $extra[0], $data, User::query()->where('name', 'Редактор')->firstOrFail());
-        })(),
+        'edit' => $edit(),
+        // points-cancel | points-return | points-edit: give points back while another process spends them (LP-18, LP-21).
+        'points-cancel' => app(OrderService::class)->changeStatus(Order::query()->findOrFail((int) $id), OrderStatus::Cancelled, User::query()->findOrFail((int) $extra[0])),
+        'points-return' => app(ReturnService::class)->post((int) $id, (int) $extra[0], (int) $extra[1], User::query()->findOrFail((int) $extra[2])),
+        'points-edit' => $edit(),
+        // points-loyalty 0: one run of the points step of `shop:loyalty` (LP-25).
+        'points-loyalty' => app(LoyaltyMaintenance::class)->run(),
+        // points-anonymize <customerId>: the anonymization against a points operation of the same customer (NF-154).
+        'points-anonymize' => app(CustomerAnonymizer::class)->anonymize(Customer::query()->findOrFail((int) $id)),
         // stocktake-post <stocktakeId> <userId>: posting while another process changes the same stock (IV-09).
         'stocktake-post' => app(StocktakeService::class)->post(Stocktake::query()->findOrFail((int) $id), User::query()->findOrFail((int) $extra[0])),
         // stocktake-chunk <stocktakeId>: one link of the posting chain (IV-10).
@@ -110,6 +135,21 @@ try {
             $data = checkoutData();
             app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), new CheckoutData(...array_merge(get_object_vars($data), ['shownCertificate' => (int) $extra[0]])));
         })(),
+        // points-checkout <cartId> <shownPoints> <customerId>: a checkout of a signed-in customer spending points
+        // (LP-15, NF-152); tells the attempts that were rolled back.
+        'points-checkout' => (function () use ($id, $extra): void {
+            Event::listen(TransactionRolledBack::class, function (): void {
+                echo 'ROLLBACK ';
+            });
+            Auth::guard('customer')->setUser(Customer::query()->findOrFail((int) $extra[1]));
+            request()->setLaravelSession(app('session.store'));
+            app(ViewerContext::class)->actingAs(null);
+            app(ViewerContext::class)->beginRequest();
+            $data = checkoutData();
+            app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), new CheckoutData(...array_merge(get_object_vars($data), ['shownPoints' => (int) $extra[0]])));
+        })(),
+        // points-adjust <customerId> <points> <userId>: a manual operation (LP-30).
+        'points-adjust' => app(LoyaltyAdjustments::class)->adjust(User::query()->findOrFail((int) $extra[1]), (int) $id, (int) $extra[0], 'Параллельно'),
         // certificate-adjust <certificateId> <kopecks> <userId> <expectedVersion>: a correction of the balance (GC-26).
         'certificate-adjust' => app(CertificateService::class)->adjust(
             User::query()->findOrFail((int) $extra[1]), GiftCertificate::query()->findOrFail((int) $id), (int) $extra[0], 'Параллельно', (int) $extra[2],
@@ -128,7 +168,7 @@ try {
     echo 'CONFLICT';
 } catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';
-} catch (StocktakeException|ReturnException|CertificateException) {
+} catch (StocktakeException|ReturnException|CertificateException|LoyaltyException) {
     echo 'REFUSED';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';

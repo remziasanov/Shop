@@ -13,6 +13,7 @@ use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Analytics\PurchaseFlag;
 use App\Services\Delivery\Shipments\ShipmentHistory;
+use App\Services\Loyalty\LoyaltyHints;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Seo\SeoMeta;
 use App\Services\Telegram\TelegramLinkService;
@@ -96,6 +97,8 @@ class OrderThanksController extends Controller
             // TK-06: a guest sees the history by the secret link too.
             'history' => app(ShipmentHistory::class)->block($order),
             'orders' => $orders,
+            // LP-16, LP-29: «за заказ будет начислено», by request id; empty while the hints are off.
+            'accrualHints' => collect($orders)->mapWithKeys(fn (Order $request): array => [$request->id => app(LoyaltyHints::class)->forOrder($request)])->all(),
             'offerAccount' => $offerAccount,
             'thanksText' => $text !== null && trim($text) !== '' ? $text : __('storefront_sales.thanks.default_'.$order->type->value),
         ]));

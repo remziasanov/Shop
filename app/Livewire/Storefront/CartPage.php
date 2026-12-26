@@ -16,6 +16,9 @@ use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
+use App\Services\Loyalty\LoyaltyFeatures;
+use App\Services\Loyalty\LoyaltyHints;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\OrderChannelResolver;
 use App\Settings\CatalogSettings;
 use App\Support\QtyLimit;
@@ -182,6 +185,9 @@ class CartPage extends Component
         // RL-06: the products of the positions in their order; the block below is re-mounted only when the set changes.
         $cartProductIds = array_map(fn ($line): int => (int) $line->item->product_id, $summary->lines);
 
+        // PM-13: the promo code of the cart (the cookie code of a promo link is tried first, PM-23).
+        $promo = $this->promoState($cart, $summary);
+
         return view('livewire.storefront.cart-page', [
             'summary' => $summary,
             'cartProductIds' => $cartProductIds,
@@ -194,11 +200,35 @@ class CartPage extends Component
                 $summary->hasReservation && ! $summary->hasFlexible => __('storefront_sales.cart.checkout_reserve'),
                 default => __('storefront_sales.cart.checkout'),
             },
-            // PM-13: the promo code of the cart (the cookie code of a promo link is tried first, PM-23).
-            'promo' => $this->promoState($cart, $summary),
+            'promo' => $promo,
+            'pointsHints' => $this->pointsHints($summary, $promo),
             'changedReasons' => session('cart_changed', []),
             // CA-01, CG-12: a visitor who must sign in first gets a sign-in link instead of the checkout button.
             'mustSignIn' => ! app(ViewerContext::class)->mayOrder(),
         ]);
+    }
+
+    /**
+     * LP-11, LP-29: «можно списать до N» and «будет начислено N»; nothing, and no query, while the hints are off.
+     *
+     * @param  array<string, mixed>  $promo
+     * @return list<string>
+     */
+    private function pointsHints(CartSummary $summary, array $promo): array
+    {
+        $viewer = app(ViewerContext::class);
+        $customer = $viewer->customer();
+
+        if ($summary->isEmpty() || $customer === null || ! app(LoyaltyFeatures::class)->hints()) {
+            return [];
+        }
+
+        $rests = app(LoyaltyPayments::class)->cartRests($summary, $promo['pricing']);
+        $offer = app(LoyaltyPayments::class)->offer($customer, $viewer->group(), $rests, $promo['discount']);
+
+        return array_values(array_filter([
+            $offer !== null && $offer['max'] > 0 ? __('loyalty.box.cart_hint', ['max' => $offer['max']]) : null,
+            app(LoyaltyHints::class)->estimate($customer, $viewer->group(), array_sum($rests)),
+        ]));
     }
 }

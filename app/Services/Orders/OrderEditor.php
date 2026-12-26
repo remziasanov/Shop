@@ -46,6 +46,7 @@ use App\Services\Discounts\DiscountEngine;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Discounts\PromoCombiner;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Pricing\ResolvedPrice;
@@ -172,6 +173,11 @@ final class OrderEditor
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan);
         $this->planCertificate($order, $data, $plan, $actor, warn: true);
+
+        if ($plan->points !== $plan->oldPoints) {
+            $plan->warnings[] = __('loyalty.order.editor_change', ['old' => $plan->oldPoints, 'new' => $plan->points]).($plan->points < $plan->oldPoints
+                ? ' '.__('loyalty.order.editor_back', ['count' => $plan->oldPoints - $plan->points]) : '');
+        }
 
         return $plan;
     }
@@ -309,6 +315,11 @@ final class OrderEditor
 
             // GC-20: the certificate after the promo code (D-345); the excess goes back by itself.
             app(CertificatePayments::class)->applyEdit($order, $plan->newTotal, $data->redeemCertificate, $actor);
+
+            // LP-17: the points account is locked last (D-345).
+            if ($plan->points > 0 || $plan->oldPoints > 0) {
+                app(LoyaltyPayments::class)->applyEdit($order, $plan->points, $actor);
+            }
 
             // RP-12: the first staff member who saves an edit becomes responsible; persist() writes the order.
             $order->manager_id ??= $actor->id;
@@ -493,6 +504,7 @@ final class OrderEditor
 
         $plan = $this->build($order, $this->manualEditData($data, $context), $actor, true, $this->manualPricing($data, $context));
         $this->assertManualLines($plan, $data, $actor);
+        $this->previewPoints($data, $order, $plan, $actor);
         $certificate = $this->previewCertificate($data, $order, $plan, $actor);
         $this->manualPayment($data, $plan, $actor, $certificate);
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
@@ -585,9 +597,25 @@ final class OrderEditor
             $this->redemptions->record($order, $applied, $viewer);
         }
 
+        // LP-17: points lower the total before the certificate pays it; the certificate is locked first (D-345).
+        $points = null;
+
+        if ($data->points > 0) {
+            if ($data->certificateId !== null) {
+                app(CertificatePayments::class)->lock($data->certificateId);
+            }
+
+            $points = app(LoyaltyPayments::class)->manual($order, $data->points, $actor);
+            $plan->newTotal = Money::fromRubles((string) $order->total);
+        }
+
         // GC-18: the certificate after the promo code (D-345).
         if ($data->certificateId !== null) {
             app(CertificatePayments::class)->payManual($order, $data->certificateId, $actor);
+        }
+
+        if ($points !== null) {
+            app(LoyaltyPayments::class)->complete($order, $points, $actor);
         }
 
         OrderStatusHistory::query()->create([
@@ -771,6 +799,26 @@ final class OrderEditor
     }
 
     /**
+     * LP-17: what the points of a manual order would take off, for the preview; read only.
+     */
+    private function previewPoints(ManualOrderData $data, Order $order, EditPlan $plan, User $actor): void
+    {
+        if ($data->points <= 0) {
+            return;
+        }
+
+        $rests = [];
+
+        foreach ($plan->lines as $index => $line) {
+            $rests[$index] = max(0, $line->total() - $line->autoDiscount - $line->promoDiscount);
+        }
+
+        $plan->points = app(LoyaltyPayments::class)->quoteStaff($actor, $order->customer_id, $rests, $plan->promoDiscount, $plan->manualDiscount, $data->points);
+        $plan->newTotal = max(0, $plan->newTotal - $plan->points * 100);
+        $plan->warnings[] = __('loyalty.order.manual_spend', ['count' => $plan->points]);
+    }
+
+    /**
      * DO-06: the amount of «Оплата получена» (what the certificate leaves when empty), null when it is not ticked.
      *
      * @throws SalesException
@@ -891,7 +939,7 @@ final class OrderEditor
 
     private function retotal(EditPlan $plan): void
     {
-        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount - $plan->points * 100 + $plan->deliveryPrice);
         $plan->orderFields['delivery_price'] = Money::toRubles($plan->deliveryPrice);
         $plan->orderFields['auto_discount'] = Money::toRubles($plan->autoDiscount);
         $plan->orderFields['promo_discount'] = Money::toRubles($plan->promoDiscount);
@@ -1152,7 +1200,7 @@ final class OrderEditor
         }
 
         $this->planStock($plan);
-        $this->planTotals($order, $data, $plan, $group, $canPrices, $pricing);
+        $this->planTotals($order, $data, $plan, $group, $canPrices, $actor, $pricing);
         $this->planFields($order, $data, $plan, $canPrices, $creating);
         $this->deliveryEditor->plan($order, $data, $plan, $creating);
 
@@ -1413,7 +1461,7 @@ final class OrderEditor
      * Totals in kopecks (OE-06, DS-19): items, automatic discounts and promo (recalculated on the new rows), delivery, the
      * manager's discount.
      */
-    private function planTotals(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices, ?Closure $pricing = null): void
+    private function planTotals(Order $order, EditData $data, EditPlan $plan, CustomerGroup $group, bool $canPrices, User $actor, ?Closure $pricing = null): void
     {
         $plan->oldItemsTotal = $order->items_total === null ? 0 : Money::fromRubles($order->items_total);
         $plan->oldTotal = $order->total === null ? 0 : Money::fromRubles($order->total);
@@ -1473,8 +1521,45 @@ final class OrderEditor
         }
 
         $this->bundles->allocate($plan);
+        $this->planPoints($order, $data, $plan, $discountsChanged, $actor);
 
-        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount + $plan->deliveryPrice);
+        $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount - $plan->points * 100 + $plan->deliveryPrice);
+    }
+
+    /**
+     * LP-17: the points after the promo code; nothing for an order without them and without a request for them.
+     */
+    private function planPoints(Order $order, EditData $data, EditPlan $plan, bool $discountsChanged, User $actor): void
+    {
+        $plan->oldPoints = $order->exists ? LoyaltyPayments::points($order) : 0;
+
+        // A new order takes its points once it is stored.
+        if (! $order->exists || ($plan->oldPoints === 0 && ($data->points === null || $data->points === 0))) {
+            return;
+        }
+
+        $rests = [];
+
+        foreach ($plan->lines as $index => $line) {
+            $rests[$index] = max(0, $line->total() - $line->autoDiscount - $line->promoDiscount);
+        }
+
+        $loyalty = app(LoyaltyPayments::class);
+        // LP-12: a new manual discount lowers what the goods can take.
+        $discountsChanged = $discountsChanged || $plan->manualDiscount !== Money::fromRubles((string) $order->manual_discount);
+        $plan->points = $loyalty->editorPoints($order, $rests, $plan->promoDiscount, $plan->manualDiscount, $discountsChanged, $data->points, $actor);
+
+        if (! $discountsChanged && $plan->points === $plan->oldPoints) {
+            foreach ($plan->lines as $line) {
+                $line->pointsDiscount = $line->item === null ? 0 : Money::fromRubles((string) $line->item->points_discount);
+            }
+
+            return;
+        }
+
+        foreach ($loyalty->shares($rests, $plan->points) as $index => $share) {
+            $plan->lines[$index]->pointsDiscount = $share;
+        }
     }
 
     /**
@@ -1703,6 +1788,10 @@ final class OrderEditor
             'total' => [$plan->newTotal, $plan->oldTotal, OrderChangeKind::Field],
         ];
 
+        if ($plan->points > 0 || $plan->oldPoints > 0) {
+            $money['points_discount'] = [$plan->points * 100, $plan->oldPoints * 100, OrderChangeKind::Discount];
+        }
+
         foreach ($money as $column => [$new, $old, $kind]) {
             $plan->orderFields[$column] = Money::toRubles($new);
 
@@ -1895,6 +1984,7 @@ final class OrderEditor
                 'retail_price' => $line->retailPrice === null ? null : Money::toRubles($line->retailPrice),
                 'auto_discount' => Money::toRubles($line->autoDiscount),
                 'promo_discount' => Money::toRubles($line->promoDiscount),
+                ...($plan->points > 0 || $plan->oldPoints > 0 ? ['points_discount' => Money::toRubles($line->pointsDiscount)] : []),
                 'stock_applied_qty' => $line->bundle !== null
                     ? $this->bundles->appliedBundles($plan, $index)
                     : ($plan->effectFor($index)->appliedQty ?? min($item->stock_applied_qty ?? 0, $line->qty)),

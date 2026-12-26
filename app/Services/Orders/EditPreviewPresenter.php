@@ -64,7 +64,7 @@ final class EditPreviewPresenter
                 continue;
             }
 
-            if (in_array($change->field, ['items_total', 'total', 'promo_discount', 'auto_discount'], true)) {
+            if (in_array($change->field, ['items_total', 'total', 'promo_discount', 'auto_discount', 'points_discount'], true)) {
                 continue;
             }
 
@@ -85,6 +85,10 @@ final class EditPreviewPresenter
 
         if ($plan->oldPromoDiscount > 0 || $plan->promoDiscount > 0) {
             $totals[] = ['title' => __('order_edit.fields.promo_discount'), 'was' => Money::format($plan->oldPromoDiscount), 'will' => Money::format($plan->promoDiscount), 'bold' => false];
+        }
+
+        if ($plan->oldPoints > 0 || $plan->points > 0) {
+            $totals[] = ['title' => __('order_edit.fields.points_discount'), 'was' => Money::format($plan->oldPoints * 100), 'will' => Money::format($plan->points * 100), 'bold' => false];
         }
 
         // A new order shows every part of the total (DO-06); there is nothing «before».

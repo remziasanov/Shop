@@ -67,6 +67,8 @@ use App\Services\Discounts\AutoDiscounts;
 use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountResult;
 use App\Services\Discounts\PromoCombiner;
+use App\Services\Loyalty\LoyaltyAccrual;
+use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\PhoneVerification\PhoneVerificationGate;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Pricing\Priceable;
@@ -146,6 +148,8 @@ final class OrderService
         private readonly BundleFeatures $bundleFeatures,
         private readonly VariantLabel $variantLabels,
         private readonly CertificatePayments $certificates,
+        private readonly LoyaltyPayments $loyalty,
+        private readonly LoyaltyAccrual $accrual,
         private readonly PaymentLedger $payments,
     ) {}
 
@@ -399,10 +403,11 @@ final class OrderService
                         $reservation->syncOriginalAttribute('related_order_id');
                     }
 
-                    // GC-14, NF-152: the certificate is locked last, after the numbers of both parts and the promo code
-                    // (D-345). Nothing is read without one. Its mail and events go after commit with these figures.
-                    if ($order !== null && ($lockedCart->gift_certificate_id !== null || (int) $data->shownCertificate > 0)) {
-                        $this->certificates->checkout($order, $lockedCart, $data->shownCertificate);
+                    // NF-152, D-345: after the numbers of both parts and the promo code — the certificate, then the points
+                    // account. The points lower the total before the certificate is debited; the spend is written last.
+                    // Nothing is read without either. Mail and events go after commit with these figures.
+                    if ($order !== null) {
+                        $this->payOrderPart($order, $lockedCart, $data);
                     }
 
                     CartItem::query()->where('cart_id', $cart->id)->delete();
@@ -430,6 +435,35 @@ final class OrderService
         }
 
         return $result;
+    }
+
+    /**
+     * GC-14, LP-15: what pays and discounts the «order» part of a checkout, in the order of D-345: certificate lock →
+     * account lock and `settle()` → points → total → `redeem` → `spend`.
+     *
+     * @throws CartChangedException
+     */
+    private function payOrderPart(Order $order, Cart $cart, CheckoutData $data): void
+    {
+        $points = null;
+        $certificate = null;
+
+        if ((int) $cart->points_to_spend > 0 || (int) $data->shownPoints > 0) {
+            if ($cart->gift_certificate_id !== null) {
+                $certificate = $this->certificates->lock($cart->gift_certificate_id);
+            }
+
+            $points = $this->loyalty->checkout($order, $cart, $this->viewer->customer(), $this->viewer->group(), $data->shownPoints);
+        }
+
+        if ($cart->gift_certificate_id !== null || (int) $data->shownCertificate > 0) {
+            $this->certificates->checkout($order, $cart, $data->shownCertificate, $certificate);
+        }
+
+        if ($points !== null) {
+            $this->loyalty->complete($order, $points);
+            $cart->forceFill(['points_to_spend' => null])->save();
+        }
     }
 
     /**
@@ -1165,11 +1199,16 @@ final class OrderService
                 if ($this->certificates->restoreAll($fresh, __('certificates.comments.delete', ['number' => $fresh->number]), $user?->id)) {
                     $this->payments->sync($fresh);
                 }
+
+                // LP-18: and then the points (the account is locked last).
+                if ($this->loyalty->restoreAll($fresh, $user?->id)) {
+                    $fresh->saveQuietly();
+                }
             }
 
             $this->history($fresh, $fresh->status, $fresh->status, $user, __('sales.history.deleted'), $source);
             $fresh->delete();
-        });
+        }, self::DEADLOCK_ATTEMPTS);
 
         $order->refresh();
     }
@@ -1282,6 +1321,14 @@ final class OrderService
                 if ($this->certificates->restoreAll($fresh, __('certificates.comments.cancel', ['number' => $fresh->number]), $user?->id)) {
                     $this->payments->sync($fresh);
                 }
+
+                // LP-18: the points go back last, once: nothing for a request that holds none.
+                $this->loyalty->restoreAll($fresh, $user?->id);
+            }
+
+            // LP-04: the points of a completed request, once.
+            if ($to === OrderStatus::Completed) {
+                $this->accrual->accrue($fresh);
             }
 
             $fresh->status = $to;
@@ -1299,7 +1346,7 @@ final class OrderService
             DB::afterCommit(fn () => OrderStatusChanged::dispatch($fresh, $from, $to, $user, $bySystem, $quiet));
 
             return true;
-        });
+        }, self::DEADLOCK_ATTEMPTS);
 
         $order->refresh();
 

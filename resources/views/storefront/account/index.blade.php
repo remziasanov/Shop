@@ -47,6 +47,14 @@
                         <span class="block text-sm text-ink-mid">{{ __('account.index.orders_hint') }}</span>
                     </a>
                 </li>
+<?php if (($points ?? null) !== null): ?>
+                <li>
+                    <a href="{{ route('customer.bonuses') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-bonuses-link>
+                        <span class="block font-semibold">{{ __('loyalty.cabinet.menu', ['count' => $points['balance']]) }}</span>
+                        <span class="block text-sm text-ink-mid">{{ __('loyalty.cabinet.menu_hint') }}</span>
+                    </a>
+                </li>
+<?php endif; ?>
 <?php if ($hasCertificates): ?>
                 <li>
                     <a href="{{ route('customer.certificates') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificates-link>

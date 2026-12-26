@@ -41,7 +41,7 @@ it('keeps every switch off after the migrations and lets the administrator turn 
     Livewire::test(ManageLoyaltySettings::class)
         ->assertFormFieldEnabled('certificates_enabled')
         ->assertSee(__('certificates.settings.off'))
-        ->assertSee(__('loyalty.settings.points_locked'))
+        ->assertSee(__('loyalty.settings.fields.points_enabled'))
         ->fillForm(['certificate_max_amount' => 7000])
         ->set('data.certificates_enabled', true)
         ->call('save')->assertHasNoFormErrors();

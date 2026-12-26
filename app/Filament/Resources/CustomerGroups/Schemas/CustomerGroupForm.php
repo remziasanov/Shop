@@ -12,6 +12,7 @@ use App\Models\CustomerGroup;
 use App\Rules\PositiveAmount;
 use App\Rules\RublesAmount;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Sales\MethodCodes;
 use App\Settings\SalesSettings;
 use App\Support\Money;
@@ -138,6 +139,16 @@ final class CustomerGroupForm
                         ->label(__('admin_group_prices.group.show_retail_price'))
                         ->helperText(__('admin_group_prices.group.show_retail_price_hint'))
                         ->default(false),
+                    // LP-06, LP-31: only while points are on; hidden fields are not saved.
+                    TextInput::make('loyalty_multiplier')
+                        ->label(__('loyalty.group.multiplier'))
+                        ->helperText(__('loyalty.group.multiplier_hint'))
+                        ->inputMode('decimal')
+                        ->default('1.00')
+                        ->required()
+                        ->maxLength(5)
+                        ->rule(fn (): Closure => self::multiplierRule())
+                        ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled()),
                 ])->columns(2),
 
                 Tab::make(__('customer_groups.tabs.checkout'))->schema([
@@ -197,6 +208,7 @@ final class CustomerGroupForm
             'allowed_delivery_codes' => $group->allowed_delivery_codes ?? array_keys(self::methodOptions('delivery_methods')),
             'allowed_payment_codes' => $group->allowed_payment_codes ?? array_keys(self::methodOptions('payment_methods')),
             'min_order_amount' => $group->min_order_amount,
+            'loyalty_multiplier' => $group->loyalty_multiplier,
             'category_access_mode' => $group->category_access_mode->value,
             'price_display' => $group->price_display->value,
             'stock_display' => $group->stock_display->value,
@@ -220,9 +232,25 @@ final class CustomerGroupForm
         $data['allowed_payment_codes'] = self::listOrNull($data['allowed_payment_codes'] ?? [], array_keys(self::methodOptions('payment_methods')));
         $data['default_discount_percent'] = bcadd(PositiveAmount::normalize($data['default_discount_percent'] ?? '0') ?? '0', '0', 2);
         $data['show_retail_price'] = (bool) ($data['show_retail_price'] ?? false);
+
+        if (array_key_exists('loyalty_multiplier', $data)) {
+            $data['loyalty_multiplier'] = bcadd(PositiveAmount::normalize($data['loyalty_multiplier']) ?? '1', '0', 2);
+        }
         $data['min_order_amount'] = filled($data['min_order_amount'] ?? null) ? Money::toRubles(Money::fromRubles($data['min_order_amount'])) : null;
 
         return [$data, $categoryIds];
+    }
+
+    /** LP-06: 0–10.00 with at most two decimals. */
+    private static function multiplierRule(): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail): void {
+            $number = PositiveAmount::normalize($value);
+
+            if ($number === null || bccomp($number, '0', 6) < 0 || bccomp($number, '10', 6) > 0 || strlen(rtrim(explode('.', $number.'.')[1], '0')) > 2) {
+                $fail('loyalty.group.multiplier_invalid')->translate();
+            }
+        };
     }
 
     /**

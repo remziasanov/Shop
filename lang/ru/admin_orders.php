@@ -121,6 +121,8 @@ return [
         'columns' => [
             'certificate_amount' => 'Оплачено сертификатом',
             'to_pay' => 'К оплате',
+            'points_paid' => 'Оплачено баллами',
+            'points_accrued' => 'Начислено баллов',
             'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',

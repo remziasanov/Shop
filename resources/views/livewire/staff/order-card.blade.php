@@ -42,6 +42,9 @@
             @endforeach
         </ul>
         @if ($order->total !== null)
+<?php if ((float) $order->points_discount > 0): ?>
+            <p class="mt-3 flex justify-between gap-3 text-sm" data-points-line><span>{{ __('loyalty.order.paid') }}</span><span>−{{ \App\Support\Money::format(\App\Support\Money::fromRubles($order->points_discount)) }}</span></p>
+<?php endif; ?>
             <p class="mt-3 flex justify-between font-semibold"><span>{{ __('telegram_staff.workplace.total') }}</span><span>{{ \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) }}</span></p>
 <?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
             <p class="flex justify-between gap-3 text-sm" data-tender-line><span>{{ $tenderLine['label'] }}</span><span>{{ $tenderLine['value'] }}</span></p>

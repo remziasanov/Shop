@@ -108,6 +108,8 @@ return [
             'payment' => 'Оплата',
             'tracking_number' => 'Трек-номер',
             'returned' => 'Возвращено, ₽',
+            'points_paid' => 'Оплачено баллами, ₽',
+            'points_accrued' => 'Начислено баллов',
         ],
         'items' => [
             'bundle_parts' => 'Состав комплекта',

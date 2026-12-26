@@ -206,6 +206,9 @@
                 @if ($promo['applied'] && $promo['discount'] > 0)
                     <div class="flex justify-between text-success-ink" data-promo-discount><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
                 @endif
+<?php if (($points['points'] ?? 0) > 0): ?>
+                <div class="flex justify-between text-success-ink" data-points-discount><dt>{{ __('loyalty.order.paid') }}</dt><dd>−{{ \App\Support\Money::format($points['points'] * 100) }}</dd></div>
+<?php endif; ?>
                 <div class="flex justify-between"><dt>{{ __('storefront_sales.checkout.delivery_price') }}</dt><dd data-delivery-price>{{ $deliveryLabel ?? ($deliveryPrice === 0 ? __('storefront_sales.checkout.free') : \App\Support\Money::format($deliveryPrice)) }}</dd></div>
             @endif
             @if ($hasReservation)
@@ -217,6 +220,12 @@
             <div class="flex justify-between text-lg font-semibold" data-certificate-due><dt>{{ __('certificates.tender.due') }}</dt><dd>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - $certificate['amount']) }}</dd></div>
 <?php endif; ?>
         </dl>
+<?php if (! empty($accrualHint)): ?>
+        <p class="text-sm text-ink-mid" data-accrual-hint>{{ $accrualHint }}</p>
+<?php endif; ?>
+<?php if (! empty($points)): ?>
+@include('livewire.storefront.partials.points-box')
+<?php endif; ?>
 
         @if ($promo['pricing']?->partial)
             <p class="text-sm text-ink-soft" role="status" data-discount-partial>{{ __('discounts.cart.partial') }}</p>

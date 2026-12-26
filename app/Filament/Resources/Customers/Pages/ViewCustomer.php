@@ -15,6 +15,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\CustomerAdminService;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Marketing\ConsentAdmin;
 use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
@@ -25,6 +26,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
@@ -86,6 +88,9 @@ class ViewCustomer extends ViewRecord
                     ->options(fn (): array => CustomersTable::assignableGroups())
                     ->default(fn (): int => $this->record->customer_group_id)
                     ->required()
+                    ->live()
+                    // LP-31.
+                    ->helperText(fn (Get $get): ?string => app(LoyaltyFeatures::class)->enabled() && LoyaltyFeatures::multiplier(CustomerGroup::query()->find((int) $get('group_id'))) === 0 ? __('loyalty.group.zero_warning') : null)
                     ->native(false),
             ])
             ->action(fn (array $data) => $this->run(function (CustomerAdminService $service, User $actor) use ($data): void {

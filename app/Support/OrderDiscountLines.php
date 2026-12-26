@@ -42,6 +42,13 @@ final class OrderDiscountLines
             ];
         }
 
+        // LP-16: the points after the promo code.
+        $points = Money::fromRubles((string) $order->points_discount);
+
+        if ($points > 0) {
+            $lines[] = ['label' => __('loyalty.order.paid'), 'value' => self::minus($points)];
+        }
+
         $manual = Money::fromRubles((string) $order->manual_discount);
 
         if ($manual > 0) {

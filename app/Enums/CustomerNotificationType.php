@@ -34,6 +34,8 @@ enum CustomerNotificationType: string
     case TelegramLinked = 'telegram_linked';
     /** TM-04: the Telegram of the customer was linked to another account or disconnected. */
     case TelegramUnlinked = 'telegram_unlinked';
+    /** LP-09, LP-17, LP-25, LP-30: a change of the points account. */
+    case LoyaltyPoints = 'loyalty_points';
 
     public function label(): string
     {

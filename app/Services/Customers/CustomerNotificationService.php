@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\Shipment;
 use App\Services\Delivery\Shipments\ShipmentText;
+use App\Services\Loyalty\LoyaltyNotices;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
 use App\Support\Money;
@@ -82,6 +83,11 @@ final class CustomerNotificationService
         }
 
         $body = __('account.notifications.status_body', ['status' => $to->label($order->type)]);
+
+        // LP-09.
+        if ($to === OrderStatus::Completed && $order->points_accrued > 0) {
+            $body .= ' '.app(LoyaltyNotices::class)->accruedLine($order).'.';
+        }
         $tracking = $to === OrderStatus::Shipped ? $this->trackingText($order) : null;
 
         return $this->notify(

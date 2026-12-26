@@ -40,6 +40,8 @@ enum MailTemplateKey: string
     case GiftCertificate = 'gift_certificate';
     /** GC-25. */
     case CertificateExpiring = 'certificate_expiring';
+    /** LP-26: a service message about the points account. */
+    case PointsExpiring = 'points_expiring';
 
     /** Texts of advertising messages: edited on their settings tabs, independent of the editor switch (ET-01). */
     public function isAdvertising(): bool

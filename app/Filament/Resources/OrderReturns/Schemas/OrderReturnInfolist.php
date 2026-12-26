@@ -54,6 +54,9 @@ final class OrderReturnInfolist
                 TextEntry::make('certificate_split')->hiddenLabel()->columnSpanFull()->listWithLineBreaks()
                     ->state(fn (OrderReturn $record): array => ReturnPresenter::tenderLines($record->order, $record))
                     ->visible(fn (OrderReturn $record): bool => (float) $record->certificate_refund > 0),
+                TextEntry::make('points_split')->hiddenLabel()->columnSpanFull()
+                    ->state(fn (OrderReturn $record): string => __('returns.tender.points', ['restore' => $record->points_restored, 'revoke' => $record->points_revoked]))
+                    ->visible(fn (OrderReturn $record): bool => $record->points_restored > 0 || $record->points_revoked > 0),
                 // RT-13: read from the linked operation; without payment marks only the amount and where to switch them on.
                 TextEntry::make('money')->label(__('returns.fields.money'))
                     ->state(fn (OrderReturn $record): string => app(OrderDeskSettings::class)->payments_enabled

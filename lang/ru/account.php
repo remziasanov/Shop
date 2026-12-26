@@ -333,6 +333,7 @@ return [
             'review_reply' => 'Ответ на отзыв',
             'telegram_linked' => 'Telegram подключён',
             'order_return' => 'Возврат по заказу',
+            'loyalty_points' => 'Бонусные баллы',
             'telegram_unlinked' => 'Telegram отключён',
         ],
         'status_title' => ':type :number: статус изменён',

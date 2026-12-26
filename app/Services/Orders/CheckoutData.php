@@ -59,5 +59,7 @@ final readonly class CheckoutData
         public ?int $pickupPointId = null,
         /** GC-14: what the form showed as paid with the certificate (kopecks); null = not compared. */
         public ?int $shownCertificate = null,
+        /** LP-15: the points the form showed as spent; null = not compared. */
+        public ?int $shownPoints = null,
     ) {}
 }

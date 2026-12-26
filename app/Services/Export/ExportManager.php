@@ -11,6 +11,7 @@ use App\Jobs\ExportCatalog;
 use App\Jobs\ExportCertificateBatchPdf;
 use App\Jobs\ExportCertificateBatchXlsx;
 use App\Jobs\ExportCertificates;
+use App\Jobs\ExportLoyaltyTransactions;
 use App\Jobs\ExportOrders;
 use App\Jobs\ExportPromoBatch;
 use App\Jobs\ExportReturns;
@@ -25,6 +26,7 @@ use App\Models\GiftCertificateBatch;
 use App\Models\Stocktake;
 use App\Models\User;
 use App\Services\Certificates\CertificateFeatures;
+use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -60,6 +62,7 @@ final class ExportManager
         private readonly ReturnsExporter $returns,
         private readonly SegmentCustomersExporter $segmentCustomers,
         private readonly CertificateExporter $certificates,
+        private readonly LoyaltyExporter $loyalty,
         private readonly CertificateBatchExporter $certificateBatches,
     ) {}
 
@@ -114,6 +117,7 @@ final class ExportManager
             ExportType::Returns => $this->returns->count($filters),
             ExportType::SegmentCustomers => $this->segmentCustomers->count($filters),
             ExportType::Certificates => $this->certificates->count(),
+            ExportType::LoyaltyTransactions => $this->loyalty->count($filters),
             ExportType::CertificateBatchPdf => $this->certificateBatches->pdfCount($filters),
             ExportType::CertificateBatchXlsx => $this->certificateBatches->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
@@ -137,6 +141,7 @@ final class ExportManager
             ExportType::Returns => 'orders.export',
             ExportType::SegmentCustomers => 'segments.export',
             ExportType::Certificates => 'gift_certificates.export',
+            ExportType::LoyaltyTransactions => 'loyalty.export',
             // The right of a batch file depends on the author: checked below.
             ExportType::CertificateBatchPdf, ExportType::CertificateBatchXlsx => null,
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
@@ -153,6 +158,11 @@ final class ExportManager
 
         // GC-28: no file of a section that does not exist.
         if ($type === ExportType::Certificates && ! app(CertificateFeatures::class)->sectionVisible()) {
+            throw new AuthorizationException;
+        }
+
+        // LP-33: only while points are on.
+        if ($type === ExportType::LoyaltyTransactions && ! app(LoyaltyFeatures::class)->enabled()) {
             throw new AuthorizationException;
         }
 
@@ -232,6 +242,7 @@ final class ExportManager
             ExportType::Returns => ExportReturns::dispatch($export->id),
             ExportType::SegmentCustomers => ExportSegmentCustomers::dispatch($export->id),
             ExportType::Certificates => ExportCertificates::dispatch($export->id),
+            ExportType::LoyaltyTransactions => ExportLoyaltyTransactions::dispatch($export->id),
             ExportType::CertificateBatchPdf => ExportCertificateBatchPdf::dispatch($export->id),
             ExportType::CertificateBatchXlsx => ExportCertificateBatchXlsx::dispatch($export->id),
         };
@@ -263,6 +274,7 @@ final class ExportManager
                 ExportType::Returns => $this->returns->export($params, $disk->path($relative)),
                 ExportType::SegmentCustomers => $this->segmentCustomers->export($params, $disk->path($relative)),
                 ExportType::Certificates => $this->certificates->export($disk->path($relative)),
+                ExportType::LoyaltyTransactions => $this->loyalty->export($params, $disk->path($relative)),
                 ExportType::CertificateBatchPdf => $this->certificateBatches->exportPdf($params, $disk->path($relative)),
                 ExportType::CertificateBatchXlsx => $this->certificateBatches->exportTable($params, $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
