@@ -3,7 +3,7 @@
     <p class="text-sm font-medium">{{ __('certificates.checkout.title') }}</p>
     @if ($certificate['applied'] !== null)
         <div class="flex flex-wrap items-start justify-between gap-2 text-sm" role="status">
-            <p class="min-w-0 flex-1" data-certificate-applied>
+            <p class="min-w-0 flex-1" data-certificate-applied data-announce-change="{{ __('a11y.announce.certificate') }}">
                 @if ($certificate['applied']['error'] !== null)
                     <span class="text-danger">{{ __('certificates.checkout.unusable', ['code' => $certificate['applied']['tail'], 'reason' => $certificate['applied']['error']]) }}</span>
                 @else
@@ -15,7 +15,7 @@
                     <span class="block text-ink-mid">{{ __('certificates.checkout.will_be', ['amount' => $certificate['applied']['amount'], 'left' => $certificate['applied']['left']]) }}</span>
                 @endif
             </p>
-            <button type="button" wire:click="removeCertificate" class="min-h-11 rounded-btn border border-line-strong px-3 text-sm hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificate-remove>{{ __('certificates.checkout.remove') }}</button>
+            <button type="button" wire:click="removeCertificate" class="min-h-11 rounded-btn border border-line-strong px-3 text-sm hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificate-remove data-focus-after="[data-certificate-remove]">{{ __('certificates.checkout.remove') }}</button>
         </div>
     @else
         @foreach ($certificate['own'] as $own)

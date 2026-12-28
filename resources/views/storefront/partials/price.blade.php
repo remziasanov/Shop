@@ -7,9 +7,9 @@
         <p class="font-semibold text-ink-soft">{{ $view->price }}</p>
     @else
         <p class="flex flex-wrap items-baseline gap-x-2">
-            <span class="{{ $size ?? 'text-lg' }} font-bold">{{ $view->price }}</span>
+            <span class="{{ $size ?? 'text-lg' }} font-bold">@if ($view->oldPrice)<span class="sr-only">{{ __('a11y.price.current') }}:</span> @endif{{ $view->price }}</span>
             @if ($view->oldPrice)
-                <s class="text-sm text-muted"><span class="sr-only">{{ __('storefront.labels.sale') }}:</span> {{ $view->oldPrice }}</s>
+                <s class="text-sm text-muted"><span class="sr-only">{{ __('a11y.price.old') }}:</span> {{ $view->oldPrice }}</s>
                 <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger">{{ __('storefront.product.discount', ['percent' => $view->discount]) }}</span>
             @endif
             @if ($view->retailPrice)

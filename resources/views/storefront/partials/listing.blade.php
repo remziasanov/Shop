@@ -60,7 +60,7 @@
         <div x-cloak x-show="filtersOpen" class="fixed inset-0 z-40 bg-ink/50 md:hidden" aria-hidden="true" @click="filtersOpen = false"></div>
 
         {{-- Plain GET form (works without JavaScript); on phones a slide-over, Alpine applies the choice 400 ms after the last change on wide screens (FL-13). --}}
-        <form id="filters-panel" method="get" action="{{ $formAction }}" class="space-y-5 rounded-card border border-line p-4 max-md:mt-2{{ $topFilters ? ' md:mt-3 md:grid md:grid-cols-3 md:items-start md:gap-x-6 md:gap-y-5 md:space-y-0' : '' }}" @if ($topFilters) data-filter-panel="top" :data-open="panelOpen ? 'true' : null" @endif x-overlay="filtersOpen" x-trap.noscroll="filtersOpen"
+        <form id="filters-panel" method="get" action="{{ $formAction }}" class="space-y-5 rounded-card border border-line p-4 max-md:mt-2{{ $topFilters ? ' md:mt-3 md:grid md:grid-cols-3 md:items-start md:gap-x-6 md:gap-y-5 md:space-y-0' : '' }}" @if ($topFilters) data-filter-panel="top" :data-open="panelOpen ? 'true' : null" @endif x-overlay="filtersOpen" x-trap.noscroll.inert="filtersOpen"
               :class="filtersOpen ? 'max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:mt-0 max-md:w-[88%] max-md:max-w-sm max-md:overflow-y-auto max-md:rounded-none max-md:border-0 max-md:bg-surface max-md:shadow-xl' : 'max-md:hidden'"
               :role="filtersOpen ? 'dialog' : null" :aria-modal="filtersOpen ? 'true' : null" aria-label="{{ __('storefront.filters.title') }}"
               @change.debounce.400ms="isDesktop() && $el.requestSubmit()">
@@ -172,7 +172,8 @@
             </div>
         @endif
 
-        <p class="mb-3 text-sm text-muted" aria-live="polite">{{ trans_choice('storefront.catalog.products_count', $paginator->total()) }}</p>
+        <h2 class="sr-only">{{ __('a11y.listing_heading') }}</h2>
+        <p class="mb-3 text-sm text-muted" aria-live="polite" @if ($filters->hasFilters()) data-announce-load @endif>{{ trans_choice('storefront.catalog.products_count', $paginator->total()) }}</p>
 
         @if ($cards === [])
             <p class="rounded-card border border-dashed border-line-strong p-6 text-center text-ink-mid">{{ $emptyText ?? __('storefront.catalog.empty') }}</p>

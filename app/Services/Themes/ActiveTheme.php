@@ -86,7 +86,10 @@ final class ActiveTheme
     {
         $theme = $this->current();
 
-        return $theme->id.'-'.ThemeCss::overridesHash($theme->overrides);
+        // AX-13: the cached blocks of the home page carry the pause button of the slider.
+        $pause = app(AppearanceSettings::class)->a11y_slider_pause ? '-pause' : '';
+
+        return $theme->id.'-'.ThemeCss::overridesHash($theme->overrides).$pause;
     }
 
     private function resolve(Request $request): ResolvedTheme

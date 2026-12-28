@@ -7,7 +7,7 @@
         @foreach ($together['offers'] as $offer)
             <li class="flex gap-3 py-3" data-together-offer="{{ $offer['id'] }}" @if ($offer['age']) data-age="{{ $offer['age']->value }}" @endif
                 @if ($picker !== null) x-data="{ offers: @js($offer['variants']) }" x-show="current && offers[current.id]" @if (! isset($offer['variants'][$selected])) style="display: none" @endif @endif>
-                <a href="{{ $offer['url'] }}" tabindex="-1" class="age-media relative block h-16 w-16 flex-none overflow-hidden rounded-tile bg-tile">
+                <a href="{{ $offer['url'] }}" tabindex="-1" aria-hidden="true" class="age-media relative block h-16 w-16 flex-none overflow-hidden rounded-tile bg-tile">
                     @if ($offer['image'])
                         <img src="{{ $offer['image']['src'] }}" alt="{{ $offer['image']['alt'] }}" width="64" height="64" loading="lazy" class="age-media-img h-full w-full object-contain">
                     @else

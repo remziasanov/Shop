@@ -16,10 +16,10 @@
                         <li><a href="tel:{{ preg_replace('/[^\d+]/', '', $shopPhones[0]) }}" class="inline-flex min-h-8 items-center font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="{{ __('storefront.header.phone') }}">{{ $shopPhones[0] }}</a></li>
                     @endif
                     @if ($telegramBotUrl)
-                        <li><a href="{{ $telegramBotUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-8 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-header-contact="telegram">{{ __('mobile.contacts.telegram') }}</a></li>
+                        <li><a href="{{ $telegramBotUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-8 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-header-contact="telegram">{{ __('mobile.contacts.telegram') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></li>
                     @endif
                     @if ($whatsappUrl)
-                        <li><a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-8 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-header-contact="whatsapp">{{ __('mobile.contacts.whatsapp') }}</a></li>
+                        <li><a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-8 items-center hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-header-contact="whatsapp">{{ __('mobile.contacts.whatsapp') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></li>
                     @endif
                 </ul>
             @endif

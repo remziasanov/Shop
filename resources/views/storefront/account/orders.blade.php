@@ -18,7 +18,7 @@
         </button>
         <div x-cloak x-show="filtersOpen" class="fixed inset-0 z-40 bg-ink/50 md:hidden" aria-hidden="true" @click="filtersOpen = false"></div>
         <form id="orders-filters" method="GET" action="{{ route('customer.orders') }}" class="grid gap-3 rounded-card border border-line p-4 sm:grid-cols-2 lg:grid-cols-5" aria-label="{{ __('account.orders.filters') }}"
-              x-overlay="filtersOpen" x-trap.noscroll="filtersOpen"
+              x-overlay="filtersOpen" x-trap.noscroll.inert="filtersOpen"
               :class="filtersOpen ? 'max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-[88%] max-md:max-w-sm max-md:grid-cols-1 max-md:content-start max-md:overflow-y-auto max-md:rounded-none max-md:border-0 max-md:bg-surface max-md:pb-[calc(1rem+var(--shop-safe-bottom))] max-md:shadow-xl' : 'max-md:hidden'"
               :role="filtersOpen ? 'dialog' : null" :aria-modal="filtersOpen ? 'true' : null">
             <div x-cloak class="flex items-center justify-between md:hidden">
@@ -135,12 +135,12 @@
                         </div>
                         <div class="text-right">
                             <p class="font-medium">{{ $order->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) : __('account.orders.price_on_request') }}</p>
-                            <p class="mt-1"><span class="inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-xs font-medium text-ink-soft" data-order-status-badge>{{ $order->status->label($order->type) }}</span></p>
+                            <p class="mt-1"><span class="inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-xs font-medium text-ink-soft" data-order-status-badge><span class="sr-only">{{ __('a11y.order_status') }} </span>{{ $order->status->label($order->type) }}</span></p>
                             @if ($showReturns && $order->return_state !== \App\Enums\ReturnState::None)
                                 <p class="mt-1"><span class="inline-block rounded-full bg-surface-3 px-2.5 py-0.5 text-xs font-medium text-ink-soft" data-order-return-badge>{{ $order->return_state->label() }}</span></p>
                             @endif
                             @if ($showPayment && $order->type !== \App\Enums\OrderType::Inquiry && $order->total !== null && bccomp($order->total, '0', 2) > 0)
-                                <p class="mt-1"><x-account.payment-badge :status="$order->payment_status" /></p>
+                                <p class="mt-1"><span class="sr-only">{{ __('a11y.order_payment') }} </span><x-account.payment-badge :status="$order->payment_status" /></p>
                             @endif
                         </div>
                         <a href="{{ route('customer.orders.show', $order->uuid) }}" class="flex min-h-11 w-full items-center justify-center rounded-btn border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden" data-order-open aria-label="{{ __('mobile.cabinet.open') }}: {{ $order->type->label() }} {{ $order->number }}">{{ __('mobile.cabinet.open') }}</a>

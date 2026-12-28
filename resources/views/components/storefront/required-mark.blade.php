@@ -1,0 +1,2 @@
+{{-- AX-08: the visible asterisk stays as it is; the words «обязательное поле» are read by screen readers only. --}}
+<span class="text-danger" aria-hidden="true">*</span><span class="sr-only">{{ __('a11y.required') }}</span>

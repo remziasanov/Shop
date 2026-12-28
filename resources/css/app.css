@@ -419,3 +419,25 @@ html[data-age-ok='18'] .age-gate,
 html[data-age-ok='16'] .age-gate[data-age-need='16'] {
     display: none;
 }
+
+/* AX-06: Esc hides an open category list of the header menu while the focus stays on the category. */
+[data-flyout][data-closed] > ul {
+    display: none;
+}
+
+/* AX-13: with «уменьшить движение» nothing slides, fades or blinks (windows, toasts, placeholders). */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* AX-10: a window puts the focus on its heading; the heading is not a control, so it gets no ring. */
+h2[tabindex='-1'][autofocus]:focus {
+    outline: none;
+}

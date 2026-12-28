@@ -1,0 +1,198 @@
+// TZ section 45.10 (AX): behaviour for keyboard and screen reader users that changes nothing on the screen:
+// announcements (AX-09), focus after a removed element (AX-06), buttons that wait for the server (AX-09) and the
+// keyboard of the drop-down menus (AX-06).
+
+const announcer = () => document.querySelector('[data-announcer]');
+
+/** Writes into the one polite (or urgent) live region of the layout; cleared first so that a repeated text is read. */
+window.shopAnnounce = (text, urgent = false) => {
+    const region = announcer()?.querySelector(urgent ? '[data-announce-urgent]' : '[data-announce-polite]');
+
+    if (!region || !text) {
+        return;
+    }
+
+    region.textContent = '';
+    setTimeout(() => {
+        region.textContent = text;
+    }, 60);
+};
+
+/** The figures and results of the page that are announced when they change: label => text. */
+const watched = () => {
+    const found = new Map();
+
+    document.querySelectorAll('[data-announce-change]').forEach((element) => {
+        if (element.getClientRects().length === 0) {
+            return;
+        }
+
+        const label = element.dataset.announceChange;
+        const text = element.textContent.replace(/\s+/g, ' ').trim();
+
+        if (text !== '') {
+            found.set(label, found.has(label) && !found.get(label).includes(text) ? `${found.get(label)}, ${text}` : text);
+        }
+    });
+
+    return found;
+};
+
+let known = new Map();
+let timer = null;
+
+const announceChanges = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+        const current = watched();
+        const changed = [...current].filter(([label, text]) => known.get(label) !== text).map(([label, text]) => `${label}: ${text}`);
+
+        known = current;
+        window.shopAnnounce(changed.join('. '));
+    }, 100);
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    known = watched();
+
+    const loaded = document.querySelector('[data-announce-load]');
+
+    if (loaded) {
+        setTimeout(() => window.shopAnnounce(loaded.textContent.replace(/\s+/g, ' ').trim()), 600);
+    }
+});
+
+document.addEventListener('livewire:init', () => {
+    window.Livewire.hook('commit', ({ succeed, fail }) => {
+        // A button that waits for the server is disabled and would drop the keyboard focus: remember it (AX-09).
+        const button = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+        button?.setAttribute('aria-busy', 'true');
+
+        const done = () => {
+            button?.removeAttribute('aria-busy');
+
+            setTimeout(() => {
+                if (button?.isConnected && !button.disabled && document.activeElement === document.body) {
+                    button.focus({ preventScroll: true });
+                }
+            }, 30);
+        };
+
+        succeed(() => {
+            done();
+            announceChanges();
+        });
+        fail(done);
+    });
+});
+
+/**
+ * AX-06: a click on `data-focus-after="<selector>"` removes its own element; the focus then goes to the next element of
+ * that selector, or to the first of `data-focus-fallback`, or to the page heading, not to the top of the document.
+ */
+document.addEventListener('click', (event) => {
+    const source = event.target.closest?.('[data-focus-after]');
+
+    if (!source) {
+        return;
+    }
+
+    const selector = source.dataset.focusAfter;
+    const index = [...document.querySelectorAll(selector)].indexOf(source);
+
+    const observer = new MutationObserver(() => {
+        if (source.isConnected) {
+            return;
+        }
+
+        observer.disconnect();
+        setTimeout(() => {
+            const left = [...document.querySelectorAll(selector)].filter((item) => item.getClientRects().length > 0);
+            let target = left[Math.min(Math.max(index, 0), left.length - 1)] ?? document.querySelector('[data-focus-fallback]');
+
+            if (!target) {
+                target = document.querySelector('main h1');
+                target?.setAttribute('tabindex', '-1');
+            }
+
+            target?.focus();
+        }, 30);
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => observer.disconnect(), 8000);
+});
+
+/** The simple cookie banner is gone: so is its skip link. */
+window.addEventListener('shop:consent', () => document.querySelector('[data-cookie-skip]')?.remove());
+
+/** Cycles through the items with the arrow keys; Home and End jump to the ends. */
+const step = (items, key) => {
+    const at = items.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1 }[key];
+
+    if (next !== undefined) {
+        items[(next + items.length) % items.length]?.focus();
+    }
+};
+
+document.addEventListener('alpine:init', () => {
+    const Alpine = window.Alpine;
+
+    /** The account menu of the header (a button and a list): arrows walk the items, Esc returns to the button. */
+    Alpine.data('dropdownMenu', () => ({
+        open: false,
+
+        items() {
+            return [...this.$root.querySelectorAll('li a, li button')];
+        },
+
+        onKey(event) {
+            if (event.key === 'Escape' && this.open) {
+                this.open = false;
+                this.$root.querySelector('[aria-haspopup]')?.focus();
+                event.stopPropagation();
+            } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                event.preventDefault();
+                const wasOpen = this.open;
+                this.open = true;
+                this.$nextTick(() => (wasOpen ? step(this.items(), event.key) : this.items()[event.key === 'ArrowUp' ? this.items().length - 1 : 0]?.focus()));
+            }
+        },
+    }));
+
+    /**
+     * A category of the desktop menu with sub-categories (the list is shown by CSS on hover and focus). Space or the
+     * down arrow enters the list, arrows walk it, Esc hides it and returns to the category (data-closed, app.css).
+     */
+    Alpine.data('flyoutMenu', () => ({
+        open: false,
+        closed: false,
+
+        leave(event) {
+            if (!this.$root.contains(event.relatedTarget)) {
+                this.open = false;
+                this.closed = false;
+            }
+        },
+
+        onKey(event) {
+            const parent = this.$root.firstElementChild;
+            const items = [...this.$root.querySelectorAll('ul a')];
+
+            if (event.key === 'Escape') {
+                parent.focus();
+                this.closed = true;
+                this.open = false;
+            } else if (event.target === parent && (event.key === 'ArrowDown' || event.key === ' ')) {
+                event.preventDefault();
+                this.closed = false;
+                this.open = true;
+                this.$nextTick(() => items[0]?.focus());
+            } else if (event.target !== parent && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                event.preventDefault();
+                step(items, event.key);
+            }
+        },
+    }));
+});

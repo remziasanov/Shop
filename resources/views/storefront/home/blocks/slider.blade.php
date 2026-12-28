@@ -5,6 +5,8 @@
     $bento = $bento ?? false;
     $band = in_array($hero, ['G2', 'G4'], true);
     $heroStyle = \App\Services\Themes\BlockExtras::heroStyle($theme ?? null);
+    // AX-13: «Кнопка паузы у слайдера» adds a button with words in the corner and replaces the small icon.
+    $pauseButton = ($pauseButton ?? false) && $autoplay && $count > 1;
 @endphp
 <section @class([$bento ? 'relative h-full' : 'mb-8', 'hero-band' => $band, 'hero-band-first' => $band && $first]) aria-roledescription="carousel" aria-label="{{ __('home.storefront.slider') }}"
          data-hero="{{ $hero }}" @if ($heroStyle !== '') style="{{ $heroStyle }}" @endif
@@ -34,11 +36,16 @@
                 </button>
             </div>
         @endif
+@if ($pauseButton)
+            <button type="button" x-cloak @click="toggle()" data-slider-pause
+                    class="absolute left-2 top-2 z-10 inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    x-text="playing ? @js(__('a11y.slider.pause')) : @js(__('a11y.slider.play'))">{{ __('a11y.slider.pause') }}</button>
+        @endif
     </div>
 
     @if ($count > 1)
         <div class="{{ $bento ? 'absolute right-3 top-3 z-10 flex items-center gap-1 rounded-full bg-surface/80 px-1 text-ink' : 'mt-3 flex items-center justify-center gap-3' }}" x-cloak>
-            @if ($autoplay)
+            @if ($autoplay && ! $pauseButton)
                 <button type="button" @click="toggle()" class="flex h-11 w-11 items-center justify-center rounded-full border border-line-strong text-ink-soft hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                         :aria-label="playing ? @js(__('home.storefront.pause')) : @js(__('home.storefront.play'))">
                     <svg x-show="playing" class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>

@@ -4,7 +4,7 @@
     $counterPage = app(\App\Services\Analytics\MetrikaConfig::class)->pageKind(request(), $__env->hasSection('metrika_address_replaced'));
     $cookieButton = 'inline-flex min-h-11 items-center justify-center rounded-btn border border-primary bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 @endphp
-<div x-data="cookieChoice" x-show="visible" data-cookie-banner data-cookie-choice @if ($counterPage) data-counter-page="{{ $counterPage }}" @endif role="region" aria-label="{{ __('seo.cookie.label') }}"
+<div x-data="cookieChoice" x-show="visible" data-cookie-banner data-cookie-choice @if ($counterPage) data-counter-page="{{ $counterPage }}" @endif id="cookie-banner" tabindex="-1" role="region" aria-label="{{ __('seo.cookie.label') }}"
      class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg">
     <form method="POST" action="{{ route('cookie-consent', [], false) }}" x-on:submit="submit($event)" class="mx-auto flex max-w-7xl flex-col gap-3">
         @csrf

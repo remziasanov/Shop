@@ -30,7 +30,7 @@ class SeoServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
-        View::composer('storefront.partials.cookie-banner', CookieBannerComposer::class);
+        View::composer(['storefront.partials.cookie-banner', 'storefront.partials.cookie-skip'], CookieBannerComposer::class);
 
         // SF-82: the catalog changed, rebuild the sitemap in the queue; a failed or cancelled import rebuilds only
         // when a change was held back during it (D-166).
