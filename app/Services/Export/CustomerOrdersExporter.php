@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Enums\OrderType;
+use App\Models\CookieConsent;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Loyalty\LoyaltyFeatures;
+use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -167,11 +169,53 @@ final class CustomerOrdersExporter
                         }
                     }, 'order_items.id', 'id');
             }
+
+            $this->writeConsents($book, $customer);
         } finally {
             $book->close();
         }
 
         return $rows;
+    }
+
+    /**
+     * CK-15: the customer has no order at all, only lines of the consent journal; no query while it was never on.
+     */
+    public function hasConsentsOnly(Customer $customer): bool
+    {
+        return app(LegalSettings::class)->cookie_journal_seen
+            && CookieConsent::query()->where('customer_id', $customer->id)->exists()
+            && ! Order::query()->where('customer_id', $customer->id)->exists();
+    }
+
+    /**
+     * CK-15: the customer's lines of the cookie consent journal; not part of the row count of the history.
+     */
+    private function writeConsents(XlsxBook $book, Customer $customer): void
+    {
+        if (! app(LegalSettings::class)->cookie_journal_seen) {
+            return;
+        }
+
+        $consents = CookieConsent::query()->where('customer_id', $customer->id)->orderBy('id')->limit(5000)->get();
+
+        if ($consents->isEmpty()) {
+            return;
+        }
+
+        $book->sheet(__('cookies.journal.sheet'), [1 => 18, 2 => 22, 3 => 12, 4 => 12, 5 => 18, 6 => 10]);
+        $book->header(array_map(fn (string $key): string => __('cookies.journal.'.$key), ['time', 'action', 'analytics', 'marketing', 'source', 'channel']));
+
+        foreach ($consents as $consent) {
+            $book->row([
+                $consent->created_at?->format('d.m.Y H:i'),
+                $consent->action->label(),
+                __($consent->analytics ? 'cookies.page.on' : 'cookies.page.off'),
+                __($consent->marketing ? 'cookies.page.on' : 'cookies.page.off'),
+                $consent->source->label(),
+                $consent->channel->label(),
+            ]);
+        }
     }
 
     /**

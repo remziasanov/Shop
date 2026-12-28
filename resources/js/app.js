@@ -9,6 +9,82 @@ import './analytics';
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;
 
+    /**
+     * CK-05, CK-06: the banner with categories. The choice is saved by the server; the counter of this page (its number
+     * comes only with the reply) starts through the same `shop:consent` event as in the simple banner. Any failure sends
+     * the plain form.
+     */
+    Alpine.data('cookieChoice', () => ({
+        visible: true,
+        details: false,
+        busy: false,
+
+        async submit(event) {
+            const form = event.target;
+            const choice = event.submitter?.value;
+
+            if (!choice) {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (this.busy) {
+                return;
+            }
+
+            this.busy = true;
+            const body = new FormData(form);
+            body.set('choice', choice);
+
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body,
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                });
+
+                if (!response.ok) {
+                    throw new Error('cookie consent was not saved');
+                }
+
+                const reply = await response.json();
+                this.visible = false;
+                this.startCounter(reply.metrika);
+            } catch (error) {
+                const field = document.createElement('input');
+                field.type = 'hidden';
+                field.name = 'choice';
+                field.value = choice;
+                form.appendChild(field);
+                form.submit();
+            }
+        },
+
+        startCounter(metrika) {
+            const page = this.$root.dataset.counterPage;
+
+            if (!metrika || !page || document.querySelector('[data-metrika]')) {
+                return;
+            }
+
+            const element = document.createElement('div');
+            element.hidden = true;
+            element.setAttribute('data-metrika', '');
+            element.setAttribute('data-pending', '');
+            element.dataset.id = String(metrika.id);
+            element.dataset.params = JSON.stringify(page === 'private' ? metrika.privateParams : metrika.params);
+
+            if (metrika.ecommerce) {
+                element.setAttribute('data-ecommerce', '');
+            }
+
+            document.body.appendChild(element);
+            window.dispatchEvent(new CustomEvent('shop:consent'));
+        },
+    }));
+
     /** PP-08: the map module and the script of the provider load only when the buyer opened the map. */
     Alpine.data('pickupMap', () => ({
         async init() {

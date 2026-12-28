@@ -79,4 +79,9 @@
     <div class="border-t border-line py-3 text-center text-xs text-muted">
         {{ __('storefront.footer.copyright', ['year' => now()->year, 'name' => $shopName]) }}
     </div>
+@if ($cookieSettingsUrl ?? null)
+    <div class="pb-3 text-center text-xs">
+        <a href="{{ $cookieSettingsUrl }}" class="inline-flex min-h-11 items-center text-muted underline hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-cookie-settings-link>{{ __('cookies.link') }}</a>
+    </div>
+@endif
 </footer>

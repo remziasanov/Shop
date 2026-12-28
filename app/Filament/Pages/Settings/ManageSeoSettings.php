@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings;
 
+use App\Enums\CookieBannerMode;
+use App\Enums\CookieCategory;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Concerns\DeletesReplacedSettingFiles;
+use App\Settings\LegalSettings;
 use App\Settings\SeoSettings;
 use BackedEnum;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
@@ -91,6 +97,10 @@ class ManageSeoSettings extends SettingsPage
                     ->rows(3)
                     ->maxLength(2000)
                     ->extraInputAttributes(['class' => 'font-mono']),
+                Text::make(__('cookies.seo.check_warning'))
+                    ->color('warning')
+                    ->visible(fn (): bool => self::choiceMode() && filled(app(SeoSettings::class)->head_code.app(SeoSettings::class)->body_code))
+                    ->columnSpanFull(),
                 Textarea::make('head_code')
                     ->label(__('shop.settings.seo.fields.head_code'))
                     ->rows(4)
@@ -101,8 +111,50 @@ class ManageSeoSettings extends SettingsPage
                     ->rows(4)
                     ->maxLength(10000)
                     ->extraInputAttributes(['class' => 'font-mono']),
+                self::category('head_code_category', 'cookies.seo.head_category'),
+                self::category('body_code_category', 'cookies.seo.body_category'),
             ])->columns(2),
         ])->columns(1);
+    }
+
+    /**
+     * CK-09: shown and saved only in the banner mode with categories; otherwise the stored value stays.
+     */
+    private static function category(string $name, string $label): Select
+    {
+        return Select::make($name)
+            ->label(__($label))
+            ->helperText(fn (Get $get): string => self::categoryValue($get($name)) === CookieCategory::Necessary->value
+                ? __('cookies.seo.necessary_warning')
+                : __('cookies.seo.category_hint'))
+            ->options(CookieCategory::options())
+            ->selectablePlaceholder(false)
+            ->required()
+            ->live()
+            ->visible(fn (): bool => self::choiceMode());
+    }
+
+    private static function choiceMode(): bool
+    {
+        return app(LegalSettings::class)->cookie_mode === CookieBannerMode::Choice;
+    }
+
+    private static function categoryValue(mixed $category): string
+    {
+        return $category instanceof CookieCategory ? $category->value : (string) $category;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        foreach (['head_code_category', 'body_code_category'] as $name) {
+            $data[$name] = self::categoryValue($data[$name] ?? CookieCategory::Analytics);
+        }
+
+        return $data;
     }
 
     /**
@@ -113,6 +165,12 @@ class ManageSeoSettings extends SettingsPage
     {
         foreach (['home_title', 'home_description', 'head_code', 'body_code', 'verification_meta'] as $key) {
             $data[$key] = filled($data[$key] ?? null) ? $data[$key] : null;
+        }
+
+        foreach (['head_code_category', 'body_code_category'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $data[$key] = CookieCategory::tryFrom(self::categoryValue($data[$key])) ?? CookieCategory::Analytics;
+            }
         }
 
         return $data;

@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Analytics;
 
+use App\Enums\CookieCategory;
 use App\Services\Access\ViewerContext;
+use App\Services\Consent\ConsentState;
 use App\Services\Themes\ActiveTheme;
-use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\SeoSettings;
 use App\Support\SecretAddress;
 use App\Support\TelegramMode;
-use App\View\Composers\CookieBannerComposer;
 use Illuminate\Http\Request;
 
 /**
@@ -22,7 +22,7 @@ final class MetrikaConfig
 {
     public function __construct(
         private readonly MarketingSettings $settings,
-        private readonly LegalSettings $legal,
+        private readonly ConsentState $consent,
         private readonly ActiveTheme $theme,
         private readonly ViewerContext $viewer,
     ) {}
@@ -51,11 +51,12 @@ final class MetrikaConfig
     }
 
     /**
-     * Whether add and remove events are worth building (the Livewire components).
+     * Whether add and remove events are worth building (the Livewire components). CK-08: never for a visitor whose
+     * analytics are off.
      */
     public function tracksEcommerce(): bool
     {
-        return $this->settings->metrika_ecommerce && $this->counterId() !== null;
+        return $this->settings->metrika_ecommerce && $this->counterId() !== null && ! $this->consent->refused(CookieCategory::Analytics);
     }
 
     /**
@@ -64,20 +65,66 @@ final class MetrikaConfig
      * AN-10: a page whose address holds a UUID gets no counter unless it says the address is replaced before the counter
      * starts («Спасибо»). The order history of the account (addresses and links with UUIDs) is not counted.
      *
+     * CK-08: nothing while the visitor's analytics are off (the choice mode, or a stored refusal). In the simple mode an
+     * unanswered banner leaves the counter pending (AN-03).
+     *
      * @return array{id: int, params: array<string, bool|string>, load: bool, ecommerce: bool}|null
      */
     public function forPage(Request $request, bool $addressReplaced = false): ?array
     {
+        if ($this->consent->refused(CookieCategory::Analytics)) {
+            return null;
+        }
+
         $id = $this->counterId();
 
-        if ($id === null || $request->is('account/orders', 'account/orders/*')) {
+        if ($id === null || ! $this->belongs($request, $addressReplaced)) {
             return null;
         }
 
-        if (! $addressReplaced && SecretAddress::holdsUuid($request)) {
+        return ['id' => $id, 'params' => $this->params($addressReplaced), 'load' => ! $this->awaitsConsent(), 'ecommerce' => $this->settings->metrika_ecommerce];
+    }
+
+    /**
+     * CK-06: how the counter of this page would start, whatever the consent: null (no counter here), `normal`, or
+     * `private` (the address is replaced first). The banner prints it, never the number of the counter.
+     */
+    public function pageKind(Request $request, bool $addressReplaced = false): ?string
+    {
+        if ($this->counterId() === null || ! $this->belongs($request, $addressReplaced)) {
             return null;
         }
 
+        return $addressReplaced ? 'private' : 'normal';
+    }
+
+    /**
+     * CK-06: what the script needs to start the counter right after the choice; null without a counter. The caller
+     * answers only when the choice allows analytics.
+     *
+     * @return array{id: int, params: array<string, bool|string>, privateParams: array<string, bool|string>, ecommerce: bool}|null
+     */
+    public function startData(): ?array
+    {
+        $id = $this->counterId();
+
+        return $id === null ? null : ['id' => $id, 'params' => $this->params(false), 'privateParams' => $this->params(true), 'ecommerce' => $this->settings->metrika_ecommerce];
+    }
+
+    private function belongs(Request $request, bool $addressReplaced): bool
+    {
+        if ($request->is('account/orders', 'account/orders/*')) {
+            return false;
+        }
+
+        return $addressReplaced || ! SecretAddress::holdsUuid($request);
+    }
+
+    /**
+     * @return array<string, bool|string>
+     */
+    private function params(bool $addressReplaced): array
+    {
         $params = [
             'clickmap' => true,
             'trackLinks' => true,
@@ -95,18 +142,15 @@ final class MetrikaConfig
             $params['ecommerce'] = 'dataLayer';
         }
 
-        return ['id' => $id, 'params' => $params, 'load' => ! $this->awaitsConsent($request), 'ecommerce' => $this->settings->metrika_ecommerce];
+        return $params;
     }
 
     /**
      * AN-03: without a consent banner there is nothing to wait for.
      */
-    private function awaitsConsent(Request $request): bool
+    private function awaitsConsent(): bool
     {
-        return $this->settings->metrika_require_consent
-            && $this->legal->cookie_banner_enabled
-            && trim($this->legal->cookie_banner_text) !== ''
-            && $request->cookie(CookieBannerComposer::COOKIE) === null;
+        return $this->settings->metrika_require_consent && ! $this->consent->allows(CookieCategory::Analytics);
     }
 
     /**

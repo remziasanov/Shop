@@ -1,5 +1,7 @@
 {{-- SF-08: cookie consent; not rendered when the cookie is present or the banner is disabled. --}}
-@if ($cookieBannerShow ?? false)
+@if ($cookieBannerChoice ?? false)
+    @include('storefront.partials.cookie-choice-banner')
+@elseif ($cookieBannerShow ?? false)
     <div x-data="{ visible: true, accept() {
             document.cookie = 'cookie_consent=1; Max-Age=31536000; Path=/; {{ \App\Support\StorefrontCookie::scriptAttributes() }}' + (location.protocol === 'https:' && {{ \App\Support\StorefrontCookie::crossSite() ? 'false' : 'true' }} ? '; Secure' : '');
             this.visible = false;

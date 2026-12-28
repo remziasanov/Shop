@@ -154,6 +154,8 @@ enum AuditAction: string
     case SignInIpsTrimmed = 'security.sign_in_ips_trimmed';
     case StaffUnlocked = 'staff.unlocked';
     case StaffSessionsEnded = 'staff.sessions_ended';
+    /** CK-16: the mode or the texts of the cookie banner; no texts in the entry. */
+    case CookieSettingsChanged = 'cookies.settings_changed';
 
     public function label(): string
     {

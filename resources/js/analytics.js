@@ -23,12 +23,34 @@ const push = (ecommerce) => {
     }
 };
 
+/** AN-10: the same check as in storefront/partials/metrika.blade.php, for a page that printed nothing before the consent. */
+const secretReferrer = () => {
+    try {
+        const from = new URL(document.referrer);
+        const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+        const plain = (part) => {
+            try {
+                return decodeURIComponent(part);
+            } catch (error) {
+                return part;
+            }
+        };
+
+        return (
+            from.origin === location.origin &&
+            (uuid.test(plain(from.pathname)) || uuid.test(plain(from.search)) || (/^\/tg(\/start)?$/.test(from.pathname) && from.search !== ''))
+        );
+    } catch (error) {
+        return false;
+    }
+};
+
 /** AN-03: the consent was given on this page, start the counter without a reload. */
 const load = () => {
     const element = counter();
 
     // window.shopSecretReferrer: see storefront/partials/metrika.blade.php (AN-10).
-    if (!element?.hasAttribute('data-pending') || window.shopSecretReferrer) {
+    if (!element?.hasAttribute('data-pending') || (window.shopSecretReferrer ?? secretReferrer())) {
         return;
     }
 
