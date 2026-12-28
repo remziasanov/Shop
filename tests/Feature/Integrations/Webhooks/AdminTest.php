@@ -12,16 +12,22 @@ use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\CreateWebhookEndpoint
 use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\EditWebhookEndpoint;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\ListWebhookEndpoints;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\WebhookEndpointResource;
+use App\Jobs\SendWebhookAlert;
 use App\Models\AdminAuditEntry;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
+use App\Settings\NotificationSettings;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -188,4 +194,28 @@ it('says on the settings page that there is no address yet (NF-173)', function (
     Livewire::test(ManageIntegrationSettings::class)->assertSee('Нет ни одного действующего адреса');
     webhookEndpoint();
     Livewire::test(ManageIntegrationSettings::class)->assertDontSee('Нет ни одного действующего адреса');
+});
+
+it('writes neither the address nor the secret to the log or the notice (NF-177)', function (): void {
+    $log = new ArrayObject;
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use ($log): void {
+        $log[] = $event->message.' '.json_encode($event->context, JSON_UNESCAPED_UNICODE);
+    });
+    Http::fake(['*' => fn () => throw new ConnectionException('cURL error 7: Failed to connect to '.WEBHOOK_URL)]);
+    $settings = app(NotificationSettings::class);
+    $settings->notify_shop_email = true;
+    $settings->notify_emails = ['owner@example.com'];
+    $settings->save();
+    $admin = User::factory()->admin()->create();
+    [$endpoint, $secret] = app(WebhookEndpoints::class)->create($admin, ['name' => 'x', 'url' => WEBHOOK_URL, 'events' => ['order.created'], 'request_types' => ['order']]);
+    $endpoint->forceFill(['failures_since_success' => 19, 'failing_since' => now()->subDays(3)])->save();
+
+    runDelivery(pendingDelivery($endpoint));
+
+    Queue::assertPushed(SendWebhookAlert::class, function (SendWebhookAlert $job) use ($secret): bool {
+        $payload = serialize($job);
+
+        return ! str_contains($payload, 'topsecret') && ! str_contains($payload, $secret);
+    });
+    expect(implode("\n", $log->getArrayCopy()))->not->toContain('topsecret')->not->toContain($secret);
 });
