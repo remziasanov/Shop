@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Analytics;
 
-use App\Settings\LegalSettings;
+use App\Enums\CookieCategory;
+use App\Services\Consent\ConsentState;
 use App\Settings\MarketingSettings;
 use App\Support\StorefrontCookie;
 use App\Support\TrustedHosts;
-use App\View\Composers\CookieBannerComposer;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -36,7 +36,7 @@ final class TrafficSourceResolver
 
     public function __construct(
         private readonly MarketingSettings $settings,
-        private readonly LegalSettings $legal,
+        private readonly ConsentState $consent,
         private readonly Session $session,
     ) {}
 
@@ -90,8 +90,15 @@ final class TrafficSourceResolver
         return $this->fromCookie($request) ?? $this->fromSession();
     }
 
+    /**
+     * CK-10: the cookie is analytics; it is not read while the visitor keeps analytics off.
+     */
     public function fromCookie(Request $request): ?TrafficSource
     {
+        if ($this->consent->refused(CookieCategory::Analytics)) {
+            return null;
+        }
+
         $value = $request->cookie(self::COOKIE);
 
         return is_string($value) ? TrafficSource::decode($value) : null;
@@ -102,21 +109,22 @@ final class TrafficSourceResolver
      */
     public function remember(Request $request): ?Cookie
     {
-        $cookie = $this->fromCookie($request);
+        $refused = $this->consent->refused(CookieCategory::Analytics);
 
-        if ($cookie !== null) {
+        if ($this->fromCookie($request) !== null) {
             return null;
         }
 
         // A cookie that cannot be decrypted (the key is kept with a null value) or parsed counts as empty and is erased.
-        $broken = $request->cookies->has(self::COOKIE);
+        // A refused cookie is erased once the visitor has made that choice; an unanswered banner leaves it alone.
+        $broken = $request->cookies->has(self::COOKIE) && (! $refused || $this->consent->choice() !== null);
         $source = $this->fromSession();
 
         if ($source === null && ($source = $this->detect($request)) !== null) {
             $this->session->put(self::SESSION_KEY, $source->toArray());
         }
 
-        if ($source !== null && $this->mayKeep($request)) {
+        if ($source !== null && $this->consent->allows(CookieCategory::Analytics)) {
             return StorefrontCookie::make(self::COOKIE, $source->encode(), self::COOKIE_DAYS * 24 * 60, request: $request);
         }
 
@@ -128,16 +136,6 @@ final class TrafficSourceResolver
         $values = $this->session->get(self::SESSION_KEY);
 
         return is_array($values) ? TrafficSource::from($values) : null;
-    }
-
-    /**
-     * The long-lived cookie needs the consent, unless the shop shows no consent banner.
-     */
-    private function mayKeep(Request $request): bool
-    {
-        return $request->cookie(CookieBannerComposer::COOKIE) !== null
-            || ! $this->legal->cookie_banner_enabled
-            || trim($this->legal->cookie_banner_text) === '';
     }
 
     /**

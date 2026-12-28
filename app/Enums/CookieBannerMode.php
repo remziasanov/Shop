@@ -11,4 +11,9 @@ enum CookieBannerMode: string
 {
     case Simple = 'simple';
     case Choice = 'choice';
+
+    public function label(): string
+    {
+        return __('cookies.modes.'.$this->value);
+    }
 }
