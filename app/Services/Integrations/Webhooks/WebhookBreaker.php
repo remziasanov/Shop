@@ -9,11 +9,13 @@ use App\Enums\StatusChangeSource;
 use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookFailure;
+use App\Jobs\DeliverWebhook;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Services\Users\AuditLogger;
 use App\Settings\IntegrationSettings;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,7 +30,7 @@ final class WebhookBreaker
 
     public const SLOW_MS = 5000;
 
-    public const FAILURES_TO_DISABLE = 20;
+    public const FAILURES_TO_DISABLE = 10;
 
     /** Pause lengths in seconds by step: 1, 5 and 30 minutes, 2 and 6 hours. */
     public const PAUSES = [60, 300, 1800, 7200, 21600];
@@ -55,11 +57,12 @@ final class WebhookBreaker
     }
 
     /**
+     * @param  bool  $slow  a slow answer or a slow address check (WH-09)
      * @return bool whether the address was recovering from a pause (its waiting messages can go again)
      */
-    public function success(int $endpointId, int $durationMs): bool
+    public function success(int $endpointId, bool $slow): bool
     {
-        return DB::transaction(function () use ($endpointId, $durationMs): bool {
+        return DB::transaction(function () use ($endpointId, $slow): bool {
             $endpoint = $this->lock($endpointId);
 
             if ($endpoint === null) {
@@ -70,7 +73,7 @@ final class WebhookBreaker
             $values = [
                 'failures_in_row' => 0, 'failures_since_success' => 0, 'failing_since' => null,
                 'pause_step' => 0, 'paused_until' => null, 'last_success_at' => now(),
-                'slow_in_row' => $durationMs > self::SLOW_MS ? $endpoint->slow_in_row + 1 : 0,
+                'slow_in_row' => $slow ? $endpoint->slow_in_row + 1 : 0,
             ];
 
             if ($values['slow_in_row'] >= self::SLOW_TO_PAUSE) {
@@ -88,11 +91,13 @@ final class WebhookBreaker
     }
 
     /**
+     * @param  bool  $slow  a slow answer or a slow address check (WH-09)
      * @param  bool  $probe  the attempt was the probe after a pause: any failure starts the next step
+     * @param  int|null  $deliveryId  the message of this attempt, which gets its own retry from the caller
      */
-    public function failure(int $endpointId, WebhookFailure $failure, int $durationMs, bool $probe): void
+    public function failure(int $endpointId, WebhookFailure $failure, bool $slow, bool $probe, ?int $deliveryId = null): void
     {
-        DB::transaction(function () use ($endpointId, $failure, $durationMs, $probe): void {
+        DB::transaction(function () use ($endpointId, $failure, $slow, $probe, $deliveryId): void {
             $endpoint = $this->lock($endpointId);
 
             if ($endpoint === null || $endpoint->disabled_at !== null) {
@@ -110,7 +115,7 @@ final class WebhookBreaker
                 'failures_since_success' => $endpoint->failures_since_success + 1,
                 'failing_since' => $endpoint->failing_since ?? now(),
                 'last_failure_at' => now(),
-                'slow_in_row' => $durationMs > self::SLOW_MS ? $endpoint->slow_in_row + 1 : 0,
+                'slow_in_row' => $slow ? $endpoint->slow_in_row + 1 : 0,
             ];
 
             if ($this->shouldDisable($values['failing_since'], $values['failures_since_success'])) {
@@ -127,6 +132,7 @@ final class WebhookBreaker
                 $values = array_merge($values, $this->pauseValues($endpoint->pause_step), ['failures_in_row' => 0, 'slow_in_row' => 0]);
                 $this->write($endpointId, $values);
                 $this->postpone($endpointId, $values['paused_until']);
+                $this->scheduleProbe($endpointId, $values['paused_until'], $deliveryId);
 
                 return;
             }
@@ -175,6 +181,35 @@ final class WebhookBreaker
             ->where('status', WebhookDeliveryStatus::Pending->value)
             ->where('next_attempt_at', '<', $until)
             ->update(['next_attempt_at' => $until]);
+    }
+
+    /**
+     * Queues the one job of the end of a pause. Claims the key of the pause: true for one caller only.
+     */
+    public function queueProbe(int $endpointId, int $deliveryId, CarbonInterface $until): void
+    {
+        if (Cache::add('webhooks:probe:'.$endpointId.':'.$until->getTimestamp(), true, $until->copy()->addMinutes(10))) {
+            DeliverWebhook::dispatch($deliveryId)->delay($until);
+        }
+    }
+
+    /**
+     * The failed message may wait longer than the pause (its own ladder), so another waiting one is queued for the end
+     * of the pause; without it nothing would probe the address before the sweep.
+     */
+    private function scheduleProbe(int $endpointId, CarbonInterface $until, ?int $exceptId): void
+    {
+        $id = WebhookDelivery::query()
+            ->where('webhook_endpoint_id', $endpointId)
+            ->where('status', WebhookDeliveryStatus::Pending->value)
+            ->where('next_attempt_at', '<=', $until)
+            ->when($exceptId !== null, fn ($query) => $query->where('id', '!=', $exceptId))
+            ->orderBy('id')
+            ->value('id');
+
+        if ($id !== null) {
+            DB::afterCommit(fn () => $this->queueProbe($endpointId, (int) $id, $until));
+        }
     }
 
     /**

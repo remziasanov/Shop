@@ -193,12 +193,12 @@ it('runs scenario 55: webhooks from switched off to a broken receiver', function
     app(OrderService::class)->createFromCart(cartWith($cup), checkoutData());
     Queue::assertPushed(SendOrderNotifications::class);
 
-    // 36 hours without success and more than twenty failures: the address is switched off with one notice.
+    // 36 hours without success and at least ten failures: the address is switched off with one notice.
     $notifications = app(NotificationSettings::class);
     $notifications->notify_shop_email = true;
     $notifications->notify_emails = ['owner@example.test'];
     $notifications->save();
-    $endpoint->forceFill(['paused_until' => null, 'pause_step' => 0, 'failures_since_success' => 19, 'failing_since' => now()->subHours(36), 'slow_in_row' => 0])->save();
+    $endpoint->forceFill(['paused_until' => null, 'pause_step' => 0, 'failures_since_success' => 9, 'failing_since' => now()->subHours(36), 'slow_in_row' => 0])->save();
     WebhookDelivery::query()->delete();
     $waiting = pendingDelivery($endpoint, ['next_attempt_at' => now()->addDay()]);
     $status = 500;

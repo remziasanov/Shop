@@ -206,7 +206,7 @@ final class WebhookEndpoints
             'sent_at' => $result->successful() ? now() : null,
         ]);
 
-        if ($result->successful() && $this->breaker->success($endpoint->id, $result->durationMs)) {
+        if ($result->successful() && $this->breaker->success($endpoint->id, $result->slow())) {
             $this->deliverer->resume($endpoint->id);
         }
 

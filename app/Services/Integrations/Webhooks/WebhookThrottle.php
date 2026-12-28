@@ -18,8 +18,8 @@ final class WebhookThrottle
 
     public const BUDGET_MS = 20_000;
 
-    /** A sending may take this long, so one starts only while it still fits the budget. */
-    private const RESERVE_MS = WebhookSender::TIMEOUT * 1000;
+    /** A check of the address and a sending may take this long, so one starts only while both still fit the budget. */
+    private const RESERVE_MS = (WebhookSender::CHECK_TIMEOUT + WebhookSender::TIMEOUT) * 1000;
 
     public function allowsSending(): bool
     {

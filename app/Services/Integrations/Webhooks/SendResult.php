@@ -16,7 +16,14 @@ final readonly class SendResult
         public ?int $status,
         public int $durationMs,
         public ?int $retryAfter = null,
+        public bool $slowCheck = false,
     ) {}
+
+    /** WH-09: a slow receiver, or a name whose check (DNS) was slow. */
+    public function slow(): bool
+    {
+        return $this->slowCheck || $this->durationMs > WebhookBreaker::SLOW_MS;
+    }
 
     public function successful(): bool
     {

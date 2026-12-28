@@ -13,7 +13,6 @@ use App\Models\WebhookEndpoint;
 use App\Settings\IntegrationSettings;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * WH-07: one attempt of one message. The schedule of a message is its own (the queue never retries the job), so a
@@ -115,7 +114,7 @@ final class WebhookDeliverer
         if ($result->successful()) {
             $this->finish($delivery->id, WebhookDeliveryStatus::Sent, $facts + ['sent_at' => now()]);
 
-            if ($this->breaker->success($endpoint->id, $result->durationMs)) {
+            if ($this->breaker->success($endpoint->id, $result->slow())) {
                 $this->resume($endpoint->id);
             }
 
@@ -133,7 +132,7 @@ final class WebhookDeliverer
             $this->write($delivery->id, $facts);
         }
 
-        $this->breaker->failure($endpoint->id, $result->failure, $result->durationMs, $probe);
+        $this->breaker->failure($endpoint->id, $result->failure, $result->slow(), $probe, $delivery->id);
 
         if ($result->failure !== WebhookFailure::Gone && ! $dead) {
             $this->retry($delivery->id, $endpoint->id, $delivery->attempts, $result);
@@ -178,9 +177,7 @@ final class WebhookDeliverer
             $this->write($delivery->id, ['next_attempt_at' => $until]);
         }
 
-        if (Cache::add('webhooks:probe:'.$endpoint->id.':'.$until->getTimestamp(), true, $until->copy()->addMinutes(10))) {
-            DeliverWebhook::dispatch($delivery->id)->delay($until);
-        }
+        $this->breaker->queueProbe($endpoint->id, $delivery->id, $until);
     }
 
     /** Queue again the messages that waited for the address, at most 60 a minute. */

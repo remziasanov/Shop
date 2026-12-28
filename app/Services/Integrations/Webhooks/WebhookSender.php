@@ -24,6 +24,12 @@ final class WebhookSender
 
     public const TIMEOUT = 8;
 
+    /**
+     * Seconds the check of the address (DNS) may take before the sending counts as slow. The system resolver cannot be
+     * given a limit of its own, so this time is also reserved in the queue budget ({@see WebhookThrottle}).
+     */
+    public const CHECK_TIMEOUT = 3;
+
     private const BODY_LIMIT = 1024;
 
     public function __construct(private readonly OutboundUrlGuard $guard) {}
@@ -46,8 +52,10 @@ final class WebhookSender
         try {
             $target = $this->guard->check($url);
         } catch (OutboundUrlException) {
-            return new SendResult(WebhookFailure::Address, null, $took());
+            return new SendResult(WebhookFailure::Address, null, $took(), slowCheck: $took() > self::CHECK_TIMEOUT * 1000);
         }
+
+        $slowCheck = $took() > self::CHECK_TIMEOUT * 1000;
 
         $timestamp = now()->getTimestamp();
         $status = null;
@@ -81,11 +89,11 @@ final class WebhookSender
             if ($status === null) {
                 $failure = str_contains($e->getMessage(), 'cURL error 28') ? WebhookFailure::Timeout : WebhookFailure::Connection;
 
-                return new SendResult($failure, null, $took());
+                return new SendResult($failure, null, $took(), slowCheck: $slowCheck);
             }
         } catch (Throwable) {
             if ($status === null) {
-                return new SendResult(WebhookFailure::Connection, null, $took());
+                return new SendResult(WebhookFailure::Connection, null, $took(), slowCheck: $slowCheck);
             }
         }
 
@@ -97,6 +105,6 @@ final class WebhookSender
             default => WebhookFailure::HttpStatus,
         };
 
-        return new SendResult($failure, $status, $took(), ctype_digit((string) $retryAfter) ? (int) $retryAfter : null);
+        return new SendResult($failure, $status, $took(), ctype_digit((string) $retryAfter) ? (int) $retryAfter : null, $slowCheck);
     }
 }
