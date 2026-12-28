@@ -165,7 +165,7 @@ final class SecuritySettingsWriter
     private function rotateRememberTokens(): void
     {
         User::query()->whereNotNull('remember_token')->eachById(function (User $user): void {
-            $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
+            $user->forceFill(['remember_token' => Str::random(60)])->save();
         });
     }
 

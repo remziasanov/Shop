@@ -18,6 +18,7 @@ return new class extends Migration
         'two_factor_grace_started_at',
         'two_factor_was_protected',
         'sessions_ended_at',
+        'remember_token_issued_at',
     ];
 
     public function up(): void
@@ -29,6 +30,8 @@ return new class extends Migration
             $table->timestamp('two_factor_grace_started_at')->nullable();
             $table->boolean('two_factor_was_protected')->default(false);
             $table->timestamp('sessions_ended_at')->nullable();
+            // TF-11: since when the «remember me» token is the current one.
+            $table->timestamp('remember_token_issued_at')->nullable();
         });
     }
 

@@ -132,6 +132,15 @@ final class StaffTwoFactor
     }
 
     /**
+     * TF-08: the staff views of the storefront (drafts, previews) are closed like the admin while only the setup page
+     * is open.
+     */
+    public function allowsStaffViews(User $user): bool
+    {
+        return $this->gate($user) !== StaffGate::SetupOnly;
+    }
+
+    /**
      * TF-13: «Рабочее место» and the chat buttons follow the same rule as the panel.
      */
     public function allowsTelegram(User $user): bool
@@ -275,6 +284,13 @@ final class StaffTwoFactor
 
         if ($reason === '') {
             throw new StaffAccessException(__('security.errors.reason_required'));
+        }
+
+        // Before the code: a recovery code of the actor must not be spent on a reset that would change nothing.
+        $current = $target->fresh() ?? $target;
+
+        if ($this->rawSecret($current) === null && ! $current->two_factor_was_protected) {
+            throw new StaffAccessException(__('security.errors.nothing_to_reset'));
         }
 
         $this->assertActorCode($actor, $code);

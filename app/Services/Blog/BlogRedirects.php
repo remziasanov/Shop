@@ -7,6 +7,7 @@ namespace App\Services\Blog;
 use App\Models\BlogPost;
 use App\Models\User;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\ContentSettings;
 
 /**
@@ -39,6 +40,6 @@ final class BlogRedirects
         $user = auth()->user();
 
         // BL-10: staff with `blog.view` open drafts as well.
-        return $post !== null && ($post->isVisible() || ($user instanceof User && $this->permissions->allows($user, 'blog.view')));
+        return $post !== null && ($post->isVisible() || ($user instanceof User && $this->permissions->allows($user, 'blog.view') && app(StaffTwoFactor::class)->allowsStaffViews($user)));
     }
 }

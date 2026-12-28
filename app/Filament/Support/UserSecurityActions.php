@@ -51,7 +51,7 @@ final class UserSecurityActions
             ->action(function (User $record, array $data): void {
                 self::run(function () use ($record, $data): void {
                     app(StaffTwoFactor::class)->resetByStaff(self::actor(), $record, (string) $data['reason'], (string) $data['code']);
-                }, 'security.users.reset_done');
+                }, 'security.users.reset_done', 'code');
             })
             ->rateLimit(5);
     }
@@ -71,7 +71,7 @@ final class UserSecurityActions
             ->action(function (User $record, array $data): void {
                 self::run(function () use ($record, $data): void {
                     app(StaffSessions::class)->endByStaff(self::actor(), $record, (string) $data['reason']);
-                }, 'security.sessions.ended_user');
+                }, 'security.sessions.ended_user', 'reason');
             });
     }
 
@@ -105,14 +105,23 @@ final class UserSecurityActions
         return $actor;
     }
 
-    private static function run(\Closure $callback, string $success): void
+    /**
+     * @param  string|null  $field  the field of the window that shows a refusal; null without a window
+     */
+    private static function run(\Closure $callback, string $success, ?string $field = null): void
     {
         try {
             $callback();
         } catch (AuthorizationException) {
             abort(403);
         } catch (StaffAccessException $e) {
-            throw ValidationException::withMessages(['mountedActions.0.data.code' => $e->getMessage()]);
+            if ($field !== null) {
+                throw ValidationException::withMessages(['mountedActions.0.data.'.$field => $e->getMessage()]);
+            }
+
+            Notification::make()->danger()->title($e->getMessage())->send();
+
+            return;
         }
 
         Notification::make()->success()->title(__($success))->send();

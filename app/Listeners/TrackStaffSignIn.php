@@ -10,9 +10,12 @@ use App\Services\Telegram\MiniApp\StaffSessionService;
 use App\Services\Users\StaffSecurityContext;
 use App\Services\Users\StaffSessions;
 use App\Services\Users\StaffSignInJournal;
+use App\Settings\SecuritySettings;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Validated;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 
 /**
  * The staff guards at sign-in: the session mark of «Завершить все сеансы» (LJ-13), the trace of a «remember me»
@@ -55,6 +58,21 @@ final class TrackStaffSignIn
 
         $context = app(StaffSecurityContext::class);
         $this->journal->success($user, $viaRemember ? StaffSignInMethod::Remember : ($context->method ?? StaffSignInMethod::PasswordOnly));
+    }
+
+    /**
+     * TF-11: a password sign-in replaces an expired token before the cookie is made, so the new cookie works for the
+     * whole term and the older ones stop.
+     */
+    public function validated(Validated $event): void
+    {
+        $user = $event->user;
+        $settings = app(SecuritySettings::class);
+
+        if ($event->guard === 'web' && $user instanceof User && $settings->two_factor_enabled && $settings->remember_days > 0
+            && $user->rememberTokenExpired($settings->remember_days)) {
+            $user->forceFill(['remember_token' => Str::random(60)])->save();
+        }
     }
 
     public function failed(Failed $event): void

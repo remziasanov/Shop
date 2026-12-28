@@ -58,7 +58,9 @@ class EnsureStaffSecurity
 
         $guard = Auth::guard('web');
 
-        if ($settings->remember_days === 0 && ($session->get(TrackStaffSignIn::VIA_REMEMBER) === true || $guard->viaRemember())) {
+        // TF-11: a session from a «remember me» cookie lives only while such cookies are allowed and the token is young.
+        if (($session->get(TrackStaffSignIn::VIA_REMEMBER) === true || $guard->viaRemember())
+            && ($settings->remember_days === 0 || $user->rememberTokenExpired($settings->remember_days))) {
             return $this->signOut($request);
         }
 

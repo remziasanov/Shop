@@ -72,6 +72,7 @@ use Filament\Tables\Table;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Validated;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Database\Eloquent\Model;
@@ -233,6 +234,7 @@ class AppServiceProvider extends ServiceProvider
         // LJ-03, LJ-13, TF-11: the staff guards at sign-in.
         Event::listen(Login::class, [TrackStaffSignIn::class, 'signedIn']);
         Event::listen(Failed::class, [TrackStaffSignIn::class, 'failed']);
+        Event::listen(Validated::class, [TrackStaffSignIn::class, 'validated']);
         // A new password of a staff member ends the sessions they had (LJ-13).
         Event::listen(PasswordReset::class, function (PasswordReset $event): void {
             if ($event->user instanceof User) {

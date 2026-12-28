@@ -12,6 +12,7 @@ use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\CustomerSettings;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -265,6 +266,7 @@ final class ViewerContext
         // `customer_groups.view` (or a deactivated account) ends the preview at once.
         $user = $request->user();
 
-        return $user instanceof User && $user->is_active && $this->permissions->allows($user, 'customer_groups.view') ? (int) $id : null;
+        return $user instanceof User && $user->is_active && $this->permissions->allows($user, 'customer_groups.view')
+            && app(StaffTwoFactor::class)->allowsStaffViews($user) ? (int) $id : null;
     }
 }
