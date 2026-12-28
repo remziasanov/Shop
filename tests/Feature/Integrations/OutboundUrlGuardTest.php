@@ -33,15 +33,39 @@ beforeEach(function (): void {
 });
 
 it('accepts a public https address on port 443 or 1024-65535 and pins it (D-395)', function (string $url, int $port): void {
-    $target = guardFor(['hooks.example.com' => ['93.184.216.34']])->check($url);
+    $target = guardFor(['hooks.example.com' => ['93.184.216.34'], 'xn--e1afmkfd.xn--p1ai' => ['93.184.216.34']])->check($url);
 
     expect($target->port)->toBe($port)
-        ->and($target->curlOptions())->toBe([CURLOPT_RESOLVE => ['hooks.example.com:'.$port.':93.184.216.34']])
+        ->and(parse_url($target->url, PHP_URL_HOST))->toBe($target->host)
+        ->and($target->curlOptions())->toBe([CURLOPT_RESOLVE => [$target->host.':'.$port.':93.184.216.34']])
         ->and($target->httpOptions())->toMatchArray(['proxy' => '', 'verify' => true, 'allow_redirects' => false]);
 })->with([
     ['https://hooks.example.com/path?key=1', 443],
     ['https://hooks.example.com:8443/path', 8443],
     ['https://hooks.example.com:1024', 1024],
+    'trailing dot' => ['https://hooks.example.com./x', 443],
+    'trailing dot and port' => ['https://HOOKS.example.com.:8443/x?a=1', 8443],
+    'idn with a trailing dot' => ['https://пример.рф./x', 443],
+]);
+
+it('requests the very host it pinned, so the pin always applies (WH-06, rebinding)', function (string $url): void {
+    Http::fake(['*' => Http::response('', 200)]);
+    $options = [];
+    Http::globalMiddleware(fn (callable $handler): Closure => function ($request, array $sent) use ($handler, &$options) {
+        $options[] = [$request->getUri()->getHost(), $sent['curl'][CURLOPT_RESOLVE] ?? []];
+
+        return $handler($request, $sent);
+    });
+    $target = guardFor()->check($url);
+
+    Http::withOptions($target->httpOptions())->post($target->url, []);
+
+    expect($options)->toHaveCount(1);
+    [$host, $pins] = $options[0];
+    expect($pins)->toHaveCount(1)->and(explode(':', $pins[0])[0])->toBe($host)->and($host)->not->toEndWith('.');
+})->with([
+    'https://hooks.example.com./x',
+    'https://пример.рф./x',
 ]);
 
 it('refuses other addresses at save and at send (WH-06)', function (string $url, OutboundUrlProblem $problem): void {

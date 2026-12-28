@@ -164,20 +164,26 @@ final class OutboundUrlGuard
         }
 
         if (preg_match('/[^\x20-\x7e]/', $host) === 1) {
-            $host = $this->toAsciiHost($host);
             // guzzlehttp/psr7 deprecates non-ASCII hosts (psr7 4.0 rejects them): the request goes to the punycode
-            // host the DNS check and the IP pin already use; scheme, port, path, query and fragment stay as they were.
-            $url = $scheme.'://'.(str_contains($host, ':') ? '['.$host.']' : $host)
-                .(isset($parts['port']) ? ':'.$parts['port'] : '')
-                .($parts['path'] ?? '')
-                .(isset($parts['query']) ? '?'.$parts['query'] : '')
-                .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
+            // host the DNS check and the IP pin use.
+            $host = $this->toAsciiHost($host);
         }
+
+        // Always rebuilt from the normalised host (lower case, no trailing dot, punycode): libcurl matches the
+        // CURLOPT_RESOLVE pin against the host of the URL byte for byte, so `name.` would miss the pin `name:443:ip`
+        // and be resolved again (DNS rebinding). Scheme, port, path, query and fragment stay as they were.
+        $url = $scheme.'://'.(str_contains($host, ':') ? '['.$host.']' : $host)
+            .(isset($parts['port']) ? ':'.$parts['port'] : '')
+            .($parts['path'] ?? '')
+            .(isset($parts['query']) ? '?'.$parts['query'] : '')
+            .(isset($parts['fragment']) ? '#'.$parts['fragment'] : '');
 
         // The host that is checked and pinned must be exactly the host that is requested.
         $requested = parse_url($url);
+        $requestedHost = $requested === false ? '' : (string) ($requested['host'] ?? '');
 
-        if ($requested === false || strtolower(rtrim(trim((string) ($requested['host'] ?? ''), '[]'), '.')) !== $host || isset($requested['user']) || isset($requested['pass'])) {
+        if ($requested === false || (str_starts_with($requestedHost, '[') ? trim($requestedHost, '[]') : $requestedHost) !== $host
+            || isset($requested['user']) || isset($requested['pass'])) {
             throw new OutboundUrlException(OutboundUrlProblem::Invalid);
         }
 
