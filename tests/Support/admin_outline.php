@@ -11,6 +11,15 @@ use App\Models\User;
  * without the random identifiers of Livewire. The fixtures in tests/Fixtures/stage35-baseline were made by this very
  * function on main before stage 35.
  *
+ * They prove «as on main» only until the next intended change of these pages (login, users, user card, roles, menu);
+ * after such a change the comparison says nothing about stage 35 any more: regenerate the files or drop the test.
+ *
+ * To regenerate, run this function on the code to compare with, outside the checkout (no git worktree):
+ *   1. `git archive <ref> | tar -x -C <dir>`; `cp -al vendor <dir>/vendor`; copy `.env` to `<dir>`;
+ *   2. copy this file to `<dir>/tests/Support/` and add a test in `<dir>/tests/Feature/` that writes each entry of
+ *      `adminOutlines($this)` to `tests/Fixtures/stage35-baseline/<page>.txt` of the checkout;
+ *   3. run it in `<dir>` with its own `LARAVEL_STORAGE_PATH`.
+ *
  * @return array<string, string> page => outline
  */
 function adminOutlines(object $test): array
@@ -62,7 +71,7 @@ function outlineOf(string $html, string $element): string
         /** @var DOMElement $node */
         $line = $node->nodeName;
 
-        foreach (['type', 'href', 'action'] as $attribute) {
+        foreach (['type', 'name', 'href', 'action'] as $attribute) {
             if ($node->getAttribute($attribute) !== '') {
                 $line .= ' '.$attribute.'='.preg_replace(['#^https?://[^/]+#', '#/\d+(?=/|$|\?)#'], ['', '/N'], $node->getAttribute($attribute));
             }

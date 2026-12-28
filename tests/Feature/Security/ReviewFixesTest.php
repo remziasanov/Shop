@@ -25,6 +25,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Telegram\Staff\StaffOrderNotifier;
 use App\Services\Themes\ThemePreview;
 use App\Services\Users\StaffLoginLockout;
+use App\Services\Users\StaffSignInJournal;
 use App\Services\Users\StaffTwoFactor;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Illuminate\Cache\RateLimiter;
@@ -233,3 +234,23 @@ it('renders the login page and admin pages as on main while everything is off (N
     expect($added)->toBe(['a href=/admin/manage-security-settings'])
         ->and(implode("\n", array_values(array_diff($menu, $added))))->toBe($baseline('menu'));
 });
+
+it('records a refused «remember me» restore as a failure, not a sign-in, and tells nobody of a new device (TF-11, LJ-09)', function (int $days) {
+    securitySettings(['two_factor_enabled' => true, 'remember_days' => 3, 'sign_in_journal_enabled' => true, 'new_device_notice' => true]);
+    $user = securityAdmin();
+    postPassword($user->email, remember: true);
+    $name = Auth::guard('web')->getRecallerName();
+    $cookie = cookie()->queued($name)->getValue();
+    cookie()->flushQueuedCookies();
+    session()->flush();
+    Auth::forgetGuards();
+
+    securitySettings(['remember_days' => $days]);
+    $this->travel(4)->days();
+    $this->withCookie($name, $cookie)->get('/admin')->assertRedirect(route('filament.admin.auth.login'));
+
+    expect(StaffSignIn::query()->where('result', 'success')->count())->toBe(1)
+        ->and(StaffSignIn::query()->where('result', 'failed')->sole()->reason->value)->toBe('remember_refused')
+        ->and(cookie()->queued(StaffSignInJournal::COOKIE))->toBeNull();
+    Mail::assertNothingSent();
+})->with([3, 0]);

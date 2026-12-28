@@ -8,6 +8,7 @@ use App\Exceptions\StaffAccessException;
 use App\Models\User;
 use App\Services\Users\EscalationGuard;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffCodeLimit;
 use App\Services\Users\StaffLoginLockout;
 use App\Services\Users\StaffSessions;
 use App\Services\Users\StaffTwoFactor;
@@ -81,7 +82,10 @@ final class UserSecurityActions
             ->label(__('security.journal.unlock'))
             ->icon(Heroicon::OutlinedLockOpen)
             ->requiresConfirmation()
-            ->visible(fn (User $record): bool => app(StaffLoginLockout::class)->isLocked($record) && self::may('staff_sign_ins.manage', $record))
+            // Also for the hourly limit of wrong codes (TF-05), which works without the lockout.
+            ->visible(fn (User $record): bool => (app(StaffLoginLockout::class)->isLocked($record)
+                || (app(StaffTwoFactor::class)->featureOn() && app(StaffCodeLimit::class)->reached($record)))
+                && self::may('staff_sign_ins.manage', $record))
             ->action(function (User $record): void {
                 self::run(fn () => app(StaffLoginLockout::class)->unlock(self::actor(), $record), 'security.journal.unlocked');
             });

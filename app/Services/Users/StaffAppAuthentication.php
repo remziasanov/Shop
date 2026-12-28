@@ -8,7 +8,6 @@ use App\Filament\Support\TwoFactorActions;
 use App\Models\User;
 use App\Support\ShopName;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
-use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Auth\Authenticatable;
 use SensitiveParameter;
@@ -48,28 +47,18 @@ final class StaffAppAuthentication extends AppAuthentication
 
     /**
      * Every check of a code against the stored secret counts towards the hourly limit (TF-05). A pending secret (setup,
-     * replacement) is not limited: whoever types it has just been shown it.
+     * replacement) is not limited: whoever types it has just been shown it. Only a signed-in person has such a secret,
+     * so a check with no account identified is refused: the limit fails closed.
      */
     public function verifyCode(#[SensitiveParameter] string $code, #[SensitiveParameter] ?string $secret = null, bool $shouldPreventCodeReuse = false): bool
     {
         $user = $this->accountOf($secret);
 
         if ($user === null) {
-            return parent::verifyCode($code, $secret, $shouldPreventCodeReuse);
+            return Filament::auth()->user() instanceof User && parent::verifyCode($code, $secret, $shouldPreventCodeReuse);
         }
 
         return app(StaffCodeLimit::class)->attempt($user, fn (): bool => parent::verifyCode($code, $secret, $shouldPreventCodeReuse));
-    }
-
-    public function verifyRecoveryCode(#[SensitiveParameter] string $recoveryCode, ?HasAppAuthenticationRecovery $user = null): bool
-    {
-        $account = $user ?? Filament::auth()->user();
-
-        if (! $account instanceof User) {
-            return false;
-        }
-
-        return app(StaffCodeLimit::class)->attempt($account, fn (): bool => parent::verifyRecoveryCode($recoveryCode, $account));
     }
 
     private function accountOf(#[SensitiveParameter] ?string $secret): ?User

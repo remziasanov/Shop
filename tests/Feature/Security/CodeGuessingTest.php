@@ -6,14 +6,22 @@ require_once __DIR__.'/../../Support/security.php';
 
 use App\Enums\StaffSignInReason;
 use App\Filament\Pages\Auth\Login;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Mail\StaffSecurityNoticeMail;
 use App\Models\StaffSignIn;
 use App\Models\User;
 use App\Services\Users\StaffCodeLimit;
+use App\Services\Users\StaffSecurityContext;
+use App\Services\Users\StaffTwoFactor;
+use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter as Limits;
 use Livewire\Livewire;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -46,7 +54,7 @@ it('accepts a code one step old and refuses one two steps old (TF-03)', function
     expect(Auth::guard('web')->check())->toBe($accepted);
 })->with([[1, true], [2, false], [-2, false]]);
 
-it('refuses every code after twenty wrong ones in an hour, whatever the lockout says (TF-05)', function (bool $lockout) {
+it('refuses every app code after twenty wrong ones in an hour, whatever the lockout says (TF-05)', function (bool $lockout) {
     securitySettings(['lockout_enabled' => $lockout, 'lockout_attempts' => 50, 'lockout_by_network' => false]);
     $user = securityAdmin();
     ['secret' => $secret, 'codes' => $codes] = giveSecondStep($user);
@@ -60,11 +68,16 @@ it('refuses every code after twenty wrong ones in an hour, whatever the lockout 
     }
 
     codeStep($user, otp($secret));
-    codeStep($user, $codes[0], recovery: true);
 
     expect(Auth::guard('web')->check())->toBeFalse()
-        ->and(app(StaffCodeLimit::class)->reached($user))->toBeTrue()
-        ->and($user->refresh()->getAppAuthenticationRecoveryCodes())->toHaveCount(8);
+        ->and(app(StaffCodeLimit::class)->reached($user))->toBeTrue();
+
+    // A recovery code is not limited: the owner gets in while the app codes are closed (the counter stays).
+    codeStep($user, $codes[0], recovery: true);
+    expect(Auth::guard('web')->id())->toBe($user->id)
+        ->and($user->refresh()->getAppAuthenticationRecoveryCodes())->toHaveCount(7)
+        ->and(app(StaffCodeLimit::class)->reached($user))->toBeTrue();
+    Auth::guard('web')->logout();
 
     $this->travel(61)->minutes();
     codeStep($user, otp($secret));
@@ -77,7 +90,7 @@ it('does not count a right code (TF-05)', function () {
 
     codeStep($user, otp($secret));
 
-    expect((int) Illuminate\Support\Facades\RateLimiter::attempts('staff-code-fail:'.$user->id))->toBe(0);
+    expect((int) Limits::attempts('staff-code-fail:'.$user->id))->toBe(0);
 });
 
 it('tells the staff member once after five wrong codes and writes it to the journal (TF-05)', function () {
@@ -122,3 +135,69 @@ it('keeps one counter for every spelling of an e-mail MySQL treats as the accoun
         ->and(StaffSignIn::query()->where('user_id', $user->id)->where('result', 'locked')->count())->toBe(1)
         ->and(StaffSignIn::query()->distinct()->pluck('login_hash'))->toHaveCount(1);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'MySQL only');
+
+it('lets a recovery code in while the five a minute of the second step are used up (TF-05)', function () {
+    $user = securityAdmin();
+    ['codes' => $codes] = giveSecondStep($user);
+
+    foreach (range(1, 7) as $i) {
+        codeStep($user, '000000');
+    }
+
+    // The same minute; only Filament's own limit of the password step (per address) is moved out of the way, as the
+    // owner comes from another address.
+    app(RateLimiter::class)->clear('livewire-rate-limiter:'.sha1(Login::class.'|authenticate|'.request()->ip()));
+    codeStep($user, $codes[0], recovery: true);
+
+    expect(Auth::guard('web')->id())->toBe($user->id);
+});
+
+it('counts every code of the login challenge and refuses a check without an account (TF-05)', function () {
+    $user = securityAdmin();
+    ['secret' => $secret] = giveSecondStep($user);
+
+    codeStep($user, '000000');
+    codeStep($user, '000000');
+    expect((int) Limits::attempts('staff-code-fail:'.$user->id))->toBe(2);
+
+    app()->forgetScopedInstances();
+    expect(panelProvider()->verifyCode(otp($secret), $secret))->toBeFalse();
+
+    app(StaffSecurityContext::class)->challengeUser = $user;
+    expect(panelProvider()->verifyCode(otp($secret), $secret))->toBeTrue();
+});
+
+it('opens the codes again with a reset and with «Снять блокировку» (TF-14, LJ-10)', function (string $way) {
+    $actor = securityAdmin();
+    ['codes' => $actorCodes] = giveSecondStep($actor);
+    $user = staffWith(['orders.view']);
+    ['secret' => $secret] = giveSecondStep($user);
+    $limit = app(StaffCodeLimit::class);
+
+    foreach (range(1, 20) as $i) {
+        $limit->attempt($user, fn (): bool => false);
+    }
+
+    expect($limit->reached($user))->toBeTrue();
+    $this->actingAs($actor);
+
+    match ($way) {
+        'console' => Artisan::call('shop:2fa-reset', ['email' => $user->email, '--force' => true]),
+        'staff' => app(StaffTwoFactor::class)->resetByStaff($actor, $user, 'Phone lost', $actorCodes[0]),
+        'unlock' => Livewire::test(ListUsers::class)->callTableAction('unlockSignIn', $user)->assertHasNoTableActionErrors(),
+    };
+
+    expect($limit->reached($user))->toBeFalse()
+        ->and(Cache::has('staff-code-notice:'.$user->id))->toBeFalse();
+})->with(['console', 'staff', 'unlock']);
+
+it('keeps the count over a password reset (TF-05)', function () {
+    $user = securityAdmin();
+    giveSecondStep($user);
+    app(StaffCodeLimit::class)->attempt($user, fn (): bool => false);
+
+    Livewire::test(ResetPassword::class, ['email' => $user->email, 'token' => Password::broker('users')->createToken($user)])
+        ->set('password', 'another-password-1')->set('passwordConfirmation', 'another-password-1')->call('resetPassword');
+
+    expect((int) Limits::attempts('staff-code-fail:'.$user->id))->toBe(1);
+});

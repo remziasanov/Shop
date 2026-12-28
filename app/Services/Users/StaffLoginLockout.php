@@ -27,6 +27,7 @@ final class StaffLoginLockout
         private readonly PermissionService $permissions,
         private readonly EscalationGuard $escalation,
         private readonly AuditLogger $audit,
+        private readonly StaffCodeLimit $codeLimit,
     ) {}
 
     public function enabled(): bool
@@ -139,6 +140,7 @@ final class StaffLoginLockout
         }
 
         $this->forget(StaffSignInJournal::loginHash($target->email));
+        $this->codeLimit->clear($target);
         $this->audit->record(AuditAction::StaffUnlocked, $actor, $target);
     }
 

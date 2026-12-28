@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Listeners;
 
 use App\Enums\StaffSignInMethod;
+use App\Enums\StaffSignInReason;
 use App\Models\User;
 use App\Services\Telegram\MiniApp\StaffSessionService;
 use App\Services\Users\StaffSecurityContext;
 use App\Services\Users\StaffSessions;
 use App\Services\Users\StaffSignInJournal;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\SecuritySettings;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Validated;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 /**
@@ -55,6 +58,15 @@ final class TrackStaffSignIn
 
         $this->sessions->remember($session, $user);
         $viaRemember ? $session->put(self::VIA_REMEMBER, true) : $session->forget(self::VIA_REMEMBER);
+
+        // A restore that EnsureStaffSecurity will end is no sign-in: no success line, no new device notice.
+        if ($viaRemember && app(StaffTwoFactor::class)->rememberRefused($user)) {
+            if (Cache::add('staff-remember-refused:'.$user->id, true, 60)) {
+                $this->journal->failure($user, $user->email, StaffSignInReason::RememberRefused);
+            }
+
+            return;
+        }
 
         $context = app(StaffSecurityContext::class);
         $this->journal->success($user, $viaRemember ? StaffSignInMethod::Remember : ($context->method ?? StaffSignInMethod::PasswordOnly));

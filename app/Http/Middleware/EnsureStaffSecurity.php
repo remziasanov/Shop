@@ -60,7 +60,7 @@ class EnsureStaffSecurity
 
         // TF-11: a session from a «remember me» cookie lives only while such cookies are allowed and the token is young.
         if (($session->get(TrackStaffSignIn::VIA_REMEMBER) === true || $guard->viaRemember())
-            && ($settings->remember_days === 0 || $user->rememberTokenExpired($settings->remember_days))) {
+            && $this->twoFactor->rememberRefused($user)) {
             return $this->signOut($request);
         }
 
