@@ -54,7 +54,7 @@ function stage36Snapshot(object $test): array
         'description' => null, 'base_price' => '300.00', 'stock_qty' => 7, 'created_at' => Carbon::parse('2026-01-02'),
     ]);
 
-    $wholesale = CustomerGroup::factory()->create(['id' => 3621, 'name' => 'Опт', 'default_discount_percent' => '10.00']);
+    $wholesale = CustomerGroup::factory()->create(['id' => 3621, 'code' => 'group-quui18', 'name' => 'Опт', 'default_discount_percent' => '10.00']);
     gpTier($product, $wholesale, 1, '450.00');
     gpTier($product, $wholesale, 10, '400.00');
 
