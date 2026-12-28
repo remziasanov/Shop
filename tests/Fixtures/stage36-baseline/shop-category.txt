@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин
@@ -60,6 +62,7 @@ input type=checkbox name=flags[]
 button type=submit
 Показать 2 товара
 Применить
+Список товаров
 2 товара
 a href=/product/kedy
 button type=button

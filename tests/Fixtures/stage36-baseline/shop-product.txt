@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин
@@ -48,9 +50,9 @@ button type=button
 button type=button
 В корзину
 button type=button
-document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'description' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Описание
+Описание
 button type=button
-document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'specs' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Характеристики
+Характеристики
 button type=button
 Описание
 Описание отсутствует.

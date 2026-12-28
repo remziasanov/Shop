@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин
@@ -25,9 +27,11 @@ form
 Контактные данные
 Имя
 *
+обязательное поле
 input type=text
 Телефон
 *
+обязательное поле
 input type=tel
 E-mail
 (необязательно)
@@ -35,8 +39,10 @@ input type=email
 button type=button
 Способ получения
 *
+обязательное поле
 Способ получения
 *
+обязательное поле
 input type=radio name=delivery
 Самовывоз
 Бесплатно
@@ -49,6 +55,7 @@ input type=radio name=delivery
 textarea
 Способ оплаты
 *
+обязательное поле
 input type=radio name=payment
 Наличными при получении
 input type=radio name=payment
@@ -78,8 +85,10 @@ button type=button
 input type=checkbox
 Я согласен(на) на обработку персональных данных
 *
+обязательное поле
 a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
 Подробнее
+(откроется в новой вкладке)
 Website
 input type=text
 input type=hidden name=channel

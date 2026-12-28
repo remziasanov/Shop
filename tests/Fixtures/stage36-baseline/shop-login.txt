@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин
@@ -26,9 +28,11 @@ form action=/account/login
 input type=hidden name=_token
 Email
 *
+обязательное поле
 input type=email name=email
 Пароль
 *
+обязательное поле
 input type=password name=password
 button type=button
 input type=checkbox name=remember
@@ -43,6 +47,7 @@ form action=/account/login/code
 input type=hidden name=_token
 Email
 *
+обязательное поле
 input type=email name=email
 button type=submit
 Получить код

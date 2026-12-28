@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин

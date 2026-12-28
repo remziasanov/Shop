@@ -1,5 +1,7 @@
 a href=#content
 Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
 button type=button
 a href=
 Магазин
@@ -42,9 +44,11 @@ form action=/account/company
 input type=hidden name=_token
 Название организации
 *
+обязательное поле
 input type=text name=name
 ИНН
 *
+обязательное поле
 input type=text name=inn
 10 цифр для организации, 12 для ИП.
 КПП
@@ -55,6 +59,7 @@ input type=text name=ogrn
 ОГРН (13 цифр) или ОГРНИП (15 цифр).
 Юридический адрес
 *
+обязательное поле
 input type=text name=legal_address
 button type=submit
 Сохранить реквизиты

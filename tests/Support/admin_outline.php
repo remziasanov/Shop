@@ -49,6 +49,10 @@ function adminOutlines(object $test): array
 
 function outlineOf(string $html, string $element): string
 {
+    // libxml before 2.14 has no HTML5 tokenizer: an attribute name that starts with `@` (Alpine's `@click`) throws it
+    // off, and it then turns the rest of the tag into made-up attributes or text. The event handlers are not part of
+    // the outline, so they are taken out first: every libxml then reads the page the same way (as in A11yDom::load()).
+    $html = (string) preg_replace('/\s@[\w.:-]+=(?:"[^"]*"|\'[^\']*\')/', '', $html);
     $document = new DOMDocument;
     libxml_use_internal_errors(true);
     $document->loadHTML('<?xml encoding="UTF-8">'.$html);
