@@ -5,7 +5,7 @@
     $headerRule = \App\Services\Themes\BlockExtras::headerRule($theme ?? null);
 @endphp
 <header class="border-b border-line bg-surface" @if ($headerRule) style="border-bottom:{{ $headerRule }}" @endif data-header="{{ $headerVariant }}"
-        x-data="{ menu: false, search: {{ request()->routeIs('search') ? 'true' : 'false' }} }" @keydown.escape.window="menu = false">
+        x-data="{ menu: false, search: {{ request()->routeIs('search') ? 'true' : 'false' }} }" @keydown.escape.window="if (menu) { menu = false; $el.querySelector('[aria-controls=mobile-menu]')?.focus() }">
     @include('storefront.partials.header.'.strtolower($headerVariant))
     @include('storefront.partials.header.mobile')
 </header>

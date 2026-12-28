@@ -41,6 +41,10 @@
 {{-- TM-11: the closed-shop page (section `bare`) has no search, cart or bottom bar either. --}}
 @php($staffScreen = $__env->hasSection('staff') || $__env->hasSection('bare'))
 <body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased" x-data="tgBridge(@js($tgConfig))" @if ($noBottomNav) data-nav="off" @endif @if ($__env->hasSection('sticky_bar')) data-sticky @endif>
+    <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface focus:p-2">{{ __('storefront.skip_to_content') }}</a>
+    @unless ($staffScreen)
+        @include('storefront.partials.cookie-skip')
+    @endunless
     @include('storefront.partials.metrika')
 
     @unless ($staffScreen)
@@ -75,6 +79,7 @@
         @endif
     @endunless
 
+    @include('storefront.partials.announcer')
     @livewireScripts
 </body>
 </html>

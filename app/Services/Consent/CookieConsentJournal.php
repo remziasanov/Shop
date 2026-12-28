@@ -16,6 +16,7 @@ use App\Services\Themes\ActiveTheme;
 use App\Services\Users\StaffSignInJournal;
 use App\Settings\LegalSettings;
 use App\Support\TelegramMode;
+use DateTimeInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -42,13 +43,7 @@ final class CookieConsentJournal
         }
 
         try {
-            $body = (string) json_encode([
-                'banner' => $legal->cookie_choice_text,
-                'necessary' => $legal->cookie_necessary_text,
-                'analytics' => $legal->cookie_analytics_text,
-                'marketing' => $legal->cookie_marketing_text,
-            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $hash = hash('sha256', $body);
+            [$hash, $body] = $this->text();
             $customerId = Auth::guard('customer')->id();
 
             // One transaction: the cleanup cannot remove the text between the two inserts.
@@ -69,6 +64,46 @@ final class CookieConsentJournal
         } catch (Throwable $e) {
             report($e);
         }
+    }
+
+    /**
+     * NF-171: one made-up line of the demo data for a guest, whatever the switch says.
+     */
+    public function demo(CookieChoice $choice, CookieConsentAction $action, CookieConsentSource $source, CookieConsentChannel $channel, string $ip, string $userAgent, DateTimeInterface $at): void
+    {
+        [$hash, $body] = $this->text();
+
+        DB::transaction(function () use ($hash, $body, $choice, $action, $source, $channel, $ip, $userAgent, $at): void {
+            CookieConsentText::query()->insertOrIgnore(['hash' => $hash, 'body' => $body, 'created_at' => $at]);
+            CookieConsent::query()->create([
+                'customer_id' => null,
+                'analytics' => $choice->analytics,
+                'marketing' => $choice->marketing,
+                'action' => $action,
+                'source' => $source,
+                'channel' => $channel,
+                'text_hash' => $hash,
+                'ip' => StaffSignInJournal::maskIp($ip, SignInIpMode::Masked),
+                'user_agent' => $userAgent,
+                'created_at' => $at,
+            ]);
+        });
+    }
+
+    /**
+     * @return array{0: string, 1: string} hash and body of the texts the choice is made under
+     */
+    private function text(): array
+    {
+        $legal = app(LegalSettings::class);
+        $body = (string) json_encode([
+            'banner' => $legal->cookie_choice_text,
+            'necessary' => $legal->cookie_necessary_text,
+            'analytics' => $legal->cookie_analytics_text,
+            'marketing' => $legal->cookie_marketing_text,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return [hash('sha256', $body), $body];
     }
 
     private function action(CookieChoice $choice, ?CookieChoice $previous, CookieConsentButton $button): CookieConsentAction

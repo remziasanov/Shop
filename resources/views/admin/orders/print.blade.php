@@ -39,7 +39,7 @@
     </style>
 </head>
 <body>
-<div class="sheet">
+<main class="sheet">
     <div class="toolbar">
         <button type="button" onclick="window.print()">{{ __('admin_orders.print.button') }}</button>
     </div>
@@ -147,6 +147,6 @@
         <div>{{ __('admin_orders.print.signature_customer') }}</div>
         <div>{{ __('admin_orders.print.signature_seller') }}</div>
     </div>
-</div>
+</main>
 </body>
 </html>

@@ -127,8 +127,9 @@
 
             @if ($picker !== null && ! $view->priceOnRequest)
                 <p class="mt-4 flex flex-wrap items-baseline gap-x-2" data-variant-price>
+                    <span class="sr-only" x-show="current && current.o">{{ __('a11y.price.current') }}:</span>
                     <span class="text-3xl font-bold" x-text="current ? current.p : ''">{{ $view->price }}</span>
-                    <s class="text-sm text-muted" x-cloak x-show="current && current.o"><span class="sr-only">{{ __('storefront.labels.sale') }}:</span> <span x-text="current ? current.o : ''">{{ $view->oldPrice }}</span></s>
+                    <s class="text-sm text-muted" x-cloak x-show="current && current.o"><span class="sr-only">{{ __('a11y.price.old') }}:</span> <span x-text="current ? current.o : ''">{{ $view->oldPrice }}</span></s>
                     <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger" x-cloak x-show="current && current.d" x-text="current && current.d ? @js(__('storefront.product.discount', ['percent' => ':p'])).replace(':p', current.d) : ''">@if ($view->discount) {{ __('storefront.product.discount', ['percent' => $view->discount]) }} @endif</span>
                     <s class="text-sm text-muted" data-retail-price x-cloak x-show="current && current.r"><span class="sr-only">{{ __('group_prices.retail_price') }}:</span> <span x-text="current ? current.r : ''"></span></s>
                 </p>
@@ -252,7 +253,7 @@
                 <div id="panel-description" role="tabpanel" aria-labelledby="tab-description" :class="{ 'md:hidden': tab !== 'description', 'max-md:hidden': ! open.description }" class="py-4">
                     @if ($description !== '')
                         {{-- Sanitized by HtmlSanitizer (NF-10). Wide tables, code and embeds scroll inside the block (MB-01). --}}
-                        <div class="max-w-3xl space-y-3 break-words text-ink-soft [&_a]:text-primary [&_a]:underline [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_iframe]:max-w-full [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5">{!! $description !!}</div>
+                        <div class="max-w-3xl space-y-3 break-words text-ink-soft [&_a]:text-primary [&_a]:underline [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_iframe]:max-w-full [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5">{!! \App\Support\ContentLinks::mark((string) $description) !!}</div>
                     @else
                         <p class="text-muted">{{ __('storefront.product.no_description') }}</p>
                     @endif

@@ -61,6 +61,6 @@
         @endif
     @endif
     @error('pickupPointId')
-        <p class="text-sm text-danger" data-field-error>{{ $message }}</p>
+        <p class="text-sm text-danger" data-field-error data-announce-change="{{ __('a11y.announce.form') }}">{{ $message }}</p>
     @enderror
 </div>

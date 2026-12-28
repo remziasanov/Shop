@@ -103,7 +103,7 @@
 
 <body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased md:pb-0"   data-sticky >
     <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface focus:p-2">Перейти к содержимому</a>
-
+    
     <div hidden data-metrika data-id="12345678" data-params="{&quot;clickmap&quot;:true,&quot;trackLinks&quot;:true,&quot;accurateTrackBounce&quot;:true,&quot;webvisor&quot;:false,&quot;ecommerce&quot;:&quot;dataLayer&quot;}"  data-ecommerce  ></div>
     
     <script data-secret-referrer>
@@ -137,7 +137,7 @@
             
     
         <header class="border-b border-line bg-surface"  data-header="H1"
-        x-data="{ menu: false, search: false }" @keydown.escape.window="menu = false">
+        x-data="{ menu: false, search: false }" @keydown.escape.window="if (menu) { menu = false; $el.querySelector('[aria-controls=mobile-menu]')?.focus() }">
     <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
     <button type="button" class="rounded-btn p-2 hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none md:hidden"
         aria-label="Открыть меню" aria-controls="mobile-menu" :aria-expanded="menu.toString()" aria-expanded="false" @click="menu = ! menu">
@@ -197,7 +197,7 @@
     <a href="https://example.ru/cart" class="relative inline-flex h-11 w-11 items-center justify-center rounded-btn hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
        aria-label="Корзина, товаров: 1">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l3-8H5.4M7 13L5.4 5M7 13l-2 4h13M9 21a1 1 0 100-2 1 1 0 000 2zm9 0a1 1 0 100-2 1 1 0 000 2z"/></svg>
-        <span data-cart-count class="absolute -right-1 -top-1 min-w-5 rounded-full bg-accent px-1 text-center text-xs font-semibold leading-5 text-on-accent " aria-hidden="true">1</span>
+        <span data-cart-count data-announce-change="Товаров в корзине" class="absolute -right-1 -top-1 min-w-5 rounded-full bg-accent px-1 text-center text-xs font-semibold leading-5 text-on-accent " aria-hidden="true">1</span>
     </a>
 </span>
     </div>
@@ -205,12 +205,12 @@
 
     <nav class="hidden border-t border-hairline md:block" aria-label="Категории товаров" data-header-nav>
     <ul class="mx-auto flex w-full max-w-7xl flex-wrap gap-x-1 px-4 text-sm">
-                    <li class="group relative">
-                <a href="https://example.ru/catalog/obuv" class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none">Обувь</a>
+                    <li class="group relative" >
+                <a href="https://example.ru/catalog/obuv"  class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none">Обувь</a>
                             </li>
             </ul>
 </nav>
-    <nav id="mobile-menu" x-cloak x-show="menu" class="border-t border-line md:hidden" aria-label="Категории товаров">
+    <nav id="mobile-menu" x-cloak x-show="menu" class="border-t border-line md:hidden" aria-label="Мобильное меню">
         <ul class="shop-touch-list px-4 py-2 text-sm">
                             <li class="py-1">
                     <a href="https://example.ru/catalog/obuv" class="font-medium">Обувь</a>
@@ -453,7 +453,7 @@
        aria-label="Корзина, товаров: 1"  data-bar-item="cart">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l3-8H5.4M7 13L5.4 5M7 13l-2 4h13M9 21a1 1 0 100-2 1 1 0 000 2zm9 0a1 1 0 100-2 1 1 0 000 2z"/></svg>
         <span aria-hidden="true">Корзина</span>
-        <span data-cart-count class="absolute right-1/4 top-0.5 min-w-5 rounded-full bg-accent px-1 text-center text-xs font-semibold leading-5 text-on-accent " aria-hidden="true">1</span>
+        <span data-cart-count data-announce-change="Товаров в корзине" class="absolute right-1/4 top-0.5 min-w-5 rounded-full bg-accent px-1 text-center text-xs font-semibold leading-5 text-on-accent " aria-hidden="true">1</span>
     </a>
 </li>
                 
@@ -483,7 +483,11 @@
 </div>
     
         
-    
+        <div class="sr-only" data-announcer data-saved="Добавлено в избранное" data-removed="Убрано из избранного" data-variant="Выбрано">
+    <p aria-live="polite" aria-atomic="true" data-announce-polite></p>
+    <p role="alert" data-announce-urgent></p>
+</div>
+
     <script src="https://example.ru/livewire-X/livewire.min.js?id=X"   data-csrf="CSRF" data-module-url="https://example.ru/livewire-X" data-update-uri="https://example.ru/livewire-X/update" data-navigate-once="true"></script>
     <script>window.bodyCode=1</script>
 </body>

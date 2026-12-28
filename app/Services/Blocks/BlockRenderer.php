@@ -244,6 +244,7 @@ final class BlockRenderer
             'slides' => $slides,
             'first' => $first,
             'autoplay' => (bool) ($data['autoplay'] ?? true),
+            'pauseButton' => $this->appearance->a11y_slider_pause,
             'interval' => max(2, min(60, (int) ($data['interval'] ?? 5))) * 1000,
         ];
     }

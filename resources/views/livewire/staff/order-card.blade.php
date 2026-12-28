@@ -72,7 +72,7 @@
             <h2 id="staff-tracking" class="font-semibold">{{ __('order_desk.tracking.block') }}</h2>
             <p class="mt-2 text-sm">{{ $tracking['carrier'] }} · {{ $tracking['number'] }}</p>
             @if ($tracking['url'] !== null)
-                <p class="text-sm"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" data-tg-browser class="inline-flex min-h-11 items-center text-primary underline">{{ __('order_desk.tracking.follow') }}</a></p>
+                <p class="text-sm"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" data-tg-browser class="inline-flex min-h-11 items-center text-primary underline">{{ __('order_desk.tracking.follow') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></p>
             @endif
         </section>
     @endif
@@ -150,6 +150,6 @@
     </section>
 
     <p class="mt-4 mb-6">
-        <a href="{{ $adminUrl }}" target="_blank" rel="noopener" data-tg-browser class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium" data-staff-admin>{{ __('telegram_staff.workplace.open_admin') }}</a>
+        <a href="{{ $adminUrl }}" target="_blank" rel="noopener" data-tg-browser class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium" data-staff-admin>{{ __('telegram_staff.workplace.open_admin') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
     </p>
 </div>

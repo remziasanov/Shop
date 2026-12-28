@@ -102,9 +102,10 @@
         <!--[if ENDBLOCK]><![endif]-->
         <div x-cloak x-show="open" x-overlay="open" x-trap.noscroll.inert="open" @keydown.escape.window="open = false"
      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="reservation-9301-title">
+    <div class="sr-only" aria-live="polite" aria-atomic="true" data-dialog-live></div>
     <div class="shop-sheet-pad max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-5 pt-5 shadow-xl sm:max-w-lg sm:rounded-card sm:pb-5" @click.outside="open = false">
         <div class="mb-4 flex items-start justify-between gap-3">
-            <h2 id="reservation-9301-title" class="text-xl font-semibold">Резерв товара</h2>
+            <h2 id="reservation-9301-title" tabindex="-1" autofocus class="text-xl font-semibold">Резерв товара</h2>
             <button type="button" @click="open = false" class="flex h-11 w-11 flex-none items-center justify-center rounded-btn hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="Закрыть окно">
                 <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
@@ -117,23 +118,20 @@
                 <div>
     <label for="rs-qty" class="mb-1 block text-sm font-medium">
         Количество
-        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span>
-        <!--[if ENDBLOCK]><![endif]-->    </label>
+        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span><span class="sr-only">обязательное поле</span>        <!--[if ENDBLOCK]><![endif]-->    </label>
     <!--[if BLOCK]><![endif]-->        <input id="rs-qty" type="number" wire:model="qty"  aria-required="true"                 inputmode="numeric"                  aria-describedby="rs-qty-hint"                class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" min="1" max="10">
     <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]-->        <p id="rs-qty-hint" class="mt-1 text-xs text-muted">Не более 10.</p>
     <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
                 <div>
     <label for="rs-name" class="mb-1 block text-sm font-medium">
         Имя
-        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span>
-        <!--[if ENDBLOCK]><![endif]-->    </label>
+        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span><span class="sr-only">обязательное поле</span>        <!--[if ENDBLOCK]><![endif]-->    </label>
     <!--[if BLOCK]><![endif]-->        <input id="rs-name" type="text" wire:model="name"  aria-required="true"                                               class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" autocomplete="name" maxlength="150">
     <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
                 <div>
     <label for="rs-phone" class="mb-1 block text-sm font-medium">
         Телефон
-        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span>
-        <!--[if ENDBLOCK]><![endif]-->    </label>
+        <!--[if BLOCK]><![endif]-->            <span class="text-danger" aria-hidden="true">*</span><span class="sr-only">обязательное поле</span>        <!--[if ENDBLOCK]><![endif]-->    </label>
     <!--[if BLOCK]><![endif]-->        <input id="rs-phone" type="tel" wire:model="phone"  aria-required="true"                                               class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" autocomplete="tel" inputmode="tel" placeholder="+7 (___) ___-__-__" x-data="phoneMask" x-on:input="format($event)">
     <!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>
                 <div>
@@ -163,8 +161,7 @@
         <input id="rs-consent" type="checkbox" wire:model="consent" aria-required="true" class="mt-0.5 h-5 w-5 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                >
         <label for="rs-consent" class="text-sm">
-            Я согласен(на) на обработку персональных данных <span class="text-danger" aria-hidden="true">*</span>
-            <!--[if BLOCK]><![endif]-->                <a href="/page/soglasie-na-obrabotku-personalnyh-dannyh" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Подробнее</a>
+            Я согласен(на) на обработку персональных данных <span class="text-danger" aria-hidden="true">*</span><span class="sr-only">обязательное поле</span>            <!--[if BLOCK]><![endif]-->                <a href="/page/soglasie-na-obrabotku-personalnyh-dannyh" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Подробнее<span class="sr-only"> (откроется в новой вкладке)</span></a>
             <!--[if ENDBLOCK]><![endif]-->        </label>
     </div>
     <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>

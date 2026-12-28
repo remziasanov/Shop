@@ -20,7 +20,7 @@
                 <p class="mt-1 max-w-2xl text-sm md:mt-2 md:text-lg">{{ $slide['subtitle'] }}</p>
             @endif
             @if ($slide['buttonText'])
-                <a href="{{ $slide['url'] }}" class="hero-btn mt-3 inline-block rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg motion-reduce:transition-none md:mt-4 md:px-6 md:py-3">{{ $slide['buttonText'] }}</a>
+                <a href="{{ $slide['url'] }}" class="hero-btn mt-3 inline-block rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg motion-reduce:transition-none md:mt-4 md:px-6 md:py-3">@include('storefront.home.blocks._button-text')</a>
             @endif
         </div>
     @endif

@@ -7,9 +7,10 @@
     @php($level = $overlay['level'])
     <div class="age-gate" data-age-need="{{ $level->value }}" role="dialog" aria-modal="true" aria-labelledby="age-gate-title" aria-describedby="age-gate-text"
          x-data="ageGate({{ $level->minAge() }})" x-trap.noscroll.inert="active" @keydown.escape.prevent>
+        <x-storefront.dialog-live />
         <div class="w-full max-w-md rounded-card bg-surface p-6 text-center shadow-xl">
             <p class="mb-3 inline-block rounded-btn bg-danger px-3 py-1 text-lg font-bold text-on-solid" aria-hidden="true">{{ $level->badge() }}</p>
-            <h2 id="age-gate-title" class="text-xl font-semibold">{{ $overlay['title'] }}</h2>
+            <h2 id="age-gate-title" tabindex="-1" autofocus class="text-xl font-semibold">{{ $overlay['title'] }}</h2>
 
             @if ($overlay['declined'])
                 <p id="age-gate-text" class="mt-3 text-ink-soft" role="alert">{{ $overlay['message'] }}</p>

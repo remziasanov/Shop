@@ -11,7 +11,7 @@ final class ContrastChecker
 {
     public const MIN_RATIO = 4.5;
 
-    /** Pairs: label key => [foreground token, background token]. */
+    /** Pairs of the colors the owner can change directly: label key => [foreground token, background token]. */
     public const PAIRS = [
         'ink_bg' => ['ink', 'bg'],
         'ink_surface' => ['ink', 'surface'],
@@ -40,5 +40,17 @@ final class ContrastChecker
         }
 
         return $failures;
+    }
+
+    /**
+     * AX-14: the pairs above and those of {@see ContrastPairs} (secondary text, hero, borders and icons).
+     *
+     * @param  array<string, string>  $colors
+     * @param  list<string>  $tiles
+     * @return list<array{pair: string, ratio: float}>
+     */
+    public function allFailures(array $colors, array $tiles = []): array
+    {
+        return ContrastPairs::failures($colors, $tiles);
     }
 }

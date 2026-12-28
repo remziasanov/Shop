@@ -48,6 +48,7 @@
 @php($noBottomNav = $__env->hasSection('no_bottom_nav'))
 <body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased md:pb-0" @if ($noBottomNav) data-nav="off" @endif @if ($__env->hasSection('sticky_bar')) data-sticky @endif>
     <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface focus:p-2">{{ __('storefront.skip_to_content') }}</a>
+    @include('storefront.partials.cookie-skip')
 
     @include('storefront.partials.metrika')
 
@@ -92,6 +93,7 @@
     @endif
 
     @include('storefront.partials.install-hint')
+    @include('storefront.partials.announcer')
 
     @livewireScripts
     {!! app(\App\Services\Seo\SeoCounters::class)->bodyCode() !!}

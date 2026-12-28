@@ -281,7 +281,10 @@ final class ProductPresenter
     {
         $items = [];
 
+        $total = count($product->images);
+
         foreach ($product->images as $image) {
+            $number = count($items) + 1;
             $items[] = [
                 'thumb' => $image->urlSmall(),
                 'src' => $image->urlMedium(),
@@ -289,7 +292,7 @@ final class ProductPresenter
                 'srcset' => $image->srcset(),
                 'width' => $image->width,
                 'height' => $image->height,
-                'alt' => $image->alt ?: $product->name,
+                'alt' => $image->alt ?: ($number === 1 ? $product->name : __('a11y.photo_of', ['name' => $product->name, 'n' => $number, 'total' => $total])),
                 'option_value_id' => $image->option_value_id,
             ];
         }

@@ -7,7 +7,7 @@
             this.visible = false;
             window.dispatchEvent(new CustomEvent('shop:consent'));
          } }"
-         x-show="visible" data-cookie-banner role="dialog" aria-label="{{ __('seo.cookie.label') }}"
+         x-show="visible" data-cookie-banner id="cookie-banner" tabindex="-1" role="region" aria-label="{{ __('seo.cookie.label') }}"
          class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg">
         <div class="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p class="text-sm text-ink-soft">

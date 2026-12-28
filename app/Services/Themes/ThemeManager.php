@@ -89,7 +89,17 @@ final class ThemeManager
             $this->audit->record(AuditAction::ThemeFontsChanged, $actor, null, ['theme' => $themeId, 'from' => $old['fonts'] ?? [], 'to' => $new['fonts'] ?? []]);
         }
 
-        return $this->resolver->resolve($theme, $new)->warnings;
+        // TH-08, AX-14: the text pairs warn always; the other pairs only when these colors broke them (many themes are
+        // below the threshold on their own, the «Доступность» block lists that).
+        $resolved = $this->resolver->resolve($theme, $new);
+        $contrast = app(ContrastChecker::class);
+        $before = array_column($contrast->allFailures($this->resolver->resolve($theme)->colors), 'pair');
+        $added = array_filter(
+            $contrast->allFailures($resolved->colors),
+            fn (array $warning): bool => ! isset(ContrastChecker::PAIRS[$warning['pair']]) && ! in_array($warning['pair'], $before, true),
+        );
+
+        return [...$resolved->warnings, ...array_values($added)];
     }
 
     public function resetColors(User $actor, string $themeId): void

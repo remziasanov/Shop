@@ -1,0 +1,353 @@
+status: 200
+html: data-surface="line"
+style: :root{--shop-bg: #ffffff;--shop-surface: #ffffff;--shop-ink: #0f172b;--shop-muted: #62748e;--shop-line: #e2e8f0;--shop-primary: #2563eb;--shop-on-primary: #ffffff;--shop-accent: #f59e0b;--shop-on-accent: #0f172b;--shop-hero-bg: #ffffff;--shop-hero-ink: #0f172b;--shop-tile: #f8fafc;--shop-radius: 8px;--shop-radius-btn: 4px;--shop-border-w: 1px;--shop-font-display: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-body: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-mono: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--shop-display-weight: 700;--shop-display-case: none;--shop-display-scale: 1;--shop-display-style: normal;}html[data-tg]{--shop-success-text: color-mix(in srgb, #007a55 95%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 90%, var(--shop-ink));--shop-danger-text: #c10007;--shop-primary-text: color-mix(in srgb, var(--shop-primary) 95%, var(--shop-ink));--shop-focus: var(--shop-primary);}html[data-tg][data-tg-scheme="dark"]{--shop-success-text: color-mix(in srgb, #007a55 60%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 60%, var(--shop-ink));--shop-danger-text: color-mix(in srgb, #c10007 45%, var(--shop-ink));--shop-primary-text: color-mix(in srgb, var(--shop-primary) 60%, var(--shop-ink));--shop-focus: var(--shop-ink);}html[data-tg] .text-success:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-success-text)}@media (hover:hover){html[data-tg] .hover\:text-success:hover{color:var(--shop-success-text)}}html[data-tg] .text-warn-deep:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-warn-deep-text)}@media (hover:hover){html[data-tg] .hover\:text-warn-deep:hover{color:var(--shop-warn-deep-text)}}html[data-tg] .text-danger:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-danger-text)}@media (hover:hover){html[data-tg] .hover\:text-danger:hover{color:var(--shop-danger-text)}}html[data-tg] .text-primary:not([class^="bg-"]):not([class*=" bg-"]),html[data-tg] .active\:text-primary:active,html[data-tg] .\[\&_a\]\:text-primary a{color:var(--shop-primary-text)}@media (hover:hover){html[data-tg] .hover\:text-primary:hover{color:var(--shop-primary-text)}}html[data-tg] .focus-visible\:outline-primary:focus-visible{outline-color:var(--shop-focus)}html[data-tg] .focus-visible\:ring-primary:focus-visible{--tw-ring-color:var(--shop-focus)}
+style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[role="tabpanel"]{display:block!important}
+<body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased md:pb-0" data-nav="off" data-sticky="">
+ <box class="border-b border-line bg-surface" data-header="H1">
+  <box class="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
+   <button class="rounded-btn p-2 hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none md:hidden" type="button">
+    <svg class="h-6 w-6">
+     <path>
+   <a class="flex min-h-11 items-center gap-2 rounded-btn font-display text-lg font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary active:opacity-80 motion-reduce:transition-none" href="https://example.ru">
+    <span>
+     "Магазин"
+   <form class="relative order-last w-full md:order-none md:ml-4 md:w-auto md:max-w-md md:flex-1">
+    <box class="flex">
+     <input class="w-full rounded-l-btn border border-line-strong px-3 py-2 text-sm focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" type="search" placeholder="Поиск товаров">
+     <button class="rounded-r-btn bg-primary px-3 text-on-primary hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50 motion-reduce:transition-none" type="submit">
+      <svg class="h-5 w-5">
+       <path>
+    <ul class="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-btn border border-line bg-surface shadow-lg" x-cloak="" x-show="open && items.length">
+     <li class="border-b border-hairline px-3 py-2 text-xs text-muted" x-text="corrected ? 'Показаны результаты по запросу «:term».'.replace(':term', () => corrected) : ''" x-show="corrected">
+     <template>
+      <li>
+       <a class="flex items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2" :class="index === active ? 'bg-surface-3' : ''">
+        <span class="age-media h-10 w-10 flex-none overflow-hidden rounded-tile">
+         <img class="age-media-img h-10 w-10 object-cover" width="40" height="40" x-show="item.image">
+        <span class="min-w-0 flex-1">
+         <span class="block truncate" x-text="item.name">
+         <span class="block truncate text-xs text-muted" x-text="item.sku">
+        <span class="flex-none whitespace-nowrap font-medium" x-text="item.price">
+     <li class="border-t border-hairline">
+      <button class="block w-full px-3 py-2 text-left text-sm text-primary hover:bg-surface-2" type="submit">
+       "Все результаты"
+   <box class="ml-auto flex items-center gap-3">
+    <box class="relative">
+     <button class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" type="button">
+      <svg class="h-5 w-5 flex-none">
+       <path>
+      <span class="ym-hide-content hidden truncate md:inline">
+       "Иван Тестов"
+     <ul class="absolute right-0 top-full z-40 mt-1 min-w-48 rounded-btn border border-line bg-surface py-1 text-sm shadow-lg" x-cloak="" x-show="open">
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2" href="https://example.ru/account">
+        "Личный кабинет"
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2" href="https://example.ru/account/orders">
+        "Мои заказы"
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2" href="https://example.ru/account/notifications">
+        "Уведомления"
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2" href="https://example.ru/favorites">
+        "Избранное"
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 focus-visible:bg-surface-2" href="https://example.ru/account/profile">
+        "Профиль"
+      <li>
+       <form>
+        <input type="hidden">
+        <button class="block w-full px-4 py-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2" type="submit">
+         "Выйти"
+    <a class="relative inline-flex h-11 w-11 flex-none items-center justify-center rounded-btn hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/favorites">
+     <svg class="h-5 w-5">
+      <path>
+     <span class="absolute right-0 top-0 min-w-5 rounded-full bg-primary px-1 text-center text-xs font-medium leading-5 text-on-primary" hidden="">
+    <span class="contents">
+     <a class="relative inline-flex h-11 w-11 items-center justify-center rounded-btn hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/cart">
+      <svg class="h-6 w-6">
+       <path>
+      <span class="absolute -right-1 -top-1 min-w-5 rounded-full bg-accent px-1 text-center text-xs font-semibold leading-5 text-on-accent">
+       "2"
+  <box class="hidden border-t border-hairline md:block">
+   <ul class="mx-auto flex w-full max-w-7xl flex-wrap gap-x-1 px-4 text-sm">
+    <li class="group relative">
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
+    <li class="group relative">
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
+    <li class="group relative">
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
+    <li class="group relative">
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
+    <li class="group relative">
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/odezhda">
+      "Одежда"
+     <ul class="absolute left-0 top-full z-40 hidden min-w-56 rounded-btn border border-line bg-surface py-1 shadow-lg group-focus-within:block group-hover:block">
+      <li>
+       <a class="block px-4 py-2 hover:bg-surface-2 hover:text-primary focus-visible:bg-surface-2" href="https://example.ru/catalog/futbolki">
+        "Футболки"
+  <box class="border-t border-line md:hidden" x-cloak="" x-show="menu">
+   <ul class="shop-touch-list px-4 py-2 text-sm">
+    <li class="py-1">
+     <a class="font-medium" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
+    <li class="py-1">
+     <a class="font-medium" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
+    <li class="py-1">
+     <a class="font-medium" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
+    <li class="py-1">
+     <a class="font-medium" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
+    <li class="py-1">
+     <a class="font-medium" href="https://example.ru/catalog/odezhda">
+      "Одежда"
+     <ul class="ml-4 border-l border-line pl-3">
+      <li>
+       <a class="text-ink-mid" href="https://example.ru/catalog/futbolki">
+        "Футболки"
+  <box class="px-4 pb-2 md:hidden" x-cloak="" x-show="menu">
+ <box class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 ym-hide-content ym-disable-keys">
+  <h class="mb-6 text-2xl font-bold md:text-3xl">
+   "Оформление заказа"
+  <form class="ym-hide-content ym-disable-keys relative grid gap-6 lg:grid-cols-[1fr_22rem]">
+   <box class="space-y-6">
+    <box>
+    <fieldset class="space-y-4 rounded-card border border-line p-4">
+     <legend class="px-1 text-lg font-semibold">
+      "Контактные данные"
+     <box>
+      <label class="mb-1 block text-sm font-medium">
+       "Имя"
+       <span class="text-danger">
+        "*"
+      <input class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" type="text">
+     <box>
+      <label class="mb-1 block text-sm font-medium">
+       "Телефон"
+       <span class="text-danger">
+        "*"
+      <input class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" type="tel" placeholder="+7 (___) ___-__-__">
+     <box>
+      <label class="mb-1 block text-sm font-medium">
+       "E-mail"
+       <span class="font-normal text-muted">
+        "(необязательно)"
+      <input class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" type="email">
+    <box class="rounded-card border border-line p-4">
+     <box data-collapse="">
+      <h class="text-lg font-semibold">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
+        <span>
+         "Способ получения"
+         <span class="text-danger">
+          "*"
+        <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">
+         <path>
+       <span class="max-md:hidden">
+        "Способ получения"
+        <span class="text-danger">
+         "*"
+      <box class="mt-3" :class="{ 'max-md:hidden': ! open }">
+       <box class="space-y-3">
+        <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+         <input class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="radio" value="samovyvoz">
+         <span class="flex-1">
+          <span class="block font-medium">
+           "Самовывоз"
+         <span class="flex-none font-medium">
+          "Бесплатно"
+        <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+         <input class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="radio" value="kurerskaia-dostavka">
+         <span class="flex-1">
+          <span class="block font-medium">
+           "Курьерская доставка"
+          <span class="block text-xs text-muted">
+           "бесплатно от 5 000 ₽"
+         <span class="flex-none font-medium">
+          "300 ₽"
+        <box class="md:hidden">
+         <span class="mb-1 block text-sm font-medium">
+          "Сохранённый адрес"
+         <button class="flex min-h-11 w-full items-center justify-between gap-2 rounded-btn border border-line-strong px-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">
+          <span class="truncate">
+           "Дом"
+          <svg class="h-4 w-4 flex-none">
+           <path>
+        <box class="max-md:hidden">
+         <label class="mb-1 block text-sm font-medium">
+          "Сохранённый адрес"
+         <select class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          <option value="">
+           "Другой адрес"
+          <option value="#">
+           "Дом: г. Тестоград, ул. Примерная, д. 1"
+        <box>
+         <label class="mb-1 block text-sm font-medium">
+          "Адрес"
+          <span class="font-normal text-muted">
+           "(необязательно)"
+         <textarea class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" placeholder="Город, улица, дом, квартира">
+     <box class="fixed inset-0 z-50 flex items-end bg-scrim/50 md:hidden" x-cloak="" x-show="addressSheet">
+      <box class="shop-sheet-pad max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-4 pt-3 shadow-xl">
+       <box class="mb-2 flex items-center justify-between gap-3">
+        <h class="text-lg font-semibold">
+         "Сохранённые адреса"
+        <button class="flex h-11 w-11 items-center justify-center rounded-btn text-ink-mid hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">
+         <svg class="h-6 w-6">
+          <path>
+       <ul class="divide-y divide-hairline">
+        <li>
+         <button class="flex w-full flex-col items-start gap-0.5 px-1 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary font-semibold text-primary" type="button">
+          <span>
+           "Дом"
+          <span class="text-sm font-normal text-ink-mid">
+           "г. Тестоград, ул. Примерная, д. 1"
+        <li>
+         <button class="flex min-h-12 w-full items-center px-1 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">
+          "Ввести другой адрес"
+    <fieldset class="space-y-3 rounded-card border border-line p-4">
+     <legend class="px-1 text-lg font-semibold">
+      "Способ оплаты"
+      <span class="text-danger">
+       "*"
+     <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+      <input class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="radio" value="nalicnymi-pri-polucenii">
+      <span>
+       <span class="block font-medium">
+        "Наличными при получении"
+     <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
+      <input class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="radio" value="kartoi-pri-polucenii">
+      <span>
+       <span class="block font-medium">
+        "Картой при получении"
+    <box class="rounded-card border border-line p-4">
+     <box data-collapse="">
+      <h class="text-lg font-semibold">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
+        <span>
+         "Комментарий к заказу"
+        <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">
+         <path>
+       <span class="max-md:hidden">
+        "Комментарий к заказу"
+      <box class="mt-3 max-md:hidden" :class="{ 'max-md:hidden': ! open }">
+       <box>
+        <label class="mb-1 block text-sm font-medium">
+         "Комментарий"
+         <span class="font-normal text-muted">
+          "(необязательно)"
+        <textarea class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid">
+   <box class="h-fit space-y-4 rounded-card border border-line p-4 lg:sticky lg:top-4">
+    <h class="text-lg font-semibold">
+     "Ваш заказ"
+    <box>
+     <ul class="space-y-1 text-sm">
+      <li class="flex justify-between gap-3">
+       <span>
+        "Кружка × 2"
+       <span class="flex-none text-right">
+        "1 000 ₽"
+    <box class="rounded-btn border border-line p-3 text-sm">
+     <details class="">
+      <summary class="cursor-pointer select-none font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+       "Есть промокод?"
+      <box class="mt-2 flex gap-2">
+       <input class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="text" placeholder="Введите промокод">
+       <button class="flex-none rounded-btn bg-ink-high px-4 py-2 font-medium text-bg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-high disabled:opacity-60" type="button">
+        "Применить"
+      <box>
+    <dl class="space-y-1 border-t border-line pt-3 text-sm">
+     <box class="flex justify-between">
+      <dt>
+       "Товары"
+      <dd>
+       "1 000 ₽"
+     <box class="flex justify-between">
+      <dt>
+       "Доставка"
+      <dd>
+       "Бесплатно"
+     <box class="flex justify-between border-t border-line pt-2 text-lg font-semibold">
+      <dt>
+       "Итого"
+      <dd>
+       "1 000 ₽"
+    <box>
+     <box class="flex min-h-11 items-start gap-3">
+      <input class="mt-0.5 h-5 w-5 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox">
+      <label class="text-sm">
+       "Я согласен(на) на обработку персональных данных"
+       <span class="text-danger">
+        "*"
+       <a class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="/page/soglasie-na-obrabotku-personalnyh-dannyh">
+        "Подробнее"
+    <box class="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+     <label>
+      "Website"
+      <input type="text">
+    <input type="hidden">
+    <button class="w-full rounded-btn bg-primary px-4 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 max-md:hidden" type="submit">
+     <span>
+      "Подтвердить заказ"
+     <span>
+      "Отправляем…"
+    <a class="flex min-h-11 items-center justify-center text-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/cart">
+     "Вернуться в корзину"
+   <box class="shop-sticky-bar md:hidden">
+    <box class="mx-auto flex w-full max-w-7xl items-center gap-3">
+     <p class="min-w-0 flex-1">
+      <span class="block text-xs text-muted">
+       "Итого"
+      <span class="block truncate text-lg font-bold leading-tight">
+       "1 000 ₽"
+     <button class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" type="submit">
+      <span>
+       "Подтвердить заказ"
+      <span>
+       "Отправляем…"
+ <box class="mt-8 border-t border-line bg-surface-2">
+  <box class="mx-auto grid w-full max-w-7xl gap-6 px-4 py-8 text-sm text-ink-soft md:grid-cols-2 lg:grid-cols-4">
+   <box>
+    <p class="font-body font-semibold">
+     "Магазин"
+   <box>
+    <h class="font-body font-semibold">
+     "Контакты"
+    <ul class="shop-touch-list mt-2 space-y-1">
+   <box>
+    <h class="font-body font-semibold">
+     "Реквизиты продавца"
+    <ul class="shop-touch-list mt-3 space-y-1">
+     <li>
+      <a class="hover:text-primary hover:underline" href="/page/politika-obrabotki-personalnyh-dannyh">
+       "Политика обработки персональных данных"
+     <li>
+      <a class="hover:text-primary hover:underline" href="/page/soglasie-na-obrabotku-personalnyh-dannyh">
+       "Согласие на обработку персональных данных"
+  <box class="border-t border-line py-3 text-center text-xs text-muted">
+   "© 2026 Магазин"
+ <box class="pointer-events-none shop-above-nav fixed inset-x-0 z-50 flex justify-center px-4 md:bottom-6 md:justify-end">
+  <box class="pointer-events-auto">
+   <box class="flex items-center gap-3 rounded-card px-4 py-3 text-sm shadow-lg" :class="error ? 'bg-danger text-on-solid' : 'bg-ink text-bg'" x-cloak="" x-show="visible">
+    <span x-text="message">
+    <a class="font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg" href="https://example.ru/cart" x-show="! error">
+     "Перейти в корзину"
+    <button class="rounded-btn p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg" type="button">
+     <svg class="h-4 w-4">
+      <path>
+ <box class="pointer-events-none shop-above-nav fixed inset-x-0 z-50 flex justify-center px-4 md:bottom-6 md:justify-end">
+  <p class="pointer-events-auto rounded-card bg-danger px-4 py-3 text-sm text-on-solid shadow-lg" hidden="">
+ <box class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg" x-show="visible" data-cookie-banner="">
+  <box class="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+   <p class="text-sm text-ink-soft">
+    "Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений."
+    <a class="text-primary underline" href="/page/politika-obrabotki-personalnyh-dannyh">
+     "Политика конфиденциальности"
+   <button class="flex-none rounded-btn bg-primary px-5 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button">
+    "Принять"
