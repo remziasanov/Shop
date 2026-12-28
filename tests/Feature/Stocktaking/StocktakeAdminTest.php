@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
+const BOOK_FIGURE = '/(?<![\w-])7357(?![\w-])/';
+
 beforeEach(function (): void {
     Storage::fake('local');
     sales(['stock_tracking' => true, 'allow_backorder' => false]);
@@ -98,6 +100,7 @@ it('saves a count per row, adds one by the scanner field and posts from the page
 });
 
 it('shows no book figure to a blind counter, in no response (IV-06)', function (): void {
+    // As a number of its own: random tokens and checksums of the page may hold the same four digits.
     stocktaking();
     sellable(['sku' => 'BLIND-1', 'name' => 'Слепой товар', 'stock_qty' => 7357]);
     $counter = staffWith(['stocktakes.view', 'stocktakes.create', 'stocktakes.update']);
@@ -105,13 +108,13 @@ it('shows no book figure to a blind counter, in no response (IV-06)', function (
     $this->actingAs($counter);
 
     $component = Livewire::test(CountStocktake::class, ['record' => $stocktake->id]);
-    expect($component->html())->not->toContain('7357')->and(json_encode($component->snapshot))->not->toContain('7357');
+    expect($component->html())->not->toMatch(BOOK_FIGURE)->and(json_encode($component->snapshot))->not->toMatch(BOOK_FIGURE);
 
     $component->set('code', 'BLIND-1')->call('scan');
-    expect($component->html())->not->toContain('7357')->and(json_encode($component->effects))->not->toContain('7357');
+    expect($component->html())->not->toMatch(BOOK_FIGURE)->and(json_encode($component->effects))->not->toMatch(BOOK_FIGURE);
 
     $view = Livewire::test(ViewStocktake::class, ['record' => $stocktake->id])->assertActionHidden('report')->assertActionHidden('export_report');
-    expect($view->html())->not->toContain('7357')->not->toContain(__('stocktaking.report.totals'));
+    expect($view->html())->not->toMatch(BOOK_FIGURE)->not->toContain(__('stocktaking.report.totals'));
 
     Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])->assertForbidden();
 
