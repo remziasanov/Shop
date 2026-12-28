@@ -20,6 +20,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Consent\ConsentState;
+use App\Services\Consent\CookieStatus;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Export\CustomerOrdersExporter;
 use App\Services\System\Cleanup;
@@ -33,6 +34,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
 
 /**
  * Cookie consent journal and admin (TZ 45.8, CK-14…CK-17).
@@ -161,6 +163,57 @@ it('adds the customer\'s lines to the XLSX export of the customer (CK-15)', func
     unlink($path);
 });
 
+it('writes every line with the masked address, the browser and the agreed text, over several chunks (CK-15)', function (): void {
+    legalSettings(['cookie_journal_seen' => true]);
+    $customer = Customer::factory()->create();
+    Order::factory()->create(['customer_id' => $customer->id]);
+    $text = fn (string $banner) => CookieConsentText::factory()->create([
+        'hash' => hash('sha256', $banner),
+        'body' => json_encode(['banner' => $banner, 'necessary' => 'Н', 'analytics' => 'А', 'marketing' => 'Р'], JSON_UNESCAPED_UNICODE),
+    ])->hash;
+    $first = $text('Первый текст');
+    $second = $text('Второй текст');
+
+    foreach (range(1, 5) as $i) {
+        CookieConsent::factory()->create([
+            'customer_id' => $customer->id, 'ip' => '203.0.113.0', 'user_agent' => '=UA '.$i, 'text_hash' => $i < 5 ? $first : $second,
+        ]);
+    }
+
+    CookieConsent::factory()->create(['customer_id' => $customer->id, 'ip' => null, 'user_agent' => null, 'text_hash' => str_repeat('0', 64)]);
+    CookieConsent::factory()->create(['user_agent' => 'Чужой']);
+    $path = tempnam(sys_get_temp_dir(), 'x');
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    (new CustomerOrdersExporter(consentChunk: 2))->writeXlsx($customer, ['with_items' => false, 'from' => '', 'until' => '', 'types' => [], 'statuses' => []], $path);
+
+    // One query for the texts per chunk, not per line.
+    expect(collect(DB::getQueryLog())->filter(fn (array $q): bool => str_contains($q['query'], 'cookie_consent_texts')))->toHaveCount(3);
+
+    $reader = new Reader;
+    $reader->open($path);
+    $rows = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        if ($sheet->getName() === __('cookies.journal.sheet')) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray();
+            }
+        }
+    }
+
+    $reader->close();
+    unlink($path);
+
+    expect($rows)->toHaveCount(7)
+        ->and(array_slice($rows[0], 6))->toBe(['IP (обрезанный)', 'Браузер', 'Текст согласия'])
+        ->and(array_slice($rows[1], 6, 2))->toBe(['203.0.113.0', "'=UA 1"])
+        ->and($rows[1][8])->toContain('Баннер: Первый текст')->toContain('Реклама: Р')
+        ->and($rows[5][8])->toContain('Второй текст')
+        ->and($rows[6][8])->toBe('Текст не найден.');
+});
+
 it('gives a customer without any order the consent lines in the Excel export (CK-15)', function (): void {
     $customer = Customer::factory()->create();
     signInCustomer($this, $customer);
@@ -254,4 +307,27 @@ it('reports the choice mode to the doctor (CK, NF-171)', function (): void {
     CookieConsent::factory()->create(['text_hash' => hash('sha256', 'gone')]);
 
     expect($check()->value)->toContain('баннер выключен')->toContain('без сохранённого текста: 1');
+});
+
+it('warns about the default category texts, which all carry the mark (CK-16)', function (): void {
+    $legal = app(LegalSettings::class);
+    $texts = ['cookie_choice_text', 'cookie_necessary_text', 'cookie_analytics_text', 'cookie_marketing_text'];
+
+    foreach ($texts as $text) {
+        expect($legal->{$text})->toContain(CookieStatus::UNCHECKED_MARK);
+    }
+
+    expect(app(CookieStatus::class)->warnings())->toContain(__('cookies.admin.warn_texts'));
+
+    // Each category text alone keeps the warning; with all of them rewritten it is gone.
+    $defaults = [$legal->cookie_necessary_text, $legal->cookie_analytics_text, $legal->cookie_marketing_text];
+    $rewritten = ['cookie_necessary_text' => 'Свой', 'cookie_analytics_text' => 'Свой', 'cookie_marketing_text' => 'Свой'];
+
+    foreach (array_keys($rewritten) as $i => $key) {
+        legalSettings([...$rewritten, $key => $defaults[$i]]);
+        expect(app(CookieStatus::class)->warnings())->toContain(__('cookies.admin.warn_texts'));
+    }
+
+    legalSettings($rewritten);
+    expect(app(CookieStatus::class)->warnings())->not->toContain(__('cookies.admin.warn_texts'));
 });

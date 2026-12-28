@@ -13,10 +13,12 @@ use Illuminate\Support\Carbon;
  * CK-04, D-385: the one place that reads the consent cookie and decides what the visitor allowed. No queries (the
  * settings are cached), and nothing is remembered between calls, so the answer always belongs to the current request.
  *
- * Rules:
- *  - a stored choice (`2.a.m`) is honoured per category in every mode, also with the banner off (CK-12);
+ * Rules, in the order of CK-04:
+ *  - without a banner (switched off or without a text) nothing is asked and everything is allowed, whatever the cookie;
+ *  - a stored choice (`2.a.m`) is honoured per category in both modes (CK-12);
  *  - otherwise, in the choice mode only the necessary cookies are allowed;
- *  - otherwise (simple mode) any cookie value means «accepted», and without a banner there is nothing to ask.
+ *  - otherwise (simple mode) a value that looks like the choice format but does not parse (cut, spoiled, a future
+ *    version) is no choice, exactly as without the cookie; any other value means «accepted».
  */
 final class ConsentState
 {
@@ -65,7 +67,7 @@ final class ConsentState
 
     public function allows(CookieCategory $category): bool
     {
-        if ($category === CookieCategory::Necessary) {
+        if ($category === CookieCategory::Necessary || ! $this->bannerEnabled()) {
             return true;
         }
 
@@ -75,11 +77,7 @@ final class ConsentState
             return $choice->allows($category);
         }
 
-        if ($this->choiceMode()) {
-            return false;
-        }
-
-        return $this->value() !== null || ! $this->bannerEnabled();
+        return ! $this->choiceMode() && $this->agreed();
     }
 
     /**
@@ -88,7 +86,7 @@ final class ConsentState
      */
     public function refused(CookieCategory $category): bool
     {
-        if ($category === CookieCategory::Necessary) {
+        if ($category === CookieCategory::Necessary || ! $this->bannerEnabled()) {
             return false;
         }
 
@@ -102,7 +100,7 @@ final class ConsentState
      */
     public function decided(): bool
     {
-        return $this->choiceMode() ? $this->choice() !== null : $this->value() !== null;
+        return $this->choice() !== null || (! $this->choiceMode() && $this->agreed());
     }
 
     public function bannerVisible(): bool
@@ -120,6 +118,17 @@ final class ConsentState
         }
 
         return Carbon::createFromTimestamp((int) $value, config('app.timezone'));
+    }
+
+    /**
+     * The plain agreement of the simple mode (`1`, or any other value outside the choice format, as before stage 35).
+     * Anything that starts like a versioned choice (`2.`, `3.`) is never read as an agreement.
+     */
+    private function agreed(): bool
+    {
+        $value = $this->value();
+
+        return $value !== null && preg_match('/^\d+\./', $value) !== 1;
     }
 
     private function legal(): LegalSettings

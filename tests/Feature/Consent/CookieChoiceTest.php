@@ -300,23 +300,54 @@ it('honours a stored choice per category in the simple mode, of any version of t
         expect(consentTraces(consentVisit($cookie)))->toBe(consentExpected($analytics, $marketing, false), $cookie);
     }
 
-    // A plain agreement and any other value: everything, as before.
-    foreach (['1', 'junk', '2.1'] as $cookie) {
+    // A plain agreement and any other value outside the choice format: everything, as before.
+    foreach (['1', 'junk'] as $cookie) {
         expect(consentTraces(consentVisit($cookie)))->toBe(consentExpected(true, true, false), $cookie);
     }
 });
 
-it('keeps a refusal with the consent not required and with the banner off (CK-12)', function (): void {
+it('reads a spoiled or unknown versioned value as no choice in the simple mode (CK-03, CK-12, D-390)', function (): void {
+    $unanswered = consentTraces(consentVisit(null));
+    expect($unanswered)->toMatchArray(['source' => false, 'banner' => true]);
+
+    foreach (['2.1', '2.0', '2.0.0 ', '2.0.0.1', '3.0.0'] as $cookie) {
+        $response = consentVisit($cookie);
+
+        expect(consentTraces($response))->toBe($unanswered, $cookie)
+            ->and(app(ConsentState::class)->value())->toBe($cookie)
+            ->and(app(ConsentState::class)->decided())->toBeFalse();
+        // The counter waits for the answer, as without the cookie.
+        $response->assertSee('data-pending', false);
+    }
+});
+
+it('keeps a refusal without required consent, and applies none with the banner off (CK-01, CK-04, CK-12)', function (): void {
     metrika(['metrika_require_consent' => false]);
     expect(consentTraces(consentVisit('2.0.0')))->toBe(consentExpected(false, false, false));
 
+    // Without a banner the shop does not ask, whatever the cookie holds.
+    $everything = function (): void {
+        foreach ([null, '2.0.0', '2.0', '1'] as $cookie) {
+            expect(consentTraces(consentVisit($cookie)))->toBe(consentExpected(true, true, false), (string) $cookie);
+        }
+
+        $this->get('/cookie-settings')->assertNotFound();
+        $this->post('/cookie-consent', ['choice' => 'necessary'])->assertNotFound();
+        $this->post('/cookie-consent/page', ['choice' => 'necessary'])->assertNotFound();
+    };
+
     metrika(banner: false);
-    expect(consentTraces(consentVisit('2.0.0')))->toBe(consentExpected(false, false, false))
-        ->and(consentTraces(consentVisit(null)))->toBe(consentExpected(true, true, false));
+    $everything->call($this);
 
     cookieChoiceMode(['cookie_banner_enabled' => false]);
-    expect(consentTraces(consentVisit('2.0.0')))->toBe(consentExpected(false, false, false))
-        ->and(consentTraces(consentVisit(null)))->toBe(consentExpected(true, true, false));
+    $everything->call($this);
+
+    legalSettings(['cookie_mode' => CookieBannerMode::Simple, 'cookie_banner_enabled' => true, 'cookie_banner_text' => ' ']);
+    $everything->call($this);
+
+    // Turned back on, the stored refusal applies again.
+    legalSettings(['cookie_banner_text' => 'Текст']);
+    expect(consentTraces(consentVisit('2.0.0')))->toBe(consentExpected(false, false, false));
 });
 
 it('does not read a refused source cookie (CK-10, AN-15)', function (): void {
