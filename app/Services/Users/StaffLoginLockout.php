@@ -164,7 +164,8 @@ final class StaffLoginLockout
     {
         $seconds = app(SecuritySettings::class)->lockout_minutes * 60;
 
-        Cache::put($this->lockKey($key), now()->getTimestamp() + $seconds, $seconds);
+        // add(): a parallel attempt that also reached the limit does not create the lock again or prolong it.
+        Cache::add($this->lockKey($key), now()->getTimestamp() + $seconds, $seconds);
     }
 
     private function minutesLeft(string $key): int
