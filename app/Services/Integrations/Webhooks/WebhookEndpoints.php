@@ -174,11 +174,15 @@ final class WebhookEndpoints
 
     /**
      * WH-11 «Проверить»: a `ping` sent at once, not through the queue. A good answer clears the failure counters and
-     * the pause; the body of the answer is never shown.
+     * the pause; the body of the answer is never shown. Refused while webhooks are off (WH-01).
      */
     public function test(User $actor, WebhookEndpoint $endpoint): SendResult
     {
         $this->authorize($actor);
+
+        if (! app(IntegrationSettings::class)->webhooks_enabled) {
+            $this->fail('url', __('integrations.webhooks.errors.test_off'));
+        }
 
         $uuid = (string) Str::uuid();
         $body = WebhookEnvelope::encode($uuid, WebhookEvent::Ping, ['message' => 'ping']);

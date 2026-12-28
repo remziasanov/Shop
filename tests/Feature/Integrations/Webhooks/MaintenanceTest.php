@@ -127,12 +127,12 @@ it('reports the state in shop:doctor once webhooks were switched on (WH-13)', fu
     webhooksOn(['integrations_policy_ack' => false]);
     $endpoint = webhookEndpoint(attributes: ['with_contacts' => true, 'paused_until' => now()->addHour(), 'pause_step' => 1]);
     webhookEndpoint(attributes: ['disabled_at' => now()]);
-    pendingDelivery($endpoint, ['created_at' => now()->subHours(3)]);
+    pendingDelivery($endpoint, ['next_attempt_at' => now()->subHours(3)]);
     DB::table('webhook_endpoints')->where('id', $endpoint->id)->update(['secret' => 'garbage']);
 
     $row = $keys()['webhooks'];
 
     expect($row->status)->toBe(CheckStatus::Warning)
         ->and($row->value)->toContain('приостановлено адресов: 1')->toContain('отключено адресов: 1')
-        ->toContain('дольше 2 часов: 1')->toContain('нечитаемых секретов: 1')->toContain('без отметки о политике: 1');
+        ->toContain('больше чем на 2 часа: 1')->toContain('нечитаемых секретов: 1')->toContain('без отметки о политике: 1');
 });

@@ -17,7 +17,9 @@ use App\Models\AdminAuditEntry;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
+use App\Services\Integrations\Webhooks\WebhookBreaker;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
+use App\Services\Integrations\Webhooks\WebhookHealth;
 use App\Settings\NotificationSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Client\ConnectionException;
@@ -208,7 +210,7 @@ it('writes neither the address nor the secret to the log or the notice (NF-177)'
     $settings->save();
     $admin = User::factory()->admin()->create();
     [$endpoint, $secret] = app(WebhookEndpoints::class)->create($admin, ['name' => 'x', 'url' => WEBHOOK_URL, 'events' => ['order.created'], 'request_types' => ['order']]);
-    $endpoint->forceFill(['failures_since_success' => 19, 'failing_since' => now()->subDays(3)])->save();
+    $endpoint->forceFill(['failures_since_success' => WebhookBreaker::FAILURES_TO_DISABLE - 1, 'failing_since' => now()->subDays(3)])->save();
 
     runDelivery(pendingDelivery($endpoint));
 
@@ -218,4 +220,48 @@ it('writes neither the address nor the secret to the log or the notice (NF-177)'
         return ! str_contains($payload, 'topsecret') && ! str_contains($payload, $secret);
     });
     expect(implode("\n", $log->getArrayCopy()))->not->toContain('topsecret')->not->toContain($secret);
+});
+
+it('counts overdue messages only, not those that wait for a retry (WH-13)', function (): void {
+    $endpoint = webhookEndpoint();
+    pendingDelivery($endpoint, ['created_at' => now()->subHours(9), 'attempts' => 4, 'next_attempt_at' => now()->addHours(6)]);
+
+    expect(app(WebhookHealth::class)->get()['stale'])->toBe(0);
+
+    pendingDelivery($endpoint, ['next_attempt_at' => now()->subHours(3)]);
+    pendingDelivery($endpoint, ['next_attempt_at' => now()->subHour()]);
+    pendingDelivery(webhookEndpoint(attributes: ['is_active' => false]), ['next_attempt_at' => now()->subHours(3)]);
+
+    expect(app(WebhookHealth::class)->get()['stale'])->toBe(1);
+
+    webhooksOn(['webhooks_enabled' => false]);
+    expect(app(WebhookHealth::class)->get()['stale'])->toBe(0);
+});
+
+it('sends no check while webhooks are off (WH-01)', function (): void {
+    Http::fake(['*' => Http::response('ok')]);
+    $admin = User::factory()->admin()->create();
+    $endpoint = webhookEndpoint(attributes: ['disabled_at' => now()]);
+    webhooksOn(['webhooks_enabled' => false]);
+    $service = app(WebhookEndpoints::class);
+
+    foreach (['test', 'enable'] as $method) {
+        expect(fn () => $service->{$method}($admin, $endpoint))->toThrow(ValidationException::class, __('integrations.webhooks.errors.test_off'));
+    }
+
+    Http::assertNothingSent();
+    expect(WebhookDelivery::query()->count())->toBe(0)
+        ->and($endpoint->refresh()->disabled_at)->not->toBeNull();
+
+    $this->actingAs($admin);
+    Livewire::test(ListWebhookEndpoints::class)
+        ->assertTableActionDisabled('test', $endpoint)
+        ->assertTableActionDisabled('enable', $endpoint);
+
+    webhooksOn();
+    Livewire::test(ListWebhookEndpoints::class)->assertTableActionEnabled('test', $endpoint);
+
+    expect($service->enable($admin, $endpoint)->successful())->toBeTrue()
+        ->and($endpoint->refresh()->disabled_at)->toBeNull();
+    Http::assertSentCount(1);
 });
