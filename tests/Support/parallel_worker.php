@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId>; the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId>; the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -102,6 +102,16 @@ try {
                 echo 'ROLLBACK ';
             });
             app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData());
+        })(),
+        // manual-bundle <userId> <bundleId> <cardId> <variantId>: a manual order of a bundle with that choice (BN-67).
+        'manual-bundle' => (function () use ($id, $extra): void {
+            Event::listen(TransactionRolledBack::class, function (): void {
+                echo 'ROLLBACK ';
+            });
+            app(OrderEditor::class)->createManual(
+                manualData([new EditItem(null, (int) $extra[0], null, 1, choice: [(int) $extra[1] => (int) $extra[2]])]),
+                User::query()->findOrFail((int) $id),
+            );
         })(),
         // pay <orderId> <expectedVersion> <userId>: «Отметить оплаченным» (PS-04).
         'pay' => app(PaymentLedger::class)->markPaid((int) $id, (int) $extra[0], User::query()->findOrFail((int) $extra[1])),

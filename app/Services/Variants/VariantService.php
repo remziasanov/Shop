@@ -225,7 +225,7 @@ final class VariantService
 
         $guard = app(BundleGuard::class);
         $ids = ProductVariant::withTrashed()->where('product_id', $card->id)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
-        $bundles = $guard->bundlesOfVariants($ids);
+        $bundles = $guard->bundlesOfVariants($ids, choiceCard: $card->id);
 
         if ($bundles !== []) {
             throw VariantException::bundle(__('bundles.errors.variants_off_component', ['bundles' => BundleGuard::text($bundles)]));

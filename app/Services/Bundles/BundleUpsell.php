@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\BundleChoiceMode;
 use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Services\Catalog\ProductPresenter;
@@ -57,13 +58,19 @@ final class BundleUpsell
                 ->storefront()
                 ->join('bundle_items', 'bundle_items.bundle_id', '=', 'products.id')
                 ->where('bundle_items.product_id', $product->id)
-                ->where('bundle_items.variant_id', $variantId)
+                // BN-63: a choosable row of the card serves every variant of it.
+                ->where(fn ($query) => $variantId === null
+                    ? $query->whereNull('bundle_items.variant_id')
+                    : $query->where('bundle_items.variant_id', $variantId)->orWhere('bundle_items.choice', '!=', BundleChoiceMode::None->value))
                 ->where('products.kind', ProductKind::Bundle->value)
                 ->whereNull('products.bundle_issue')
+                // BN-56: a bundle with a choice only while the choice works, whatever its cache says.
+                ->when(! $this->features->choiceAllowed(), fn ($query) => $query->where('products.bundle_has_choice', false))
                 ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty'))
                 // Only a bundle that saves something; the greatest retail benefit of the cached columns first.
                 ->whereColumn('products.bundle_parts_price', '>', 'products.final_price')
-                ->select('products.*', 'bundle_items.variant_id as part_variant')
+                ->select('products.*')
+                ->selectRaw(($variantId === null ? 'null' : (string) $variantId).' as part_variant')
                 ->orderByRaw('products.bundle_parts_price - products.final_price desc')
                 ->orderBy('products.id')
                 ->limit(self::LIMIT);

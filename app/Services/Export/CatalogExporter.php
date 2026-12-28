@@ -15,7 +15,6 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundleLoader;
-use App\Services\Bundles\BundlePart;
 use App\Services\Catalog\AttributeNameResolver;
 use App\Services\Catalog\AttributeValueParser;
 use App\Services\Catalog\CategoryNode;
@@ -270,10 +269,37 @@ final class CatalogExporter
             }
         }
 
-        return array_map(
-            fn (array $parts): string => implode(self::LIST_SEPARATOR, array_map(fn (BundlePart $part): string => ($part->unit()->sku ?? '?').'×'.$part->qty, $parts)),
-            $this->loader->parts($ids),
-        );
+        // The lists are read whatever the switch says: the file must name what is stored.
+        $rows = $ids === [] ? [] : $this->loader->rows($ids, true);
+        $listed = [];
+
+        foreach (array_merge([], ...array_values($rows)) as $row) {
+            array_push($listed, ...($row->choiceList ?? []));
+        }
+
+        $skus = $listed === [] ? [] : ProductVariant::query()->whereIn('id', array_unique($listed))->pluck('sku', 'id')->all();
+        $compositions = [];
+
+        foreach ($this->loader->parts($ids, $rows) as $id => $parts) {
+            $entries = [];
+
+            foreach ($parts as $part) {
+                if (! $part->isOpen()) {
+                    $entries[] = ($part->unit()->sku ?? '?').'×'.$part->qty;
+
+                    continue;
+                }
+
+                // BN-70: «CARD[*]» or «CARD[A|B]».
+                $list = $rows[$id][$part->position]->choiceList;
+                $inside = $list === null ? '*' : implode('|', array_values(array_filter(array_map(fn (int $variant): ?string => $skus[$variant] ?? null, $list))));
+                $entries[] = ($part->product->sku ?? '?').'['.$inside.']×'.$part->qty;
+            }
+
+            $compositions[$id] = implode(self::LIST_SEPARATOR, $entries);
+        }
+
+        return $compositions;
     }
 
     /**

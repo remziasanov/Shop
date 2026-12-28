@@ -24,7 +24,8 @@ final class UnitSearch
     public function __construct(private readonly VariantLabel $labels) {}
 
     /**
-     * @param  bool  $forBundle  BN-04, BN-47: possible components only (no bundles, no «Цена по запросу»), 20 at most
+     * @param  bool  $forBundle  BN-04, BN-47: possible components only (no bundles, no «Цена по запросу»), 20 at most;
+     *                           while the choice works also cards with variants as «c:{id}», the buyer chooses (BN-69)
      * @return array<string, string> key => «ART — Name (variant)»
      */
     public function search(string $term, bool $forBundle = false): array
@@ -37,15 +38,20 @@ final class UnitSearch
 
         $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';
         $options = [];
+        $choice = $forBundle && app(BundleFeatures::class)->choiceAllowed();
 
-        $products = Product::query()->where('has_variants', false)
+        $products = Product::query()->when(! $choice, fn ($query) => $query->where('has_variants', false))
             ->where(fn ($query) => $query->whereRaw("name like ? escape '!'", [$like])->orWhereRaw("sku like ? escape '!'", [$like]))
             ->tap(fn ($query) => app(BundleFeatures::class)->excludeBundles($query))
             ->when($forBundle, fn ($query) => $query->where('kind', ProductKind::Simple->value)->where('price_on_request', false))
-            ->orderBy('name')->limit(self::LIMIT)->get(['id', 'sku', 'name']);
+            ->orderBy('name')->limit(self::LIMIT)->get($choice ? ['id', 'sku', 'name', 'has_variants'] : ['id', 'sku', 'name']);
 
         foreach ($products as $product) {
-            $options['p:'.$product->id] = $product->sku.' — '.$product->name;
+            if ($choice && $product->has_variants) {
+                $options['c:'.$product->id] = $this->choiceTitle($product);
+            } else {
+                $options['p:'.$product->id] = $product->sku.' — '.$product->name;
+            }
         }
 
         $variants = ProductVariant::query()
@@ -86,8 +92,19 @@ final class UnitSearch
         return null;
     }
 
+    private function choiceTitle(Product $product): string
+    {
+        return __('bundles.choice.unit_title', ['name' => $product->sku.' — '.$product->name]);
+    }
+
     public function title(string $key): ?string
     {
+        if (str_starts_with($key, 'c:')) {
+            $card = Product::query()->find((int) substr($key, 2));
+
+            return $card === null ? null : $this->choiceTitle($card);
+        }
+
         $unit = $this->find($key);
 
         return match (true) {

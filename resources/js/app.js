@@ -1140,3 +1140,56 @@ document.addEventListener('alpine:init', () => {
      */
     Alpine.data('collapse', (open = false) => ({ open }));
 });
+
+/**
+ * BN-62: the variants chosen in the «В комплекте» block of a bundle page (card id => variant id). The buy components
+ * copy it with their next request; the server checks every id again.
+ */
+document.addEventListener('alpine:init', () => {
+    Alpine.store('bundleChoice', {
+        values: {},
+
+        set(productId, variantId) {
+            const values = { ...this.values };
+
+            if (variantId) {
+                values[productId] = Number(variantId);
+            } else {
+                delete values[productId];
+            }
+
+            this.values = values;
+        },
+
+        /** «Футболка: Размер: M» of the chosen variants, for the windows of the reservation and the request. */
+        summary() {
+            return Object.entries(this.values)
+                .map(([productId, variantId]) => {
+                    const row = document.querySelector(`[data-bundle-choice="${Number(productId)}"]`);
+                    const field = row?.querySelector(`[value="${Number(variantId)}"]`);
+
+                    return field ? `${row.dataset.bundleName}: ${field.dataset.label}` : '';
+                })
+                .filter(Boolean)
+                .join(', ');
+        },
+
+        /** The preselected (or restored by the browser) field of a row. */
+        read(row, productId) {
+            const field = row.querySelector('input:checked:not(:disabled), select');
+
+            this.set(productId, field?.value);
+        },
+
+        snapshot() {
+            return { ...this.values };
+        },
+    });
+});
+
+window.addEventListener('bundle-choice-focus', (event) => {
+    const row = document.querySelector(`[data-bundle-choice="${Number(event.detail?.id)}"]`);
+
+    row?.scrollIntoView({ block: 'center' });
+    row?.querySelector('input:not(:disabled), select')?.focus();
+});

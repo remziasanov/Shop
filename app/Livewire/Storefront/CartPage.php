@@ -55,6 +55,13 @@ class CartPage extends Component
             return;
         }
 
+        // A line with a choice is keyed «i{id}»: two lines of one bundle share the product and the variant key.
+        if (str_starts_with($key, 'i')) {
+            $this->updateLine($cart, (int) substr($key, 1), QtyLimit::clamp((int) $value));
+
+            return;
+        }
+
         try {
             [$productId, $variantKey] = array_map('intval', explode('_', $key) + [1 => '0']);
             $before = $this->trackedQty($cart, $productId, $variantKey);
@@ -62,6 +69,45 @@ class CartPage extends Component
             $this->track($productId, $variantKey, $before, $item !== null ? $item->qty : 0);
         } catch (SalesException $e) {
             $this->addError('cart', $e->getMessage());
+        }
+
+        $this->dispatch('cart-updated');
+    }
+
+    private function updateLine(Cart $cart, int $itemId, int $qty): void
+    {
+        $carts = app(CartService::class);
+
+        try {
+            $row = $carts->item($cart, $itemId);
+            $item = $carts->updateItem($cart, $itemId, $qty);
+
+            if ($row !== null) {
+                $this->track($row->product_id, 0, app(MetrikaConfig::class)->tracksEcommerce() ? $row->qty : null, $item !== null ? $item->qty : 0);
+            }
+        } catch (SalesException $e) {
+            $this->addError('cart', $e->getMessage());
+        }
+
+        $this->dispatch('cart-updated');
+    }
+
+    /** Removes a line addressed by its id (a line of a bundle with a choice); only a line of the visitor's own cart. */
+    public function removeLine(int $itemId): void
+    {
+        $this->resetErrorBag();
+        $carts = app(CartService::class);
+        $cart = $carts->current(request());
+
+        try {
+            if ($cart !== null && ($row = $carts->item($cart, $itemId)) !== null) {
+                $carts->removeItem($cart, $itemId);
+                $this->track($row->product_id, 0, app(MetrikaConfig::class)->tracksEcommerce() ? $row->qty : null, 0);
+            }
+        } catch (SalesException $e) {
+            $this->addError('cart', $e->getMessage());
+
+            return;
         }
 
         $this->dispatch('cart-updated');
@@ -173,7 +219,8 @@ class CartPage extends Component
         $this->qtys = [];
 
         foreach ($summary->lines as $line) {
-            $this->qtys[$line->item->product_id.'_'.$line->item->variant_key] = $line->qty;
+            $key = $line->item->bundle_choice === '' ? $line->item->product_id.'_'.$line->item->variant_key : 'i'.$line->item->id;
+            $this->qtys[$key] = $line->qty;
         }
 
         $shortIds = array_map('intval', (array) session('cart_shortages', []));

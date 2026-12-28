@@ -38,12 +38,12 @@ final readonly class BundleExpansion
     }
 
     /**
-     * Whether a bundle contains this unit of stock.
+     * Whether a bundle contains this unit of stock (of a choosable row: any variant of its card).
      */
     public function contains(int $bundleId, int $productId, ?int $variantId): bool
     {
         foreach ($this->rows[$bundleId] ?? [] as $row) {
-            if ($row->product_id === $productId && $row->variant_id === $variantId) {
+            if ($row->product_id === $productId && ($row->variant_id === $variantId || ($row->choice->isOpen() && $variantId !== null))) {
                 return true;
             }
         }

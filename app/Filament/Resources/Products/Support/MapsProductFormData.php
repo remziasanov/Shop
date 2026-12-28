@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Products\Support;
 
+use App\Enums\BundleChoiceMode;
 use App\Enums\BundlePriceMode;
 use App\Enums\ProductRelationType;
 use App\Enums\StockMovementReason;
@@ -14,6 +15,7 @@ use App\Models\BundleItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Bundles\BundleEditor;
+use App\Services\Bundles\BundleLoader;
 use App\Services\Bundles\BundlePreview;
 use App\Services\Catalog\ProductAttributeEditor;
 use App\Services\Catalog\ProductRelationService;
@@ -106,7 +108,7 @@ trait MapsProductFormData
                 // NF-142: the locks of the composition are the first of the transaction: ascending ids, before the card alone
                 // is locked below or written.
                 if ($this->bundleInput !== null && $existing instanceof Product && $existing->isBundle()) {
-                    /** @var list<array{unit: string|null, qty: int|string|null}> $rows */
+                    /** @var list<array<string, mixed>> $rows */
                     $rows = array_values($this->bundleInput['rows']);
                     app(BundleEditor::class)->lock($existing->id, $rows);
                 }
@@ -202,11 +204,11 @@ trait MapsProductFormData
         $input = $this->bundleInput;
         // The keys of the rows as the form knows them: the message goes under the row it is about.
         $keys = array_keys((array) ($this->data[BundleFields::STATE] ?? []));
-        /** @var list<array{unit: string|null, qty: int|string|null}> $rows */
+        /** @var list<array<string, mixed>> $rows */
         $rows = array_values($input['rows']);
 
         if (! $record->wasRecentlyCreated && ! $record->wasChanged(['age_restriction', 'category_id'])
-            && $this->storedRows($record) === array_map(fn (array $row): string => ($row['unit'] ?? '').'*'.(int) ($row['qty'] ?? 0), $rows)
+            && $this->storedRows($record) === array_map(self::rowSignature(...), $rows)
             && $record->bundle_price_mode === $input['mode']
             && ($input['mode'] === BundlePriceMode::Fixed || self::sameDecimal($record->bundle_discount, $input['discount']))) {
             return;
@@ -231,9 +233,30 @@ trait MapsProductFormData
      */
     private function storedRows(Product $record): array
     {
-        return array_values($record->bundleItems()->get()
-            ->map(fn (BundleItem $row): string => ($row->variant_id === null ? 'p:'.$row->product_id : 'v:'.$row->variant_id).'*'.$row->qty)
-            ->all());
+        $rows = app(BundleLoader::class)->rows([$record->id], true)[$record->id] ?? [];
+
+        return array_map(fn (BundleItem $row): string => self::rowSignature($row->formRow()), $rows);
+    }
+
+    /**
+     * One composition row as a string: the unit, the quantity and, of a choosable row, its mode and list.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private static function rowSignature(array $row): string
+    {
+        $unit = (string) ($row['unit'] ?? '');
+        $signature = $unit.'*'.(int) ($row['qty'] ?? 0);
+
+        if (! str_starts_with($unit, 'c:')) {
+            return $signature;
+        }
+
+        $choice = (string) ($row['choice'] ?? '') ?: BundleChoiceMode::Any->value;
+        $listed = $choice === BundleChoiceMode::List->value ? array_map('intval', (array) ($row['variants'] ?? [])) : [];
+        sort($listed);
+
+        return $signature.'*'.$choice.'*'.implode(',', $listed);
     }
 
     private static function sameDecimal(?string $stored, ?string $typed): bool
@@ -268,11 +291,7 @@ trait MapsProductFormData
             return $data;
         }
 
-        $rows = [];
-
-        foreach ($product->bundleItems()->get() as $row) {
-            $rows[] = ['unit' => $row->variant_id === null ? 'p:'.$row->product_id : 'v:'.$row->variant_id, 'qty' => $row->qty];
-        }
+        $rows = array_map(fn (BundleItem $row): array => $row->formRow(), app(BundleLoader::class)->rows([$product->id], true)[$product->id] ?? []);
 
         return array_merge($data, [
             BundleFields::STATE => $rows,

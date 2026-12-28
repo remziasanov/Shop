@@ -22,6 +22,8 @@ final readonly class EditItem
         public int $qty,
         public ?int $price = null,
         public bool $recalculate = false,
+        /** @var array<int, int> BN-67: variant id by card id for the choosable rows of an added bundle */
+        public array $choice = [],
     ) {}
 
     /**

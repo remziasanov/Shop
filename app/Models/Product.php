@@ -79,6 +79,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * @property string|null $bundle_parts_price BN-18: retail sum of the parts
  * @property int $bundle_version BN-05: grows with every change of the composition
  * @property BundleIssue|null $bundle_issue BN-06 (a cache; decisions use BundleAvailability)
+ * @property bool $bundle_has_choice BN-57: a row of the composition lets the buyer choose (written by BundleEditor only)
  * @property SalesMode|null $sales_mode
  * @property AgeRestriction|null $age_restriction own level only; the effective one comes from AgeRestrictionResolver
  * @property bool $is_active
@@ -150,6 +151,7 @@ class Product extends Model implements Priceable, Stockable
             'bundle_parts_price' => 'decimal:2',
             'bundle_version' => 'integer',
             'bundle_issue' => BundleIssue::class,
+            'bundle_has_choice' => 'boolean',
             'base_price' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'compare_at_price' => 'decimal:2',

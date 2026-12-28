@@ -9,6 +9,7 @@ use App\Enums\DeliveryKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Exceptions\SalesException;
+use App\Filament\Resources\Orders\Concerns\ChoosesBundleVariants;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\DestinationFields;
 use App\Models\Customer;
@@ -19,6 +20,7 @@ use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeGate;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\DeliveryPricing;
@@ -79,6 +81,8 @@ use Livewire\Attributes\Locked;
  */
 class CreateOrder extends Page
 {
+    use ChoosesBundleVariants;
+
     protected static string $resource = OrderResource::class;
 
     protected string $view = 'filament.orders.create';
@@ -243,8 +247,10 @@ class CreateOrder extends Page
                         Hidden::make('name'),
                         Hidden::make('sku'),
                         Hidden::make('parts'),
+                        // BN-67: only rows with a choice carry it.
+                        Hidden::make('choice')->visible(fn (Get $get): bool => filled($get('choice'))),
                         Text::make(fn (Get $get): string => trim((string) $get('name')).' · '.$get('sku')
-                            .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '')),
+                            .(filled($get('parts')) ? ' — '.__('bundles.admin.composition', ['parts' => $get('parts')]) : '').(filled($get('choice')) ? ' · '.__('bundles.choice.admin.row_hint') : '')),
                         TextInput::make('qty')
                             ->hiddenLabel()
                             ->numeric()
@@ -419,15 +425,37 @@ class CreateOrder extends Page
 
         [$productId, $variantId] = $parsed;
 
+        if ($variantId === null && $this->offerBundleChoice($productId)) {
+            return;
+        }
+
+        $this->putUnit($productId, $variantId);
+    }
+
+    protected function addChosenBundle(int $productId, array $choice): void
+    {
+        $this->authorizeCreate();
+        $this->putUnit($productId, null, $choice);
+    }
+
+    /**
+     * A new row, or +1 on the row of the same unit and the same choice.
+     *
+     * @param  array<int, int>  $choice
+     */
+    private function putUnit(int $productId, ?int $variantId, array $choice = []): void
+    {
+        $line = BundleChoice::canonical($choice);
+
         foreach ($this->data['items'] ?? [] as $rowKey => $row) {
-            if ((int) ($row['product_id'] ?? 0) === $productId && ((int) ($row['variant_id'] ?? 0) ?: null) === $variantId) {
+            if ((int) ($row['product_id'] ?? 0) === $productId && ((int) ($row['variant_id'] ?? 0) ?: null) === $variantId && (string) ($row['choice'] ?? '') === $line) {
                 $this->data['items'][$rowKey]['qty'] = min(QtyLimit::MAX, (int) $row['qty'] + 1);
 
                 return;
             }
         }
 
-        $info = app(OrderEditor::class)->describeUnit($productId, $variantId);
+        $info = app(OrderEditor::class)->describeUnit($productId, $variantId, $choice);
 
         if ($info === null) {
             return;
@@ -441,6 +469,7 @@ class CreateOrder extends Page
             'parts' => $info['parts'],
             'qty' => 1,
             'price' => null,
+            ...($line === '' ? [] : ['choice' => $line]),
         ];
     }
 
@@ -592,7 +621,7 @@ class CreateOrder extends Page
             foreach ($state['items'] ?? [] as $row) {
                 $price = $canPrices && filled($row['price'] ?? null) ? Money::fromRubles((string) $row['price']) : null;
                 $variant = ($row['variant_id'] ?? null) === null || $row['variant_id'] === '' ? null : (int) $row['variant_id'];
-                $items[] = new EditItem(null, (int) $row['product_id'], $variant, (int) $row['qty'], $price);
+                $items[] = new EditItem(null, (int) $row['product_id'], $variant, (int) $row['qty'], $price, choice: BundleChoice::parse((string) ($row['choice'] ?? '')));
             }
 
             $deliveryPrice = filled($state['delivery_price'] ?? null) ? Money::fromRubles((string) $state['delivery_price']) : null;

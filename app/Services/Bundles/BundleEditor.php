@@ -6,10 +6,12 @@ namespace App\Services\Bundles;
 
 use App\Enums\AgeRestriction;
 use App\Enums\AuditAction;
+use App\Enums\BundleChoiceMode;
 use App\Enums\BundlePriceMode;
 use App\Enums\PriceChangeSource;
 use App\Exceptions\BundleException;
 use App\Models\BundleItem;
+use App\Models\BundleItemVariant;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeRestrictionResolver;
@@ -42,7 +44,10 @@ final class BundleEditor
     ) {}
 
     /**
-     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows  unit = «p:{product}» or «v:{variant}»
+     * A row is `unit` = «p:{product}», «v:{variant}» or «c:{card}» (the buyer chooses, BN-58) and `qty`; a «c:» row also
+     * carries `choice` («any» or «list») and, for a list, `variants`.
+     *
+     * @param  list<array<string, mixed>>  $rows
      * @param  User|null  $actor  null: a system action
      *
      * @throws BundleException
@@ -68,11 +73,11 @@ final class BundleEditor
             }
 
             $wanted = $this->normalize($locked, $rows);
-            $old = $this->loader->rows([$locked->id])[$locked->id] ?? [];
+            $old = $this->loader->rows([$locked->id], true)[$locked->id] ?? [];
             $parts = $this->loader->parts([$locked->id], [$locked->id => $wanted])[$locked->id];
-            $this->assertParts($locked, $parts);
+            $this->assertParts($locked, $parts, $wanted);
 
-            $sum = (int) $this->pricer->retailSum($parts);
+            $sum = $this->sum($parts);
             $discount = $this->discount($mode, $discount, $sum);
             $previousMode = $locked->bundle_price_mode;
 
@@ -81,8 +86,18 @@ final class BundleEditor
 
             BundleItem::query()->where('bundle_id', $locked->id)->delete();
 
+            $entries = [];
+
             foreach ($wanted as $row) {
                 $row->save();
+
+                foreach ($row->choiceList ?? [] as $variantId) {
+                    $entries[] = ['bundle_item_id' => $row->id, 'variant_id' => $variantId];
+                }
+            }
+
+            if ($entries !== []) {
+                BundleItemVariant::query()->insert($entries);
             }
 
             $locked->forceFill([
@@ -90,6 +105,7 @@ final class BundleEditor
                 'bundle_discount' => $discount,
                 'bundle_parts_price' => Money::toRubles($sum),
                 'bundle_version' => $locked->bundle_version + 1,
+                'bundle_has_choice' => BundleChoice::open($parts) !== [],
             ]);
             $price = $this->pricer->calculate($mode, $discount, $sum);
 
@@ -133,7 +149,7 @@ final class BundleEditor
      * (empty, too few, the discount in rubles) is then left to the real save.
      *
      * @param  Product  $bundle  the card as it would be saved; a new one needs no id
-     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @param  list<array<string, mixed>>  $rows
      *
      * @throws BundleException
      */
@@ -147,18 +163,30 @@ final class BundleEditor
         }
 
         $parts = $this->loader->parts([$id], [$id => $wanted])[$id];
-        $this->assertParts($bundle, $parts);
+        $this->assertParts($bundle, $parts, $wanted);
 
         if ($complete) {
-            $this->discount($mode, $discount, (int) $this->pricer->retailSum($parts));
+            $this->discount($mode, $discount, $this->sum($parts));
         }
+    }
+
+    /**
+     * BN-61: the retail sum of the composition, a choosable row at its base variant.
+     *
+     * @param  list<BundlePart>  $parts
+     */
+    private function sum(array $parts): int
+    {
+        $base = BundleChoice::base($parts, $this->features->choicePriceBase());
+
+        return $base === null ? 0 : (int) $this->pricer->retailSum($base);
     }
 
     /**
      * Takes the locks of a save ahead of it, for a caller that writes the bundle card in the same transaction first
      * (the product form). Must be the first locks of that transaction.
      *
-     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @param  list<array<string, mixed>>  $rows
      */
     public function lock(int $bundleId, array $rows): void
     {
@@ -181,7 +209,7 @@ final class BundleEditor
     /**
      * Products named by the form rows (of a variant: its card); rows that name nothing are refused later.
      *
-     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @param  list<array<string, mixed>>  $rows
      * @return list<int>
      */
     private function componentIds(array $rows): array
@@ -190,8 +218,8 @@ final class BundleEditor
         $variants = [];
 
         foreach (array_slice($rows, 0, BundleFeatures::MAX_ITEMS_LIMIT) as $row) {
-            if (preg_match('/^([pv]):(\d+)$/', (string) ($row['unit'] ?? ''), $match) === 1) {
-                if ($match[1] === 'p') {
+            if (preg_match('/^([pvc]):(\d+)$/', (string) ($row['unit'] ?? ''), $match) === 1) {
+                if ($match[1] !== 'v') {
                     $products[] = (int) $match[2];
                 } else {
                     $variants[] = (int) $match[2];
@@ -209,7 +237,7 @@ final class BundleEditor
     /**
      * Turns the form rows into unsaved models, refusing what cannot be a component (BN-04).
      *
-     * @param  list<array{unit: string|null, qty: int|string|null}>  $rows
+     * @param  list<array<string, mixed>>  $rows
      * @return list<BundleItem>
      */
     private function normalize(Product $bundle, array $rows, bool $complete = true): array
@@ -229,8 +257,13 @@ final class BundleEditor
         foreach ($rows as $index => $row) {
             $unit = (string) ($row['unit'] ?? '');
 
-            if (preg_match('/^([pv]):(\d+)$/', $unit, $match) !== 1) {
+            if (preg_match('/^([pvc]):(\d+)$/', $unit, $match) !== 1) {
                 throw BundleException::of('choose_unit', row: $index);
+            }
+
+            // BN-56: no row that lets the buyer choose while the choice is off.
+            if ($match[1] === 'c' && ! $this->features->choiceAllowed()) {
+                throw BundleException::of('choice_off', row: $index);
             }
 
             $qty = filter_var($row['qty'] ?? null, FILTER_VALIDATE_INT);
@@ -245,6 +278,8 @@ final class BundleEditor
         $variants = $this->loader->variants(array_values(array_map(fn (array $key): int => $key[1], array_filter($keys, fn (array $key): bool => $key[0] === 'v'))));
         $models = [];
         $seen = [];
+        $fixedCards = [];
+        $choiceCards = [];
         $total = 0;
 
         foreach ($keys as $index => [$kind, $id, $qty]) {
@@ -260,7 +295,8 @@ final class BundleEditor
                 [$productId, $variantId] = [$id, null];
             }
 
-            if (isset($seen[$productId.':'.($variantId ?? 0)])) {
+            // One card is either chosen from or composed of fixed variants, never both (D-360).
+            if (isset($seen[$productId.':'.($variantId ?? 0)]) || ($kind === 'c' ? isset($fixedCards[$productId]) : isset($choiceCards[$productId]))) {
                 throw BundleException::of('duplicate', row: $index);
             }
 
@@ -270,10 +306,31 @@ final class BundleEditor
 
             $seen[$productId.':'.($variantId ?? 0)] = true;
             $total += $qty;
-            $models[$index] = (new BundleItem)->fill([
+            $model = (new BundleItem)->fill([
                 'bundle_id' => (int) $bundle->id, 'product_id' => $productId, 'variant_id' => $variantId,
                 'variant_key' => $variantId ?? 0, 'qty' => $qty, 'sort_order' => $index,
             ]);
+
+            if ($kind === 'c') {
+                $choiceCards[$productId] = true;
+
+                if (count($choiceCards) > $this->features->choiceMaxRows()) {
+                    throw BundleException::of('choice_rows', ['max' => $this->features->choiceMaxRows()], $index);
+                }
+
+                $mode = BundleChoiceMode::tryFrom((string) ($rows[$index]['choice'] ?? '')) ?? BundleChoiceMode::Any;
+
+                if (! $mode->isOpen()) {
+                    throw BundleException::of('choose_unit', row: $index);
+                }
+
+                $model->forceFill(['choice' => $mode]);
+                $model->choiceList = $mode === BundleChoiceMode::List ? $this->listed((array) ($rows[$index]['variants'] ?? []), $index) : null;
+            } else {
+                $fixedCards[$productId] = true;
+            }
+
+            $models[$index] = $model;
         }
 
         if ($complete && $total < BundleFeatures::MIN_ITEMS_LIMIT) {
@@ -284,9 +341,41 @@ final class BundleEditor
     }
 
     /**
-     * @param  list<BundlePart>  $parts
+     * The variant ids of a `list` row: two or more, not above the limit of the settings.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return list<int>
      */
-    private function assertParts(Product $bundle, array $parts): void
+    private function listed(array $values, int $row): array
+    {
+        $ids = [];
+
+        foreach ($values as $value) {
+            $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+            if ($id === false) {
+                throw BundleException::of('choice_foreign', row: $row);
+            }
+
+            $ids[$id] = $id;
+        }
+
+        if (count($ids) < 2) {
+            throw BundleException::of('choice_list_min', row: $row);
+        }
+
+        if (count($ids) > $this->features->choiceMaxVariants()) {
+            throw BundleException::of('choice_variants', ['max' => $this->features->choiceMaxVariants()], $row);
+        }
+
+        return array_values($ids);
+    }
+
+    /**
+     * @param  list<BundlePart>  $parts
+     * @param  list<BundleItem>  $rows  the same rows, by position
+     */
+    private function assertParts(Product $bundle, array $parts, array $rows): void
     {
         foreach ($parts as $index => $part) {
             $product = $part->product;
@@ -300,12 +389,44 @@ final class BundleEditor
                 throw BundleException::of('nested', ['name' => $product->name], $index);
             }
 
-            if (($part->variantId === null) === (bool) $product->has_variants) {
+            if (! $part->isOpen() && ($part->variantId === null) === (bool) $product->has_variants) {
                 throw BundleException::of($part->variantId === null ? 'variant_required' : 'deleted', ['name' => $product->name], $index);
+            }
+
+            if ($part->isOpen() && ! $product->has_variants) {
+                throw BundleException::of('choice_no_variants', ['name' => $product->name], $index);
             }
 
             if ($product->price_on_request) {
                 throw BundleException::of('price_on_request', ['name' => $product->name], $index);
+            }
+        }
+
+        foreach ($parts as $index => $part) {
+            if (! $part->isOpen() || $part->product === null) {
+                continue;
+            }
+
+            $listed = $rows[$index]->choiceList;
+
+            if ($listed !== null) {
+                $variants = $this->loader->variants($listed);
+
+                foreach ($listed as $variantId) {
+                    $variant = $variants->get($variantId);
+
+                    if ($variant === null || $variant->trashed() || $variant->product_id !== $part->productId) {
+                        throw BundleException::of('choice_foreign', row: $index);
+                    }
+                }
+            }
+
+            if ($part->options === []) {
+                throw BundleException::of('choice_no_active', ['name' => $part->product->name], $index);
+            }
+
+            if ($part->choice === BundleChoiceMode::Any && count($part->options) > $this->features->choiceMaxVariants()) {
+                throw BundleException::of('choice_too_many_any', ['name' => $part->product->name, 'max' => $this->features->choiceMaxVariants()], $index);
             }
         }
 
@@ -336,7 +457,8 @@ final class BundleEditor
     }
 
     /**
-     * «ART × 2» lines of a composition for the audit journal (articles and numbers only).
+     * «ART × 2» lines of a composition for the audit journal (articles and numbers only); a choosable row is «ART[*]» or
+     * «ART[A|B]» (BN-69).
      *
      * @param  list<BundleItem>  $rows
      * @param  list<BundlePart>|null  $parts
@@ -350,6 +472,20 @@ final class BundleEditor
 
         $parts ??= $this->loader->parts([$rows[0]->bundle_id], [$rows[0]->bundle_id => $rows])[$rows[0]->bundle_id];
 
-        return array_map(fn (BundlePart $part): string => ($part->unit()->sku ?? '?').' × '.$part->qty, $parts);
+        $lines = [];
+
+        foreach ($parts as $part) {
+            if (! $part->isOpen()) {
+                $lines[] = ($part->unit()->sku ?? '?').' × '.$part->qty;
+
+                continue;
+            }
+
+            $listed = $rows[$part->position]->choiceList ?? null;
+            $inside = $listed === null ? '*' : $this->loader->variants($listed)->pluck('sku')->sort()->implode('|');
+            $lines[] = ($part->product->sku ?? '?').'['.$inside.'] × '.$part->qty;
+        }
+
+        return $lines;
     }
 }

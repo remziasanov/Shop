@@ -4,22 +4,31 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\BundleChoiceBase;
 use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Services\Catalog\CatalogState;
 use App\Settings\CatalogSettings;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * BN-01, BN-14: what the switches and the «a bundle was ever saved» mark allow. Settings only, no queries of its own.
  */
 final class BundleFeatures
 {
+    /** BN-56: the switches a sale re-reads under its locks; the settings page locks them first, in the order of the names. */
+    public const LOCKED_SWITCHES = ['bundle_choice_enabled', 'bundles_enabled'];
+
     public const MAX_ITEMS_LIMIT = 20;
 
     public const MIN_ITEMS_LIMIT = 2;
 
     public const MAX_PART_QTY = 99;
+
+    public const MAX_CHOICE_ROWS_LIMIT = 5;
+
+    public const MAX_CHOICE_VARIANTS_LIMIT = 100;
 
     public function __construct(private readonly CatalogSettings $settings) {}
 
@@ -31,9 +40,61 @@ final class BundleFeatures
         return true;
     }
 
+    /**
+     * The order editor, reorder, import and the feed work with choosable rows (stage 33.1, part 2): the switch may be
+     * turned on.
+     */
+    public static function choiceSwitchAvailable(): bool
+    {
+        return true;
+    }
+
+    /**
+     * BN-56, BN-01: under the locks of a sale, before the switches decide it: reads them again, so that a sale which
+     * waited for a lock while a switch was turned off is refused. A locking read sees the committed rows whatever the
+     * snapshot of the transaction holds.
+     */
+    public function syncUnderLock(): void
+    {
+        $stored = DB::table('settings')->where('group', CatalogSettings::group())
+            ->whereIn('name', self::LOCKED_SWITCHES)->orderBy('name')->sharedLock()->pluck('payload', 'name');
+
+        foreach ($stored as $name => $payload) {
+            $this->settings->adoptStored((string) $name, (bool) json_decode((string) $payload, true));
+        }
+    }
+
     public function enabled(): bool
     {
         return $this->settings->bundles_enabled;
+    }
+
+    /**
+     * BN-56: whether choosable rows may be composed and sold: bundles are on and so is the switch of the choice.
+     */
+    public function choiceAllowed(): bool
+    {
+        return $this->enabled() && $this->settings->bundle_choice_enabled;
+    }
+
+    public function choicePriceBase(): BundleChoiceBase
+    {
+        return BundleChoiceBase::tryFrom($this->settings->bundle_choice_price_base) ?? BundleChoiceBase::Min;
+    }
+
+    public function choicePreselect(): bool
+    {
+        return $this->settings->bundle_choice_preselect;
+    }
+
+    public function choiceMaxRows(): int
+    {
+        return max(1, min($this->settings->bundle_choice_max_rows, self::MAX_CHOICE_ROWS_LIMIT));
+    }
+
+    public function choiceMaxVariants(): int
+    {
+        return max(2, min($this->settings->bundle_choice_max_variants, self::MAX_CHOICE_VARIANTS_LIMIT));
     }
 
     /**

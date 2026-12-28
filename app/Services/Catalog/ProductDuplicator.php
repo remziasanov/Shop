@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Services\Bundles\BundleEditor;
+use App\Services\Bundles\BundleLoader;
 use App\Services\Media\ImageProcessor;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
@@ -59,10 +60,8 @@ final class ProductDuplicator
                     // BN-50: the composition and the price rule go along; the availability is calculated, never copied.
                     app(BundleEditor::class)->save(
                         $copy,
-                        array_values($source->bundleItems()->get()->map(fn (BundleItem $row): array => [
-                            'unit' => $row->variant_id === null ? 'p:'.$row->product_id : 'v:'.$row->variant_id,
-                            'qty' => $row->qty,
-                        ])->all()),
+                        // BN-69: a choosable row goes along with its mode and list.
+                        array_map(fn (BundleItem $row): array => $row->formRow(), app(BundleLoader::class)->rows([$source->id], true)[$source->id] ?? []),
                         $source->bundle_price_mode ?? BundlePriceMode::Fixed,
                         $source->bundle_discount,
                     );

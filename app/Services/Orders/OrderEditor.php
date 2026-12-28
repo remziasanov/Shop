@@ -38,6 +38,7 @@ use App\Models\User;
 use App\Services\Access\CatalogAccess;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\EmailNormalizer;
@@ -234,9 +235,10 @@ final class OrderEditor
     /**
      * Name, article and unit of a product or variant for a new row of the form; `parts` is the composition of a bundle.
      *
+     * @param  array<int, int>  $choice  BN-67: the chosen variants of a bundle
      * @return array{name: string, sku: string, unit: string, parts: string|null}|null
      */
-    public function describeUnit(int $productId, ?int $variantId): ?array
+    public function describeUnit(int $productId, ?int $variantId, array $choice = []): ?array
     {
         $product = Product::withTrashed()->find($productId);
         $variant = $variantId === null ? null : ProductVariant::withTrashed()->where('product_id', $productId)->find($variantId);
@@ -251,7 +253,7 @@ final class OrderEditor
             'name' => $snapshot['variant_label'] !== null ? $snapshot['name'].' ('.$snapshot['variant_label'].')' : $snapshot['name'],
             'sku' => $snapshot['sku'],
             'unit' => $snapshot['unit'],
-            'parts' => $product->isBundle() ? $this->bundles->describe($product) : null,
+            'parts' => $product->isBundle() ? $this->bundles->describe($product, $choice) : null,
         ];
     }
 
@@ -1161,7 +1163,7 @@ final class OrderEditor
             $product = $products->get($request['productId'] ?? 0);
 
             if ($request['item'] === null && $product?->isBundle()) {
-                $quotes[$key] = $this->bundles->quoteNew($product);
+                $quotes[$key] = $this->bundles->quoteNew($product, $request['choice']);
             }
         }
 
@@ -1171,10 +1173,17 @@ final class OrderEditor
 
         foreach ($requests as $key => $request) {
             $product = $products->get($request['productId'] ?? 0);
-            $line = $this->line($request, $units[$key], $product, $group, $book, $canPrices);
+            // A line with a choice has its own card, with the figures of the chosen variants.
+            $unit = $units[$key];
+
+            if (isset($quotes[$key]) && $request['choice'] !== []) {
+                $product = $unit = $quotes[$key]->bundle;
+            }
+
+            $line = $this->line($request, $unit, $product, $group, $book, $canPrices);
 
             if (isset($quotes[$key])) {
-                $line->bundle = $this->bundles->fromQuote($quotes[$key], $group);
+                $line->bundle = $this->bundles->fromQuote($quotes[$key], $group, BundleChoice::canonical($request['choice']));
             } elseif ($line->item?->is_bundle) {
                 $line->bundle = $snapshots[$line->item->id] ?? null;
                 $this->keepWeight($product, $line->item);
@@ -1245,19 +1254,21 @@ final class OrderEditor
      * The positions of the form merged by product and variant and attached to the stored rows (OE-13).
      *
      * @param  Collection<int, OrderItem>  $stored
-     * @return array<string, array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool}>
+     * @return array<string, array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool, choice: array<int, int>}>
      */
     private function merge(EditData $data, Collection $stored): array
     {
         $byKey = [];
 
         foreach ($stored as $item) {
-            $byKey[$this->key($item->product_id, $item->variant_id, $item->id)] ??= $item;
+            $byKey[$this->key($item->product_id, $item->variant_id, $item->id, $item->bundle_choice)] ??= $item;
         }
 
         $requests = [];
 
         foreach ($data->items as $edit) {
+            $choice = '';
+
             if ($edit->itemId !== null) {
                 $item = $stored->get($edit->itemId) ?? throw new SalesException(__('order_edit.errors.item_missing'));
                 $productId = $item->product_id;
@@ -1265,10 +1276,12 @@ final class OrderEditor
             } else {
                 $productId = $edit->productId ?? throw new SalesException(__('order_edit.errors.product_missing'));
                 $variantId = $edit->variantId;
-                $item = $byKey[$this->key($productId, $variantId, 0)] ?? null;
+                $choice = BundleChoice::canonical($edit->choice);
+                // BN-67: a repeated addition joins a stored line only with the same choice.
+                $item = $byKey[$this->key($productId, $variantId, 0, $choice)] ?? null;
             }
 
-            $key = $this->key($productId, $variantId, $item->id ?? 0);
+            $key = $this->key($productId, $variantId, $item->id ?? 0, $item === null ? $choice : $item->bundle_choice);
 
             if (isset($requests[$key])) {
                 $requests[$key]['qty'] += $edit->qty;
@@ -1286,21 +1299,23 @@ final class OrderEditor
                 'qty' => $edit->qty,
                 'price' => $edit->price,
                 'recalculate' => $edit->recalculate,
+                'choice' => $edit->itemId === null ? $edit->choice : [],
             ];
         }
 
         return $requests;
     }
 
-    private function key(?int $productId, ?int $variantId, int $itemId): string
+    /** BN-67: bundle lines that chose differently are different positions and never merge. */
+    private function key(?int $productId, ?int $variantId, int $itemId, ?string $choice = null): string
     {
-        return $productId === null ? 'row:'.$itemId : $productId.':'.($variantId ?? 0);
+        return $productId === null ? 'row:'.$itemId : $productId.':'.($variantId ?? 0).($choice === null || $choice === '' ? '' : ':'.$choice);
     }
 
     /**
      * The sellable unit of a position (a product without variants or the variant), null when it is gone.
      *
-     * @param  array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool}  $request
+     * @param  array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool, choice: array<int, int>}  $request
      * @param  Collection<int, Product>  $products
      * @param  Collection<int, ProductVariant>  $variants
      */
@@ -1345,7 +1360,7 @@ final class OrderEditor
     /**
      * One position after the edit: quantity, price and where the price comes from (OE-03).
      *
-     * @param  array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool}  $request
+     * @param  array{item: OrderItem|null, productId: int|null, variantId: int|null, qty: int, price: int|null, recalculate: bool, choice: array<int, int>}  $request
      */
     private function line(array $request, Product|ProductVariant|null $unit, ?Product $product, CustomerGroup $group, ?PriceBook $book, bool $canPrices): PlannedLine
     {
@@ -1971,7 +1986,8 @@ final class OrderEditor
                 $item->forceFill($this->snapshots->for($product, $line->variant) + $this->snapshots->measures($product, $line->variant) + ['order_id' => $order->id]);
 
                 if ($line->bundle !== null) {
-                    $item->forceFill(['is_bundle' => true, 'cost_price' => $line->bundle->cost === null ? null : Money::toRubles($line->bundle->cost)]);
+                    $item->forceFill(['is_bundle' => true, 'cost_price' => $line->bundle->cost === null ? null : Money::toRubles($line->bundle->cost),
+                        ...($line->bundle->choice === '' ? [] : ['bundle_choice' => $line->bundle->choice])]);
                 }
             }
 

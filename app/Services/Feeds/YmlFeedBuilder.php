@@ -267,7 +267,7 @@ final class YmlFeedBuilder
                     'id', 'category_id', 'sku', 'name', 'slug', 'brand', 'short_description', 'description', 'attributes',
                     'final_price', 'display_old_price', 'price_on_request', 'sales_mode', 'age_restriction', 'stock_qty',
                     'reserved_qty', 'has_variants', 'is_active', 'weight_g', 'length_mm', 'width_mm', 'height_mm',
-                    'kind', 'bundle_issue',
+                    'kind', 'bundle_issue', 'bundle_has_choice',
                 ]);
 
             if ($products->isEmpty()) {
@@ -519,10 +519,18 @@ final class YmlFeedBuilder
         $bundles = app(CatalogSettings::class)->bundle_feed_enabled;
 
         if ($bundles) {
-            $this->bundles->hydrateAll($products);
+            // BN-71: a bundle with a choice is never exported, nothing is read for it.
+            $this->bundles->hydrateAll($products->reject(fn (Product $product): bool => (bool) $product->bundle_has_choice));
         }
 
         foreach ($products as $product) {
+            // A platform cannot sell «a set, pick the size later».
+            if ($product->bundle_has_choice) {
+                $skipped['bundle_choice'] = ($skipped['bundle_choice'] ?? 0) + 1;
+
+                continue;
+            }
+
             if (! $bundles && $product->isBundle()) {
                 $skipped['bundle'] = ($skipped['bundle'] ?? 0) + 1;
 
