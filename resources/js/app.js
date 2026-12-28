@@ -942,7 +942,7 @@ document.addEventListener('focusout', () => {
  * the answer to a submit (a collapsed block that holds the field is opened first).
  */
 const revealFirstError = () => {
-    const field = document.querySelector('[aria-invalid="true"], [data-field-error]');
+    const field = document.querySelector('[aria-invalid="true"], [data-field-error], [data-form-error]');
 
     if (!field) {
         return;
@@ -958,7 +958,13 @@ const revealFirstError = () => {
         field.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
         // An error of a whole group is a paragraph: its first field takes the focus (AX-08).
-        const target = field.matches('input, select, textarea, button, a') ? field : field.parentElement?.querySelector('input, select, textarea');
+        // An error of the whole form is its summary (AX-08).
+        if (field.matches('[data-form-error]')) {
+            field.setAttribute('tabindex', '-1');
+        }
+
+        const own = field.matches('input, select, textarea, button, a, [data-form-error]');
+        const target = own ? field : field.parentElement?.querySelector('input, select, textarea');
 
         target?.focus({ preventScroll: true });
     }, 30);
