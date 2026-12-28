@@ -101,7 +101,7 @@
                     </dd>
                 </dl>
                 @if ($tracking['url'] !== null)
-                    <p class="mt-2"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-tracking-link>{{ __('order_desk.tracking.follow') }}</a></p>
+                    <p class="mt-2"><a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer nofollow" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-tracking-link>{{ __('order_desk.tracking.follow') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></p>
                 @endif
             </section>
         @endif
@@ -167,14 +167,14 @@
         @if ($canDownloadBlank)
             {{-- CX-10: only for groups with the «Может скачивать бланк/счёт» flag. --}}
             <p class="mt-8">
-                <a href="{{ route('customer.orders.blank', $order->uuid) }}" class="inline-block rounded-btn border border-line-strong px-4 py-2 hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-order-blank>{{ __('customer_export.blank.download') }}</a>
+                <a href="{{ route('customer.orders.blank', $order->uuid) }}" class="inline-block rounded-btn border border-line-strong px-4 py-2 hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-order-blank>{{ __('customer_export.blank.download') }}<span class="sr-only">: {{ $order->number }}{{ __('a11y.file_pdf') }}</span></a>
             </p>
         @endif
 
         @if ($canRepeat)
             <form method="POST" action="{{ route('customer.orders.repeat', $order->uuid) }}" class="mt-8">
                 @csrf
-                <x-account.button>{{ __('account.orders.repeat') }}</x-account.button>
+                <x-account.button>{{ __('account.orders.repeat') }}<span class="sr-only">: {{ $order->number }}</span></x-account.button>
             </form>
         @endif
     </div>

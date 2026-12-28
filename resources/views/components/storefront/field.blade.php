@@ -6,7 +6,7 @@
     <label for="{{ $id }}" class="mb-1 block text-sm font-medium">
         {{ $label }}
         @if ($required)
-            <span class="text-danger" aria-hidden="true">*</span>
+            <x-storefront.required-mark />
         @else
             <span class="font-normal text-muted">{{ __('storefront_sales.fields.optional') }}</span>
         @endif

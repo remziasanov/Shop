@@ -17,10 +17,11 @@
             </template>
 
             <template x-if="axis.display !== 'select'">
-                <div class="flex flex-wrap gap-2" role="group" :aria-label="axis.name">
+                <div class="flex flex-wrap gap-2" role="radiogroup" :aria-label="axis.name" @keydown="onRadioKey($event, axis)">
                     <template x-for="value in axis.values" :key="value.id">
-                        <button type="button" @click="pick(axis.id, value.id)"
-                                :aria-pressed="(selection[axis.id] === value.id).toString()"
+                        <button type="button" role="radio" @click="pick(axis.id, value.id)"
+                                :aria-checked="(selection[axis.id] === value.id).toString()"
+                                :tabindex="selection[axis.id] === value.id || (! axis.values.some((item) => item.id === selection[axis.id]) && value.id === axis.values[0].id) ? 0 : -1"
                                 :data-value="value.id"
                                 :title="value.text + (shaded(axis.id, value.id) ? ' — ' + labels.unavailable : '')"
                                 :aria-label="value.text + (shaded(axis.id, value.id) ? ' — ' + labels.unavailable : '')"

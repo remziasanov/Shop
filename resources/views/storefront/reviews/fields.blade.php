@@ -1,6 +1,6 @@
 {{-- The rating, text and photo fields of the review forms. $prefix: unique id prefix; $rating, $body: current values; $photos: bool; $textRequired: bool. --}}
 <fieldset>
-    <legend class="mb-1 text-sm font-medium">{{ __('reviews.form.rating') }} <span class="text-danger" aria-hidden="true">*</span></legend>
+    <legend class="mb-1 text-sm font-medium">{{ __('reviews.form.rating') }} <x-storefront.required-mark /></legend>
     <div class="flex flex-wrap gap-2">
         @for ($i = 1; $i <= 5; $i++)
             <label class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-btn border border-line-strong px-3 has-[:checked]:border-primary has-[:checked]:bg-surface-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary">
@@ -13,7 +13,7 @@
 </fieldset>
 <div>
     <label for="{{ $prefix }}-body" class="mb-1 block text-sm font-medium">{{ __('reviews.form.body') }}
-        @if ($textRequired)<span class="text-danger" aria-hidden="true">*</span>@else<span class="font-normal text-muted">{{ __('storefront_sales.fields.optional') }}</span>@endif
+        @if ($textRequired)<x-storefront.required-mark />@else<span class="font-normal text-muted">{{ __('storefront_sales.fields.optional') }}</span>@endif
     </label>
     <textarea id="{{ $prefix }}-body" name="body" rows="4" maxlength="2000" @if ($textRequired) required @endif class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $body }}</textarea>
 </div>

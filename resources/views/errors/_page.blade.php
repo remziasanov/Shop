@@ -19,13 +19,14 @@
     {!! $css !!}
 </head>
 <body class="flex min-h-screen flex-col bg-bg text-ink antialiased">
+    <a href="#content" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface focus:p-2">{{ __('storefront.skip_to_content') }}</a>
     <header class="border-b border-line">
         <div class="mx-auto flex max-w-7xl items-center px-4 py-4">
             <a href="{{ $homeUrl }}" class="text-xl font-bold text-primary">{{ $shop }}</a>
         </div>
     </header>
 
-    <main class="mx-auto w-full max-w-3xl flex-1 px-4 py-16 text-center">
+    <main id="content" class="mx-auto w-full max-w-3xl flex-1 px-4 py-16 text-center">
         @if ($code !== null)
             <p class="text-6xl font-bold text-primary" aria-hidden="true">{{ $code }}</p>
         @endif

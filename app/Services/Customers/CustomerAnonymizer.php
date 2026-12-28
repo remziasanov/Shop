@@ -7,6 +7,7 @@ namespace App\Services\Customers;
 use App\Enums\AuditAction;
 use App\Events\CustomerAnonymizing;
 use App\Models\Cart;
+use App\Models\CookieConsent;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\CustomerCompany;
@@ -30,6 +31,7 @@ use App\Services\Marketing\MarketingAccountErasure;
 use App\Services\PhoneVerification\PhoneVerificationService;
 use App\Services\Reviews\ReviewAccountErasure;
 use App\Services\Users\AuditLogger;
+use App\Settings\LegalSettings;
 use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -164,6 +166,10 @@ final class CustomerAnonymizer
             // PV-08: the verification records of the customer and of the customer's own number.
             app(PhoneVerificationService::class)->deleteForCustomer($locked);
             $this->eraseTelegram($locked);
+            // CK-15: the choice and its time stay in the journal, without the person.
+            if (app(LegalSettings::class)->cookie_journal_seen) {
+                CookieConsent::query()->where('customer_id', $locked->id)->update(['customer_id' => null, 'ip' => null, 'user_agent' => null]);
+            }
             // NF-122: queued advertising, segment figures, personal codes.
             app(MarketingAccountErasure::class)->erase($locked);
 

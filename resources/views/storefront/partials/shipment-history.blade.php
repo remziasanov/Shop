@@ -13,6 +13,6 @@
         <p class="mt-2 text-xs text-muted">{{ __('shipments.history.updated', ['date' => $history['checked_at']]) }}</p>
     @endif
     @if ($history['url'] !== null)
-        <p class="mt-1"><a href="{{ $history['url'] }}" target="_blank" rel="noopener noreferrer nofollow" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('shipments.history.follow') }}</a></p>
+        <p class="mt-1"><a href="{{ $history['url'] }}" target="_blank" rel="noopener noreferrer nofollow" class="inline-flex min-h-11 items-center text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('shipments.history.follow') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></p>
     @endif
 </section>

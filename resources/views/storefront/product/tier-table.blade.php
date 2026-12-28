@@ -34,6 +34,13 @@
     <section class="mt-4 max-w-sm rounded-card border border-line p-3" data-tier-table aria-labelledby="tier-table-heading" x-cloak x-show="current && current.t.length > 0">
         <h2 id="tier-table-heading" class="font-body text-sm font-semibold">{{ __('group_prices.table.title') }}</h2>
         <table class="mt-2 w-full text-sm">
+            <thead class="sr-only">
+                <tr>
+                    <th scope="col">{{ __('group_prices.table.qty') }}</th>
+                    <th scope="col">{{ __('group_prices.table.price', ['unit' => $unit]) }}</th>
+                    <th scope="col">{{ __('group_prices.table.saving') }}</th>
+                </tr>
+            </thead>
             <tbody>
                 <tr :class="current && current.t.length && qty < current.t[0][0] ? 'font-semibold text-primary' : ''" data-tier-row="1">
                     <td class="py-0.5">{{ __('group_prices.table.from', ['qty' => 1, 'unit' => $unit]) }}</td>

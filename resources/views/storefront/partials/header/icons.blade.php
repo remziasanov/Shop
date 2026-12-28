@@ -20,7 +20,7 @@
 @if ($accountLinks)
     @if ($accountCustomerName !== null)
         {{-- CA-19: the customer's name with a small menu. --}}
-        <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+        <div class="relative" x-data="dropdownMenu" @click.outside="open = false" @keydown="onKey($event)">
             <button type="button" class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none"
                     aria-haspopup="true" aria-label="{{ __('account.header.account_menu') }}" :aria-expanded="open.toString()" aria-expanded="false" @click="open = ! open" data-account-menu>
                 <svg class="h-5 w-5 flex-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5.5 20a6.5 6.5 0 0113 0M12 12a4 4 0 100-8 4 4 0 000 8z"/></svg>

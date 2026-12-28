@@ -334,6 +334,7 @@ return [
             'security.sign_in_ips_trimmed' => 'Обрезаны адреса в журнале входов',
             'staff.unlocked' => 'Снята блокировка входа',
             'staff.sessions_ended' => 'Завершены все сеансы сотрудника',
+            'cookies.settings_changed' => 'Настройки cookie изменены',
             'referral.rejected' => 'Приглашение отклонено',
             'referral.bonus_restored' => 'Восстановлен бонус за приглашение',
             'certificate.redeemed_by_staff' => 'Оплата заказа сертификатом (сотрудник)',

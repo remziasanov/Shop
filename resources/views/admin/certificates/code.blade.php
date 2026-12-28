@@ -12,6 +12,7 @@
     </style>
 </head>
 <body>
+<main>
     <h1>{{ __('certificates.code_page.title', ['number' => $certificate->number]) }}</h1>
     <p>{{ __($issued ? 'certificates.code_page.issued_hint' : 'certificates.code_page.hint') }}</p>
     <p class="code" data-certificate-code>{{ $code }}</p>
@@ -27,5 +28,6 @@
             <button type="submit">{{ __('certificates.sending.action') }}</button>
         </form>
     @endif
+</main>
 </body>
 </html>

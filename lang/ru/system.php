@@ -144,6 +144,7 @@ return [
         'legal_pages' => 'Юридические страницы',
         'staff_roles' => 'Роли сотрудников',
         'two_factor' => 'Вход по коду',
+        'cookie_choice' => 'Выбор cookie',
         'server_time' => 'Время сервера',
         'attribute_migration' => 'Миграция характеристик',
         'variant_skus' => 'Коллизии артикулов товаров и модификаций',

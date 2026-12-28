@@ -13,4 +13,9 @@ enum CookieConsentAction: string
     case Necessary = 'necessary';
     case Custom = 'custom';
     case Withdraw = 'withdraw';
+
+    public function label(): string
+    {
+        return __('cookies.actions.'.$this->value);
+    }
 }

@@ -147,9 +147,13 @@
                 <li>
                     <a href="{{ route('home') }}" target="_blank" rel="noopener" data-tg-browser class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-tg-open-site>
                         <span class="block font-semibold">{{ __('telegram_miniapp.account.open_site') }}</span>
-                    </a>
+                    <span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
                 </li>
             </ul>
+@if ($cookieSettingsUrl ?? null)
+            {{-- CK-07: the Mini App has no footer. --}}
+            <a href="{{ $cookieSettingsUrl }}" class="mt-3 block rounded-card border border-line p-4 font-semibold hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-cookie-settings-link>{{ __('cookies.link') }}</a>
+@endif
         @endif
 
         <form method="POST" action="{{ route('customer.logout') }}" class="mt-8"

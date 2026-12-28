@@ -7,6 +7,8 @@ namespace App\Services\System;
 use App\Enums\BlogPostStatus;
 use App\Enums\CarrierCheckResult;
 use App\Enums\CheckStatus;
+use App\Enums\CookieBannerMode;
+use App\Enums\CookieCategory;
 use App\Enums\FeedBuildStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
@@ -50,11 +52,13 @@ use App\Settings\ContentSettings;
 use App\Settings\DeliverySettings;
 use App\Settings\DiscountSettings;
 use App\Settings\IntegrationSettings;
+use App\Settings\LegalSettings;
 use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SecuritySettings;
+use App\Settings\SeoSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use App\Support\TrustedHosts;
@@ -241,6 +245,18 @@ class EnvironmentChecker
         if ($secondStep) {
             $checks['two_factor'] = fn () => $this->twoFactor();
             $checks['server_time'] = fn () => $this->result('server_time', CheckStatus::Ok, now()->format('d.m.Y H:i:s T'), __('security.doctor.time_hint'));
+        }
+
+        // NF-171, CK: only for a shop that uses the choice mode or ever kept the journal.
+        try {
+            $legal = app(LegalSettings::class);
+            $cookies = $legal->cookie_mode === CookieBannerMode::Choice || $legal->cookie_journal_seen;
+        } catch (Throwable) {
+            $cookies = false;
+        }
+
+        if ($cookies) {
+            $checks['cookie_choice'] = fn () => $this->cookieConsent();
         }
 
         // TG-12: HTTPS, webhook address, pending updates, webhook errors, startapp links, work chat.
@@ -1199,6 +1215,40 @@ class EnvironmentChecker
         }
 
         return $this->result('two_factor', CheckStatus::Ok, __('security.doctor.ok', ['count' => $data['configured']]));
+    }
+
+    /**
+     * CK: the choice mode without its banner, pasted code left in the default category, journal lines whose text is gone.
+     */
+    private function cookieConsent(): CheckResult
+    {
+        $legal = app(LegalSettings::class);
+        $warnings = [];
+
+        if ($legal->cookie_mode === CookieBannerMode::Choice) {
+            $seo = app(SeoSettings::class);
+
+            if (! $legal->cookie_banner_enabled) {
+                $warnings[] = __('cookies.doctor.banner_off');
+            }
+
+            if ((trim((string) $seo->head_code) !== '' && $seo->head_code_category === CookieCategory::Analytics)
+                || (trim((string) $seo->body_code) !== '' && $seo->body_code_category === CookieCategory::Analytics)) {
+                $warnings[] = __('cookies.doctor.code');
+            }
+        }
+
+        $missing = DB::table('cookie_consents')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('cookie_consent_texts')->whereColumn('cookie_consent_texts.hash', 'cookie_consents.text_hash'))
+            ->count();
+
+        if ($missing > 0) {
+            $warnings[] = __('cookies.doctor.texts_missing', ['count' => $missing]);
+        }
+
+        return $warnings === []
+            ? $this->result('cookie_choice', CheckStatus::Ok, __('cookies.doctor.ok'))
+            : $this->result('cookie_choice', CheckStatus::Warning, implode('; ', $warnings), __('cookies.doctor.hint'));
     }
 
     /**

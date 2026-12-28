@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Enums\OrderType;
+use App\Models\CookieConsent;
+use App\Models\CookieConsentText;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Loyalty\LoyaltyFeatures;
+use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -41,6 +44,11 @@ final class CustomerOrdersExporter
 
     /** Order rows per chunk of the «Заказы» sheet. */
     public const ORDER_CHUNK = 500;
+
+    /** Rows per chunk of the consent journal sheet. */
+    public const CONSENT_CHUNK = 500;
+
+    public function __construct(private readonly int $consentChunk = self::CONSENT_CHUNK) {}
 
     /**
      * @param  Params  $params
@@ -167,11 +175,80 @@ final class CustomerOrdersExporter
                         }
                     }, 'order_items.id', 'id');
             }
+
+            $this->writeConsents($book, $customer);
         } finally {
             $book->close();
         }
 
         return $rows;
+    }
+
+    /**
+     * CK-15: the customer has no order at all, only lines of the consent journal; no query while it was never on.
+     */
+    public function hasConsentsOnly(Customer $customer): bool
+    {
+        return app(LegalSettings::class)->cookie_journal_seen
+            && CookieConsent::query()->where('customer_id', $customer->id)->exists()
+            && ! Order::query()->where('customer_id', $customer->id)->exists();
+    }
+
+    /**
+     * CK-15: the customer's lines of the cookie consent journal; not part of the row count of the history.
+     */
+    private function writeConsents(XlsxBook $book, Customer $customer): void
+    {
+        if (! app(LegalSettings::class)->cookie_journal_seen) {
+            return;
+        }
+
+        $consents = CookieConsent::query()->where('customer_id', $customer->id);
+
+        if (! (clone $consents)->exists()) {
+            return;
+        }
+
+        $book->sheet(__('cookies.journal.sheet'), [1 => 18, 2 => 22, 3 => 12, 4 => 12, 5 => 18, 6 => 10, 7 => 20, 8 => 40, 9 => 100]);
+        $book->header(array_map(fn (string $key): string => __('cookies.journal.'.$key), ['time', 'action', 'analytics', 'marketing', 'source', 'channel', 'ip', 'user_agent', 'text']));
+
+        // All lines, in chunks; the texts of a chunk are read with one query.
+        $consents->chunkById($this->consentChunk, function ($rows) use ($book): void {
+            $texts = CookieConsentText::query()->whereIn('hash', $rows->pluck('text_hash')->unique()->values()->all())->pluck('body', 'hash');
+
+            foreach ($rows as $consent) {
+                $book->row([
+                    $consent->created_at?->format('d.m.Y H:i'),
+                    $consent->action->label(),
+                    __($consent->analytics ? 'cookies.page.on' : 'cookies.page.off'),
+                    __($consent->marketing ? 'cookies.page.on' : 'cookies.page.off'),
+                    $consent->source->label(),
+                    $consent->channel->label(),
+                    self::safeText($consent->ip),
+                    self::safeText($consent->user_agent),
+                    self::safeText($this->agreedText($texts->get($consent->text_hash))),
+                ]);
+            }
+        });
+    }
+
+    /**
+     * The stored texts of a consent as one cell, a line per text (the writer cuts it to the cell limit).
+     */
+    private function agreedText(?string $body): string
+    {
+        $texts = json_decode((string) $body, true);
+
+        if (! is_array($texts)) {
+            return __('cookies.journal.text_missing');
+        }
+
+        $lines = array_map(
+            fn (string $key): string => __('cookies.journal.texts.'.$key).': '.($texts[$key] ?? ''),
+            ['banner', 'necessary', 'analytics', 'marketing'],
+        );
+
+        return implode("\n", $lines);
     }
 
     /**

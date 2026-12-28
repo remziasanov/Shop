@@ -68,7 +68,7 @@
                 <p class="mt-1 text-sm text-ink-mid">
                     {{ $marketing['consent']['text'] }}
                     @if ($marketing['consent']['url'])
-                        <a href="{{ $marketing['consent']['url'] }}" target="_blank" rel="noopener" class="text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}</a>
+                        <a href="{{ $marketing['consent']['url'] }}" target="_blank" rel="noopener" class="text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
                     @endif
                 </p>
                 <ul class="mt-2 divide-y divide-line">

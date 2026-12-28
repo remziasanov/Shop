@@ -30,9 +30,9 @@
 
     <label class="flex min-h-11 items-start gap-3 text-sm">
         <input type="checkbox" name="consent" value="1" required class="mt-0.5 h-5 w-5 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-        <span>{{ __('reviews.form.consent') }} <span class="text-danger" aria-hidden="true">*</span>
+        <span>{{ __('reviews.form.consent') }} <x-storefront.required-mark />
             @if ($consentLink)
-                <a href="{{ $consentLink }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}</a>
+                <a href="{{ $consentLink }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
             @endif
         </span>
     </label>

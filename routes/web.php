@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\CertificateController;
 use App\Http\Controllers\Admin\CertificateOrderController;
+use App\Http\Controllers\Admin\CookieBannerPreviewController;
 use App\Http\Controllers\Admin\CronHelpController;
 use App\Http\Controllers\Admin\ExportDownloadController;
 use App\Http\Controllers\Admin\ImportFileDownloadController;
@@ -44,6 +45,7 @@ use App\Http\Controllers\Storefront\CartController;
 use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\CheckoutController;
 use App\Http\Controllers\Storefront\CollectionController;
+use App\Http\Controllers\Storefront\CookieConsentController;
 use App\Http\Controllers\Storefront\FeedController;
 use App\Http\Controllers\Storefront\GiftCardController;
 use App\Http\Controllers\Storefront\HomeController;
@@ -179,6 +181,11 @@ Route::get('/favorites/state', [WishlistController::class, 'state'])->name('favo
 
 // Age gate (stage 8, TZ 16): the answers of the overlay; both work as plain links / forms without JavaScript.
 Route::post('/age-gate/confirm', [AgeGateController::class, 'confirm'])->middleware('throttle:60,1')->name('age-gate.confirm');
+
+// CK-06, CK-07: the cookie choice; 404 unless the banner with categories works.
+Route::get('/cookie-settings', [CookieConsentController::class, 'show'])->middleware('throttle:60,1,cookie-settings')->name('cookie-settings');
+Route::post('/cookie-consent', [CookieConsentController::class, 'store'])->middleware('throttle:20,1,cookie-consent')->name('cookie-consent');
+Route::post('/cookie-consent/page', [CookieConsentController::class, 'storeFromPage'])->middleware('throttle:20,1,cookie-consent')->name('cookie-consent.page');
 Route::get('/age-gate/decline', [AgeGateController::class, 'decline'])->name('age-gate.decline');
 
 // Telegram Mini App of the customer (stage 17, TZ 29): `/tg` is the address of the menu button and of every web_app
@@ -361,6 +368,8 @@ Route::middleware([FilamentAuthenticate::class, EnsureStaffSecurity::class])
     ->group(function (): void {
         Route::get('/exports/{export}/download', ExportDownloadController::class)->name('admin.exports.download');
         Route::get('/import/template', ImportTemplateController::class)->name('admin.import.template');
+        // CK-16: the cookie banner in the current theme.
+        Route::get('/cookie-banner-preview', CookieBannerPreviewController::class)->name('admin.cookie-banner.preview');
         Route::get('/imports/{import}/download/{kind}', ImportFileDownloadController::class)
             ->whereIn('kind', ['source', 'errors'])
             ->name('admin.imports.download');
