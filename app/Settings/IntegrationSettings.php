@@ -18,73 +18,73 @@ use Spatie\LaravelSettings\Settings;
  */
 class IntegrationSettings extends Settings
 {
-    /** WH-01. */
+    // WH-01.
     public bool $webhooks_enabled;
 
-    /** WH-01: set once when the function is first switched on. */
+    // WH-01: set once when the function is first switched on.
     public bool $webhooks_seen;
 
-    /** WH-08. */
+    // WH-08.
     public int $webhook_disable_after_hours;
 
-    /** WH-12. */
+    // WH-12.
     public int $webhook_journal_days;
 
-    /** API-01. */
+    // API-01.
     public bool $api_enabled;
 
-    /** API-01. */
+    // API-01.
     public bool $api_seen;
 
-    /** API-02: 30, 90, 365 or 0 (no expiry). */
+    // API-02: 30, 90, 365 or 0 (no expiry).
     public int $api_token_days;
 
-    /** API-10: reads per token; writes are half. */
+    // API-10: reads per token; writes are half.
     public int $api_rate_per_minute;
 
-    /** API-08: 0 = no check. */
+    // API-08: 0 = no check.
     public int $api_max_price_change_percent;
 
-    /** API-12. */
+    // API-12.
     public ApiJournalMode $api_journal;
 
-    /** API-12. */
+    // API-12.
     public int $api_journal_days;
 
-    /** API-12. */
+    // API-12.
     public SignInIpMode $api_ip_mode;
 
-    /** IX-01. */
+    // IX-01.
     public bool $exchange_enabled;
 
-    /** IX-01. */
+    // IX-01.
     public bool $exchange_import_enabled;
 
-    /** IX-01. */
+    // IX-01.
     public bool $exchange_orders_enabled;
 
-    /** IX-01. */
+    // IX-01.
     public bool $exchange_seen;
 
-    /** IX-03. */
+    // IX-03.
     public int $exchange_max_mb;
 
-    /** IX-03. */
+    // IX-03.
     public int $exchange_max_unpacked_mb;
 
-    /** IX-06. */
+    // IX-06.
     public int $exchange_max_rows;
 
-    /** IX-06. */
+    // IX-06.
     public int $exchange_max_error_percent;
 
-    /** IX-06. */
+    // IX-06.
     public int $exchange_max_zero_percent;
 
-    /** IX-06. */
+    // IX-06.
     public int $exchange_max_price_change_percent;
 
-    /** IX-08. */
+    // IX-08.
     public ExchangeOrdersFormat $exchange_orders_format;
 
     /**
@@ -101,40 +101,40 @@ class IntegrationSettings extends Settings
      */
     public array $exchange_orders_statuses;
 
-    /** IX-08. */
+    // IX-08.
     public bool $exchange_orders_contacts;
 
-    /** IX-08. */
+    // IX-08.
     public ExchangeOrdersBundles $exchange_orders_bundles;
 
-    /** IX-09. */
+    // IX-09.
     public ExchangeOrdersSchedule $exchange_orders_schedule;
 
-    /** IX-09. */
+    // IX-09.
     public int $exchange_orders_keep;
 
-    /** IX-09. */
+    // IX-09.
     public int $exchange_notify_after;
 
-    /** IX-10. */
+    // IX-10.
     public int $exchange_journal_days;
 
-    /** NF-178: without it customer contacts never leave the shop. */
+    // NF-178: without it customer contacts never leave the shop.
     public bool $integrations_policy_ack;
 
-    /** AR-01. */
+    // AR-01.
     public bool $tags_enabled;
 
-    /** AR-01. */
+    // AR-01.
     public bool $automation_enabled;
 
-    /** AR-01. */
+    // AR-01.
     public bool $automation_seen;
 
-    /** AR-06. */
+    // AR-06.
     public int $automation_hourly_cap;
 
-    /** AR-07. */
+    // AR-07.
     public int $automation_journal_days;
 
     public static function group(): string
