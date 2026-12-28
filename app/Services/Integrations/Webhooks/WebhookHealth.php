@@ -9,6 +9,7 @@ use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Settings\IntegrationSettings;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -45,11 +46,16 @@ final class WebhookHealth
         }
 
         // Overdue, not old: a message waiting for its retry or for the end of a pause is healthy. A switched off
-        // function or address sends nothing on purpose.
+        // function or address sends nothing on purpose. The sweep moves the due time of a message whose job was lost,
+        // so with the scheduler running and `queue:work` stopped nothing becomes overdue: a message never tried for
+        // 2 hours at an address outside a pause shows that case.
+        $since = now()->subHours(self::STALE_HOURS);
         $result['stale'] = $settings->webhooks_enabled ? WebhookDelivery::query()
             ->where('status', WebhookDeliveryStatus::Pending->value)
-            ->where('next_attempt_at', '<', now()->subHours(self::STALE_HOURS))
-            ->whereIn('webhook_endpoint_id', WebhookEndpoint::query()->select('id')->where('is_active', true))
+            ->whereIn('webhook_endpoint_id', WebhookEndpoint::query()->select('id')->where('is_active', true)->whereNull('disabled_at'))
+            ->where(fn (Builder $query) => $query->where('next_attempt_at', '<', $since)
+                ->orWhere(fn (Builder $never) => $never->where('attempts', 0)->where('created_at', '<', $since)
+                    ->whereIn('webhook_endpoint_id', WebhookEndpoint::query()->select('id')->where('pause_step', 0))))
             ->count() : 0;
 
         return $result;

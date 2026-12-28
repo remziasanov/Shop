@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookStockMark;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Integrations\Webhooks\WebhookHealth;
 use App\Services\Integrations\Webhooks\WebhookMaintenance;
 use App\Services\System\Cleanup;
 use App\Services\System\EnvironmentChecker;
@@ -135,4 +136,24 @@ it('reports the state in shop:doctor once webhooks were switched on (WH-13)', fu
     expect($row->status)->toBe(CheckStatus::Warning)
         ->and($row->value)->toContain('приостановлено адресов: 1')->toContain('отключено адресов: 1')
         ->toContain('больше чем на 2 часа: 1')->toContain('нечитаемых секретов: 1')->toContain('без отметки о политике: 1');
+});
+
+it('tells a stopped queue from messages waiting for a retry or a pause in shop:doctor (WH-13)', function (): void {
+    webhooksOn();
+    $stale = fn (): int => app(WebhookHealth::class)->get()['stale'];
+    $working = webhookEndpoint();
+    $paused = webhookEndpoint(attributes: ['paused_until' => now()->addMinutes(30), 'pause_step' => 2]);
+
+    // A receiver down for hours: its messages wait for the next step of the retry ladder or for the end of the pause.
+    pendingDelivery($working, ['attempts' => 3, 'created_at' => now()->subHours(5), 'next_attempt_at' => now()->addHours(4)]);
+    pendingDelivery($paused, ['attempts' => 0, 'created_at' => now()->subHours(5), 'next_attempt_at' => now()->addMinutes(30)]);
+    expect($stale())->toBe(0);
+
+    // The scheduler runs and the queue does not: the sweep keeps moving the due time, the message is never tried.
+    pendingDelivery($working, ['attempts' => 0, 'created_at' => now()->subHours(3), 'next_attempt_at' => now()->addMinutes(2)]);
+    expect($stale())->toBe(1);
+
+    // The cron is stopped too: the due time stays in the past.
+    pendingDelivery($working, ['attempts' => 1, 'created_at' => now()->subHours(4), 'next_attempt_at' => now()->subHours(3)]);
+    expect($stale())->toBe(2);
 });
