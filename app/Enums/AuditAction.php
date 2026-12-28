@@ -143,6 +143,17 @@ enum AuditAction: string
     case ReferralApproved = 'referral.approved';
     case ReferralRejected = 'referral.rejected';
     case ReferralBonusRestored = 'referral.bonus_restored';
+    /** Stage 35 (TF-16, TF-15, LJ-10, LJ-13). */
+    case TwoFactorEnabled = 'two_factor.enabled';
+    case TwoFactorDisabled = 'two_factor.disabled';
+    case TwoFactorReplaced = 'two_factor.replaced';
+    case TwoFactorRecoveryRegenerated = 'two_factor.recovery_regenerated';
+    case TwoFactorRecoveryUsed = 'two_factor.recovery_used';
+    case TwoFactorReset = 'two_factor.reset';
+    case SecuritySettingsChanged = 'security.settings_changed';
+    case SignInIpsTrimmed = 'security.sign_in_ips_trimmed';
+    case StaffUnlocked = 'staff.unlocked';
+    case StaffSessionsEnded = 'staff.sessions_ended';
 
     public function label(): string
     {

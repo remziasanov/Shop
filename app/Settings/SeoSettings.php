@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Settings;
 
+use App\Enums\CookieCategory;
 use Spatie\LaravelSettings\Settings;
 
 class SeoSettings extends Settings
@@ -33,6 +34,11 @@ class SeoSettings extends Settings
 
     /** Public disk path of the default Open Graph image. */
     public ?string $og_image;
+
+    // CK-09: cookie category of the inserted code.
+    public CookieCategory $head_code_category;
+
+    public CookieCategory $body_code_category;
 
     public static function group(): string
     {

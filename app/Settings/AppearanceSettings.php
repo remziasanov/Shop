@@ -59,6 +59,15 @@ class AppearanceSettings extends Settings
     /** Content hash of the generated icon set in `app-icons/` (icon and background color), see AppIconGenerator. */
     public ?string $pwa_icons_hash;
 
+    /** AX-14…AX-16: the four visible accessibility settings, off by default. */
+    public bool $a11y_high_contrast;
+
+    public bool $a11y_underline_links;
+
+    public bool $a11y_strong_focus;
+
+    public bool $a11y_slider_pause;
+
     public static function group(): string
     {
         return 'appearance';

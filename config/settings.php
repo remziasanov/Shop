@@ -19,6 +19,7 @@ use App\Settings\PricingSettings;
 use App\Settings\PromoSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
+use App\Settings\SecuritySettings;
 use App\Settings\SeoSettings;
 use App\Settings\TelegramSettings;
 use Spatie\LaravelSettings\SettingsCasts\DateTimeInterfaceCast;
@@ -53,6 +54,7 @@ return [
         ContentSettings::class,
         DiscountSettings::class,
         LoyaltySettings::class,
+        SecuritySettings::class,
     ],
 
     /*
