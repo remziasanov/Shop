@@ -1,0 +1,89 @@
+a href=#content
+Перейти к содержимому
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+button type=button
+Покупатель Снимка
+a href=/account
+Личный кабинет
+a href=/account/orders
+Мои заказы
+a href=/account/notifications
+Уведомления
+a href=/favorites
+Избранное
+a href=/account/profile
+Профиль
+form action=/account/logout
+input type=hidden name=_token
+button type=submit
+Выйти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+0
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+a href=/account
+Личный кабинет
+Реквизиты компании
+Данные организации или ИП. Они понадобятся для заявки на оптовый доступ.
+form action=/account/company
+input type=hidden name=_token
+Название организации
+*
+input type=text name=name
+ИНН
+*
+input type=text name=inn
+10 цифр для организации, 12 для ИП.
+КПП
+input type=text name=kpp
+Только для организации: 9 знаков.
+ОГРН / ОГРНИП
+input type=text name=ogrn
+ОГРН (13 цифр) или ОГРНИП (15 цифр).
+Юридический адрес
+*
+input type=text name=legal_address
+button type=submit
+Сохранить реквизиты
+form action=/account/company/delete
+input type=hidden name=_token
+button type=submit
+Удалить реквизиты
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/catalog
+Каталог
+a href=/search
+Поиск
+a href=/cart
+Корзина
+0
+a href=/account
+Кабинет
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

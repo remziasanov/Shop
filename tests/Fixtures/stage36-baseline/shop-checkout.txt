@@ -1,0 +1,111 @@
+a href=#content
+Перейти к содержимому
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+a href=/account/login
+Войти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+2
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+Оформление заказа
+form
+Контактные данные
+Имя
+*
+input type=text
+Телефон
+*
+input type=tel
+E-mail
+(необязательно)
+input type=email
+button type=button
+Способ получения
+*
+Способ получения
+*
+input type=radio name=delivery
+Самовывоз
+Бесплатно
+input type=radio name=delivery
+Курьерская доставка
+бесплатно от 5 000 ₽
+300 ₽
+Адрес
+(необязательно)
+textarea
+Способ оплаты
+*
+input type=radio name=payment
+Наличными при получении
+input type=radio name=payment
+Картой при получении
+button type=button
+Комментарий к заказу
+Комментарий к заказу
+Комментарий
+(необязательно)
+textarea
+Ваш заказ
+Ботинки × 1
+500 ₽
+Кеды × 1
+300 ₽
+Есть промокод?
+Промокод
+input type=text
+button type=button
+Применить
+Товары
+800 ₽
+Доставка
+Бесплатно
+Итого
+800 ₽
+input type=checkbox
+Я согласен(на) на обработку персональных данных
+*
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Подробнее
+Website
+input type=text
+input type=hidden name=channel
+button type=submit
+Подтвердить заказ
+Отправляем…
+a href=/cart
+Вернуться в корзину
+Итого
+800 ₽
+button type=submit
+Подтвердить заказ
+Отправляем…
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

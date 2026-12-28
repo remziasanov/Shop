@@ -1,0 +1,16 @@
+retail BASE-1 x1: 50000 retail
+retail BASE-1 x9: 50000 retail
+retail BASE-1 x10: 50000 retail
+retail BASE-1 x100: 50000 retail
+retail BASE-2 x1: 30000 retail
+retail BASE-2 x9: 30000 retail
+retail BASE-2 x10: 30000 retail
+retail BASE-2 x100: 30000 retail
+wholesale BASE-1 x1: 45000 group_price
+wholesale BASE-1 x9: 45000 group_price
+wholesale BASE-1 x10: 40000 tier
+wholesale BASE-1 x100: 40000 tier
+wholesale BASE-2 x1: 27000 group_discount
+wholesale BASE-2 x9: 27000 group_discount
+wholesale BASE-2 x10: 27000 group_discount
+wholesale BASE-2 x100: 27000 group_discount

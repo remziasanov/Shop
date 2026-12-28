@@ -1,0 +1,79 @@
+a href=#content
+Перейти к содержимому
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+a href=/account/login
+Войти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+2
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+Вход в личный кабинет
+Вход по паролю
+form action=/account/login
+input type=hidden name=_token
+Email
+*
+input type=email name=email
+Пароль
+*
+input type=password name=password
+button type=button
+input type=checkbox name=remember
+Запомнить меня на 30 дней
+button type=submit
+Войти
+a href=/account/password/forgot
+Забыли пароль?
+Войти по коду
+Мы отправим одноразовый код на ваш email.
+form action=/account/login/code
+input type=hidden name=_token
+Email
+*
+input type=email name=email
+button type=submit
+Получить код
+Нет аккаунта?
+a href=/account/register
+Зарегистрироваться
+Регистрировались, но не ввели код из письма? Зарегистрируйтесь ещё раз с тем же email — мы пришлём новый код.
+a href=/account/register
+Зарегистрироваться снова
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/catalog
+Каталог
+a href=/search
+Поиск
+a href=/cart
+Корзина
+2
+a href=/account/login
+Войти
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

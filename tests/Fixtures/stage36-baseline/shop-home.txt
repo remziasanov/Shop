@@ -1,0 +1,80 @@
+a href=#content
+Перейти к содержимому
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+a href=/account/login
+Войти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+2
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+Магазин
+Категории
+a href=/catalog/obuv
+Обувь
+2 товара
+Новые товары
+a href=/catalog
+Смотреть все
+: Новые товары
+a href=/product/kedy
+button type=button
+a href=/product/kedy
+Кеды
+300 ₽
+В наличии
+form action=/cart/add
+input type=hidden name=_token
+input type=hidden name=product_id
+button type=submit
+В корзину
+: Кеды
+a href=/product/botinki
+button type=button
+a href=/product/botinki
+Ботинки
+500 ₽
+В наличии
+form action=/cart/add
+input type=hidden name=_token
+input type=hidden name=product_id
+button type=submit
+В корзину
+: Ботинки
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/catalog
+Каталог
+a href=/search
+Поиск
+a href=/cart
+Корзина
+2
+a href=/account/login
+Войти
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

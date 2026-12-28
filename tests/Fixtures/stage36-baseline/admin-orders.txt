@@ -1,0 +1,143 @@
+a href=/admin/orders
+Обращения
+Список
+Обращения
+button type=button
+Экспорт в Excel
+input type=hidden
+button type=button
+Все
+button type=button
+Заказы
+button type=button
+Резервы
+button type=button
+Заявки
+input type=hidden
+button type=button
+button type=button
+Открыть действия
+button type=button
+Удалить отмеченное
+Поиск
+input type=search
+button type=button
+0
+Фильтры
+button type=button
+Сбросить
+Тип
+select
+Все
+Заказ
+Резерв
+Заявка
+Статус
+select
+Все
+Новый
+Подтверждён
+Готов к выдаче
+Отправлен
+Выполнен
+Отменён
+Зарезервирован (подтверждён)
+Истёк
+В работе
+Закрыта
+Телефон подтверждён
+select
+Все
+Да
+Нет
+Канал
+select
+Все
+Сайт
+Приложение
+Telegram
+Источник
+select
+Все
+Кампания
+input type=text
+Создано с
+input type=date
+Создано по
+input type=date
+button type=button
+Резерв из корзины
+Способ получения
+select
+Все
+button type=button
+Применить фильтры
+button type=button
+Столбцы
+button type=button
+Сбросить
+input type=checkbox
+input type=checkbox
+input type=checkbox
+button type=button
+Применить столбцы
+button type=button
+Выбрать всё 1
+button type=button
+Убрать выделение со всех
+1 запись
+Загрузка…
+input type=checkbox
+button type=button
+Номер
+Тип
+Канал
+Статус
+Клиент
+Телефон
+Телефон подтверждён
+button type=button
+Сумма
+Позиций
+button type=button
+Создано
+button type=button
+Резерв до
+input type=checkbox
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Z-03651
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Заказ
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Сайт
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Подтверждён
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Покупатель Снимка
+a href=tel:+79000000036
++79000000036
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Телефон подтверждён
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+500 ₽
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+1
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+01.03.2027 12:00
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+—
+a href=/admin/orders/00000000-0000-4000-8000-000000003651
+Просмотр
+Показано с 1 по 1 из 1
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50
