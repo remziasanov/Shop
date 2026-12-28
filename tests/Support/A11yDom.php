@@ -109,7 +109,7 @@ final class A11yDom
      *
      * @return list<string>
      */
-    public static function lint(string $html, bool $page = true): array
+    public static function lint(string $html, bool $page = true, bool $skipLink = true): array
     {
         $document = self::load($html);
         $xpath = new DOMXPath($document);
@@ -222,14 +222,14 @@ final class A11yDom
             }
         }
 
-        return $page ? [...self::pageProblems($document, $xpath, $ids), ...$problems] : $problems;
+        return $page ? [...self::pageProblems($document, $xpath, $ids, $skipLink), ...$problems] : $problems;
     }
 
     /**
      * @param  array<string, list<DOMElement>>  $ids
      * @return list<string>
      */
-    private static function pageProblems(DOMDocument $document, DOMXPath $xpath, array $ids): array
+    private static function pageProblems(DOMDocument $document, DOMXPath $xpath, array $ids, bool $skipLink): array
     {
         $problems = [];
         $root = $document->documentElement;
@@ -253,7 +253,7 @@ final class A11yDom
         $first = $xpath->query('//body//a[@href]|//body//button|//body//input[not(@type="hidden")]|//body//select|//body//textarea');
         $link = $first === false ? null : $first->item(0);
 
-        if (! $link instanceof DOMElement || $link->getAttribute('href') !== '#content' || ! isset($ids['content'])) {
+        if ($skipLink && (! $link instanceof DOMElement || $link->getAttribute('href') !== '#content' || ! isset($ids['content']))) {
             $problems[] = 'no-skip-link-first';
         }
 

@@ -12,6 +12,7 @@
     </style>
 </head>
 <body>
+<main>
     <h1>{{ __('certificates.find.title') }}</h1>
     @if ($error !== null)
         <p role="alert">{{ $error }}</p>
@@ -23,5 +24,6 @@
         <button type="submit">{{ __('certificates.find.button') }}</button>
     </form>
     <p><a href="{{ \App\Filament\Resources\GiftCertificates\GiftCertificateResource::getUrl('index') }}">{{ __('certificates.code_page.back') }}</a></p>
+</main>
 </body>
 </html>

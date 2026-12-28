@@ -5,7 +5,7 @@
     $bento = $bento ?? false;
     $band = in_array($hero, ['G2', 'G4'], true);
     $heroStyle = \App\Services\Themes\BlockExtras::heroStyle($theme ?? null);
-    // AX-13: «Кнопка паузы у слайдера» adds a button with words in the corner and replaces the small icon.
+    // AX-13: the setting adds a button with words in the corner and replaces the small icon.
     $pauseButton = ($pauseButton ?? false) && $autoplay && $count > 1;
 @endphp
 <section @class([$bento ? 'relative h-full' : 'mb-8', 'hero-band' => $band, 'hero-band-first' => $band && $first]) aria-roledescription="carousel" aria-label="{{ __('home.storefront.slider') }}"

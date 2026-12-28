@@ -12,6 +12,7 @@
     </style>
 </head>
 <body>
+<main>
     <h1>{{ __('certificates.redeem.title', ['number' => $order->number]) }}</h1>
     @if ($error !== null)
         <p role="alert">{{ $error }}</p>
@@ -34,5 +35,6 @@
         </form>
     @endif
     <p><a href="{{ $back }}">{{ __('certificates.redeem.back') }}</a></p>
+</main>
 </body>
 </html>
