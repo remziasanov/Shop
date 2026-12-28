@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\Cache;
  * byte-identical to the ones before the cookie choice, for a visitor without the cookie and with `cookie_consent=1`.
  * The fixtures in tests/Fixtures/stage35-cookie-baseline were recorded with this very file against main before stage 35
  * part 2 (it uses nothing that part added); run with UPDATE_COOKIE_BASELINE=1 only when a change of that markup is
- * intended. Part 3 (AX-02) is such a change.
+ * intended. Part 3 (AX-02, D-382) is such a change, and the fixtures were re-recorded with it: skip link to the banner,
+ * banner as a focusable region, screen-reader text, announcer and keyboard attributes; the cookies set, counters,
+ * prices and visible words are unchanged.
  */
 beforeEach(function (): void {
     Cache::flush();

@@ -224,6 +224,8 @@ const toggle = async (id, button) => {
         }
 
         use(data.ids);
+        const texts = document.querySelector('[data-announcer]')?.dataset;
+        window.shopAnnounce?.(data.added === false ? texts?.removed : texts?.saved);
 
         if (data.added === false) {
             dropCard(button);

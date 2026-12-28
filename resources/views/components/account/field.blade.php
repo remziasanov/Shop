@@ -10,7 +10,7 @@
     <label for="{{ $id }}" class="mb-1 block text-sm font-medium">
         {{ $label }}
         @if ($required)
-            <span class="text-danger" aria-hidden="true">*</span>
+            <x-storefront.required-mark />
         @endif
     </label>
     @if ($type === 'password')

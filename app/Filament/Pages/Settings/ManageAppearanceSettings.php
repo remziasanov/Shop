@@ -8,6 +8,8 @@ use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Concerns\DeletesReplacedSettingFiles;
 use App\Filament\Pages\Settings\Sections\PwaSettingsSection;
 use App\Models\User;
+use App\Services\Themes\Color;
+use App\Services\Themes\ContrastChecker;
 use App\Services\Themes\FontRegistry;
 use App\Services\Themes\Theme;
 use App\Services\Themes\ThemeManager;
@@ -22,6 +24,7 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
@@ -122,9 +125,37 @@ class ManageAppearanceSettings extends SettingsPage
                 ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp'])
                 ->maxSize(2048)
                 ->columnSpanFull(),
+            // AX-07, AX-13, AX-14, AX-15: the visible accessibility settings, off by default.
+            Section::make(__('themes.a11y.section'))
+                ->description(__('themes.a11y.section_hint'))
+                ->schema([
+                    Toggle::make('a11y_high_contrast')->label(__('themes.a11y.high_contrast'))->helperText(__('themes.a11y.high_contrast_hint')),
+                    View::make('filament.settings.a11y-contrast')->viewData(fn (): array => $this->contrastReport()),
+                    Toggle::make('a11y_underline_links')->label(__('themes.a11y.underline_links'))->helperText(__('themes.a11y.underline_links_hint')),
+                    Toggle::make('a11y_strong_focus')->label(__('themes.a11y.strong_focus'))->helperText(__('themes.a11y.strong_focus_hint')),
+                    Toggle::make('a11y_slider_pause')->label(__('themes.a11y.slider_pause'))->helperText(__('themes.a11y.slider_pause_hint')),
+                ])
+                ->columnSpanFull(),
             // MB-24: «Приложение на телефоне».
             PwaSettingsSection::make()->columnSpanFull(),
         ]);
+    }
+
+    /**
+     * AX-14: the failing color pairs of the theme of the form, with the colors and fonts typed there.
+     *
+     * @return array{failures: list<array{pair: string, ratio: float}>, enabled: bool}
+     */
+    private function contrastReport(): array
+    {
+        $theme = app(ThemeRegistry::class)->findOrDefault($this->currentThemeId());
+        $resolved = app(ThemeResolver::class)->resolve($theme, $this->overridesFromState());
+        $tiles = array_values(array_filter(array_map(Color::normalize(...), (array) ($resolved->extras['tileColors'] ?? []))));
+
+        return [
+            'failures' => app(ContrastChecker::class)->allFailures($resolved->colors, $tiles),
+            'enabled' => (bool) ($this->data['a11y_high_contrast'] ?? false),
+        ];
     }
 
     /**

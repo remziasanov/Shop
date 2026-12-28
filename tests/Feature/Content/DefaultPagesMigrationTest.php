@@ -42,6 +42,6 @@ it('removes only untouched template pages on down() and keeps edited ones', func
 
     defaultPagesMigration()->up();
 
-    expect(Page::query()->count())->toBe(5)
+    expect(Page::query()->count())->toBe(6)
         ->and(app(LegalSettings::class)->refresh()->privacy_page_id)->not->toBeNull();
 });

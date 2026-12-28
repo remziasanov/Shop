@@ -1,0 +1,22 @@
+status: 200
+<body>
+ <li class="py-4">
+  <box class="flex flex-wrap items-center gap-x-3 gap-y-1">
+   <span class="font-semibold">
+    "Анна"
+   <time class="text-sm text-muted">
+    "01.02.2026"
+  <box class="mt-1">
+   <span class="inline-flex items-center gap-0.5">
+    <svg class="h-4 w-4 text-accent">
+     <path>
+    <svg class="h-4 w-4 text-accent">
+     <path>
+    <svg class="h-4 w-4 text-accent">
+     <path>
+    <svg class="h-4 w-4 text-accent">
+     <path>
+    <svg class="h-4 w-4 text-accent">
+     <path>
+  <p class="mt-2 whitespace-pre-line break-words text-ink-soft">
+   "Хорошая кружка"

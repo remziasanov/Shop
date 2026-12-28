@@ -60,7 +60,7 @@
                 </label>
             @endforeach
             @error('delivery')
-                <p class="text-sm text-danger" data-field-error>{{ $message }}</p>
+                <p class="text-sm text-danger" data-field-error data-announce-change="{{ __('a11y.announce.form') }}">{{ $message }}</p>
             @enderror
 
             @if (count($savedAddresses) > 0)
@@ -118,7 +118,7 @@
         </div>
 
         <fieldset class="space-y-3 rounded-card border border-line p-4">
-            <legend class="px-1 text-lg font-semibold">{{ __('storefront_sales.checkout.payment') }} <span class="text-danger" aria-hidden="true">*</span></legend>
+            <legend class="px-1 text-lg font-semibold">{{ __('storefront_sales.checkout.payment') }} <x-storefront.required-mark /></legend>
 <?php if ($certificate['covers'] ?? false): ?>
             <p class="text-sm text-ink-mid" data-certificate-covers>{{ __('certificates.checkout.covers') }}</p>
 <?php else: ?>
@@ -134,7 +134,7 @@
                 </label>
             @endforeach
             @error('payment')
-                <p class="text-sm text-danger" data-field-error>{{ $message }}</p>
+                <p class="text-sm text-danger" data-field-error data-announce-change="{{ __('a11y.announce.form') }}">{{ $message }}</p>
             @enderror
 <?php endif; ?>
 <?php if ($certificate !== null): ?>
@@ -158,7 +158,7 @@
 
         <div class="rounded-card border border-line p-4">
             <x-storefront.collapse id="co-comment" :title="__('mobile.checkout.comment_title')" :open="$comment !== '' || $errors->has('comment')">
-                <x-storefront.field prefix="co" name="comment" type="textarea" :label="__('storefront_sales.fields.comment')" maxlength="2000" />
+                <x-storefront.field prefix="co-note" name="comment" type="textarea" :label="__('storefront_sales.fields.comment')" maxlength="2000" />
             </x-storefront.collapse>
         </div>
     </div>
@@ -207,16 +207,16 @@
                     <div class="flex justify-between text-success-ink" data-promo-discount><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
                 @endif
 <?php if (($points['points'] ?? 0) > 0): ?>
-                <div class="flex justify-between text-success-ink" data-points-discount><dt>{{ __('loyalty.order.paid') }}</dt><dd>−{{ \App\Support\Money::format($points['points'] * 100) }}</dd></div>
+                <div class="flex justify-between text-success-ink" data-points-discount data-announce-change="{{ __('a11y.announce.points') }}"><dt>{{ __('loyalty.order.paid') }}</dt><dd>−{{ \App\Support\Money::format($points['points'] * 100) }}</dd></div>
 <?php endif; ?>
-                <div class="flex justify-between"><dt>{{ __('storefront_sales.checkout.delivery_price') }}</dt><dd data-delivery-price>{{ $deliveryLabel ?? ($deliveryPrice === 0 ? __('storefront_sales.checkout.free') : \App\Support\Money::format($deliveryPrice)) }}</dd></div>
+                <div class="flex justify-between"><dt>{{ __('storefront_sales.checkout.delivery_price') }}</dt><dd data-delivery-price data-announce-change="{{ __('a11y.announce.delivery') }}">{{ $deliveryLabel ?? ($deliveryPrice === 0 ? __('storefront_sales.checkout.free') : \App\Support\Money::format($deliveryPrice)) }}</dd></div>
             @endif
             @if ($hasReservation)
                 <div class="flex justify-between" data-reservation-total><dt>{{ __('storefront_sales.checkout.reservation_total') }}</dt><dd>{{ \App\Support\Money::format($summary->reservationTotal) }}</dd></div>
             @endif
-            <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>{{ __('storefront_sales.checkout.total') }}</dt><dd data-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0)) }}</dd></div>
+            <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>{{ __('storefront_sales.checkout.total') }}</dt><dd data-total data-announce-change="{{ __('a11y.announce.total') }}">{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0)) }}</dd></div>
 <?php if (($certificate['amount'] ?? 0) > 0): ?>
-            <div class="flex justify-between gap-3 text-success-ink" data-certificate-paid><dt>{{ __('certificates.tender.paid', ['code' => $certificate['applied']['tail']]) }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($certificate['amount']) }}</dd></div>
+            <div class="flex justify-between gap-3 text-success-ink" data-certificate-paid data-announce-change="{{ __('a11y.announce.certificate') }}"><dt>{{ __('certificates.tender.paid', ['code' => $certificate['applied']['tail']]) }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($certificate['amount']) }}</dd></div>
             <div class="flex justify-between text-lg font-semibold" data-certificate-due><dt>{{ __('certificates.tender.due') }}</dt><dd>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - $certificate['amount']) }}</dd></div>
 <?php endif; ?>
         </dl>
@@ -263,7 +263,7 @@
             <span wire:loading wire:target="submit">{{ __('storefront_sales.checkout.sending') }}</span>
         </button>
 <?php if (! empty($carrierName)): ?>
-        <p class="text-xs text-muted" data-carrier-disclosure>{{ __('delivery.checkout.disclosure', ['carrier' => $carrierName]) }}@if ($consentLink['url']) <a href="{{ $consentLink['url'] }}" class="text-primary underline" target="_blank" rel="noopener">{{ __('delivery.checkout.policy') }}</a>@endif</p>
+        <p class="text-xs text-muted" data-carrier-disclosure>{{ __('delivery.checkout.disclosure', ['carrier' => $carrierName]) }}@if ($consentLink['url']) <a href="{{ $consentLink['url'] }}" class="text-primary underline" target="_blank" rel="noopener">{{ __('delivery.checkout.policy') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>@endif</p>
 <?php endif; ?>
         <a href="{{ route('cart') }}" class="flex min-h-11 items-center justify-center text-center text-sm text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.back_to_cart') }}</a>
     </aside>

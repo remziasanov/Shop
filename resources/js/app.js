@@ -5,6 +5,7 @@ import './pwa';
 import './wishlist';
 import './recent';
 import './analytics';
+import './a11y';
 
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine;
@@ -51,6 +52,7 @@ document.addEventListener('alpine:init', () => {
 
                 const reply = await response.json();
                 this.visible = false;
+                document.querySelector('[data-cookie-skip]')?.remove();
                 this.startCounter(reply.metrika);
             } catch (error) {
                 const field = document.createElement('input');
@@ -568,6 +570,7 @@ document.addEventListener('alpine:init', () => {
 
             if (exact) {
                 this.apply(exact);
+                this.announce();
 
                 return;
             }
@@ -584,6 +587,31 @@ document.addEventListener('alpine:init', () => {
 
             candidates.sort((a, b) => (((a.c & 8) > 0) - ((b.c & 8) > 0)) || (score(b) - score(a)));
             this.apply(candidates[0]);
+            this.announce();
+        },
+
+        /** AX-09, AX-11: the new price and stock of the chosen variant are read out. */
+        announce() {
+            const { label, p, s } = this.current ?? {};
+
+            window.shopAnnounce?.([label, p, s].filter(Boolean).join('. '));
+        },
+
+        /** AX-11: arrows move through the values of one radio group and choose them. */
+        onRadioKey(event, axis) {
+            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+
+            if (step === undefined) {
+                return;
+            }
+
+            event.preventDefault();
+            const at = axis.values.findIndex((value) => value.id === Number(event.target.dataset.value));
+            const next = axis.values[(at + step + axis.values.length) % axis.values.length];
+            const group = event.currentTarget;
+
+            this.pick(axis.id, next.id);
+            this.$nextTick(() => group.querySelector(`[data-value="${this.selection[axis.id]}"]`)?.focus());
         },
 
         /** GP-10: unit price in kopecks of the selected variant for the typed quantity (null without group prices). */
@@ -914,7 +942,7 @@ document.addEventListener('focusout', () => {
  * the answer to a submit (a collapsed block that holds the field is opened first).
  */
 const revealFirstError = () => {
-    const field = document.querySelector('[aria-invalid="true"], [data-field-error]');
+    const field = document.querySelector('[aria-invalid="true"], [data-field-error], [data-form-error]');
 
     if (!field) {
         return;
@@ -929,9 +957,16 @@ const revealFirstError = () => {
     setTimeout(() => {
         field.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
-        if (field.matches('input, select, textarea, button, a')) {
-            field.focus({ preventScroll: true });
+        // An error of a whole group is a paragraph: its first field takes the focus (AX-08).
+        // An error of the whole form is its summary (AX-08).
+        if (field.matches('[data-form-error]')) {
+            field.setAttribute('tabindex', '-1');
         }
+
+        const own = field.matches('input, select, textarea, button, a, [data-form-error]');
+        const target = own ? field : field.parentElement?.querySelector('input, select, textarea');
+
+        target?.focus({ preventScroll: true });
     }, 30);
 };
 

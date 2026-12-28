@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Themes;
 
+use App\Settings\AppearanceSettings;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /**
  * Builds the CSS of a resolved theme: the `:root` tokens (TH-05) and the @font-face rules of the fonts that this theme
@@ -14,7 +16,7 @@ use Illuminate\Support\Facades\Cache;
 final class ThemeCss
 {
     /** Bump when the generated CSS format changes, so a deploy never serves a stale cached block. */
-    private const FORMAT = 7;
+    private const FORMAT = 8;
 
     private const TTL = 86400;
 
@@ -56,6 +58,7 @@ final class ThemeCss
     public function __construct(
         private readonly FontRegistry $fonts,
         private readonly ThemeRegistry $themes,
+        private readonly AccessibilityCss $accessibility,
     ) {}
 
     /**
@@ -63,18 +66,38 @@ final class ThemeCss
      */
     public function assets(ResolvedTheme $theme): array
     {
+        $flags = $this->flags();
+
         /** @var array{css: string, preload: list<string>, files: list<string>} */
-        return Cache::remember(self::cacheKey($theme, $this->themes->version()), self::TTL, fn (): array => $this->build($theme));
+        return Cache::remember(self::cacheKey($theme, $this->themes->version(), $flags), self::TTL, fn (): array => $this->build($theme, $flags));
     }
 
     public function forget(ResolvedTheme $theme): void
     {
-        Cache::forget(self::cacheKey($theme, $this->themes->version()));
+        Cache::forget(self::cacheKey($theme, $this->themes->version(), $this->flags()));
     }
 
-    public static function cacheKey(ResolvedTheme $theme, string $version): string
+    /**
+     * @param  string  $flags  the visible accessibility settings that are on, see {@see flags()}
+     */
+    public static function cacheKey(ResolvedTheme $theme, string $version, string $flags = ''): string
     {
-        return 'theme-css:'.self::FORMAT.':'.$version.':'.$theme->id.':'.self::overridesHash($theme->overrides);
+        return 'theme-css:'.self::FORMAT.':'.$version.':'.$theme->id.':'.self::overridesHash($theme->overrides).($flags === '' ? '' : ':'.$flags);
+    }
+
+    /**
+     * `c` high contrast, `u` underlined links, `f` strong focus. Settings come from their cache (no query); an error
+     * page without a database gets none.
+     */
+    private function flags(): string
+    {
+        try {
+            $settings = app(AppearanceSettings::class);
+
+            return ($settings->a11y_high_contrast ? 'c' : '').($settings->a11y_underline_links ? 'u' : '').($settings->a11y_strong_focus ? 'f' : '');
+        } catch (Throwable) {
+            return '';
+        }
     }
 
     /**
@@ -90,11 +113,23 @@ final class ThemeCss
     /**
      * @return array{css: string, preload: list<string>, files: list<string>}
      */
-    private function build(ResolvedTheme $theme): array
+    private function build(ResolvedTheme $theme, string $flags): array
     {
         [$faces, $files, $preload] = $this->fontFaces($theme);
+        $contrast = str_contains($flags, 'c');
+        $shown = $theme;
+        $tiles = null;
 
-        $css = implode('', $faces).$this->root($theme).$this->focusRules($theme).$this->textRules($theme).$this->telegramRules($theme).$this->tileRules($theme);
+        if ($contrast) {
+            // AX-14: the same rules, worked out from the shifted colors.
+            ['colors' => $colors, 'tiles' => $tiles] = $this->accessibility->shift($theme, $this->tileColors($theme));
+            $shown = new ResolvedTheme($theme->id, $theme->name, $colors, $theme->shape, $theme->fonts, $theme->blocks, $theme->extras, $theme->overrides, $theme->warnings);
+        }
+
+        $css = implode('', $faces).$this->root($shown).$this->focusRules($shown).$this->textRules($shown, $contrast).$this->telegramRules($shown).$this->tileRules($theme, $tiles)
+            .($contrast ? $this->accessibility->contrastRules($shown->colors) : '')
+            .(str_contains($flags, 'u') ? $this->accessibility->underlineRules() : '')
+            .(str_contains($flags, 'f') ? $this->accessibility->focusRules() : '');
 
         // Defense in depth: nothing that could close the <style> element.
         return ['css' => str_replace(['<', '>'], '', $css), 'preload' => $preload, 'files' => $files];
@@ -271,9 +306,10 @@ final class ThemeCss
      * text color itself always does, TH-08). Printed only for the themes that need it; the default theme keeps its
      * approved look, so nothing is printed for it.
      */
-    private function textRules(ResolvedTheme $theme): string
+    private function textRules(ResolvedTheme $theme, bool $contrast = false): string
     {
-        if ($theme->id === ThemeRegistry::DEFAULT_ID) {
+        // The default theme keeps its approved look unless «Повышенный контраст» asks otherwise (AX-14).
+        if ($theme->id === ThemeRegistry::DEFAULT_ID && ! $contrast) {
             return '';
         }
 
@@ -485,19 +521,12 @@ final class ThemeCss
     /**
      * Product photo tiles in rotation (TH-14): `tileColors` / `tilePatterns` become rules on `[data-tile-index]`
      * (set by the card variants), index mod the number of colors. Printed only for themes that have the extras.
+     *
+     * @param  list<string>|null  $shifted  the tile colors of «Повышенный контраст»
      */
-    private function tileRules(ResolvedTheme $theme): string
+    private function tileRules(ResolvedTheme $theme, ?array $shifted = null): string
     {
-        $colors = [];
-
-        foreach (array_slice(array_values((array) ($theme->extras['tileColors'] ?? [])), 0, 12) as $color) {
-            $color = Color::normalize($color);
-
-            if ($color !== null) {
-                $colors[] = strtolower($color);
-            }
-        }
-
+        $colors = array_map(strtolower(...), $shifted ?? $this->tileColors($theme));
         $patterns = [];
 
         foreach (array_slice(array_values((array) ($theme->extras['tilePatterns'] ?? [])), 0, 12) as $pattern) {
@@ -538,6 +567,22 @@ final class ThemeCss
         }
 
         return $out;
+    }
+
+    /** @return list<string> the tile colors of the theme extras */
+    private function tileColors(ResolvedTheme $theme): array
+    {
+        $colors = [];
+
+        foreach (array_slice(array_values((array) ($theme->extras['tileColors'] ?? [])), 0, 12) as $color) {
+            $color = Color::normalize($color);
+
+            if ($color !== null) {
+                $colors[] = $color;
+            }
+        }
+
+        return $colors;
     }
 
     private function stack(?string $family, string $fallbackKind): string

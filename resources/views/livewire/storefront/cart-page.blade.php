@@ -37,7 +37,7 @@
     @if ($summary->isEmpty())
         <div class="rounded-card border border-line p-8 text-center" data-cart-empty>
             <p class="text-lg text-ink-soft">{{ __('storefront_sales.cart.empty') }}</p>
-            <a href="{{ route('catalog.index') }}" class="mt-4 inline-block rounded-btn bg-primary px-6 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('storefront_sales.cart.to_catalog') }}</a>
+            <a href="{{ route('catalog.index') }}" data-focus-fallback class="mt-4 inline-block rounded-btn bg-primary px-6 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('storefront_sales.cart.to_catalog') }}</a>
         </div>
     @else
         {{-- SF-42: prices differ from those at the time of adding. --}}
@@ -134,7 +134,7 @@
                                 @endif
                             </p>
                         @endunless
-                        <button type="button" wire:click="{{ $line->item->bundle_choice === '' ? 'remove('.$line->item->product_id.', '.$line->item->variant_key.')' : 'removeLine('.$line->item->id.')' }}" class="flex h-11 w-11 items-center justify-center rounded-btn text-muted hover:bg-surface-3 hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                        <button type="button" data-focus-after="[data-cart-remove]" data-cart-remove wire:click="{{ $line->item->bundle_choice === '' ? 'remove('.$line->item->product_id.', '.$line->item->variant_key.')' : 'removeLine('.$line->item->id.')' }}" class="flex h-11 w-11 items-center justify-center rounded-btn text-muted hover:bg-surface-3 hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                                 aria-label="{{ __('storefront_sales.cart.remove_label', ['name' => $product?->name ?? '']) }}">
                             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
                         </button>
@@ -150,7 +150,7 @@
                 @php($autoRows = $pricing?->rows() ?? [])
                 @php($promoShown = $promo['applied'] && ($promo['discount'] > 0 || $promo['freeDelivery']))
                 @php($discounted = $promoShown || $autoRows !== [])
-                <p class="flex justify-between {{ $discounted ? 'text-sm' : 'text-lg font-semibold' }}"><span>{{ __($summary->hasReservation ? 'storefront_sales.cart.order_total' : 'storefront_sales.cart.items_total') }}</span> <span data-items-total>{{ \App\Support\Money::format($summary->itemsTotal) }}</span></p>
+                <p class="flex justify-between {{ $discounted ? 'text-sm' : 'text-lg font-semibold' }}"><span>{{ __($summary->hasReservation ? 'storefront_sales.cart.order_total' : 'storefront_sales.cart.items_total') }}</span> <span data-items-total data-announce-change="{{ __('a11y.announce.cart_total') }}">{{ \App\Support\Money::format($summary->itemsTotal) }}</span></p>
                 @if ($summary->hasReservation)
                     <p class="mt-1 flex justify-between text-sm" data-reservation-total><span>{{ __('storefront_sales.cart.reservation_total') }}</span> <span>{{ \App\Support\Money::format($summary->reservationTotal) }}</span></p>
                 @endif
@@ -169,7 +169,7 @@
                     <p class="mt-1 text-sm text-ink-soft" role="status" data-discount-partial>{{ __('discounts.cart.partial') }}</p>
                 @endif
                 @if ($discounted)
-                    <p class="mt-2 flex justify-between border-t border-line pt-2 text-lg font-semibold"><span>{{ __('promo.box.total') }}</span> <span data-promo-total>{{ \App\Support\Money::format($summary->itemsTotal - $pricing->discount()) }}</span></p>
+                    <p class="mt-2 flex justify-between border-t border-line pt-2 text-lg font-semibold"><span>{{ __('promo.box.total') }}</span> <span data-promo-total data-announce-change="{{ __('a11y.announce.total') }}">{{ \App\Support\Money::format($summary->itemsTotal - $pricing->discount()) }}</span></p>
                 @endif
                 @if ($pricing?->hint !== null)
                     <p class="mt-2 rounded-btn border border-line bg-surface-2 p-2 text-sm text-ink-high" data-discount-hint>{{ $pricing->hint }}</p>

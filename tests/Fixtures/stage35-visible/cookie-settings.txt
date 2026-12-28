@@ -1,0 +1,26 @@
+status: 404
+style: :root{--shop-bg: #ffffff;--shop-surface: #ffffff;--shop-ink: #0f172b;--shop-muted: #62748e;--shop-line: #e2e8f0;--shop-primary: #2563eb;--shop-on-primary: #ffffff;--shop-accent: #f59e0b;--shop-on-accent: #0f172b;--shop-hero-bg: #ffffff;--shop-hero-ink: #0f172b;--shop-tile: #f8fafc;--shop-radius: 8px;--shop-radius-btn: 4px;--shop-border-w: 1px;--shop-font-display: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-body: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-mono: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--shop-display-weight: 700;--shop-display-case: none;--shop-display-scale: 1;--shop-display-style: normal;}html[data-tg]{--shop-success-text: color-mix(in srgb, #007a55 95%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 90%, var(--shop-ink));--shop-danger-text: #c10007;--shop-primary-text: color-mix(in srgb, var(--shop-primary) 95%, var(--shop-ink));--shop-focus: var(--shop-primary);}html[data-tg][data-tg-scheme="dark"]{--shop-success-text: color-mix(in srgb, #007a55 60%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 60%, var(--shop-ink));--shop-danger-text: color-mix(in srgb, #c10007 45%, var(--shop-ink));--shop-primary-text: color-mix(in srgb, var(--shop-primary) 60%, var(--shop-ink));--shop-focus: var(--shop-ink);}html[data-tg] .text-success:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-success-text)}@media (hover:hover){html[data-tg] .hover\:text-success:hover{color:var(--shop-success-text)}}html[data-tg] .text-warn-deep:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-warn-deep-text)}@media (hover:hover){html[data-tg] .hover\:text-warn-deep:hover{color:var(--shop-warn-deep-text)}}html[data-tg] .text-danger:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-danger-text)}@media (hover:hover){html[data-tg] .hover\:text-danger:hover{color:var(--shop-danger-text)}}html[data-tg] .text-primary:not([class^="bg-"]):not([class*=" bg-"]),html[data-tg] .active\:text-primary:active,html[data-tg] .\[\&_a\]\:text-primary a{color:var(--shop-primary-text)}@media (hover:hover){html[data-tg] .hover\:text-primary:hover{color:var(--shop-primary-text)}}html[data-tg] .focus-visible\:outline-primary:focus-visible{outline-color:var(--shop-focus)}html[data-tg] .focus-visible\:ring-primary:focus-visible{--tw-ring-color:var(--shop-focus)}
+style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[role="tabpanel"]{display:block!important}
+<body class="flex min-h-screen flex-col bg-bg text-ink antialiased">
+ <box class="border-b border-line">
+  <box class="mx-auto flex max-w-7xl items-center px-4 py-4">
+   <a class="text-xl font-bold text-primary" href="https://example.ru">
+    "Магазин"
+ <box class="mx-auto w-full max-w-3xl flex-1 px-4 py-16 text-center">
+  <p class="text-6xl font-bold text-primary">
+   "404"
+  <h class="mt-4 text-2xl font-bold md:text-3xl">
+   "Страница не найдена"
+  <p class="mt-3 whitespace-pre-line text-ink-mid">
+   "Возможно, адрес набран с ошибкой или страница была удалена. Начните с главной страницы или каталога."
+  <box class="mt-8 flex flex-wrap justify-center gap-3">
+   <a class="rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90" href="https://example.ru">
+    "На главную"
+   <a class="rounded-btn border border-line-strong px-5 py-2 font-medium hover:bg-surface-2" href="https://example.ru/catalog">
+    "В каталог"
+  <form class="mx-auto mt-6 flex max-w-md gap-2">
+   <input class="w-full rounded-btn border border-line-strong px-3 py-2" type="search" placeholder="Поиск товаров">
+   <button class="rounded-btn border border-line-strong px-4 py-2 hover:bg-surface-2" type="submit">
+    "Поиск"
+ <box class="border-t border-line py-6 text-center text-sm text-muted">
+  "© 2026 Магазин"

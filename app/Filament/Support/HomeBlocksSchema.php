@@ -119,7 +119,7 @@ final class HomeBlocksSchema
     {
         return self::block('slider', 'rectangle-stack', [
             self::visible(),
-            Toggle::make('autoplay')->label(__('home.fields.autoplay'))->default(true),
+            Toggle::make('autoplay')->label(__('home.fields.autoplay'))->helperText(__('home.admin.autoplay_a11y_hint'))->default(true),
             TextInput::make('interval')
                 ->label(__('home.fields.interval'))
                 ->numeric()->integer()->minValue(2)->maxValue(60)->default(5)->required(),

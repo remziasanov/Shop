@@ -12,7 +12,7 @@
                             <a href="{{ $social['url'] }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center gap-1 rounded-btn hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"/></svg>
                                 {{ $social['title'] }}
-                            </a>
+                            <span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
                         </li>
                     @endforeach
                 </ul>
@@ -47,10 +47,10 @@
             @if ($telegramBotUrl || $whatsappUrl)
                 <ul class="mt-3 flex flex-wrap gap-2">
                     @if ($telegramBotUrl)
-                        <li><a href="{{ $telegramBotUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contact="telegram">{{ __('mobile.contacts.telegram') }}</a></li>
+                        <li><a href="{{ $telegramBotUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contact="telegram">{{ __('mobile.contacts.telegram') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></li>
                     @endif
                     @if ($whatsappUrl)
-                        <li><a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contact="whatsapp">{{ __('mobile.contacts.whatsapp') }}</a></li>
+                        <li><a href="{{ $whatsappUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-btn border border-line-strong bg-surface px-4 font-medium hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contact="whatsapp">{{ __('mobile.contacts.whatsapp') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a></li>
                     @endif
                 </ul>
             @endif

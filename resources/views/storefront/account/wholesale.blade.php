@@ -74,7 +74,7 @@
                         <label for="ws-consent" class="text-sm">
                             {{ $consentLink['text'] }} <span class="text-danger" aria-hidden="true">*</span>
                             @if (! empty($consentLink['url']))
-                                <a href="{{ $consentLink['url'] }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}</a>
+                                <a href="{{ $consentLink['url'] }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
                             @endif
                         </label>
                     </div>

@@ -3,7 +3,7 @@
 <div class="rounded-btn border border-line p-3 text-sm" data-promo-box>
     @if ($promo['code'] !== null)
         <div class="flex items-center justify-between gap-3">
-            <p class="font-medium {{ $promo['applied'] ? 'text-success-ink' : 'text-warn-ink' }}" data-promo-applied role="status">
+            <p class="font-medium {{ $promo['applied'] ? 'text-success-ink' : 'text-warn-ink' }}" data-promo-applied role="status" data-announce-change="{{ __('a11y.announce.promo') }}">
                 @if ($promo['applied'])
                     {{ __('promo.box.applied', ['code' => $promo['code']]) }}
                 @elseif ($promo['result']?->failure === \App\Enums\PromoFailure::AutoDiscountBetter)
@@ -12,16 +12,16 @@
                     {{ __('promo.box.not_applied', ['code' => $promo['code'], 'reason' => $promo['failure']]) }}
                 @endif
             </p>
-            <button type="button" wire:click="removePromo" class="flex-none rounded-btn text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="{{ __('promo.box.remove_label', ['code' => $promo['code']]) }}" data-promo-remove>{{ __('promo.box.remove') }}</button>
+            <button type="button" wire:click="removePromo" class="flex-none rounded-btn text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="{{ __('promo.box.remove_label', ['code' => $promo['code']]) }}" data-promo-remove data-focus-after="[data-promo-remove]">{{ __('promo.box.remove') }}</button>
         </div>
     @endif
 
     @if ($promoNotice !== null)
-        <p class="mt-2 text-warn-ink" role="status" data-promo-notice>{{ $promoNotice }}</p>
+        <p class="mt-2 text-warn-ink" role="status" data-promo-notice data-announce-change="{{ __('a11y.announce.promo') }}">{{ $promoNotice }}</p>
     @endif
 
     @if ($promo['hint'] !== null)
-        <p class="mt-2 text-ink-soft" role="status" data-promo-hint>{{ $promo['hint'] }}</p>
+        <p class="mt-2 text-ink-soft" role="status" data-promo-hint data-announce-change="{{ __('a11y.announce.promo') }}">{{ $promo['hint'] }}</p>
     @endif
 
     <details wire:ignore.self class="{{ $promo['code'] !== null ? 'mt-2' : '' }}" @if ($promo['code'] === null && $open) open @endif>
@@ -34,7 +34,7 @@
         </div>
         <div aria-live="assertive" role="alert">
             @if ($promoError !== null)
-                <p class="mt-2 text-danger" data-promo-error>{{ $promoError }}</p>
+                <p class="mt-2 text-danger" data-promo-error data-announce-change="{{ __('a11y.announce.promo') }}">{{ $promoError }}</p>
             @endif
         </div>
     </details>

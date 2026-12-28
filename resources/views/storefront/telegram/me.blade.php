@@ -48,7 +48,7 @@
             <li>
                 <a href="{{ route('home') }}" target="_blank" rel="noopener" data-tg-browser class="block rounded-card border border-line p-4 hover:border-primary" data-tg-open-site>
                     <span class="block font-semibold">{{ __('telegram_miniapp.me.open_site') }}</span>
-                </a>
+                <span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
             </li>
         </ul>
     </div>
