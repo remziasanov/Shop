@@ -11,6 +11,7 @@ use App\Settings\SecuritySettings;
 use App\Support\AtomicRateLimiter;
 use App\Support\ClientIpKey;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -36,6 +37,11 @@ final class StaffLoginLockout
     public function begin(string $email): LoginAttempt
     {
         $settings = app(SecuritySettings::class);
+        // The counter belongs to the account the login page will find, not to the spelling typed: the collation of
+        // MySQL treats «ówner@» as «owner@». The same query as the user provider, run for known and unknown logins.
+        $found = Auth::guard('web')->getProvider()->retrieveByCredentials(['email' => $email]);
+        $user = $found instanceof User ? $found : null;
+        $email = $user === null ? mb_strtolower(trim($email)) : $user->email;
         $loginHash = StaffSignInJournal::loginHash($email);
         $accountKey = $this->journal->isKnownDevice($loginHash)
             ? $this->accountKey($loginHash).':'.StaffSignInJournal::deviceHash((string) $this->journal->deviceValue())
@@ -46,7 +52,9 @@ final class StaffLoginLockout
 
         foreach ($keys as $key => $reason) {
             if (($left = $this->minutesLeft($key)) > 0) {
-                return new LoginAttempt($loginHash, refused: $reason, minutesLeft: $left);
+                $this->rememberNetwork($loginHash, $key, $networkKey);
+
+                return new LoginAttempt($loginHash, refused: $reason, minutesLeft: $left, user: $user, email: $email);
             }
         }
 
@@ -58,11 +66,13 @@ final class StaffLoginLockout
             if ($counts[$key] > $settings->lockout_attempts) {
                 $this->lock($key);
 
-                return new LoginAttempt($loginHash, refused: $reason, minutesLeft: $settings->lockout_minutes);
+                $this->rememberNetwork($loginHash, $key, $networkKey);
+
+                return new LoginAttempt($loginHash, refused: $reason, minutesLeft: $settings->lockout_minutes, user: $user, email: $email);
             }
         }
 
-        return new LoginAttempt($loginHash, $counts, accountKey: $accountKey, networkKey: $networkKey);
+        return new LoginAttempt($loginHash, $counts, accountKey: $accountKey, networkKey: $networkKey, user: $user, email: $email);
     }
 
     public function failed(LoginAttempt $attempt): void
@@ -72,11 +82,7 @@ final class StaffLoginLockout
         foreach ($attempt->counts as $key => $count) {
             if ($count >= $limit) {
                 $this->lock($key);
-
-                if ($key === $attempt->networkKey) {
-                    // For «Снять блокировку»: the network of the account that reached the limit.
-                    Cache::put('staff-login:netof:'.$attempt->loginHash, $key, app(SecuritySettings::class)->lockout_minutes * 60);
-                }
+                $this->rememberNetwork($attempt->loginHash, $key, $attempt->networkKey);
             }
         }
     }
@@ -134,6 +140,16 @@ final class StaffLoginLockout
 
         $this->forget(StaffSignInJournal::loginHash($target->email));
         $this->audit->record(AuditAction::StaffUnlocked, $actor, $target);
+    }
+
+    /**
+     * For «Снять блокировку»: the locked network an account ran into.
+     */
+    private function rememberNetwork(string $loginHash, string $key, ?string $networkKey): void
+    {
+        if ($key === $networkKey) {
+            Cache::put('staff-login:netof:'.$loginHash, $key, app(SecuritySettings::class)->lockout_minutes * 60);
+        }
     }
 
     private function forget(string $loginHash): void

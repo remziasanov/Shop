@@ -362,6 +362,7 @@ final class StaffTwoFactor
         }
 
         $code = trim($code);
+        app(StaffSecurityContext::class)->challengeUser = $actor;
         $provider = app(StaffAppAuthentication::class);
         $valid = preg_match('/^\d{6}$/', $code) === 1
             ? $provider->verifyCode($code, $secret, shouldPreventCodeReuse: true)

@@ -8,6 +8,7 @@ use App\Enums\StaffSignInMethod;
 use App\Enums\StaffSignInReason;
 use App\Models\User;
 use App\Services\Users\LoginAttempt;
+use App\Services\Users\StaffCodeLimit;
 use App\Services\Users\StaffLoginLockout;
 use App\Services\Users\StaffSecurityContext;
 use App\Services\Users\StaffSignInJournal;
@@ -41,7 +42,7 @@ class Login extends BaseLogin
         $context = app(StaffSecurityContext::class);
         $context->reset();
 
-        $email = is_string($this->data['email'] ?? null) ? trim($this->data['email']) : '';
+        $email = is_string($this->data['email'] ?? null) ? $this->data['email'] : '';
         $isChallenge = $this->isSubmittingMultiFactorChallenge();
         $recovery = filled($this->data['multiFactor']['app']['recoveryCode'] ?? null);
         $context->method = $isChallenge ? ($recovery ? StaffSignInMethod::RecoveryCode : StaffSignInMethod::Code) : StaffSignInMethod::PasswordOnly;
@@ -54,7 +55,7 @@ class Login extends BaseLogin
             $attempt = $lockout->begin($email);
 
             if ($attempt->refused !== null) {
-                $journal->locked($email, $attempt->refused);
+                $journal->locked($attempt->user, $attempt->email, $attempt->refused);
                 $this->refuseLocked($attempt, $isChallenge);
             }
         }
@@ -142,6 +143,10 @@ class Login extends BaseLogin
         }
 
         app(StaffSignInJournal::class)->failure($user instanceof User ? $user : null, $email, $reason);
+
+        if ($codeFailed && $user instanceof User && app(StaffCodeLimit::class)->reached($user)) {
+            Notification::make()->danger()->title(__('security.errors.code_limit', ['minutes' => app(StaffCodeLimit::class)->minutesLeft($user)]))->send();
+        }
 
         if ($attempt !== null) {
             app(StaffLoginLockout::class)->failed($attempt);
