@@ -176,6 +176,19 @@ final class StaffSignInJournal
     }
 
     /**
+     * NF-171: one made-up line of the demo data, whatever the switch says. The address is kept as the current mode
+     * would keep it.
+     *
+     * @param  array<string, mixed>  $values  including `ip` and `created_at`
+     */
+    public function demo(array $values): void
+    {
+        $values['ip'] = self::maskIp($values['ip'] ?? null, app(SecuritySettings::class)->sign_in_ip_mode);
+
+        $this->write($values);
+    }
+
+    /**
      * LJ-04: the address as the current mode keeps it.
      */
     public static function maskIp(?string $ip, SignInIpMode $mode): ?string

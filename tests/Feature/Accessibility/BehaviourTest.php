@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Models\Page;
+use App\Models\TelegramAccount;
 use App\Services\Content\DefaultPageTemplates;
 use App\Support\ContentLinks;
 use Tests\Support\A11yDom;
@@ -26,7 +28,7 @@ beforeEach(function (): void {
 
 it('gives both layouts a skip link first, landmarks with different names and a current breadcrumb (AX-01, AX-05)', function (): void {
     $site = (string) $this->get('/product/futbolka')->assertOk()->getContent();
-    $tg = (string) $this->withSession(tgSession(App\Models\TelegramAccount::factory()->create()))->get('/product/futbolka')->getContent();
+    $tg = (string) $this->withSession(tgSession(TelegramAccount::factory()->create()))->get('/product/futbolka')->getContent();
 
     foreach ([$site, $tg] as $html) {
         expect(a11yFirst($html, '//body//a[@href]')?->getAttribute('href'))->toBe('#content')
@@ -144,7 +146,7 @@ it('names statuses and actions of the account with their order (AX-17)', functio
 });
 
 it('keeps a draft of the page «Доступность сайта» that the shop never publishes by itself (AX-19)', function (): void {
-    $page = App\Models\Page::query()->where('slug', DefaultPageTemplates::ACCESSIBILITY_SLUG)->firstOrFail();
+    $page = Page::query()->where('slug', DefaultPageTemplates::ACCESSIBILITY_SLUG)->firstOrFail();
 
     expect($page->is_active)->toBeFalse()->and($page->content)->toContain(DefaultPageTemplates::MARKER)->toContain('WCAG 2.1');
     $this->get('/page/'.DefaultPageTemplates::ACCESSIBILITY_SLUG)->assertNotFound();
