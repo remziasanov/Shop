@@ -62,6 +62,10 @@ function visibleDifferences(TestCase $test, array $shop, array $pages, TelegramA
 
         if ('status: '.$response->getStatusCode()."\n".$visible !== (string) @file_get_contents($file)) {
             $differences[] = $name;
+
+            if (getenv('A11Y_DIFF') !== false) {
+                file_put_contents(getenv('A11Y_DIFF').'/'.$name.'.txt', 'status: '.$response->getStatusCode()."\n".$visible);
+            }
         }
     }
 
