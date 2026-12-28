@@ -141,7 +141,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
    <form class="mt-6 space-y-3 rounded-card border border-line p-4">
     <input type="hidden">
     <label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-     <input class="h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="1" checked="checked">
+     <input class="h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="#" checked="checked">
      <span>
       "Уведомления о баллах"
     <button class="rounded-btn border border-line-strong px-4 py-2 hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="submit">
@@ -227,14 +227,14 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Нужны для работы сайта: корзина, вход, выбранные настройки. Отключить нельзя. Проверить этот текст у юриста."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Аналитика"
       <p class="text-sm text-ink-soft">
        "Помогают понять, как посетители пользуются сайтом (например, счётчик посещаемости). Проверить этот текст у юриста."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Реклама"
       <p class="text-sm text-ink-soft">

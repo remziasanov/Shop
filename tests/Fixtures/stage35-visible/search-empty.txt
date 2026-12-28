@@ -146,7 +146,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "–"
        <input class="w-full rounded-btn border border-line-strong px-2 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="text" value="" placeholder="До">
      <label class="flex items-center gap-2 text-sm">
-      <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="1">
+      <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="#">
       "Только в наличии"
      <fieldset>
       <legend class="mb-1 text-sm font-semibold">

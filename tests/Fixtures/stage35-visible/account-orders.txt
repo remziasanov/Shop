@@ -228,7 +228,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Excel (.xlsx)"
      <box class="flex items-end">
       <label class="inline-flex items-center gap-2 text-sm">
-       <input type="checkbox" value="1">
+       <input type="checkbox" value="#">
        "С составом заказов"
      <fieldset>
       <legend class="mb-1 text-sm font-medium">

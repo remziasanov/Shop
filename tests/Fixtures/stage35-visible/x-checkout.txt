@@ -136,183 +136,183 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
           <select class="min-h-11 w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
            <option value="">
             "Выберите регион"
-           <option value="22">
+           <option value="#">
             "Алтайский край"
-           <option value="28">
+           <option value="#">
             "Амурская область"
-           <option value="29">
+           <option value="#">
             "Архангельская область"
-           <option value="30">
+           <option value="#">
             "Астраханская область"
-           <option value="31">
+           <option value="#">
             "Белгородская область"
-           <option value="32">
+           <option value="#">
             "Брянская область"
-           <option value="33">
+           <option value="#">
             "Владимирская область"
-           <option value="34">
+           <option value="#">
             "Волгоградская область"
-           <option value="35">
+           <option value="#">
             "Вологодская область"
-           <option value="36">
+           <option value="#">
             "Воронежская область"
-           <option value="93">
+           <option value="#">
             "Донецкая Народная Республика"
-           <option value="79">
+           <option value="#">
             "Еврейская автономная область"
-           <option value="75">
+           <option value="#">
             "Забайкальский край"
-           <option value="90">
+           <option value="#">
             "Запорожская область"
-           <option value="37">
+           <option value="#">
             "Ивановская область"
-           <option value="38">
+           <option value="#">
             "Иркутская область"
-           <option value="07">
+           <option value="#">
             "Кабардино-Балкарская Республика"
-           <option value="39">
+           <option value="#">
             "Калининградская область"
-           <option value="40">
+           <option value="#">
             "Калужская область"
-           <option value="41">
+           <option value="#">
             "Камчатский край"
-           <option value="09">
+           <option value="#">
             "Карачаево-Черкесская Республика"
-           <option value="42">
+           <option value="#">
             "Кемеровская область — Кузбасс"
-           <option value="43">
+           <option value="#">
             "Кировская область"
-           <option value="44">
+           <option value="#">
             "Костромская область"
-           <option value="23">
+           <option value="#">
             "Краснодарский край"
-           <option value="24">
+           <option value="#">
             "Красноярский край"
-           <option value="45">
+           <option value="#">
             "Курганская область"
-           <option value="46">
+           <option value="#">
             "Курская область"
-           <option value="47">
+           <option value="#">
             "Ленинградская область"
-           <option value="48">
+           <option value="#">
             "Липецкая область"
-           <option value="94">
+           <option value="#">
             "Луганская Народная Республика"
-           <option value="49">
+           <option value="#">
             "Магаданская область"
-           <option value="77">
+           <option value="#">
             "Москва"
-           <option value="50">
+           <option value="#">
             "Московская область"
-           <option value="51">
+           <option value="#">
             "Мурманская область"
-           <option value="83">
+           <option value="#">
             "Ненецкий автономный округ"
-           <option value="52">
+           <option value="#">
             "Нижегородская область"
-           <option value="53">
+           <option value="#">
             "Новгородская область"
-           <option value="54">
+           <option value="#">
             "Новосибирская область"
-           <option value="55">
+           <option value="#">
             "Омская область"
-           <option value="56">
+           <option value="#">
             "Оренбургская область"
-           <option value="57">
+           <option value="#">
             "Орловская область"
-           <option value="58">
+           <option value="#">
             "Пензенская область"
-           <option value="59">
+           <option value="#">
             "Пермский край"
-           <option value="25">
+           <option value="#">
             "Приморский край"
-           <option value="60">
+           <option value="#">
             "Псковская область"
-           <option value="01">
+           <option value="#">
             "Республика Адыгея"
-           <option value="04">
+           <option value="#">
             "Республика Алтай"
-           <option value="02">
+           <option value="#">
             "Республика Башкортостан"
-           <option value="03">
+           <option value="#">
             "Республика Бурятия"
-           <option value="05">
+           <option value="#">
             "Республика Дагестан"
-           <option value="06">
+           <option value="#">
             "Республика Ингушетия"
-           <option value="08">
+           <option value="#">
             "Республика Калмыкия"
-           <option value="10">
+           <option value="#">
             "Республика Карелия"
-           <option value="11">
+           <option value="#">
             "Республика Коми"
-           <option value="82">
+           <option value="#">
             "Республика Крым"
-           <option value="12">
+           <option value="#">
             "Республика Марий Эл"
-           <option value="13">
+           <option value="#">
             "Республика Мордовия"
-           <option value="14">
+           <option value="#">
             "Республика Саха (Якутия)"
-           <option value="15">
+           <option value="#">
             "Республика Северная Осетия — Алания"
-           <option value="16">
+           <option value="#">
             "Республика Татарстан"
-           <option value="17">
+           <option value="#">
             "Республика Тыва"
-           <option value="19">
+           <option value="#">
             "Республика Хакасия"
-           <option value="61">
+           <option value="#">
             "Ростовская область"
-           <option value="62">
+           <option value="#">
             "Рязанская область"
-           <option value="63">
+           <option value="#">
             "Самарская область"
-           <option value="78">
+           <option value="#">
             "Санкт-Петербург"
-           <option value="64">
+           <option value="#">
             "Саратовская область"
-           <option value="65">
+           <option value="#">
             "Сахалинская область"
-           <option value="66">
+           <option value="#">
             "Свердловская область"
-           <option value="92">
+           <option value="#">
             "Севастополь"
-           <option value="67">
+           <option value="#">
             "Смоленская область"
-           <option value="26">
+           <option value="#">
             "Ставропольский край"
-           <option value="68">
+           <option value="#">
             "Тамбовская область"
-           <option value="69">
+           <option value="#">
             "Тверская область"
-           <option value="70">
+           <option value="#">
             "Томская область"
-           <option value="71">
+           <option value="#">
             "Тульская область"
-           <option value="72">
+           <option value="#">
             "Тюменская область"
-           <option value="18">
+           <option value="#">
             "Удмуртская Республика"
-           <option value="73">
+           <option value="#">
             "Ульяновская область"
-           <option value="27">
+           <option value="#">
             "Хабаровский край"
-           <option value="86">
+           <option value="#">
             "Ханты-Мансийский автономный округ — Югра"
-           <option value="95">
+           <option value="#">
             "Херсонская область"
-           <option value="74">
+           <option value="#">
             "Челябинская область"
-           <option value="20">
+           <option value="#">
             "Чеченская Республика"
-           <option value="21">
+           <option value="#">
             "Чувашская Республика"
-           <option value="87">
+           <option value="#">
             "Чукотский автономный округ"
-           <option value="89">
+           <option value="#">
             "Ямало-Ненецкий автономный округ"
-           <option value="76">
+           <option value="#">
             "Ярославская область"
          <box>
           <label class="mb-1 block text-sm font-medium">
@@ -502,14 +502,14 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Нужны для работы сайта: корзина, вход, выбранные настройки. Отключить нельзя. Проверить этот текст у юриста."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Аналитика"
       <p class="text-sm text-ink-soft">
        "Помогают понять, как посетители пользуются сайтом (например, счётчик посещаемости). Проверить этот текст у юриста."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Реклама"
       <p class="text-sm text-ink-soft">

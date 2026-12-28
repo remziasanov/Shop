@@ -117,7 +117,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
          <svg class="h-5 w-5" x-show="shown">
           <path>
       <label class="flex items-center gap-2 text-sm">
-       <input class="h-4 w-4 rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="1">
+       <input class="h-4 w-4 rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="#">
        "Запомнить меня на 30 дней"
       <button class="rounded-btn bg-primary px-6 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="submit">
        "Войти"

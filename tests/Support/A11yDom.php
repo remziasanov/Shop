@@ -92,7 +92,14 @@ final class A11yDom
 
         foreach (['class', 'href', 'src', 'srcset', 'type', 'value', 'placeholder', 'title', 'style', 'hidden', 'disabled', 'checked', 'x-cloak', 'x-show', 'open'] as $name) {
             if ($node->hasAttribute($name) && ! ($name === 'value' && in_array($node->getAttribute('name'), ['_token', 'form_token'], true))) {
-                $attributes[] = $name.'="'.trim((string) preg_replace('/\s+/u', ' ', $node->getAttribute($name))).'"';
+                $value = trim((string) preg_replace('/\s+/u', ' ', $node->getAttribute($name)));
+
+                // Database ids in the values of choices and hidden fields are not seen, and differ between databases.
+                if ($name === 'value' && ($node->tagName === 'option' || in_array($node->getAttribute('type'), ['hidden', 'radio', 'checkbox'], true))) {
+                    $value = (string) preg_replace('/\d+$/', '#', $value);
+                }
+
+                $attributes[] = $name.'="'.$value.'"';
             }
         }
 

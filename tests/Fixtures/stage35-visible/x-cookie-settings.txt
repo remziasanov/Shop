@@ -164,7 +164,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "— Известное устройство сотрудника магазина (для уведомления о новом входе)."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Аналитика"
       <p class="text-sm text-ink-soft">
@@ -184,7 +184,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "— Cookie сервисов, код которых магазин добавил на сайт в этой категории."
      <li class="rounded-card border border-line p-3">
       <label class="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
-       <input class="h-5 w-5 accent-primary" type="checkbox" value="1">
+       <input class="h-5 w-5 accent-primary" type="checkbox" value="#">
        <span>
         "Реклама"
       <p class="text-sm text-ink-soft">

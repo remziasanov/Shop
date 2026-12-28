@@ -494,7 +494,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
       <box class="mt-3 flex flex-col gap-2">
        <form class="">
         <input type="hidden">
-        <input type="hidden" value="1">
+        <input type="hidden" value="#">
         <button class="w-full rounded-btn bg-primary px-3 py-2 text-center text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="submit">
          "В корзину"
        <a class="flex min-h-11 items-center justify-center rounded-btn px-3 py-2 text-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-primary text-primary hover:bg-surface-2 active:bg-surface-3" href="https://example.ru/product/kruzhka?reserve=1">

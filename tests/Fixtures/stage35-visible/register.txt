@@ -143,7 +143,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         <svg class="h-5 w-5" x-show="shown">
          <path>
      <box class="flex items-start gap-2">
-      <input class="mt-1 h-4 w-4 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="1">
+      <input class="mt-1 h-4 w-4 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="checkbox" value="#">
       <label class="text-sm">
        "Я согласен(на) на обработку персональных данных"
        <span class="text-danger">
