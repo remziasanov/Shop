@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookStockMark;
+use App\Services\Integrations\Webhooks\StockWebhooks;
 use App\Services\Integrations\Webhooks\WebhookOutbox;
 use App\Services\Orders\OrderService;
 use App\Services\Stock\StockService;
@@ -142,4 +143,29 @@ it('skips stock and update messages of a full queue but never new orders (WH-09)
         ->and(WebhookDelivery::query()->where('event', 'order.updated')->count())->toBe(0)
         ->and(WebhookDelivery::query()->where('event', 'order.status_changed')->count())->toBe(1)
         ->and(Cache::has(WebhookOutbox::overflowKey($endpoint->id)))->toBeTrue();
+});
+
+it('writes the marks in one upsert in a fixed order and retries a deadlock once (WH-10, NF-176)', function (): void {
+    webhookEndpoint([WebhookEvent::StockChanged]);
+    $units = [sellable(['sku' => 'ORD-1']), sellable(['sku' => 'ORD-2'])];
+    $statements = [];
+
+    DB::beforeExecuting(function (string $query, array $bindings) use (&$statements): void {
+        if (! str_contains($query, 'webhook_stock_marks')) {
+            return;
+        }
+
+        $statements[] = $bindings;
+
+        if (count($statements) === 1) {
+            throw new RuntimeException('Deadlock found when trying to get lock; try restarting transaction');
+        }
+    });
+
+    app(StockWebhooks::class)->touch(array_reverse($units));
+
+    expect($statements)->toHaveCount(2)
+        ->and($statements[1])->toBe($statements[0])
+        ->and(WebhookStockMark::query()->orderBy('id')->pluck('product_id')->all())->toBe([$units[0]->id, $units[1]->id]);
+    Queue::assertPushed(CollectStockWebhooks::class, 1);
 });
