@@ -8,6 +8,7 @@ use App\Exceptions\StaffAccessException;
 use App\Models\User;
 use App\Services\Users\EscalationGuard;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffCodeLimit;
 use App\Services\Users\StaffLoginLockout;
 use App\Services\Users\StaffSessions;
 use App\Services\Users\StaffTwoFactor;
@@ -51,7 +52,7 @@ final class UserSecurityActions
             ->action(function (User $record, array $data): void {
                 self::run(function () use ($record, $data): void {
                     app(StaffTwoFactor::class)->resetByStaff(self::actor(), $record, (string) $data['reason'], (string) $data['code']);
-                }, 'security.users.reset_done');
+                }, 'security.users.reset_done', 'code');
             })
             ->rateLimit(5);
     }
@@ -71,7 +72,7 @@ final class UserSecurityActions
             ->action(function (User $record, array $data): void {
                 self::run(function () use ($record, $data): void {
                     app(StaffSessions::class)->endByStaff(self::actor(), $record, (string) $data['reason']);
-                }, 'security.sessions.ended_user');
+                }, 'security.sessions.ended_user', 'reason');
             });
     }
 
@@ -81,7 +82,10 @@ final class UserSecurityActions
             ->label(__('security.journal.unlock'))
             ->icon(Heroicon::OutlinedLockOpen)
             ->requiresConfirmation()
-            ->visible(fn (User $record): bool => app(StaffLoginLockout::class)->isLocked($record) && self::may('staff_sign_ins.manage', $record))
+            // Also for the hourly limit of wrong codes (TF-05), which works without the lockout.
+            ->visible(fn (User $record): bool => (app(StaffLoginLockout::class)->isLocked($record)
+                || (app(StaffTwoFactor::class)->featureOn() && app(StaffCodeLimit::class)->reached($record)))
+                && self::may('staff_sign_ins.manage', $record))
             ->action(function (User $record): void {
                 self::run(fn () => app(StaffLoginLockout::class)->unlock(self::actor(), $record), 'security.journal.unlocked');
             });
@@ -105,14 +109,23 @@ final class UserSecurityActions
         return $actor;
     }
 
-    private static function run(\Closure $callback, string $success): void
+    /**
+     * @param  string|null  $field  the field of the window that shows a refusal; null without a window
+     */
+    private static function run(\Closure $callback, string $success, ?string $field = null): void
     {
         try {
             $callback();
         } catch (AuthorizationException) {
             abort(403);
         } catch (StaffAccessException $e) {
-            throw ValidationException::withMessages(['mountedActions.0.data.code' => $e->getMessage()]);
+            if ($field !== null) {
+                throw ValidationException::withMessages(['mountedActions.0.data.'.$field => $e->getMessage()]);
+            }
+
+            Notification::make()->danger()->title($e->getMessage())->send();
+
+            return;
         }
 
         Notification::make()->success()->title(__($success))->send();

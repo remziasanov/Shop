@@ -9,6 +9,7 @@ use App\Enums\StaffSecurityNotice;
 use App\Enums\StaffTwoFactorScope;
 use App\Enums\StatusChangeSource;
 use App\Exceptions\StaffAccessException;
+use App\Listeners\TrackStaffSignIn;
 use App\Models\User;
 use App\Settings\SecuritySettings;
 use App\Support\AtomicRateLimiter;
@@ -35,6 +36,7 @@ final class StaffTwoFactor
         private readonly AuditLogger $audit,
         private readonly StaffSecurityNotifier $notifier,
         private readonly StaffSessions $sessions,
+        private readonly StaffCodeLimit $codeLimit,
     ) {}
 
     public function featureOn(): bool
@@ -129,6 +131,31 @@ final class StaffTwoFactor
         $this->startGrace($user);
 
         return $this->graceDaysLeft($user) > 0 ? StaffGate::Grace : StaffGate::SetupOnly;
+    }
+
+    /**
+     * TF-08: the staff views of the storefront (drafts, previews) are closed like the admin while only the setup page
+     * is open.
+     */
+    public function allowsStaffViews(User $user): bool
+    {
+        if (session()->get(TrackStaffSignIn::VIA_REMEMBER) === true && $this->rememberRefused($user)) {
+            return false;
+        }
+
+        return $this->gate($user) !== StaffGate::SetupOnly;
+    }
+
+    /**
+     * TF-11: may a session restored from the «remember me» cookie go on? Not while such cookies are off, nor with a
+     * token older than the days allowed.
+     */
+    public function rememberRefused(User $user): bool
+    {
+        $settings = app(SecuritySettings::class);
+
+        return $settings->two_factor_enabled
+            && ($settings->remember_days === 0 || $user->rememberTokenExpired($settings->remember_days));
     }
 
     /**
@@ -277,6 +304,13 @@ final class StaffTwoFactor
             throw new StaffAccessException(__('security.errors.reason_required'));
         }
 
+        // Before the code: a recovery code of the actor must not be spent on a reset that would change nothing.
+        $current = $target->fresh() ?? $target;
+
+        if ($this->rawSecret($current) === null && ! $current->two_factor_was_protected) {
+            throw new StaffAccessException(__('security.errors.nothing_to_reset'));
+        }
+
         $this->assertActorCode($actor, $code);
 
         DB::transaction(function () use ($actor, $target, $reason): void {
@@ -290,6 +324,8 @@ final class StaffTwoFactor
             $this->audit->record(AuditAction::TwoFactorReset, $actor, $locked, ['reason' => mb_substr($reason, 0, 255)]);
             $this->notifier->notify($locked, StaffSecurityNotice::Reset, ['by' => $actor->name]);
         });
+
+        $this->codeLimit->clear($target);
     }
 
     /**
@@ -299,6 +335,9 @@ final class StaffTwoFactor
      */
     public function resetFromConsole(User $target, bool $all = false): bool
     {
+        // Also when there is nothing to wipe: the console is the last way back in.
+        $this->codeLimit->clear($target);
+
         return DB::transaction(function () use ($target, $all): bool {
             /** @var User $locked */
             $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
@@ -362,6 +401,7 @@ final class StaffTwoFactor
         }
 
         $code = trim($code);
+        app(StaffSecurityContext::class)->challengeUser = $actor;
         $provider = app(StaffAppAuthentication::class);
         $valid = preg_match('/^\d{6}$/', $code) === 1
             ? $provider->verifyCode($code, $secret, shouldPreventCodeReuse: true)

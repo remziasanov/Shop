@@ -37,6 +37,7 @@ class EnsureTelegramStaff
                 ? __('security.telegram.setup_required')
                 : __('telegram_staff.workplace.denied_text');
             $this->staff->end($session);
+            abort_if($session->pull(StaffSessionService::SETUP_REQUIRED) === true, 403, __('security.telegram.setup_required'));
 
             // A guest session goes back to the entry (it tries the staff mode again); a session that lost its right is refused.
             abort_if($signedIn, 403, $message);

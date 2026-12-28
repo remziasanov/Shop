@@ -1,0 +1,63 @@
+a href=/admin/users
+Пользователи
+Список
+Пользователи
+a href=/admin/users/create
+Создать
+input type=hidden
+Поиск
+input type=search
+2 записи
+Загрузка…
+button type=button
+Имя
+button type=button
+Email
+Роль
+Telegram
+Активен
+button type=button
+Создан
+a href=/admin/users/N/edit
+Outline Admin
+a href=/admin/users/N/edit
+admin@example.test
+a href=/admin/users/N/edit
+Администратор
+a href=/admin/users/N/edit
+не подключён
+a href=/admin/users/N/edit
+Да
+a href=/admin/users/N/edit
+01.03.2027 12:00
+a href=/admin/users/N/edit
+Изменить
+a href=/admin/users/N/edit
+Outline Manager
+a href=/admin/users/N/edit
+manager@example.test
+a href=/admin/users/N/edit
+Менеджер
+a href=/admin/users/N/edit
+не подключён
+a href=/admin/users/N/edit
+Да
+a href=/admin/users/N/edit
+01.03.2027 12:00
+a href=/admin/users/N/edit
+Изменить
+button type=button
+Удалить
+Показано с 1 по 2 из 2
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50

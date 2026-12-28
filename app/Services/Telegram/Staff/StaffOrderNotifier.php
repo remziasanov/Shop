@@ -14,6 +14,7 @@ use App\Services\Notifications\TelegramNotifier;
 use App\Services\Telegram\TelegramApiException;
 use App\Services\Telegram\TelegramClient;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use Illuminate\Database\Eloquent\Collection;
 use Throwable;
 
@@ -63,6 +64,11 @@ final class StaffOrderNotifier
     public function sendPersonal(Order $order, User $user): bool
     {
         if (! $this->access->botReady() || ! $user->is_active || ! $user->telegram_personal_notify || ! $this->permissions->allows($user, 'orders.view')) {
+            return false;
+        }
+
+        // TF-13: no customer data for a staff member limited to the setup page.
+        if (! app(StaffTwoFactor::class)->allowsTelegram($user)) {
             return false;
         }
 

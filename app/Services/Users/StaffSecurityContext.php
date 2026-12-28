@@ -19,6 +19,9 @@ final class StaffSecurityContext
 
     public ?StaffSignInMethod $method = null;
 
+    /** The person whose code is being checked and who may not be signed in yet. */
+    public ?User $challengeUser = null;
+
     public function reset(): void
     {
         $this->credentialsFailed = false;

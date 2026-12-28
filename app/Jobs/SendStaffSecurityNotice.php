@@ -51,8 +51,12 @@ class SendStaffSecurityNotice implements ShouldQueue
         $mail = new StaffSecurityNoticeMail($this->notice, $this->details);
         Mail::to($user->email)->send($mail);
 
-        // LJ-09: a new device is also announced in Telegram, under the rules of the personal notifications (TS-08).
-        if ($this->notice !== StaffSecurityNotice::NewDevice || ! $access->botReady() || ! $user->telegram_personal_notify) {
+        // LJ-09: a new device is also announced in Telegram, under the rules of the personal notifications (TS-08); wrong
+        // codes (TF-05) go to any linked Telegram.
+        $wanted = $this->notice === StaffSecurityNotice::CodeGuessing
+            || ($this->notice === StaffSecurityNotice::NewDevice && $user->telegram_personal_notify);
+
+        if (! $wanted || ! $access->botReady()) {
             return;
         }
 

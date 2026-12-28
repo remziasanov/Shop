@@ -11,6 +11,10 @@ enum StaffSignInReason: string
 {
     case PasswordMismatch = 'password';
     case Code = 'code';
+    /** TF-05: several wrong codes within an hour. */
+    case ManyCodes = 'many_codes';
+    /** TF-11: a «remember me» cookie past its days, or while they are off. */
+    case RememberRefused = 'remember_refused';
     case RecoveryCode = 'recovery_code';
     case Inactive = 'inactive';
     case Unknown = 'unknown';

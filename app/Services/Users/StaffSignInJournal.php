@@ -133,6 +133,9 @@ final class StaffSignInJournal
         });
     }
 
+    /**
+     * `login_hash` is made of the stored e-mail of the account found, so every spelling of it is one login (LJ-02).
+     */
     public function failure(?User $user, string $email, StaffSignInReason $reason): void
     {
         if (! $this->enabled()) {
@@ -142,7 +145,7 @@ final class StaffSignInJournal
         $this->safely(function () use ($user, $email, $reason): void {
             $this->write([
                 'user_id' => $user?->id,
-                'login_hash' => self::loginHash($email),
+                'login_hash' => self::loginHash($user->email ?? $email),
                 'channel' => StaffSignInChannel::Admin,
                 'result' => StaffSignInResult::Failed,
                 'reason' => $reason,
@@ -153,20 +156,21 @@ final class StaffSignInJournal
     /**
      * An attempt refused by the lockout: at most one line a minute per account and network (LJ-03).
      */
-    public function locked(string $email, StaffSignInReason $reason): void
+    public function locked(?User $user, string $email, StaffSignInReason $reason): void
     {
         if (! $this->enabled()) {
             return;
         }
 
-        $this->safely(function () use ($email, $reason): void {
-            $loginHash = self::loginHash($email);
+        $this->safely(function () use ($user, $email, $reason): void {
+            $loginHash = self::loginHash($user->email ?? $email);
 
             if (! Cache::add('staff-lock-log:'.$reason->value.':'.($reason === StaffSignInReason::NetworkLocked ? (string) request()->ip() : $loginHash), true, 60)) {
                 return;
             }
 
             $this->write([
+                'user_id' => $user?->id,
                 'login_hash' => $loginHash,
                 'channel' => StaffSignInChannel::Admin,
                 'result' => StaffSignInResult::Locked,

@@ -8,17 +8,21 @@ use App\Enums\StaffSignInMethod;
 use App\Enums\StaffSignInReason;
 use App\Models\User;
 use App\Services\Users\LoginAttempt;
+use App\Services\Users\StaffCodeLimit;
 use App\Services\Users\StaffLoginLockout;
 use App\Services\Users\StaffSecurityContext;
 use App\Services\Users\StaffSignInJournal;
 use App\Services\Users\StaffTwoFactor;
 use App\Settings\SecuritySettings;
+use App\Support\AtomicRateLimiter;
+use App\Support\ClientIpKey;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Illuminate\Auth\SessionGuard;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -28,6 +32,8 @@ use Illuminate\Validation\ValidationException;
  */
 class Login extends BaseLogin
 {
+    private const RECOVERY_PER_MINUTE = 5;
+
     public function authenticate(): ?LoginResponse
     {
         $settings = app(SecuritySettings::class);
@@ -41,7 +47,7 @@ class Login extends BaseLogin
         $context = app(StaffSecurityContext::class);
         $context->reset();
 
-        $email = is_string($this->data['email'] ?? null) ? trim($this->data['email']) : '';
+        $email = is_string($this->data['email'] ?? null) ? $this->data['email'] : '';
         $isChallenge = $this->isSubmittingMultiFactorChallenge();
         $recovery = filled($this->data['multiFactor']['app']['recoveryCode'] ?? null);
         $context->method = $isChallenge ? ($recovery ? StaffSignInMethod::RecoveryCode : StaffSignInMethod::Code) : StaffSignInMethod::PasswordOnly;
@@ -54,7 +60,7 @@ class Login extends BaseLogin
             $attempt = $lockout->begin($email);
 
             if ($attempt->refused !== null) {
-                $journal->locked($email, $attempt->refused);
+                $journal->locked($attempt->user, $attempt->email, $attempt->refused);
                 $this->refuseLocked($attempt, $isChallenge);
             }
         }
@@ -89,6 +95,29 @@ class Login extends BaseLogin
         $settings = app(SecuritySettings::class);
 
         return $settings->two_factor_enabled && $settings->remember_days === 0 ? $component->hidden() : $component;
+    }
+
+    /**
+     * Filament counts the second step per person, five a minute: someone who knows the password could keep that full.
+     * A recovery code is therefore counted per person and network, so the owner can still use one (TF-05).
+     */
+    protected function isMultiFactorChallengeRateLimited(Authenticatable $user): bool
+    {
+        $challenge = $this->data['multiFactor']['app'] ?? [];
+
+        if (! ($challenge['useRecoveryCode'] ?? false) || blank($challenge['recoveryCode'] ?? null)) {
+            return parent::isMultiFactorChallengeRateLimited($user);
+        }
+
+        $key = 'staff-recovery-challenge:'.$user->getAuthIdentifier().':'.ClientIpKey::of(request()->ip());
+
+        if (AtomicRateLimiter::hit($key, 60) <= self::RECOVERY_PER_MINUTE) {
+            return false;
+        }
+
+        Notification::make()->danger()->title(__('security.errors.too_many_codes'))->send();
+
+        return true;
     }
 
     private function applyRememberDuration(SecuritySettings $settings): void
@@ -142,6 +171,10 @@ class Login extends BaseLogin
         }
 
         app(StaffSignInJournal::class)->failure($user instanceof User ? $user : null, $email, $reason);
+
+        if ($codeFailed && ! $recovery && $user instanceof User && app(StaffCodeLimit::class)->reached($user)) {
+            Notification::make()->danger()->title(__('security.errors.code_limit', ['minutes' => app(StaffCodeLimit::class)->minutesLeft($user)]))->send();
+        }
 
         if ($attempt !== null) {
             app(StaffLoginLockout::class)->failed($attempt);
