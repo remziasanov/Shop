@@ -3,12 +3,14 @@
 declare(strict_types=1);
 use App\Settings\AgeGateSettings;
 use App\Settings\AppearanceSettings;
+use App\Settings\B2bSettings;
 use App\Settings\CatalogSettings;
 use App\Settings\ContentSettings;
 use App\Settings\CustomerSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
 use App\Settings\HomePageSettings;
+use App\Settings\IntegrationSettings;
 use App\Settings\LegalSettings;
 use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
@@ -55,6 +57,8 @@ return [
         DiscountSettings::class,
         LoyaltySettings::class,
         SecuritySettings::class,
+        IntegrationSettings::class,
+        B2bSettings::class,
     ],
 
     /*

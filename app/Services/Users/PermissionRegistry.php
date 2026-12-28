@@ -15,12 +15,15 @@ final class PermissionRegistry
     public const MATRIX_ACTIONS = ['view', 'create', 'update', 'delete'];
 
     /** Sections whose permissions are marked as sensitive in the UI (RB-08). */
-    private const SENSITIVE_PREFIXES = ['users.', 'roles.', 'settings.', 'system.', 'staff_sign_ins.', 'cookie_consents.'];
+    private const SENSITIVE_PREFIXES = ['users.', 'roles.', 'settings.', 'system.', 'staff_sign_ins.', 'cookie_consents.', 'webhooks.', 'api_tokens.'];
+
+    /** Sensitive single rights of sections whose other rights are not (NF-174). */
+    private const SENSITIVE = ['exchange.manage', 'credit.manage', 'credit.override'];
 
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery', 'loyalty', 'security'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery', 'loyalty', 'security', 'integrations', 'b2b'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -127,6 +130,15 @@ final class PermissionRegistry
             'pickup_points' => ['view'],
             'gift_certificates' => ['view', 'create', 'update', 'adjust', 'reveal', 'redeem', 'export'],
             'loyalty' => ['view', 'adjust', 'spend', 'referrals', 'export'],
+            // Stage 36 (NF-174): granted to nobody by default.
+            'webhooks' => ['view', 'manage'],
+            'api_tokens' => ['view', 'manage'],
+            'exchange' => ['view', 'manage'],
+            'automation_rules' => ['view', 'manage'],
+            'tags' => ['manage'],
+            'price_lists' => ['view', 'manage', 'assign'],
+            'companies' => ['view', 'update'],
+            'credit' => ['view', 'manage', 'override'],
         ];
 
         foreach (self::SETTINGS_PAGES as $page) {
@@ -210,6 +222,10 @@ final class PermissionRegistry
 
     public static function isSensitive(string $permission): bool
     {
+        if (in_array($permission, self::SENSITIVE, true)) {
+            return true;
+        }
+
         foreach (self::SENSITIVE_PREFIXES as $prefix) {
             if (str_starts_with($permission, $prefix)) {
                 return true;

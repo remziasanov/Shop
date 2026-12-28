@@ -151,6 +151,10 @@ enum AuditAction: string
     case TwoFactorRecoveryUsed = 'two_factor.recovery_used';
     case TwoFactorReset = 'two_factor.reset';
     case SecuritySettingsChanged = 'security.settings_changed';
+    /** NF-173 (stage 36): «Настройки → Интеграции». */
+    case IntegrationSettingsChanged = 'integrations.settings_changed';
+    /** NF-173 (stage 36): «Настройки → B2B». */
+    case B2bSettingsChanged = 'b2b.settings_changed';
     case SignInIpsTrimmed = 'security.sign_in_ips_trimmed';
     case StaffUnlocked = 'staff.unlocked';
     case StaffSessionsEnded = 'staff.sessions_ended';
