@@ -27,6 +27,7 @@ use App\Services\Bundles\BundleAggregator;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Collections\CollectionScope as CollectionScopeService;
 use App\Services\Collections\Contracts\CollectionScope;
+use App\Services\Consent\ConsentState;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Content\MenuService;
 use App\Services\Delivery\Carriers\CarrierManager;
@@ -128,6 +129,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(VariantAggregator::class);
         // SJ-05: keeps the context of a running import for the journal rows written inside it.
         $this->app->scoped(StockJournal::class);
+        // CK-04: one object per request decides about the consent cookie.
+        $this->app->scoped(ConsentState::class);
         // BN-14: one collector per request or job, so a step refreshes its bundles together.
         $this->app->scoped(BundleAggregator::class);
         $this->app->scoped(SegmentReferences::class);

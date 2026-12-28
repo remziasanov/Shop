@@ -8,4 +8,9 @@ enum CookieConsentChannel: string
 {
     case Site = 'site';
     case Telegram = 'telegram';
+
+    public function label(): string
+    {
+        return __('cookies.channels.'.$this->value);
+    }
 }

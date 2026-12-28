@@ -9,6 +9,7 @@ use App\Models\MenuItem;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Consent\ConsentState;
 use App\Services\Content\MenuService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Sales\CartAvailability;
@@ -110,6 +111,8 @@ class StorefrontComposer
             'footerMenu' => $menus['footer'],
             'footerPrivacyLink' => $menus['privacy'],
             'footerConsentLink' => $menus['consent'],
+            // CK-07: «Настройки cookie», only while the banner with categories works.
+            'cookieSettingsUrl' => app(ConsentState::class)->choiceMode() ? route('cookie-settings', [], false) : null,
             'sellerDetails' => $menus['seller'],
             'socialLinks' => $this->socialLinks(),
             // MB-10: messenger buttons.
