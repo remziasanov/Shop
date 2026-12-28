@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\CookieBannerMode;
 use App\Enums\SalesMode;
+use App\Livewire\Storefront\CheckoutDestinationForm;
 use App\Models\BlogRubric;
 use App\Models\Cart;
 use App\Models\Category;
@@ -16,6 +17,7 @@ use App\Services\Cart\CartService;
 use App\Settings\CatalogSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Tests\TestCase;
 
 require_once __DIR__.'/home.php';
 require_once __DIR__.'/customers.php';
@@ -31,6 +33,7 @@ require_once __DIR__.'/age.php';
 require_once __DIR__.'/certificates.php';
 require_once __DIR__.'/loyalty.php';
 require_once __DIR__.'/delivery.php';
+require_once __DIR__.'/storefront_sales.php';
 
 /**
  * A small shop with every storefront area filled, deterministic (fixed time, fixed faker seed, explicit texts), for
@@ -167,6 +170,56 @@ function a11yPages(array $shop): array
         ...array_map(fn (string $url): array => [$url, false], $guest),
         ...array_map(fn (string $url): array => [$url, true], $signed),
     ];
+}
+
+/**
+ * AX-08: account forms after a failed POST, with the validation errors on the page.
+ *
+ * @param  array<string, mixed>  $shop
+ * @return array<string, string> name => HTML
+ */
+function a11yFormErrorPages(TestCase $test, array $shop): array
+{
+    $forms = [
+        'register-errors' => ['customer.register', 'customer.register.store', false, ['email' => 'bad', 'password' => '1', 'password_confirmation' => '2']],
+        'login-errors' => ['customer.login', 'customer.login.store', false, ['email' => 'bad']],
+        'wholesale-errors' => ['customer.wholesale', 'customer.wholesale.store', true, ['inn' => '1', 'kpp' => '1', 'comment' => str_repeat('я', 2001)]],
+    ];
+    $pages = [];
+
+    foreach ($forms as $name => [$page, $action, $signed, $input]) {
+        $test->flushSession();
+        app('auth')->forgetGuards();
+
+        if ($signed) {
+            signInCustomer($test, $shop['customer']);
+        }
+
+        $response = $test->from(route($page))->followingRedirects()->post(route($action), $input);
+        $pages[$name] = (string) $response->assertOk()->getContent();
+    }
+
+    return $pages;
+}
+
+/**
+ * The checkout of a zones method after a failed «Оформить»: errors on every field, the destination included. Needs
+ * {@see a11yExtras()} (delivery zones).
+ *
+ * @param  array<string, mixed>  $shop
+ */
+function a11yCheckoutErrors(TestCase $test, array $shop): string
+{
+    $test->flushSession();
+    app('auth')->forgetGuards();
+    resetFormGuard();
+
+    $component = livewireWithCart(CheckoutDestinationForm::class, $shop['cart'])
+        ->set('delivery', 'zones')->set('destination.postal', 'abc')->call('submit');
+
+    $component->assertHasErrors(['destination.region', 'destination.city', 'destination.postal', 'consent']);
+
+    return (string) $component->html();
 }
 
 /**
