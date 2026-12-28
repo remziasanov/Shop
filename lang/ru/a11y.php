@@ -8,7 +8,6 @@ return [
     'required' => 'обязательное поле',
     'new_tab' => ' (откроется в новой вкладке)',
     'file_pdf' => ' (файл PDF)',
-    'file_xlsx' => ' (файл Excel)',
 
     'skip_cookie' => 'Перейти к выбору cookie',
 

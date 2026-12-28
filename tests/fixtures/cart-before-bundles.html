@@ -56,7 +56,7 @@
         <div class="mt-2 flex gap-2">
             <label for="promo-input" class="sr-only">Промокод</label>
             <input id="promo-input" type="text" wire:model="promoInput" wire:keydown.enter.prevent="applyPromo" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input>
+                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input data-focus-fallback>
             <button type="button" wire:click="applyPromo" wire:loading.attr="disabled" wire:target="applyPromo" class="flex-none rounded-btn bg-ink-high px-4 py-2 font-medium text-bg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-high disabled:opacity-60" data-promo-apply>Применить</button>
         </div>
         <div aria-live="assertive" role="alert">

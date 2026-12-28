@@ -16,13 +16,16 @@
             <div class="flex items-start gap-2">
                 <input id="rg-consent" name="consent" type="checkbox" value="1" required aria-required="true" @checked(old('consent'))
                        class="mt-1 h-4 w-4 flex-none rounded-btn border-line-heavy focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                       @if ($errors->has('consent')) aria-invalid="true" @endif>
+                       @if ($errors->has('consent')) aria-invalid="true" aria-describedby="rg-consent-error" @endif>
                 <label for="rg-consent" class="text-sm">
-                    {{ $consentLink['text'] }} <span class="text-danger" aria-hidden="true">*</span>
+                    {{ $consentLink['text'] }} <x-storefront.required-mark />
                     @if (! empty($consentLink['url']))
                         <a href="{{ $consentLink['url'] }}" target="_blank" rel="noopener" class="whitespace-nowrap text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('storefront_sales.checkout.consent_link') }}<span class="sr-only">{{ __('a11y.new_tab') }}</span></a>
                     @endif
                 </label>
+                @error('consent')
+                    <p id="rg-consent-error" class="sr-only">{{ $message }}</p>
+                @enderror
             </div>
 
             @if ($marketingConsent !== null)

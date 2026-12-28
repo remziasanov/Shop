@@ -594,7 +594,9 @@ document.addEventListener('alpine:init', () => {
         announce() {
             const { label, p, s } = this.current ?? {};
 
-            window.shopAnnounce?.([label, p, s].filter(Boolean).join('. '));
+            const prefix = document.querySelector('[data-announcer]')?.dataset.variant;
+
+            window.shopAnnounce?.([label && prefix ? `${prefix}: ${label}` : label, p, s].filter(Boolean).join('. '));
         },
 
         /** AX-11: arrows move through the values of one radio group and choose them. */

@@ -197,14 +197,14 @@
         @if ($summary !== null && $hasOrder)
             @include('livewire.storefront.partials.promo-box')
         @endif
-        <dl class="space-y-1 border-t border-line pt-3 text-sm" aria-live="polite">
+        <dl class="space-y-1 border-t border-line pt-3 text-sm">
             @if ($hasOrder || ! $hasReservation)
                 <div class="flex justify-between"><dt>{{ __($hasReservation ? 'storefront_sales.checkout.order_total' : 'storefront_sales.cart.items_total') }}</dt><dd>{{ \App\Support\Money::format($summary !== null ? $summary->itemsTotal : 0) }}</dd></div>
                 @foreach ($promo['pricing']?->rows() ?? [] as $row)
-                    <div class="flex justify-between gap-3 text-success-ink" data-auto-discount><dt>{{ $row['label'] }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</dd></div>
+                    <div class="flex justify-between gap-3 text-success-ink" data-auto-discount data-announce-change="{{ __('a11y.announce.discount') }}"><dt>{{ $row['label'] }}</dt><dd class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</dd></div>
                 @endforeach
                 @if ($promo['applied'] && $promo['discount'] > 0)
-                    <div class="flex justify-between text-success-ink" data-promo-discount><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
+                    <div class="flex justify-between text-success-ink" data-promo-discount data-announce-change="{{ __('a11y.announce.discount') }}"><dt>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</dt><dd>−{{ \App\Support\Money::format($promo['discount']) }}</dd></div>
                 @endif
 <?php if (($points['points'] ?? 0) > 0): ?>
                 <div class="flex justify-between text-success-ink" data-points-discount data-announce-change="{{ __('a11y.announce.points') }}"><dt>{{ __('loyalty.order.paid') }}</dt><dd>−{{ \App\Support\Money::format($points['points'] * 100) }}</dd></div>
@@ -273,7 +273,7 @@
         <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
             <p class="min-w-0 flex-1">
                 <span class="block text-xs text-muted">{{ __('storefront_sales.checkout.total') }}</span>
-                <span class="block truncate text-lg font-bold leading-tight" aria-live="polite" data-sticky-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - ($certificate['amount'] ?? 0)) }}</span>
+                <span class="block truncate text-lg font-bold leading-tight" data-sticky-total>{{ \App\Support\Money::format($total + ($hasReservation && $summary !== null ? $summary->reservationTotal : 0) - ($certificate['amount'] ?? 0)) }}</span>
             </p>
             <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" data-sticky-submit>
                 <span wire:loading.remove wire:target="submit">{{ __($hasOrder && $hasReservation ? 'storefront_sales.checkout.submit_both' : ($hasReservation ? 'storefront_sales.checkout.submit_reserve' : 'storefront_sales.checkout.submit')) }}</span>

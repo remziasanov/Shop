@@ -379,7 +379,7 @@
 </div>
     
         
-        <div class="sr-only" data-announcer data-saved="Добавлено в избранное" data-removed="Убрано из избранного">
+        <div class="sr-only" data-announcer data-saved="Добавлено в избранное" data-removed="Убрано из избранного" data-variant="Выбрано">
     <p aria-live="polite" aria-atomic="true" data-announce-polite></p>
     <p role="alert" data-announce-urgent></p>
 </div>

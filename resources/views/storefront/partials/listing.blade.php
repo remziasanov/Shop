@@ -64,6 +64,7 @@
               :class="filtersOpen ? 'max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:mt-0 max-md:w-[88%] max-md:max-w-sm max-md:overflow-y-auto max-md:rounded-none max-md:border-0 max-md:bg-surface max-md:shadow-xl' : 'max-md:hidden'"
               :role="filtersOpen ? 'dialog' : null" :aria-modal="filtersOpen ? 'true' : null" aria-label="{{ __('storefront.filters.title') }}"
               @change.debounce.400ms="isDesktop() && $el.requestSubmit()">
+            <x-storefront.dialog-live />
             <div x-cloak class="flex items-center justify-between md:hidden">
                 <span class="text-base font-semibold">{{ __('storefront.filters.title') }}</span>
                 <button type="button" class="flex h-11 w-11 items-center justify-center rounded-btn text-ink-mid hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="{{ __('storefront.filters.close') }}" @click="filtersOpen = false">
@@ -173,7 +174,7 @@
         @endif
 
         <h2 class="sr-only">{{ __('a11y.listing_heading') }}</h2>
-        <p class="mb-3 text-sm text-muted" aria-live="polite" @if ($filters->hasFilters()) data-announce-load @endif>{{ trans_choice('storefront.catalog.products_count', $paginator->total()) }}</p>
+        <p class="mb-3 text-sm text-muted" aria-live="polite" @if ($filters->hasFilters()) data-announce-load="{{ __('a11y.announce.filters') }}" @endif>{{ trans_choice('storefront.catalog.products_count', $paginator->total()) }}</p>
 
         @if ($cards === [])
             <p class="rounded-card border border-dashed border-line-strong p-6 text-center text-ink-mid">{{ $emptyText ?? __('storefront.catalog.empty') }}</p>

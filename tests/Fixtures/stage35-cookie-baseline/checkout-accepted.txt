@@ -354,14 +354,14 @@
         <div class="mt-2 flex gap-2">
             <label for="promo-input-ID" class="sr-only">Промокод</label>
             <input id="promo-input-ID" type="text" wire:model="promoInput" wire:keydown.enter.prevent="applyPromo" maxlength="64" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input>
+                   placeholder="Введите промокод" class="min-w-0 flex-1 rounded-btn border border-line-strong px-3 py-2 uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-promo-input data-focus-fallback>
             <button type="button" wire:click="applyPromo" wire:loading.attr="disabled" wire:target="applyPromo" class="flex-none rounded-btn bg-ink-high px-4 py-2 font-medium text-bg hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-high disabled:opacity-60" data-promo-apply>Применить</button>
         </div>
         <div aria-live="assertive" role="alert">
             <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        </div>
     </details>
 </div>
-        <!--[if ENDBLOCK]><![endif]-->        <dl class="space-y-1 border-t border-line pt-3 text-sm" aria-live="polite">
+        <!--[if ENDBLOCK]><![endif]-->        <dl class="space-y-1 border-t border-line pt-3 text-sm">
             <!--[if BLOCK]><![endif]-->                <div class="flex justify-between"><dt>Товары</dt><dd>500 ₽</dd></div>
                 <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <div class="flex justify-between"><dt>Доставка</dt><dd data-delivery-price data-announce-change="Доставка">Бесплатно</dd></div>
             <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            <div class="flex justify-between border-t border-line pt-2 text-lg font-semibold"><dt>Итого</dt><dd data-total data-announce-change="Итого">500 ₽</dd></div>
@@ -398,7 +398,7 @@
         <div class="mx-auto flex w-full max-w-7xl items-center gap-3">
             <p class="min-w-0 flex-1">
                 <span class="block text-xs text-muted">Итого</span>
-                <span class="block truncate text-lg font-bold leading-tight" aria-live="polite" data-sticky-total>500 ₽</span>
+                <span class="block truncate text-lg font-bold leading-tight" data-sticky-total>500 ₽</span>
             </p>
             <button type="submit" data-tg-main wire:loading.attr="disabled" wire:target="submit" class="flex min-h-11 flex-none items-center justify-center rounded-btn bg-primary px-5 py-2 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" data-sticky-submit>
                 <span wire:loading.remove wire:target="submit">Подтвердить заказ</span>
@@ -453,7 +453,7 @@
 </div>
     
         
-        <div class="sr-only" data-announcer data-saved="Добавлено в избранное" data-removed="Убрано из избранного">
+        <div class="sr-only" data-announcer data-saved="Добавлено в избранное" data-removed="Убрано из избранного" data-variant="Выбрано">
     <p aria-live="polite" aria-atomic="true" data-announce-polite></p>
     <p role="alert" data-announce-urgent></p>
 </div>

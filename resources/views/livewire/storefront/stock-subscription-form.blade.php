@@ -8,7 +8,7 @@
                 class="rounded-btn bg-primary px-6 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">{{ __('back_in_stock.button') }}</button>
 
         <x-storefront.modal id="notify-{{ $productId }}" :title="__('back_in_stock.title')">
-            <p x-cloak x-show="$wire.sent" role="status" class="rounded-btn border border-line bg-surface-2 px-3 py-3 font-medium" data-notify-sent data-announce-change="{{ __('a11y.announce.form') }}">{{ __('back_in_stock.sent') }}</p>
+            <p x-cloak x-show="$wire.sent" class="rounded-btn border border-line bg-surface-2 px-3 py-3 font-medium" data-notify-sent data-announce-change="{{ __('a11y.announce.form') }}">{{ __('back_in_stock.sent') }}</p>
             <form wire:submit="submit" x-show="! $wire.sent" class="space-y-4" novalidate>
                 @if ($variantMode)
                     <p class="text-sm font-medium" data-variant-label x-text="current ? current.label : ''"></p>

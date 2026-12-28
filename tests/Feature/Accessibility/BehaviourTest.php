@@ -6,6 +6,7 @@ use App\Models\Page;
 use App\Models\TelegramAccount;
 use App\Services\Content\DefaultPageTemplates;
 use App\Support\ContentLinks;
+use Illuminate\Support\Facades\Blade;
 use Tests\Support\A11yDom;
 
 require_once __DIR__.'/../../Support/a11y.php';
@@ -77,8 +78,47 @@ it('keeps one polite and one urgent live region and marks the figures to announc
 
     expect($html)->toContain('data-announce-change="'.__('a11y.announce.total').'"')
         ->toContain('data-announce-change="'.__('a11y.announce.cart_count').'"')
-        ->and(file_get_contents(resource_path('js/a11y.js')))->toContain("setAttribute('aria-busy'")
+        ->toContain('data-announce-change="'.__('a11y.announce.delivery').'"')
         ->and(file_get_contents(resource_path('js/wishlist.js')))->toContain('shopAnnounce');
+});
+
+it('marks nothing busy by itself on a Livewire request: Livewire marks the sender (AX-09, NF-163)', function (): void {
+    $script = (string) file_get_contents(resource_path('js/a11y.js'));
+
+    expect($script)->toContain("hook('commit'")->not->toContain("setAttribute('aria-busy'")
+        ->toContain('button.focus({ preventScroll: true })');
+});
+
+it('announces inside an open window, whose region is in the window (AX-09, AX-10)', function (): void {
+    $modal = Blade::render('<x-storefront.modal id="m" title="T">x</x-storefront.modal>');
+    $sheet = Blade::render('<x-storefront.sheet id="s" title="T">x</x-storefront.sheet>');
+
+    foreach ([$modal, $sheet] as $html) {
+        expect(a11yFirst($html, '//*[@role="dialog"]//*[@data-dialog-live and @aria-live="polite"]'))->not->toBeNull();
+    }
+
+    $script = (string) file_get_contents(resource_path('js/a11y.js'));
+
+    expect($script)->toContain('[role="dialog"][aria-modal="true"]')->toContain("querySelector('[data-dialog-live]')")
+        // What a live region already reads is not announced a second time.
+        ->toContain('element.closest(\'[role="alert"], [role="status"], [aria-live]\')');
+});
+
+it('announces discounts, the number of results and the chosen variant (AX-09)', function (): void {
+    $this->get('/catalog/odezhda?price_from=100')->assertOk()->assertSee('data-announce-load="'.__('a11y.announce.filters').'"', false);
+    $this->get('/product/futbolka')->assertOk()->assertSee('data-variant="'.__('a11y.announce.variant').'"', false);
+
+    foreach (['cart-page', 'checkout-form'] as $view) {
+        expect(file_get_contents(resource_path('views/livewire/storefront/'.$view.'.blade.php')))->toContain("__('a11y.announce.discount')");
+    }
+});
+
+it('returns the focus to the field after a removed promo code or certificate (AX-06)', function (): void {
+    foreach (['promo-box' => 'data-promo-input data-focus-fallback', 'certificate-box' => 'data-focus-fallback>'] as $view => $mark) {
+        expect(file_get_contents(resource_path('views/livewire/storefront/partials/'.$view.'.blade.php')))->toContain($mark);
+    }
+
+    expect(file_get_contents(resource_path('js/a11y.js')))->toContain("closest('[data-promo-box], [data-certificate-box]')");
 });
 
 it('makes the cookie banner a region at the end of the page with a skip link to it (AX-10)', function (): void {
