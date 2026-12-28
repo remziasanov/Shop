@@ -112,6 +112,11 @@ class StockMovement extends Model
             return null;
         }
 
+        // API-07: «API: token name».
+        if ($this->source_type === StockDocumentType::Api && $this->source_number !== null) {
+            return __('api.source', ['name' => $this->source_number]);
+        }
+
         return $this->source_type->label().' '.($this->source_number ?? '№'.$this->source_id);
     }
 }

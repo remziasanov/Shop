@@ -106,6 +106,10 @@ class PriceHistoryResource extends Resource
                     ->formatStateUsing(fn (PriceChangeSource|string $state): string => ($state instanceof PriceChangeSource ? $state : PriceChangeSource::from($state))->label()),
                 TextColumn::make('user.name')
                     ->label(__('admin_pricing.history.columns.user'))
+                    // API-08: a change made with a token shows «API: token name».
+                    ->state(fn (PriceHistory $record): ?string => $record->api_token_id !== null && $record->apiToken !== null
+                        ? __('api.source', ['name' => $record->apiToken->name])
+                        : ($record->user->name ?? null))
                     ->placeholder('—'),
             ])
             ->filters([
