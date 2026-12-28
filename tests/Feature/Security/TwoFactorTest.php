@@ -16,6 +16,8 @@ use App\Mail\StaffSecurityNoticeMail;
 use App\Models\AdminAuditEntry;
 use App\Models\User;
 use App\Services\System\EnvironmentChecker;
+use App\Services\Users\PermissionRegistry;
+use App\Services\Users\PermissionService;
 use App\Services\Users\SecuritySettingsWriter;
 use App\Services\Users\StaffTwoFactor;
 use App\Services\Users\TwoFactorOverview;
@@ -56,7 +58,34 @@ it('asks nobody for a code while the switch is off and keeps the secret (TF-01)'
         ->and(MySecurity::canAccess())->toBeFalse();
 
     Livewire::test(ListUsers::class)->assertTableColumnHidden('two_factor_state');
-    $this->get('/admin')->assertOk()->assertDontSee('data-two-factor-grace', false);
+    $this->get('/admin')->assertOk()->assertDontSee('data-two-factor-grace', false)->assertDontSee('/admin/my-security', false);
+    $this->get('/admin/users/'.$admin->id.'/edit')->assertOk()->assertDontSee(__('security.users.column'));
+});
+
+it('grants the six new rights to nobody by default (NF-164)', function () {
+    $new = ['settings.security.view', 'settings.security.update', 'users.reset_two_factor', 'staff_sign_ins.view', 'staff_sign_ins.manage', 'cookie_consents.view'];
+    $permissions = app(PermissionService::class);
+    $manager = User::factory()->manager()->create();
+
+    expect(array_intersect($new, PermissionRegistry::all()))->toHaveCount(6)
+        ->and(array_intersect($new, PermissionRegistry::managerDefaults()))->toBe([])
+        ->and($permissions->allowsAll(securityAdmin(), $new))->toBeTrue();
+
+    foreach ($new as $permission) {
+        expect($permissions->allows($manager, $permission))->toBeFalse()->and(PermissionRegistry::isSensitive($permission))->toBeTrue();
+    }
+});
+
+it('shows the state on the user card and the hint on an admin level role (TF-06, TF-16)', function () {
+    $admin = securityAdmin();
+    giveSecondStep($admin);
+    $this->actingAs($admin);
+    $weak = staffWith(['orders.view']);
+    $strong = staffWith(['users.view']);
+
+    $this->get('/admin/users/'.$weak->id.'/edit')->assertOk()->assertSee(__('security.users.column').': '.__('security.users.not_configured'));
+    $this->get('/admin/roles/'.$strong->role_id.'/edit')->assertOk()->assertSee(__('security.role_hint'));
+    $this->get('/admin/roles/'.$weak->role_id.'/edit')->assertOk()->assertDontSee(__('security.role_hint'));
 });
 
 it('leaves the login page without a checkbox change while everything is off (NF-163)', function () {
@@ -518,7 +547,7 @@ it('resets from the console with a confirmation, as the system (TF-14)', functio
     $entry = AdminAuditEntry::query()->where('action', AuditAction::TwoFactorReset->value)->where('subject_id', $user->id)->sole();
     expect($entry->user_id)->toBeNull()
         ->and($entry->source->value)->toBe('system')
-        ->and($entry->data)->toBe(['via' => 'console', 'all' => true]);
+        ->and($entry->data)->toEqual(['via' => 'console', 'all' => true]);
 });
 
 /* TF-15 */

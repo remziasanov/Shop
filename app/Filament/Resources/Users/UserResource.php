@@ -27,6 +27,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -106,6 +107,9 @@ class UserResource extends Resource
                 ->revealable()
                 ->required(fn (string $operation): bool => $operation === 'create')
                 ->dehydrated(false),
+            // TF-16: the state of the second step on the card, while it is on.
+            Text::make(fn (?User $record): string => $record === null ? '' : __('security.users.column').': '.static::twoFactorState($record))
+                ->visible(fn (?User $record): bool => $record !== null && $record->exists && app(SecuritySettings::class)->two_factor_enabled),
         ])->columns(2);
     }
 
