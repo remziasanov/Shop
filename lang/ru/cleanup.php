@@ -30,5 +30,7 @@ return [
     'sign_ins' => 'Удалено записей журнала входов: :count',
     'cookie_consents' => 'Удалено записей журнала согласий на cookie: :count',
     'webhook_deliveries' => 'Удалено записей журнала вебхуков: :count',
+    'api_requests' => 'Удалено записей журнала запросов API: :count',
+    'api_idempotency_keys' => 'Удалено сохранённых ключей повтора API: :count',
     'delivery' => 'Записи доставки (журнал, пункты, синхронизации): :count',
 ];

@@ -156,6 +156,10 @@ enum AuditAction: string
     /** NF-173 (stage 36): «Настройки → B2B». */
     case B2bSettingsChanged = 'b2b.settings_changed';
     /** Stage 36 (WH-12): changes of webhook addresses. */
+    /** API-12: name and abilities, never the value. */
+    case ApiTokenCreated = 'api_token.created';
+    case ApiTokenUpdated = 'api_token.updated';
+    case ApiTokenRevoked = 'api_token.revoked';
     case WebhookCreated = 'webhook.created';
     case WebhookUpdated = 'webhook.updated';
     case WebhookDeleted = 'webhook.deleted';
