@@ -35,6 +35,7 @@ use App\Models\WebhookStockMark;
 use App\Services\Customers\CustomerCompanyService;
 use App\Services\Customers\CustomerRetentionService;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -65,6 +66,17 @@ it('creates the 18 tables and the new columns of NF-179', function (): void {
         ->and(Schema::hasIndex('customer_companies', ['customer_id']))->toBeTrue()
         ->and(Schema::hasIndex('customer_companies', ['customer_id'], 'unique'))->toBeFalse();
 });
+
+it('refuses the rollback of the stage before anything is dropped while a company has no customer (NF-179)', function (): void {
+    CustomerCompany::factory()->create(['customer_id' => null]);
+
+    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 13, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
+
+    expect(Schema::hasColumn('orders', 'customer_company_id'))->toBeTrue()
+        ->and(Schema::hasTable('company_members'))->toBeTrue()
+        ->and(Schema::hasTable('credit_accounts'))->toBeTrue()
+        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(13);
+})->skip(fn (): bool => Schema::getConnection()->getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL; checked there by migrate:rollback.');
 
 it('has a working factory for every new model', function (string $model): void {
     $row = $model::factory()->create();
