@@ -199,6 +199,17 @@ it('queues the probe of the first pause of a series as well (WH-08)', function (
     Queue::assertPushed(DeliverWebhook::class, fn (DeliverWebhook $job): bool => $job->deliveryId === $waiting->id && $job->delay->getTimestamp() === $until->getTimestamp());
 });
 
+it('queues the retry of a failed probe at the end of the new pause, within the same second (WH-07, WH-08)', function (): void {
+    Http::fake(['*' => Http::response('', 500)]);
+    $endpoint = webhookEndpoint(attributes: ['pause_step' => 1, 'paused_until' => now()->subSecond()]);
+    $probe = pendingDelivery($endpoint);
+
+    runDelivery($probe);
+
+    $until = $endpoint->refresh()->paused_until;
+    Queue::assertPushed(DeliverWebhook::class, fn (DeliverWebhook $job): bool => $job->deliveryId === $probe->id && $job->delay->getTimestamp() === $until->getTimestamp());
+});
+
 it('pauses an address after ten slow answers in a row (WH-09)', function (): void {
     Http::fake(['*' => function () {
         $this->travel(6)->seconds();

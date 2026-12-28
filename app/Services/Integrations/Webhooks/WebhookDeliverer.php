@@ -203,7 +203,10 @@ final class WebhookDeliverer
     /** Queue a waiting message for a later moment. */
     public function postpone(int $deliveryId, CarbonInterface $at): void
     {
-        if ($this->write($deliveryId, ['next_attempt_at' => $at]) === 1) {
+        // MySQL counts changed rows only: a message already set to this moment in this second reports none, and still
+        // needs its job.
+        if ($this->write($deliveryId, ['next_attempt_at' => $at]) === 1
+            || WebhookDelivery::query()->whereKey($deliveryId)->where('status', WebhookDeliveryStatus::Pending->value)->exists()) {
             DeliverWebhook::dispatch($deliveryId)->delay($at);
         }
     }

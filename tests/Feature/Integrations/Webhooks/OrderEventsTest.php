@@ -201,8 +201,22 @@ it('costs exactly the queries stated by NF-176, counting all of them', function 
     // A new `order.updated`: order, lines; per address the waiting one, the queue limit, the message, the job.
     expect($queries($publish))->toHaveCount(2 + 4 * $addresses);
     // Replacing a waiting one: per address the lookup and the update.
+    $this->travel(1)->seconds();
     expect($queries($publish))->toHaveCount(2 + 2 * $addresses);
+    // Nothing changed within the same second: the lookup only.
+    expect($queries($publish))->toHaveCount(2 + $addresses);
 })->with([1, 2]);
+
+it('keeps the id of a waiting order.updated when nothing in it changed (WH-03)', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    webhookEndpoint([WebhookEvent::OrderUpdated]);
+    $order = newOrder();
+
+    app(OrderWebhooks::class)->publish(WebhookEvent::OrderUpdated, $order);
+    app(OrderWebhooks::class)->publish(WebhookEvent::OrderUpdated, $order);
+
+    expect(WebhookDelivery::query()->sole()->status)->toBe(WebhookDeliveryStatus::Pending);
+});
 
 it('does nothing at all while webhooks are off (WH-01, NF-173)', function (): void {
     webhookEndpoint();

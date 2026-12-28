@@ -96,6 +96,13 @@ final class WebhookOutbox
         }
 
         $body = WebhookEnvelope::encode($waiting->event_uuid, WebhookEvent::OrderUpdated, $data);
+
+        // Nothing to replace. MySQL also counts an update that changes nothing as no row, which would read as «already
+        // tried» below.
+        if ($waiting->attempts === 0 && hash('sha256', $body) === $waiting->payload_sha256) {
+            return;
+        }
+
         $replaced = WebhookDelivery::query()->whereKey($waiting->id)
             ->where('status', WebhookDeliveryStatus::Pending->value)
             ->where('attempts', 0)
