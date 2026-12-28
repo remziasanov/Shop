@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Telegram\MiniApp;
 
+use App\Enums\StaffSignInChannel;
+use App\Enums\StaffSignInMethod;
 use App\Models\TelegramAccount;
 use App\Models\User;
 use App\Services\Customers\CustomerAuthService;
 use App\Services\Telegram\Staff\StaffAccess;
 use App\Services\Telegram\TelegramAccountService;
+use App\Services\Users\StaffSessions;
+use App\Services\Users\StaffSignInJournal;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\TelegramSettings;
 use App\Support\TelegramMode;
 use Illuminate\Auth\SessionGuard;
@@ -27,12 +32,18 @@ final class StaffSessionService
 {
     public const GUARD = 'telegram_staff';
 
+    /** Session flag: the last entry was refused because the second step is overdue. */
+    public const SETUP_REQUIRED = 'staff_setup_required';
+
     public function __construct(
         private readonly TelegramInitDataValidator $validator,
         private readonly MiniAppConfig $config,
         private readonly TelegramSettings $settings,
         private readonly StaffAccess $access,
         private readonly TelegramAccountService $accounts,
+        private readonly StaffSessions $sessions,
+        private readonly StaffTwoFactor $twoFactor,
+        private readonly StaffSignInJournal $journal,
     ) {}
 
     /**
@@ -89,9 +100,19 @@ final class StaffSessionService
             $session->regenerate();
         }
 
+        // TF-13: an overdue second step opens nothing and writes no sign-in; the page says what to do.
+        if (! $this->twoFactor->allowsTelegram($user)) {
+            $this->end($session);
+            $session->put([TelegramMode::SESSION_KEY => true, self::SETUP_REQUIRED => true]);
+
+            return route('tg.staff.home', [], false);
+        }
+
         /** @var SessionGuard $guard */
         $guard = Auth::guard(self::GUARD);
         $guard->login($user);
+        // LJ-03: one line of the journal per opened staff session.
+        $this->journal->success($user, StaffSignInMethod::Telegram, StaffSignInChannel::Telegram);
 
         $session->put([
             TelegramMode::SESSION_KEY => true,
@@ -136,6 +157,11 @@ final class StaffSessionService
         }
 
         if (! $this->access->isLinkedTo($user, $telegramUserId) || ! $this->access->canEnterWorkplace($user)) {
+            return null;
+        }
+
+        // LJ-13 and TF-13: ended sessions and an overdue second step close «Рабочее место» too.
+        if ($this->sessions->ended($session, $user, StaffSessions::MARK_TELEGRAM) || ! $this->twoFactor->allowsTelegram($user)) {
             return null;
         }
 

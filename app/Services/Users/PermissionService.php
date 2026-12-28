@@ -133,6 +133,22 @@ final class PermissionService
     }
 
     /**
+     * Permissions of a role by its id (none for no role; the whole catalog for the Administrator role).
+     *
+     * @return list<string>
+     */
+    public function permissionsOfRoleId(?int $roleId): array
+    {
+        $set = $this->roleSet($roleId);
+
+        if ($set === null) {
+            return [];
+        }
+
+        return $set['administrator'] ? PermissionRegistry::all() : array_keys($set['permissions']);
+    }
+
+    /**
      * Make a permission change of the role effective at once: the version is part of the cache key.
      */
     public function bump(Role $role): void

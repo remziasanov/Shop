@@ -143,6 +143,9 @@ return [
         'settings__reengagement' => 'Настройки: рассылки',
         'settings__delivery' => 'Настройки: доставка',
         'settings__loyalty' => 'Настройки: сертификаты и бонусы',
+        'settings__security' => 'Настройки: безопасность',
+        'staff_sign_ins' => 'Журнал входов',
+        'cookie_consents' => 'Согласия на cookie',
         'users' => 'Пользователи',
         'roles' => 'Роли сотрудников',
         'system' => 'Система',
@@ -217,6 +220,12 @@ return [
         'system' => [
             'view' => 'Страница «Система»',
         ],
+        'users' => [
+            'reset_two_factor' => 'Сброс входа по коду другому сотруднику',
+        ],
+        'staff_sign_ins' => [
+            'manage' => 'Снятие блокировки, завершение сеансов, обрезка адресов',
+        ],
     ],
 
     'audit' => [
@@ -272,6 +281,16 @@ return [
             'certificate.updated' => 'Изменён получатель сертификата',
             'certificate.code_revealed' => 'Показан код сертификата',
             'referral.approved' => 'Приглашение одобрено',
+            'two_factor.enabled' => 'Вход по коду настроен',
+            'two_factor.disabled' => 'Вход по коду отключён',
+            'two_factor.replaced' => 'Заменено устройство входа по коду',
+            'two_factor.recovery_regenerated' => 'Выпущены новые коды восстановления',
+            'two_factor.recovery_used' => 'Использован код восстановления',
+            'two_factor.reset' => 'Сброшен вход по коду',
+            'security.settings_changed' => 'Изменены настройки безопасности',
+            'security.sign_in_ips_trimmed' => 'Обрезаны адреса в журнале входов',
+            'staff.unlocked' => 'Снята блокировка входа',
+            'staff.sessions_ended' => 'Завершены все сеансы сотрудника',
             'referral.rejected' => 'Приглашение отклонено',
             'referral.bonus_restored' => 'Восстановлен бонус за приглашение',
             'certificate.redeemed_by_staff' => 'Оплата заказа сертификатом (сотрудник)',

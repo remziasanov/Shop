@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use App\Services\Telegram\MiniApp\StaffSessionService;
+use App\Services\Users\StaffTwoFactor;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,10 +31,16 @@ class EnsureTelegramStaff
 
         if (! $user instanceof User) {
             $signedIn = Auth::guard(StaffSessionService::GUARD)->user() !== null;
+            $current = Auth::guard(StaffSessionService::GUARD)->user();
+            // TF-13: say what to do when the refusal is the overdue second step.
+            $message = $current instanceof User && ! app(StaffTwoFactor::class)->allowsTelegram($current)
+                ? __('security.telegram.setup_required')
+                : __('telegram_staff.workplace.denied_text');
             $this->staff->end($session);
+            abort_if($session->pull(StaffSessionService::SETUP_REQUIRED) === true, 403, __('security.telegram.setup_required'));
 
             // A guest session goes back to the entry (it tries the staff mode again); a session that lost its right is refused.
-            abort_if($signedIn, 403, __('telegram_staff.workplace.denied_text'));
+            abort_if($signedIn, 403, $message);
 
             return redirect()->route('tg.entry', ['mode' => 'staff']);
         }

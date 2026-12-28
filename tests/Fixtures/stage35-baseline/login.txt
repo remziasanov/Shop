@@ -1,0 +1,17 @@
+Магазин
+Войдите в свой аккаунт
+form
+Адрес электронной почты
+*
+input type=email
+Пароль
+*
+a href=/admin/password-reset/request
+Забыли свой пароль?
+input type=password
+button type=button
+button type=button
+input type=checkbox
+Запомнить меня
+button type=submit
+Войти

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Settings;
 
+use App\Enums\CookieBannerMode;
 use Spatie\LaravelSettings\Settings;
 
 class LegalSettings extends Settings
@@ -50,6 +51,28 @@ class LegalSettings extends Settings
     {
         return filled($this->bank_name) && filled($this->bik) && filled($this->account);
     }
+
+    // CK-01: the mode of the cookie banner.
+    public CookieBannerMode $cookie_mode;
+
+    public string $cookie_choice_text;
+
+    public string $cookie_necessary_text;
+
+    public string $cookie_analytics_text;
+
+    public string $cookie_marketing_text;
+
+    public int $cookie_choice_days;
+
+    /** @var list<string> CK-10: cookies of counters removed when the visitor refuses. */
+    public array $cookie_cleanup_names;
+
+    public bool $cookie_journal_enabled;
+
+    public bool $cookie_journal_seen;
+
+    public int $cookie_journal_days;
 
     public static function group(): string
     {

@@ -15,12 +15,12 @@ final class PermissionRegistry
     public const MATRIX_ACTIONS = ['view', 'create', 'update', 'delete'];
 
     /** Sections whose permissions are marked as sensitive in the UI (RB-08). */
-    private const SENSITIVE_PREFIXES = ['users.', 'roles.', 'settings.', 'system.'];
+    private const SENSITIVE_PREFIXES = ['users.', 'roles.', 'settings.', 'system.', 'staff_sign_ins.', 'cookie_consents.'];
 
     private const CRUD = ['view', 'create', 'update', 'delete'];
 
     /** Settings pages, one `settings.{page}.view|update` pair each (25.4). */
-    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery', 'loyalty'];
+    private const SETTINGS_PAGES = ['general', 'appearance', 'sales', 'pricing', 'notifications', 'seo', 'legal', 'customers', 'age_gate', 'catalog', 'telegram', 'phone_verification', 'marketing', 'order_desk', 'reviews', 'discounts', 'content', 'warehouse', 'reengagement', 'delivery', 'loyalty', 'security'];
 
     /**
      * Permissions of the system role «Менеджер» (6.13, 25.4, RB-15).
@@ -134,7 +134,10 @@ final class PermissionRegistry
         }
 
         $sections += [
-            'users' => self::CRUD,
+            // Stage 35 (NF-164): granted to nobody by default.
+            'staff_sign_ins' => ['view', 'manage'],
+            'cookie_consents' => ['view'],
+            'users' => [...self::CRUD, 'reset_two_factor'],
             'roles' => self::CRUD,
             'system' => ['view'],
             'system.audit_log' => ['view'],

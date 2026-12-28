@@ -9,12 +9,15 @@ use App\Exceptions\StaffAccessException;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Filament\Support\UserSecurityActions;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Telegram\TelegramLinkService;
 use App\Services\Users\AdminGuard;
 use App\Services\Users\EscalationGuard;
 use App\Services\Users\StaffAccountService;
+use App\Services\Users\StaffTwoFactor;
+use App\Settings\SecuritySettings;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -24,10 +27,12 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -102,6 +107,9 @@ class UserResource extends Resource
                 ->revealable()
                 ->required(fn (string $operation): bool => $operation === 'create')
                 ->dehydrated(false),
+            // TF-16: the state of the second step on the card, while it is on.
+            Text::make(fn (?User $record): string => $record === null ? '' : __('security.users.column').': '.static::twoFactorState($record))
+                ->visible(fn (?User $record): bool => $record !== null && $record->exists && app(SecuritySettings::class)->two_factor_enabled),
         ])->columns(2);
     }
 
@@ -165,10 +173,27 @@ class UserResource extends Resource
                 IconColumn::make('is_active')
                     ->label(__('shop.users.fields.is_active'))
                     ->boolean(),
+                // TF-16: only while the second step is on.
+                TextColumn::make('two_factor_state')
+                    ->label(__('security.users.column'))
+                    ->state(fn (User $record): string => static::twoFactorState($record))
+                    ->visible(fn (): bool => app(SecuritySettings::class)->two_factor_enabled),
                 TextColumn::make('created_at')
                     ->label(__('shop.users.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
+            ])
+            ->filters([
+                TernaryFilter::make('two_factor_configured')
+                    ->label(__('security.users.column'))
+                    ->trueLabel(__('security.users.configured'))
+                    ->falseLabel(__('security.users.not_configured'))
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->whereNotNull('app_authentication_secret'),
+                        false: fn (Builder $query): Builder => $query->whereNull('app_authentication_secret'),
+                        blank: fn (Builder $query): Builder => $query,
+                    )
+                    ->visible(fn (): bool => app(SecuritySettings::class)->two_factor_enabled),
             ])
             ->recordActions([
                 EditAction::make(),
@@ -186,9 +211,40 @@ class UserResource extends Resource
                         app(TelegramLinkService::class)->unlinkStaff($record, $actor instanceof User ? $actor : null);
                         Notification::make()->success()->title(__('telegram_staff.users.unlinked'))->send();
                     }),
+                ...UserSecurityActions::make(),
                 DeleteAction::make()->using(fn (User $record) => static::deleteRecord($record)),
             ])
             ->defaultSort('name');
+    }
+
+    /**
+     * «Настроен», «Не настроен», «Срок до 19.01», «Нужна настройка».
+     */
+    public static function twoFactorState(User $record): string
+    {
+        $twoFactor = app(StaffTwoFactor::class);
+
+        if ($twoFactor->isConfigured($record)) {
+            return __('security.users.configured');
+        }
+
+        if ($twoFactor->isUnreadable($record) || $record->two_factor_was_protected) {
+            return __('security.users.needs_setup');
+        }
+
+        if (! $twoFactor->isRequiredFor($record)) {
+            return __('security.users.not_configured');
+        }
+
+        $started = $record->two_factor_grace_started_at;
+
+        if ($started === null) {
+            return __('security.users.not_configured');
+        }
+
+        return $twoFactor->graceDaysLeft($record) === 0
+            ? __('security.users.needs_setup')
+            : __('security.users.grace_until', ['date' => $started->copy()->addDays(app(SecuritySettings::class)->two_factor_grace_days)->format('d.m')]);
     }
 
     /**

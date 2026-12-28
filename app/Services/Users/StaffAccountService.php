@@ -25,6 +25,7 @@ final class StaffAccountService
         private readonly EscalationGuard $escalation,
         private readonly AdminGuard $guard,
         private readonly AuditLogger $audit,
+        private readonly StaffSessions $sessions,
     ) {}
 
     /**
@@ -104,7 +105,18 @@ final class StaffAccountService
                 return $record;
             }
 
+            // LJ-13: a new password or a deactivation ends the sessions the account had.
+            $endSessions = in_array('password', $changed, true) || ($wasActive && ! $record->is_active);
+
+            if ($endSessions) {
+                $this->sessions->apply($record);
+            }
+
             $record->save();
+
+            if ($endSessions && $record->is($actor)) {
+                $this->sessions->remember(session()->driver(), $record);
+            }
 
             if ($record->role_id !== $fromRole) {
                 $this->audit->record(AuditAction::UserRoleChanged, $actor, $record, [

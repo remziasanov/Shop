@@ -66,8 +66,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // GC-03: a typed certificate code is never flashed into the session.
-        $exceptions->dontFlash(['certificate_code']);
+        // GC-03, NF-167: typed certificate, recovery and confirmation codes are never flashed into the session.
+        $exceptions->dontFlash(['certificate_code', 'recoveryCode', 'confirmation_code']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

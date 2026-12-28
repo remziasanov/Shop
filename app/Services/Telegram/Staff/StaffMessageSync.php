@@ -14,6 +14,7 @@ use App\Services\Telegram\TelegramApiException;
 use App\Services\Telegram\TelegramClient;
 use App\Services\Telegram\TelegramRateLimitedException;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use Throwable;
 
 /**
@@ -105,6 +106,6 @@ final class StaffMessageSync
 
         $user = $this->access->linkedUser($account);
 
-        return $user !== null && $this->permissions->allows($user, 'orders.view');
+        return $user !== null && $this->permissions->allows($user, 'orders.view') && app(StaffTwoFactor::class)->allowsTelegram($user);
     }
 }

@@ -1,0 +1,50 @@
+a href=/admin/roles
+Роли Сотрудников
+Список
+Роли Сотрудников
+a href=/admin/roles/create
+Создать
+input type=hidden
+Поиск
+input type=search
+2 записи
+Загрузка…
+button type=button
+Название
+Код
+button type=button
+Пользователей
+Прав
+Администратор
+Полный доступ ко всем разделам
+admin
+1
+все
+button type=button
+Копировать
+a href=/admin/roles/N/edit
+Менеджер
+Работа с каталогом, обращениями и контентом
+a href=/admin/roles/N/edit
+manager
+a href=/admin/roles/N/edit
+1
+a href=/admin/roles/N/edit
+91
+a href=/admin/roles/N/edit
+Изменить
+button type=button
+Копировать
+Показано с 1 по 2 из 2
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50

@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Roles\Schemas;
 
+use App\Enums\StaffTwoFactorScope;
 use App\Models\Role;
 use App\Services\Users\PermissionRegistry;
+use App\Services\Users\PermissionService;
 use App\Services\Users\RoleService;
+use App\Services\Users\StaffTwoFactor;
+use App\Settings\SecuritySettings;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -32,6 +36,19 @@ final class RoleForm
         'html_block' => 'roles.form.script_right_html',
     ];
 
+    private static function secondStepRequired(Role $role): bool
+    {
+        $settings = app(SecuritySettings::class);
+
+        if (! $settings->two_factor_enabled) {
+            return false;
+        }
+
+        return $settings->two_factor_required_for === StaffTwoFactorScope::Everyone
+            || $role->isAdministrator()
+            || collect(app(PermissionService::class)->permissionsOfRole($role))->contains(fn (string $p): bool => StaffTwoFactor::isAdminLevelPermission($p));
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
@@ -55,6 +72,11 @@ final class RoleForm
                     ->maxLength(500)
                     ->rows(2)
                     ->columnSpanFull(),
+                // TF-06: who must have the second step, shown while it is switched on.
+                Text::make(__('security.role_hint'))
+                    ->color('warning')
+                    ->columnSpanFull()
+                    ->visible(fn (?Role $record): bool => $record !== null && self::secondStepRequired($record)),
             ])->columns(2),
 
             Section::make(__('roles.form.administrator_title'))

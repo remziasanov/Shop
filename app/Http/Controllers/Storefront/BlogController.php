@@ -18,6 +18,7 @@ use App\Services\Catalog\Breadcrumbs;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Seo\SeoBuilder;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\ContentSettings;
 use App\Support\TelegramMode;
 use Illuminate\Contracts\View\View;
@@ -59,7 +60,7 @@ class BlogController extends Controller
 
         if ($preview) {
             $user = auth()->user();
-            abort_unless($user instanceof User && $permissions->allows($user, 'blog.view'), 404);
+            abort_unless($user instanceof User && $permissions->allows($user, 'blog.view') && app(StaffTwoFactor::class)->allowsStaffViews($user), 404);
         }
 
         $rubric = $post->getAttribute('rubric_active')

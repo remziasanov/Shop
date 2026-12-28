@@ -11,6 +11,7 @@ use App\Services\Telegram\Staff\StaffAccess;
 use App\Services\Telegram\Staff\StaffActionResult;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Telegram\Staff\StaffOrderActions;
+use App\Services\Users\StaffTwoFactor;
 use App\Settings\TelegramSettings;
 use App\Support\Money;
 
@@ -29,6 +30,7 @@ class StaffCallbackHandler
         private readonly StaffOrderActions $actions,
         private readonly StaffMessageSync $sync,
         private readonly TelegramSettings $settings,
+        private readonly StaffTwoFactor $twoFactor,
     ) {}
 
     /**
@@ -48,6 +50,11 @@ class StaffCallbackHandler
 
         if ($user === null) {
             return $this->answer($id, __('telegram_staff.toast.not_linked'), alert: true);
+        }
+
+        // TF-13: an overdue second step closes the buttons too.
+        if (! $this->twoFactor->allowsTelegram($user)) {
+            return $this->answer($id, __('security.telegram.setup_required'), alert: true);
         }
 
         $chatId = $chat['id'] ?? null;

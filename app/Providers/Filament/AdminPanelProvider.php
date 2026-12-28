@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace App\Providers\Filament;
 
 use App\Filament\Avatars\InitialsAvatarProvider;
+use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\MySecurity;
 use App\Filament\Pages\MyTelegram;
+use App\Filament\Support\TwoFactorGraceBanner;
+use App\Http\Middleware\EnsureStaffSecurity;
 use App\Livewire\Admin\PriceRecalcBanner;
+use App\Services\Users\StaffAppAuthentication;
 use App\Support\ShopName;
 use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
@@ -34,16 +39,27 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path((string) config('shop.admin_path'))
-            ->login()
+            ->login(Login::class)
             ->passwordReset()
+            // TF: the second step of the sign-in is Filament's; whether it is mandatory is decided by
+            // EnsureStaffSecurity, not by `isRequired` (routes are cached on the server, D-372).
+            ->multiFactorAuthentication([
+                StaffAppAuthentication::make()->recoverable()->recoveryCodeCount(8),
+            ])
             // Import/export results arrive in the bell (TZ section 9, D-037).
-            ->databaseNotifications()
+            // On the setup page of an overdue second step nothing else is loaded (TF-08).
+            ->databaseNotifications(fn (): bool => ! request()->routeIs('filament.admin.pages.my-security'))
             // TG-07 (staff part of TS-02): the staff member links their own Telegram from the user menu.
             ->userMenuItems([
                 Action::make('telegram')
                     ->label(fn (): string => __('telegram.staff.menu'))
                     ->url(fn (): string => MyTelegram::getUrl())
                     ->icon('heroicon-o-paper-airplane'),
+                Action::make('security')
+                    ->label(fn (): string => __('security.page.title'))
+                    ->url(fn (): string => MySecurity::getUrl())
+                    ->visible(fn (): bool => MySecurity::canAccess())
+                    ->icon('heroicon-o-shield-check'),
             ])
             // D-204: no third-party avatar service.
             ->defaultAvatarProvider(InitialsAvatarProvider::class)
@@ -67,6 +83,8 @@ class AdminPanelProvider extends PanelProvider
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             // PR-05: price recalculation progress above the page content.
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => Blade::render('@livewire($banner)', ['banner' => PriceRecalcBanner::class]))
+            // TF-07: the setup term of the second step (empty when it is off).
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => TwoFactorGraceBanner::render())
             // D-212: reload once when a tab left open during a deploy gets a 404 from its first Livewire update.
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('shared.livewire-reload-guard')->render())
             ->middleware([
@@ -82,7 +100,9 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ]);
+            ])
+            // TF-08: also on every Livewire update of the panel.
+            ->authMiddleware([EnsureStaffSecurity::class], isPersistent: true);
     }
 
     private function brandName(): string

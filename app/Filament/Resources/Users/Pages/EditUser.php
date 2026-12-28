@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Users\Pages;
 
 use App\Exceptions\StaffAccessException;
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Support\UserSecurityActions;
 use App\Models\User;
 use App\Services\Users\StaffAccountService;
 use Filament\Actions\DeleteAction;
@@ -20,6 +21,7 @@ class EditUser extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            ...UserSecurityActions::make(),
             DeleteAction::make()->using(fn (User $record): bool => UserResource::deleteRecord($record)),
         ];
     }

@@ -42,6 +42,7 @@ use App\Services\Promo\PromoAttemptGuard;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowQueue;
 use App\Services\Telegram\TelegramDoctor;
+use App\Services\Users\TwoFactorOverview;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\ContentSettings;
@@ -51,6 +52,7 @@ use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
+use App\Settings\SecuritySettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use App\Support\TrustedHosts;
@@ -211,6 +213,18 @@ class EnvironmentChecker
 
         if ($invitations) {
             $checks['referral'] = fn () => $this->referral();
+        }
+
+        // TF-17: only while the second step is on; nothing changes for a shop without it.
+        try {
+            $secondStep = app(SecuritySettings::class)->two_factor_enabled;
+        } catch (Throwable) {
+            $secondStep = false;
+        }
+
+        if ($secondStep) {
+            $checks['two_factor'] = fn () => $this->twoFactor();
+            $checks['server_time'] = fn () => $this->result('server_time', CheckStatus::Ok, now()->format('d.m.Y H:i:s T'), __('security.doctor.time_hint'));
         }
 
         // TG-12: HTTPS, webhook address, pending updates, webhook errors, startapp links, work chat.
@@ -1121,6 +1135,28 @@ class EnvironmentChecker
 
         return $this->result('legal_pages', CheckStatus::Warning, __('system.values.legal_template'),
             __('system.hints.legal_pages', ['pages' => implode(', ', $pending)]));
+    }
+
+    /**
+     * TF-17: unreadable secrets, administrators without a code, a single administrator.
+     */
+    private function twoFactor(): CheckResult
+    {
+        $data = app(TwoFactorOverview::class)->get();
+
+        if ($data['unreadable'] > 0) {
+            return $this->result('two_factor', CheckStatus::Warning, __('security.doctor.unreadable', ['count' => $data['unreadable']]));
+        }
+
+        if ($data['admins_configured'] === 0) {
+            return $this->result('two_factor', CheckStatus::Warning, __('security.doctor.no_admin_configured'), __('security.doctor.hint_single_admin'));
+        }
+
+        if ($data['admins'] === 1) {
+            return $this->result('two_factor', CheckStatus::Warning, __('security.doctor.single_admin'), __('security.doctor.hint_single_admin'));
+        }
+
+        return $this->result('two_factor', CheckStatus::Ok, __('security.doctor.ok', ['count' => $data['configured']]));
     }
 
     /**
