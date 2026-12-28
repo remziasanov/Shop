@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Users;
 
+use App\Filament\Support\TwoFactorActions;
 use App\Models\User;
 use App\Support\ShopName;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -11,7 +12,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 /**
  * The «authenticator app» provider of Filament (TF-03), asked only while the switch is on (TF-01): an unreadable secret
- * counts as none (TF-12). The actions of the «Безопасность входа» page are in {@see \App\Filament\Support\TwoFactorActions}.
+ * counts as none (TF-12). The actions of the «Безопасность входа» page are in {@see TwoFactorActions}.
  */
 final class StaffAppAuthentication extends AppAuthentication
 {

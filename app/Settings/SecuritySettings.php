@@ -6,11 +6,12 @@ namespace App\Settings;
 
 use App\Enums\SignInIpMode;
 use App\Enums\StaffTwoFactorScope;
+use App\Services\Users\SecuritySettingsWriter;
 use Spatie\LaravelSettings\Settings;
 
 /**
  * «Настройки → Безопасность» (NF-163, D-234). The second step of the staff sign-in and the sign-in journal are off
- * after an update. Saved only through {@see \App\Services\Users\SecuritySettingsWriter}.
+ * after an update. Saved only through {@see SecuritySettingsWriter}.
  */
 class SecuritySettings extends Settings
 {

@@ -8,6 +8,7 @@ use App\Enums\StaffSignInChannel;
 use App\Enums\StaffSignInMethod;
 use App\Enums\StaffSignInReason;
 use App\Enums\StaffSignInResult;
+use App\Services\Users\StaffSignInJournal;
 use Database\Factories\StaffSignInFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * One line of the staff sign-in journal (LJ-02). Written only by {@see \App\Services\Users\StaffSignInJournal}.
+ * One line of the staff sign-in journal (LJ-02). Written only by {@see StaffSignInJournal}.
  *
  * @property int|null $user_id
  * @property string|null $login_hash

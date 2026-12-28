@@ -119,8 +119,8 @@ final class StaffSignInJournal
                 'new_device' => $newDevice,
             ]);
 
-            if ($channel === StaffSignInChannel::Admin && request()->hasSession()) {
-                request()->session()->put(self::SESSION_KEY, $line->id);
+            if ($channel === StaffSignInChannel::Admin) {
+                session()->put(self::SESSION_KEY, $line->id);
             }
 
             // LJ-09: the very first recorded sign-in of an account tells nobody.

@@ -114,8 +114,8 @@ final class StaffAccountService
 
             $record->save();
 
-            if ($endSessions && $record->is($actor) && request()->hasSession()) {
-                $this->sessions->remember(request()->session(), $record);
+            if ($endSessions && $record->is($actor)) {
+                $this->sessions->remember(session()->driver(), $record);
             }
 
             if ($record->role_id !== $fromRole) {

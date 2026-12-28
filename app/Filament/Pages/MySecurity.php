@@ -118,7 +118,7 @@ class MySecurity extends Page
                         ->dehydrated(false),
                 ])
                 ->action(function (): void {
-                    app(StaffSessions::class)->endOwn($this->user(), request()->session());
+                    app(StaffSessions::class)->endOwn($this->user(), session()->driver());
                     Notification::make()->success()->title(__('security.sessions.ended'))->send();
                 })
                 ->rateLimit(5),

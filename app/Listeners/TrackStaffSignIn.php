@@ -32,11 +32,11 @@ final class TrackStaffSignIn
     {
         $user = $event->user;
 
-        if (! $user instanceof User || ! request()->hasSession()) {
+        if (! $user instanceof User) {
             return;
         }
 
-        $session = request()->session();
+        $session = session()->driver();
 
         if ($event->guard === StaffSessionService::GUARD) {
             $this->sessions->remember($session, $user, StaffSessions::MARK_TELEGRAM);
