@@ -4,9 +4,23 @@
 
 const announcer = () => document.querySelector('[data-announcer]');
 
-/** Writes into the one polite (or urgent) live region of the layout; cleared first so that a repeated text is read. */
+/** The open modal window on top (the highest z-index, then the later one in the document). */
+const openDialog = () => {
+    const depth = (element) => Number.parseInt(window.getComputedStyle(element).zIndex, 10) || 0;
+
+    return [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+        .filter((element) => element.getClientRects().length > 0)
+        .sort((a, b) => depth(a) - depth(b))
+        .pop();
+};
+
+/**
+ * Writes into the polite (or urgent) live region of the layout; cleared first so that a repeated text is read. While a
+ * modal window is open the rest of the page is `aria-hidden` (x-trap.inert), so the text goes to the region of the window.
+ */
 window.shopAnnounce = (text, urgent = false) => {
-    const region = announcer()?.querySelector(urgent ? '[data-announce-urgent]' : '[data-announce-polite]');
+    const region = openDialog()?.querySelector('[data-dialog-live]')
+        ?? announcer()?.querySelector(urgent ? '[data-announce-urgent]' : '[data-announce-polite]');
 
     if (!region || !text) {
         return;
@@ -23,7 +37,8 @@ const watched = () => {
     const found = new Map();
 
     document.querySelectorAll('[data-announce-change]').forEach((element) => {
-        if (element.getClientRects().length === 0) {
+        // What stands in a live region is read by that region already.
+        if (element.getClientRects().length === 0 || element.closest('[role="alert"], [role="status"], [aria-live]')) {
             return;
         }
 
@@ -31,7 +46,9 @@ const watched = () => {
         const text = element.textContent.replace(/\s+/g, ' ').trim();
 
         if (text !== '') {
-            found.set(label, found.has(label) && !found.get(label).includes(text) ? `${found.get(label)}, ${text}` : text);
+            const before = found.get(label);
+
+            found.set(label, before === undefined ? text : before.includes(text) ? before : `${before}, ${text}`);
         }
     });
 
@@ -58,19 +75,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const loaded = document.querySelector('[data-announce-load]');
 
     if (loaded) {
-        setTimeout(() => window.shopAnnounce(loaded.textContent.replace(/\s+/g, ' ').trim()), 600);
+        const text = loaded.textContent.replace(/\s+/g, ' ').trim();
+
+        setTimeout(() => window.shopAnnounce(`${loaded.dataset.announceLoad}: ${text}`), 600);
     }
 });
 
 document.addEventListener('livewire:init', () => {
     window.Livewire.hook('commit', ({ succeed, fail }) => {
-        // A button that waits for the server is disabled and would drop the keyboard focus: remember it (AX-09).
+        // A button that waits for the server is disabled and would drop the keyboard focus: remember it (AX-09). It is not
+        // marked busy here: the focused button may not be the sender, and Livewire marks the sender itself (data-loading).
         const button = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
-        button?.setAttribute('aria-busy', 'true');
 
         const done = () => {
-            button?.removeAttribute('aria-busy');
-
             setTimeout(() => {
                 if (button?.isConnected && !button.disabled && document.activeElement === document.body) {
                     button.focus({ preventScroll: true });
@@ -98,6 +115,8 @@ document.addEventListener('click', (event) => {
     }
 
     const selector = source.dataset.focusAfter;
+    // The box stays when its button goes: its own field comes first among the fallbacks.
+    const box = source.closest('[data-promo-box], [data-certificate-box]');
     const index = [...document.querySelectorAll(selector)].indexOf(source);
 
     const observer = new MutationObserver(() => {
@@ -108,13 +127,17 @@ document.addEventListener('click', (event) => {
         observer.disconnect();
         setTimeout(() => {
             const left = [...document.querySelectorAll(selector)].filter((item) => item.getClientRects().length > 0);
-            let target = left[Math.min(Math.max(index, 0), left.length - 1)] ?? document.querySelector('[data-focus-fallback]');
+            let target = left[Math.min(Math.max(index, 0), left.length - 1)]
+                ?? box?.querySelector('[data-focus-fallback]')
+                ?? document.querySelector('[data-focus-fallback]');
 
             if (!target) {
                 target = document.querySelector('main h1');
                 target?.setAttribute('tabindex', '-1');
             }
 
+            // The promo code field stands in a collapsed block.
+            target?.closest('details')?.setAttribute('open', '');
             target?.focus();
         }, 30);
     });

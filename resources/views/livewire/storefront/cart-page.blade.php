@@ -155,11 +155,11 @@
                     <p class="mt-1 flex justify-between text-sm" data-reservation-total><span>{{ __('storefront_sales.cart.reservation_total') }}</span> <span>{{ \App\Support\Money::format($summary->reservationTotal) }}</span></p>
                 @endif
                 @foreach ($autoRows as $row)
-                    <p class="mt-1 flex justify-between gap-3 text-sm text-success-ink" data-auto-discount><span>{{ $row['label'] }}</span> <span class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</span></p>
+                    <p class="mt-1 flex justify-between gap-3 text-sm text-success-ink" data-auto-discount data-announce-change="{{ __('a11y.announce.discount') }}"><span>{{ $row['label'] }}</span> <span class="flex-none">−{{ \App\Support\Money::format($row['amount']) }}</span></p>
                 @endforeach
                 @if ($promoShown)
                     @if ($promo['discount'] > 0)
-                        <p class="mt-1 flex justify-between text-sm text-success-ink" data-promo-discount><span>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</span> <span>−{{ \App\Support\Money::format($promo['discount']) }}</span></p>
+                        <p class="mt-1 flex justify-between text-sm text-success-ink" data-promo-discount data-announce-change="{{ __('a11y.announce.discount') }}"><span>{{ __('promo.box.discount', ['code' => $promo['code']]) }}</span> <span>−{{ \App\Support\Money::format($promo['discount']) }}</span></p>
                     @endif
                     @if ($promo['freeDelivery'])
                         <p class="mt-1 flex justify-between text-sm text-success-ink" data-promo-free-delivery><span>{{ __('storefront_sales.checkout.delivery_price') }}</span> <span>{{ __('promo.box.free_delivery') }}</span></p>

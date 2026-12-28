@@ -2,6 +2,7 @@
 @props(['id', 'title', 'model' => 'open'])
 <div id="{{ $id }}" x-cloak x-show="{{ $model }}" x-overlay="{{ $model }}" x-trap.noscroll.inert="{{ $model }}" @keydown.escape.window="{{ $model }} = false"
      {{ $attributes->merge(['class' => 'fixed inset-0 z-50 flex items-end bg-scrim/50 md:hidden']) }} role="dialog" aria-modal="true" aria-labelledby="{{ $id }}-title" @click.self="{{ $model }} = false">
+    <x-storefront.dialog-live />
     <div class="shop-sheet-pad max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-4 pt-3 shadow-xl">
         <div class="mb-2 flex items-center justify-between gap-3">
             <h2 id="{{ $id }}-title" tabindex="-1" autofocus class="text-lg font-semibold">{{ $title }}</h2>

@@ -21,6 +21,7 @@
               x-overlay="filtersOpen" x-trap.noscroll.inert="filtersOpen"
               :class="filtersOpen ? 'max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-50 max-md:w-[88%] max-md:max-w-sm max-md:grid-cols-1 max-md:content-start max-md:overflow-y-auto max-md:rounded-none max-md:border-0 max-md:bg-surface max-md:pb-[calc(1rem+var(--shop-safe-bottom))] max-md:shadow-xl' : 'max-md:hidden'"
               :role="filtersOpen ? 'dialog' : null" :aria-modal="filtersOpen ? 'true' : null">
+            <x-storefront.dialog-live />
             <div x-cloak class="flex items-center justify-between md:hidden">
                 <span class="text-base font-semibold">{{ __('mobile.cabinet.filters') }}</span>
                 <button type="button" class="flex h-11 w-11 items-center justify-center rounded-btn text-ink-mid hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label="{{ __('mobile.cabinet.filters_close') }}" @click="filtersOpen = false">

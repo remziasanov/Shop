@@ -52,7 +52,9 @@ final class AccessibilityCss
     /** AX-07: a wider ring with a second contour of the page color, the same on light and dark parts. */
     public function focusRules(): string
     {
-        return ':focus-visible,label:has(:focus-visible){outline:3px solid var(--shop-ink)!important;outline-offset:2px!important;'
+        // A heading or other target that only receives the focus from a script (tabindex -1) gets no ring; a label is ringed
+        // only for the choice whose own input is visually hidden.
+        return ':focus-visible:not([tabindex="-1"]),label:has(input.sr-only:focus-visible){outline:3px solid var(--shop-ink)!important;outline-offset:2px!important;'
             .'box-shadow:0 0 0 7px var(--shop-bg)!important}';
     }
 }

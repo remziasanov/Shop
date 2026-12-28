@@ -2,6 +2,7 @@
 @props(['id', 'title'])
 <div x-cloak x-show="open" x-overlay="open" x-trap.noscroll.inert="open" @keydown.escape.window="open = false"
      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="{{ $id }}-title">
+    <x-storefront.dialog-live />
     <div class="shop-sheet-pad max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-5 pt-5 shadow-xl sm:max-w-lg sm:rounded-card sm:pb-5" @click.outside="open = false">
         <div class="mb-4 flex items-start justify-between gap-3">
             <h2 id="{{ $id }}-title" tabindex="-1" autofocus class="text-xl font-semibold">{{ $title }}</h2>

@@ -52,6 +52,13 @@ it('switches each setting on its own and rebuilds the cached CSS at once (AX-07,
     ['a11y_strong_focus', 'outline:3px solid var(--shop-ink)!important'],
 ]);
 
+it('rings no scripted focus target and no label of a visible field with «Усиленная рамка фокуса» (AX-07, AX-10)', function (): void {
+    a11ySet('a11y_strong_focus');
+
+    expect(a11yCss())->toContain(':focus-visible:not([tabindex="-1"]),label:has(input.sr-only:focus-visible){outline:3px solid')
+        ->not->toContain('label:has(:focus-visible){');
+});
+
 it('shifts the colors of a failing theme with «Повышенный контраст», Telegram included (AX-14)', function (): void {
     a11ySet('a11y_high_contrast');
     $settings = app(AppearanceSettings::class);
