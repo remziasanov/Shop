@@ -17,7 +17,7 @@ use App\Settings\SeoSettings;
 final class CookieStatus
 {
     /** The default texts carry this mark until someone rewrites them. */
-    private const UNCHECKED_MARK = 'Проверить этот текст у юриста';
+    public const UNCHECKED_MARK = 'Проверить этот текст у юриста';
 
     public function summary(): string
     {
