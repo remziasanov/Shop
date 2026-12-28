@@ -32,7 +32,7 @@ final class HighContrast
         }
 
         $c['tile'] = self::toward($c['tile'], $away, [$c['ink']], ContrastPairs::TEXT);
-        $tiles = array_values(array_map(fn (string $tile): string => self::toward(strtoupper($tile), $away, [$c['ink']], ContrastPairs::TEXT), $tiles));
+        $tiles = array_map(fn (string $tile): string => self::toward(strtoupper($tile), $away, [$c['ink']], ContrastPairs::TEXT), $tiles);
 
         $c['muted'] = self::toward($c['muted'], $c['ink'], array_values(ContrastPairs::backs($c, $tiles)), ContrastPairs::TEXT);
 
