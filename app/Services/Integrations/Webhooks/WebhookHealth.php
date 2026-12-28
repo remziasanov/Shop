@@ -9,6 +9,7 @@ use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Settings\IntegrationSettings;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\Cache;
  */
 final class WebhookHealth
 {
-    /** Messages waiting longer than this mean that the queue is not processed. */
+    /** Messages overdue by more than this mean that the queue is not processed. */
     private const STALE_HOURS = 2;
 
     public function __construct(private readonly WebhookBreaker $breaker) {}
@@ -27,7 +28,8 @@ final class WebhookHealth
     public function get(): array
     {
         $result = ['endpoints' => 0, 'paused' => 0, 'disabled' => 0, 'stale' => 0, 'unreadable' => 0, 'contacts_no_policy' => 0, 'overflow' => 0];
-        $policy = app(IntegrationSettings::class)->integrations_policy_ack;
+        $settings = app(IntegrationSettings::class);
+        $policy = $settings->integrations_policy_ack;
 
         foreach (WebhookEndpoint::query()->orderBy('id')->get() as $endpoint) {
             $result['endpoints']++;
@@ -43,10 +45,18 @@ final class WebhookHealth
             }
         }
 
-        $result['stale'] = WebhookDelivery::query()
+        // Overdue, not old: a message waiting for its retry or for the end of a pause is healthy. A switched off
+        // function or address sends nothing on purpose. The sweep moves the due time of a message whose job was lost,
+        // so with the scheduler running and `queue:work` stopped nothing becomes overdue: a message never tried for
+        // 2 hours at an address outside a pause shows that case.
+        $since = now()->subHours(self::STALE_HOURS);
+        $result['stale'] = $settings->webhooks_enabled ? WebhookDelivery::query()
             ->where('status', WebhookDeliveryStatus::Pending->value)
-            ->where('created_at', '<', now()->subHours(self::STALE_HOURS))
-            ->count();
+            ->whereIn('webhook_endpoint_id', WebhookEndpoint::query()->select('id')->where('is_active', true)->whereNull('disabled_at'))
+            ->where(fn (Builder $query) => $query->where('next_attempt_at', '<', $since)
+                ->orWhere(fn (Builder $never) => $never->where('attempts', 0)->where('created_at', '<', $since)
+                    ->whereIn('webhook_endpoint_id', WebhookEndpoint::query()->select('id')->where('pause_step', 0))))
+            ->count() : 0;
 
         return $result;
     }

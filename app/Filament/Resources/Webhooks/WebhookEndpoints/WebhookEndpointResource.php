@@ -145,6 +145,8 @@ class WebhookEndpointResource extends Resource
             ->label(__('integrations.webhooks.actions.test'))
             ->icon(Heroicon::OutlinedPaperAirplane)
             ->authorize(fn (WebhookEndpoint $record): bool => Gate::allows('update', $record))
+            // WH-01: nothing is sent while webhooks are off.
+            ->disabled(fn (): bool => ! app(WebhookFeatures::class)->enabled())
             ->action(function (WebhookEndpoint $record): void {
                 self::notifyResult(self::guarded(fn () => app(WebhookEndpoints::class)->test(self::actor(), $record)));
             });
@@ -157,6 +159,8 @@ class WebhookEndpointResource extends Resource
             ->icon(Heroicon::OutlinedPlay)
             ->visible(fn (WebhookEndpoint $record): bool => $record->disabled_at !== null)
             ->authorize(fn (WebhookEndpoint $record): bool => Gate::allows('update', $record))
+            // WH-01: nothing is sent while webhooks are off.
+            ->disabled(fn (): bool => ! app(WebhookFeatures::class)->enabled())
             ->action(function (WebhookEndpoint $record): void {
                 self::notifyResult(self::guarded(fn () => app(WebhookEndpoints::class)->enable(self::actor(), $record)));
                 $record->refresh();

@@ -9,6 +9,8 @@ use App\Jobs\CollectStockWebhooks;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\WebhookStockMark;
+use Carbon\CarbonInterface;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -18,6 +20,8 @@ use Throwable;
  */
 final class StockWebhooks
 {
+    use DetectsConcurrencyErrors;
+
     /** Seconds between a change and the collection. */
     public const DELAY_SECONDS = 60;
 
@@ -74,16 +78,33 @@ final class StockWebhooks
     private function mark(array $keys): void
     {
         $now = now();
+        // One lock order for all writers: two operations on the same units cannot deadlock each other.
+        sort($keys);
 
         foreach (array_chunk($keys, 500) as $chunk) {
-            WebhookStockMark::query()->upsert(
-                array_map(fn (array $key): array => ['product_id' => $key[0], 'variant_key' => $key[1], 'marked_at' => $now], $chunk),
-                ['product_id', 'variant_key'],
-                ['marked_at'],
-            );
+            $rows = array_map(fn (array $key): array => ['product_id' => $key[0], 'variant_key' => $key[1], 'marked_at' => $now], $chunk);
+
+            try {
+                $this->upsert($rows);
+            } catch (Throwable $e) {
+                if (! $this->causedByConcurrencyError($e)) {
+                    throw $e;
+                }
+
+                // A deadlock or a lock wait with another writer (the collector): the statement is rolled back, once more.
+                $this->upsert($rows);
+            }
         }
 
         CollectStockWebhooks::dispatch()->delay(self::DELAY_SECONDS);
+    }
+
+    /**
+     * @param  list<array{product_id: int, variant_key: int, marked_at: CarbonInterface}>  $rows
+     */
+    private function upsert(array $rows): void
+    {
+        WebhookStockMark::query()->upsert($rows, ['product_id', 'variant_key'], ['marked_at']);
     }
 
     /**

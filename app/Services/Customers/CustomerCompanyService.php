@@ -6,6 +6,7 @@ namespace App\Services\Customers;
 
 use App\Models\Customer;
 use App\Models\CustomerCompany;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Company requisites of a customer (CA-10): one set per customer. The values are validated by the form request
@@ -19,22 +20,29 @@ final class CustomerCompanyService
     }
 
     /**
+     * One company per customer is kept by the lock of the customer row: the column has no unique index (stage 36), so
+     * a second writer must wait here and then find the row.
+     *
      * @param  array{name: string, inn: string, kpp?: string|null, ogrn?: string|null, legal_address: string}  $data
      */
     public function save(Customer $customer, array $data): CustomerCompany
     {
-        $company = $this->find($customer) ?? new CustomerCompany;
-        $company->fill([
-            'name' => trim($data['name']),
-            'inn' => $data['inn'],
-            'kpp' => $this->blankToNull($data['kpp'] ?? null),
-            'ogrn' => $this->blankToNull($data['ogrn'] ?? null),
-            'legal_address' => trim($data['legal_address']),
-        ]);
-        $company->customer_id = $customer->id;
-        $company->save();
+        return DB::transaction(function () use ($customer, $data): CustomerCompany {
+            Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
 
-        return $company;
+            $company = $this->find($customer) ?? new CustomerCompany;
+            $company->fill([
+                'name' => trim($data['name']),
+                'inn' => $data['inn'],
+                'kpp' => $this->blankToNull($data['kpp'] ?? null),
+                'ogrn' => $this->blankToNull($data['ogrn'] ?? null),
+                'legal_address' => trim($data['legal_address']),
+            ]);
+            $company->customer_id = $customer->id;
+            $company->save();
+
+            return $company;
+        });
     }
 
     public function delete(Customer $customer): void

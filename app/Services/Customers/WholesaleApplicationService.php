@@ -464,7 +464,8 @@ final class WholesaleApplicationService
 
     /**
      * Copies the requisites of the application when the customer has none yet (CG-22). The legal address is not part of
-     * the application: the customer fills it in the cabinet.
+     * the application: the customer fills it in the cabinet. Runs inside the transaction of {@see approve()}, after it
+     * locked the customer row: the same lock {@see CustomerCompanyService::save()} takes, so only one of them inserts.
      */
     private function copyRequisites(WholesaleApplication $application, Customer $customer): bool
     {
