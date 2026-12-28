@@ -47,17 +47,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="hidden border-t border-hairline md:block">
    <ul class="mx-auto flex w-full max-w-7xl flex-wrap gap-x-1 px-4 text-sm">
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="group relative">
      <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/odezhda">
       "Одежда"
@@ -68,17 +68,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="border-t border-line md:hidden" x-cloak="" x-show="menu">
    <ul class="shop-touch-list px-4 py-2 text-sm">
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="py-1">
      <a class="font-medium" href="https://example.ru/catalog/odezhda">
       "Одежда"

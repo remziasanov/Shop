@@ -13,6 +13,9 @@ require_once __DIR__.'/../../Support/telegram_miniapp.php';
  * AX-02, NF-163: with the four accessibility settings off the storefront looks as before stage 35. The fixtures in
  * tests/Fixtures/stage35-visible were recorded from the markup before the accessibility work; they hold only what is
  * visible (see A11yDom::visible). Run with UPDATE_A11Y_SNAPSHOTS=1 only for an intended change of the look.
+ *
+ * To record them from main: copy tests/Support/{A11yDom,a11y}.php and this file into a checkout of main, run this test
+ * there with UPDATE_A11Y_SNAPSHOTS=1 and A11Y_STYLES_FROM=<the root of this branch>, and copy the files back.
  */
 it('looks the same as before the accessibility stage while the settings are off (AX-02, NF-163)', function (): void {
     $shop = a11yShop();

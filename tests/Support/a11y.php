@@ -64,7 +64,7 @@ function a11yShop(): array
             'path_large' => "products/1/p{$i}-1600.webp", 'path_medium' => "products/1/p{$i}-800.webp", 'path_small' => "products/1/p{$i}-400.webp",
         ]);
     }
-    Product::factory()->inCategory($category)->create([
+    $pled = Product::factory()->inCategory($category)->create([
         'name' => 'Плед', 'slug' => 'pled', 'sku' => 'PLED-1', 'brand' => 'Север', 'short_description' => 'Плед', 'description' => 'Текст',
         'base_price' => '2000.00', 'stock_qty' => 0, 'sales_mode' => SalesMode::Both, 'created_at' => '2026-01-02 00:00:00',
     ]);
@@ -104,13 +104,21 @@ function a11yShop(): array
 
     $customer = makeCustomer(['name' => 'Иван Тестов', 'email' => 'ivan@example.com', 'phone' => '+79001234567']);
     CustomerAddress::factory()->default()->create(['customer_id' => $customer->id, 'label' => 'Дом', 'recipient_name' => 'Иван', 'phone' => '+79001234567', 'address' => 'г. Тестоград, ул. Примерная, д. 1']);
-    $order = boughtOrder($plain, $customer, ['created_at' => '2026-04-01 00:00:00']);
+    $order = boughtOrder($plain, $customer, ['created_at' => '2026-04-01 00:00:00', 'number' => 'Z-00001']);
 
     $cart = Cart::factory()->create();
     app(CartService::class)->add($cart, $plain->refresh(), 1);
 
     $own = Cart::factory()->create(['customer_id' => $customer->id]);
     app(CartService::class)->add($own, $plain->refresh(), 2);
+
+    // The helpers above (the set, the variant cards) make their own categories and texts with Faker, and its sequence
+    // is not the same everywhere (it differed on PHP 8.4 and 8.5 and in a long MySQL run): what the pages show of
+    // them is named here.
+    Category::query()->whereNotIn('id', [$category->id])->whereNot('slug', 'futbolki')->orderBy('id')->get()
+        ->each(fn (Category $other, int $i) => $other->forceFill(['name' => 'Раздел '.($i + 1), 'slug' => 'razdel-'.($i + 1), 'description' => '<p>Раздел</p>'])->save());
+    Product::query()->whereNotIn('id', [$plain->id, $pled->id, $shirt->id])->orderBy('id')->get()
+        ->each(fn (Product $other) => $other->forceFill(['brand' => 'Марка', 'short_description' => $other->name, 'description' => '<p>'.$other->name.'</p>'])->save());
 
     Cache::flush();
 

@@ -47,17 +47,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="hidden border-t border-hairline md:block">
    <ul class="mx-auto flex w-full max-w-7xl flex-wrap gap-x-1 px-4 text-sm">
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="group relative">
      <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/odezhda">
       "Одежда"
@@ -68,17 +68,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="border-t border-line md:hidden" x-cloak="" x-show="menu">
    <ul class="shop-touch-list px-4 py-2 text-sm">
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="py-1">
      <a class="font-medium" href="https://example.ru/catalog/odezhda">
       "Одежда"
@@ -105,9 +105,9 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
       "/"
      <meta>
     <li class="flex items-center gap-2">
-     <a class="inline-flex min-h-11 items-center rounded-btn hover:text-primary hover:underline max-md:px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/dolores-sit">
+     <a class="inline-flex min-h-11 items-center rounded-btn hover:text-primary hover:underline max-md:px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/razdel-4">
       <span>
-       "Dolores sit"
+       "Раздел 4"
      <span>
       "/"
      <meta>
@@ -143,7 +143,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
      <dt>
       "Бренд"
      <dd class="text-ink">
-      "Уют"
+      "Марка"
     <box class="mt-4">
      <p class="flex flex-wrap items-baseline gap-x-2">
       <span class="text-3xl font-bold">
@@ -159,7 +159,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
       <span class="h-2 w-2 rounded-full bg-success-solid">
       "В наличии"
     <p class="mt-4 whitespace-pre-line text-ink-soft">
-     "Quas molestiae cumque est possimus numquam ad."
+     "Набор болельщика"
     <box class="mt-6 flex flex-wrap items-end gap-2">
      <box class="flex flex-col gap-2">
       <box class="flex flex-wrap items-end gap-2">
@@ -305,7 +305,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
    <box class="py-4" :class="{ 'md:hidden': tab !== 'description', 'max-md:hidden': ! open.description }">
     <box class="max-w-3xl space-y-3 break-words text-ink-soft [&_a]:text-primary [&_a]:underline [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_iframe]:max-w-full [&_img]:h-auto [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5">
      <p>
-      "Vel excepturi vel aut. Quod repellendus praesentium qui molestiae eos. Minima reprehenderit tenetur suscipit veritatis non voluptatem numquam. Velit ducimus et aut ut molestiae."
+      "Набор болельщика"
    <box class="border-b border-line md:hidden">
     <h class="text-lg font-semibold">
      <button class="flex min-h-12 w-full items-center justify-between gap-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">

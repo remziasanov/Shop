@@ -47,17 +47,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="hidden border-t border-hairline md:block">
    <ul class="mx-auto flex w-full max-w-7xl flex-wrap gap-x-1 px-4 text-sm">
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="group relative">
-     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="group relative">
      <a class="block rounded-btn px-3 py-2 hover:text-primary active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" href="https://example.ru/catalog/odezhda">
       "Одежда"
@@ -68,17 +68,17 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="border-t border-line md:hidden" x-cloak="" x-show="menu">
    <ul class="shop-touch-list px-4 py-2 text-sm">
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/aut-molestiae">
-      "Aut molestiae"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-1">
+      "Раздел 1"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/dolores-sit">
-      "Dolores sit"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-2">
+      "Раздел 2"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/fugit-itaque">
-      "Fugit itaque"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-3">
+      "Раздел 3"
     <li class="py-1">
-     <a class="font-medium" href="https://example.ru/catalog/rerum-quas">
-      "Rerum quas"
+     <a class="font-medium" href="https://example.ru/catalog/razdel-4">
+      "Раздел 4"
     <li class="py-1">
      <a class="font-medium" href="https://example.ru/catalog/odezhda">
       "Одежда"
@@ -106,7 +106,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="mb-8">
    <ul class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
     <li>
-     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/aut-molestiae">
+     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/razdel-1">
       <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
        <svg class="h-full w-full text-line-strong">
         <rect width="18" height="16">
@@ -114,45 +114,45 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         <path>
       <span class="min-w-0 max-w-full break-words">
        <span class="block font-medium leading-snug">
-        "Aut molestiae"
-       <span class="block text-xs text-muted">
-        "1 товар"
-    <li>
-     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/dolores-sit">
-      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
-       <svg class="h-full w-full text-line-strong">
-        <rect width="18" height="16">
-        <circle>
-        <path>
-      <span class="min-w-0 max-w-full break-words">
-       <span class="block font-medium leading-snug">
-        "Dolores sit"
-       <span class="block text-xs text-muted">
-        "1 товар"
-    <li>
-     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/fugit-itaque">
-      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
-       <svg class="h-full w-full text-line-strong">
-        <rect width="18" height="16">
-        <circle>
-        <path>
-      <span class="min-w-0 max-w-full break-words">
-       <span class="block font-medium leading-snug">
-        "Fugit itaque"
-       <span class="block text-xs text-muted">
-        "1 товар"
-    <li>
-     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/rerum-quas">
-      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
-       <svg class="h-full w-full text-line-strong">
-        <rect width="18" height="16">
-        <circle>
-        <path>
-      <span class="min-w-0 max-w-full break-words">
-       <span class="block font-medium leading-snug">
-        "Rerum quas"
+        "Раздел 1"
        <span class="block text-xs text-muted">
         "0 товаров"
+    <li>
+     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/razdel-2">
+      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+       <svg class="h-full w-full text-line-strong">
+        <rect width="18" height="16">
+        <circle>
+        <path>
+      <span class="min-w-0 max-w-full break-words">
+       <span class="block font-medium leading-snug">
+        "Раздел 2"
+       <span class="block text-xs text-muted">
+        "1 товар"
+    <li>
+     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/razdel-3">
+      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+       <svg class="h-full w-full text-line-strong">
+        <rect width="18" height="16">
+        <circle>
+        <path>
+      <span class="min-w-0 max-w-full break-words">
+       <span class="block font-medium leading-snug">
+        "Раздел 3"
+       <span class="block text-xs text-muted">
+        "1 товар"
+    <li>
+     <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/razdel-4">
+      <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
+       <svg class="h-full w-full text-line-strong">
+        <rect width="18" height="16">
+        <circle>
+        <path>
+      <span class="min-w-0 max-w-full break-words">
+       <span class="block font-medium leading-snug">
+        "Раздел 4"
+       <span class="block text-xs text-muted">
+        "1 товар"
     <li>
      <a class="flex h-full items-center gap-3 rounded-card border max-sm:flex-col max-sm:items-start border-line p-3 hover:border-primary hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" href="https://example.ru/catalog/odezhda">
       <span class="h-14 w-14 flex-none overflow-hidden rounded-tile bg-surface-2">
@@ -217,20 +217,11 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Бренд"
       <box class="max-h-48 space-y-1 overflow-y-auto">
        <label class="flex items-center gap-2 text-sm">
-        <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="Домовой">
-        "Домовой"
-       <label class="flex items-center gap-2 text-sm">
-        <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="Лесной двор">
-        "Лесной двор"
-       <label class="flex items-center gap-2 text-sm">
         <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="Марка">
         "Марка"
        <label class="flex items-center gap-2 text-sm">
         <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="Север">
         "Север"
-       <label class="flex items-center gap-2 text-sm">
-        <input class="h-4 w-4 rounded-btn border-line-strong accent-primary" type="checkbox" value="Уют">
-        "Уют"
      <fieldset>
       <legend class="mb-1 text-sm font-semibold">
        "Метки"
