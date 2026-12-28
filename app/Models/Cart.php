@@ -27,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonInterface|null $abandoned_notified_at AC-03: write it without touching `updated_at`
  * @property int|null $gift_certificate_id GC-10
  * @property int|null $points_to_spend LP-11
+ * @property int|null $customer_company_id CO-05: the company the cart is collected for
  */
 class Cart extends Model
 {
@@ -43,6 +44,7 @@ class Cart extends Model
         return [
             'gift_certificate_id' => 'integer',
             'points_to_spend' => 'integer',
+            'customer_company_id' => 'integer',
             'promo_applied_manually' => 'boolean', 'abandoned_notified_at' => 'datetime',
         ];
     }
@@ -69,5 +71,15 @@ class Cart extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CartItem::class)->orderBy('id');
+    }
+
+    /**
+     * CO-05.
+     *
+     * @return BelongsTo<CustomerCompany, $this>
+     */
+    public function customerCompany(): BelongsTo
+    {
+        return $this->belongsTo(CustomerCompany::class, 'customer_company_id');
     }
 }

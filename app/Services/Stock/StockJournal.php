@@ -8,6 +8,7 @@ use App\Enums\StatusChangeSource;
 use App\Enums\StockMovementReason;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Integrations\Webhooks\StockWebhooks;
 use App\Services\Variants\VariantLabel;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -134,6 +135,9 @@ final class StockJournal
         foreach (array_chunk($rows, self::CHUNK_SIZE) as $chunk) {
             DB::table('stock_movements')->insert($chunk);
         }
+
+        // WH-10: nothing while webhooks are off or no address takes stock changes.
+        app(StockWebhooks::class)->touch(array_column($changed, 'unit'));
     }
 
     /**

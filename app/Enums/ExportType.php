@@ -31,6 +31,14 @@ enum ExportType: string
     case CertificateBatchPdf = 'certificate_batch_pdf';
     /** GC-30: the table of a batch (codes inside; 24 hours). */
     case CertificateBatchXlsx = 'certificate_batch_xlsx';
+    /** IX-08 (stage 36): the order export in CommerceML. */
+    case OrdersCommerceMl = 'orders_commerceml';
+
+    /**
+     * Stage 36: values no code writes yet. The part of the stage that starts writing a value removes it here, so the
+     * filters of the admin look as before until then (NF-173).
+     */
+    private const NOT_WRITTEN_YET = [self::OrdersCommerceMl];
 
     /**
      * Exports a customer makes from the cabinet (CX-01).
@@ -50,7 +58,11 @@ enum ExportType: string
 
     public function extension(): string
     {
-        return $this === self::CustomerOrdersPdf || $this === self::CertificateBatchPdf ? 'pdf' : 'xlsx';
+        return match ($this) {
+            self::CustomerOrdersPdf, self::CertificateBatchPdf => 'pdf',
+            self::OrdersCommerceMl => 'xml',
+            default => 'xlsx',
+        };
     }
 
     public function label(): string
@@ -66,7 +78,9 @@ enum ExportType: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            $options[$case->value] = $case->label();
+            if (! in_array($case, self::NOT_WRITTEN_YET, true)) {
+                $options[$case->value] = $case->label();
+            }
         }
 
         return $options;

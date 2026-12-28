@@ -290,6 +290,22 @@ it('requests exactly the punycode host that was checked for an ordinary IDN', fu
     Http::assertSent(fn (Request $request) => parse_url($request->url(), PHP_URL_HOST) === 'xn--n1aalg.xn--p1ai');
 });
 
+it('requests the pinned host without its trailing dot, so curl cannot resolve the name again (D-213, rebinding)', function () {
+    $sent = [];
+    Http::globalMiddleware(function (callable $handler) use (&$sent): Closure {
+        return function ($request, array $options) use ($handler, &$sent) {
+            $sent[] = [(string) $request->getUri(), $options['curl'][CURLOPT_RESOLVE] ?? []];
+
+            return $handler($request, $options);
+        };
+    });
+    Http::fake(['*' => jpegResponse()]);
+
+    ($this->bind)(['img.test' => ['93.184.216.34']])->fetch('https://img.test.:8443/a.jpg', $this->target);
+
+    expect($sent)->toBe([['https://img.test:8443/a.jpg', ['img.test:8443:93.184.216.34']]]);
+});
+
 it('builds request options the real Guzzle curl handler accepts (no CURLOPT_PROXY in the curl option)', function () {
     // The options ImageFetcher really passes (captured below the Http facade) go through Guzzle's own curl option
     // handling: CurlFactory::create() builds the easy handle and validates them, but nothing is sent (no network).

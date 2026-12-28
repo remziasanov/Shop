@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -121,6 +122,13 @@ use Illuminate\Support\Str;
  * @property int $points_held
  * @property int $points_accrued
  * @property CarbonInterface|null $points_accrued_at
+ * @property int|null $customer_company_id CO-02: the company the order was placed for
+ * @property int|null $credit_account_id CR-02, written by the credit services only
+ * @property int|null $credit_term_days snapshot of the payment term (CR-05)
+ * @property CarbonInterface|null $payment_due_at
+ * @property CarbonInterface|null $credit_reminded_at CR-06
+ * @property CarbonInterface|null $credit_overdue_notified_at
+ * @property CarbonInterface|null $exchange_exported_at IX-08: the order has been in an export
  */
 class Order extends Model
 {
@@ -213,6 +221,13 @@ class Order extends Model
             'points_held' => 'integer',
             'points_accrued' => 'integer',
             'points_accrued_at' => 'datetime',
+            'customer_company_id' => 'integer',
+            'credit_account_id' => 'integer',
+            'credit_term_days' => 'integer',
+            'payment_due_at' => 'date',
+            'credit_reminded_at' => 'datetime',
+            'credit_overdue_notified_at' => 'datetime',
+            'exchange_exported_at' => 'datetime',
             'type' => OrderType::class,
             'status' => OrderStatus::class,
             'delivery_price' => 'decimal:2',
@@ -519,5 +534,35 @@ class Order extends Model
         $query->where($query->qualifyColumn('type'), OrderType::Reservation->value)
             ->whereIn($query->qualifyColumn('status'), [OrderStatus::New->value, OrderStatus::Reserved->value])
             ->where($query->qualifyColumn('reserved_until'), '<', now());
+    }
+
+    /**
+     * CO-02.
+     *
+     * @return BelongsTo<CustomerCompany, $this>
+     */
+    public function customerCompany(): BelongsTo
+    {
+        return $this->belongsTo(CustomerCompany::class, 'customer_company_id');
+    }
+
+    /**
+     * CR-02.
+     *
+     * @return BelongsTo<CreditAccount, $this>
+     */
+    public function creditAccount(): BelongsTo
+    {
+        return $this->belongsTo(CreditAccount::class, 'credit_account_id');
+    }
+
+    /**
+     * AR-02.
+     *
+     * @return BelongsToMany<Tag, $this, OrderTag, 'pivot'>
+     */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'order_tag')->using(OrderTag::class)->orderBy('tags.position')->orderBy('tags.id');
     }
 }

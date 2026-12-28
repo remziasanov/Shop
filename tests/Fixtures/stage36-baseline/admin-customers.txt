@@ -1,0 +1,109 @@
+a href=/admin/customers
+Покупатели
+Список
+Покупатели
+input type=hidden
+button type=button
+button type=button
+Открыть действия
+button type=button
+Сменить группу
+button type=button
+0
+Фильтры
+button type=button
+Сбросить
+Группа
+select
+Все
+Гость
+Розница
+Опт
+Опт
+Email подтверждён
+select
+Все
+Да
+Нет
+Телефон подтверждён
+select
+Все
+Да
+Нет
+Заблокирован
+select
+Все
+Да
+Нет
+Есть обращения
+select
+Все
+Да
+Нет
+Зарегистрирован с
+input type=date
+Зарегистрирован по
+input type=date
+button type=button
+Применить фильтры
+button type=button
+Выбрать всё 1
+button type=button
+Убрать выделение со всех
+1 запись
+Загрузка…
+input type=checkbox
+button type=button
+Имя
+button type=button
+Email
+Телефон
+Телефон подтверждён
+Группа
+Подтверждён
+button type=button
+Заказов
+button type=button
+Сумма выкупленных
+button type=button
+Зарегистрирован
+button type=button
+Последний вход
+Заблокирован
+input type=checkbox
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Покупатель Снимка
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+buyer@example.test
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+—
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Телефон подтверждён
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Розница
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Да
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+1
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+01.03.2027 12:00
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+—
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Нет
+a href=/admin/customers/00000000-0000-4000-8000-000000003631
+Просмотр
+Показано с 1 по 1 из 1
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50

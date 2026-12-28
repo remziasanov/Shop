@@ -1,0 +1,104 @@
+a href=/admin/customer-groups
+Группы Покупателей
+Список
+Группы Покупателей
+button type=button
+Обновить прайс-листы
+a href=/admin/customer-groups/create
+Создать
+input type=hidden
+Поиск
+input type=search
+4 записи
+Загрузка…
+button type=button
+Название
+Код
+Доступ к категориям
+Показ цен
+Скидка
+Активна
+a href=/admin/customer-groups/N/edit
+Гость
+Посетители без входа в личный кабинет
+a href=/admin/customer-groups/N/edit
+guest
+a href=/admin/customer-groups/N/edit
+Все категории
+a href=/admin/customer-groups/N/edit
+Показывать цены
+a href=/admin/customer-groups/N/edit
+—
+a href=/admin/customer-groups/N/edit
+Да
+button type=button
+Просмотреть витрину как…
+a href=/admin/customer-groups/N/edit
+Изменить
+a href=/admin/customer-groups/N/edit
+Розница
+Зарегистрированные покупатели
+a href=/admin/customer-groups/N/edit
+retail
+a href=/admin/customer-groups/N/edit
+Все категории
+a href=/admin/customer-groups/N/edit
+Показывать цены
+a href=/admin/customer-groups/N/edit
+—
+a href=/admin/customer-groups/N/edit
+Да
+button type=button
+Просмотреть витрину как…
+a href=/admin/customer-groups/N/edit
+Изменить
+a href=/admin/customer-groups/N/edit
+Опт
+Оптовые покупатели (доступ по заявке)
+a href=/admin/customer-groups/N/edit
+opt
+a href=/admin/customer-groups/N/edit
+Все категории
+a href=/admin/customer-groups/N/edit
+Показывать цены
+a href=/admin/customer-groups/N/edit
+—
+a href=/admin/customer-groups/N/edit
+Да
+button type=button
+Просмотреть витрину как…
+a href=/admin/customer-groups/N/edit
+Изменить
+button type=button
+Удалить
+a href=/admin/customer-groups/N/edit
+Опт
+a href=/admin/customer-groups/N/edit
+group-quui18
+a href=/admin/customer-groups/N/edit
+Все категории
+a href=/admin/customer-groups/N/edit
+Показывать цены
+a href=/admin/customer-groups/N/edit
+10 %
+a href=/admin/customer-groups/N/edit
+Да
+button type=button
+Просмотреть витрину как…
+a href=/admin/customer-groups/N/edit
+Изменить
+button type=button
+Удалить
+Показано с 1 по 4 из 4
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50

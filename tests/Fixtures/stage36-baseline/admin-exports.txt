@@ -1,0 +1,22 @@
+a href=/admin/exports
+Экспорт
+Список
+Экспорт
+button type=button
+Новый экспорт
+input type=hidden
+button type=button
+Выгрузки сотрудников
+button type=button
+Выгрузки покупателей
+input type=hidden
+Нет записей
+Загрузка…
+button type=button
+Создан
+Тип
+Параметры
+Статус
+Строк
+Пользователь
+Экспортов пока нет

@@ -144,6 +144,16 @@ return [
         'settings__delivery' => 'Настройки: доставка',
         'settings__loyalty' => 'Настройки: сертификаты и бонусы',
         'settings__security' => 'Настройки: безопасность',
+        'settings__integrations' => 'Настройки: интеграции',
+        'settings__b2b' => 'Настройки: B2B',
+        'webhooks' => 'Интеграции: вебхуки',
+        'api_tokens' => 'Интеграции: токены API',
+        'exchange' => 'Интеграции: обмен с учётной программой',
+        'automation_rules' => 'Интеграции: правила',
+        'tags' => 'Метки',
+        'price_lists' => 'Прайс-листы по договору',
+        'companies' => 'Компании покупателей',
+        'credit' => 'Отсрочка платежа',
         'staff_sign_ins' => 'Журнал входов',
         'cookie_consents' => 'Согласия на cookie',
         'users' => 'Пользователи',
@@ -226,6 +236,29 @@ return [
         'staff_sign_ins' => [
             'manage' => 'Снятие блокировки, завершение сеансов, обрезка адресов',
         ],
+        'webhooks' => [
+            'manage' => 'Адреса, секреты и повторная отправка',
+        ],
+        'api_tokens' => [
+            'manage' => 'Выпуск и отзыв токенов',
+        ],
+        'exchange' => [
+            'manage' => 'Источники и запуски обмена',
+        ],
+        'automation_rules' => [
+            'manage' => 'Создание и изменение правил',
+        ],
+        'tags' => [
+            'manage' => 'Справочник меток',
+        ],
+        'price_lists' => [
+            'manage' => 'Прайс-листы и их строки',
+            'assign' => 'Назначение покупателям и компаниям',
+        ],
+        'credit' => [
+            'manage' => 'Лимит, срок и перенос даты оплаты',
+            'override' => 'Заказ сверх лимита',
+        ],
     ],
 
     'audit' => [
@@ -288,6 +321,16 @@ return [
             'two_factor.recovery_used' => 'Использован код восстановления',
             'two_factor.reset' => 'Сброшен вход по коду',
             'security.settings_changed' => 'Изменены настройки безопасности',
+            'integrations.settings_changed' => 'Изменены настройки интеграций',
+            'webhook.created' => 'Добавлен адрес вебхуков',
+            'webhook.updated' => 'Изменён адрес вебхуков',
+            'webhook.deleted' => 'Удалён адрес вебхуков',
+            'webhook.secret_rotated' => 'Перевыпущен секрет вебхука',
+            'webhook.contacts_enabled' => 'Включена передача контактов покупателей в вебхуке',
+            'webhook.contacts_disabled' => 'Выключена передача контактов покупателей в вебхуке',
+            'webhook.disabled' => 'Адрес вебхуков отключён',
+            'webhook.enabled' => 'Адрес вебхуков включён',
+            'b2b.settings_changed' => 'Изменены настройки B2B',
             'security.sign_in_ips_trimmed' => 'Обрезаны адреса в журнале входов',
             'staff.unlocked' => 'Снята блокировка входа',
             'staff.sessions_ended' => 'Завершены все сеансы сотрудника',

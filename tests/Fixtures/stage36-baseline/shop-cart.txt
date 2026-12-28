@@ -1,0 +1,81 @@
+a href=#content
+Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+a href=/account/login
+Войти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+2
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+Корзина
+a href=/product/botinki
+Ботинки
+500 ₽
+Количество товара «Ботинки»
+input type=number
+500 ₽
+button type=button
+a href=/product/kedy
+Кеды
+300 ₽
+Количество товара «Кеды»
+input type=number
+300 ₽
+button type=button
+Товары
+800 ₽
+Стоимость доставки рассчитывается при оформлении.
+Есть промокод?
+Промокод
+input type=text
+button type=button
+Применить
+a href=/checkout
+Оформить заказ
+a href=/catalog
+Продолжить покупки
+Итого
+800 ₽
+a href=/checkout
+Оформить заказ
+Вы недавно смотрели
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/catalog
+Каталог
+a href=/search
+Поиск
+a href=/cart
+Корзина
+2
+a href=/account/login
+Войти
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

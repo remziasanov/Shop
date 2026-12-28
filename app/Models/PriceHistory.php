@@ -26,6 +26,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property PriceChangeSource $source
  * @property int|null $user_id
  * @property int|null $import_id
+ * @property int|null $price_list_id CP-08: a change of a price list row
+ * @property int|null $api_token_id API-08: written by an API token
  * @property CarbonInterface|null $created_at
  * @property-read Product $product
  * @property-read User|null $user
@@ -39,7 +41,7 @@ class PriceHistory extends Model
 
     protected $table = 'price_history';
 
-    protected $fillable = ['product_id', 'variant_id', 'field', 'old_value', 'new_value', 'source', 'user_id', 'import_id', 'customer_group_id', 'min_qty'];
+    protected $fillable = ['product_id', 'variant_id', 'field', 'old_value', 'new_value', 'source', 'user_id', 'import_id', 'customer_group_id', 'min_qty', 'price_list_id', 'api_token_id'];
 
     /**
      * @return array<string, string>
@@ -50,6 +52,8 @@ class PriceHistory extends Model
             'old_value' => 'decimal:2',
             'new_value' => 'decimal:2',
             'min_qty' => 'integer',
+            'price_list_id' => 'integer',
+            'api_token_id' => 'integer',
             'source' => PriceChangeSource::class,
             'created_at' => 'datetime',
         ];
@@ -86,5 +90,25 @@ class PriceHistory extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class)->withTrashed();
+    }
+
+    /**
+     * CP-08.
+     *
+     * @return BelongsTo<PriceList, $this>
+     */
+    public function priceList(): BelongsTo
+    {
+        return $this->belongsTo(PriceList::class);
+    }
+
+    /**
+     * API-08.
+     *
+     * @return BelongsTo<ApiToken, $this>
+     */
+    public function apiToken(): BelongsTo
+    {
+        return $this->belongsTo(ApiToken::class, 'api_token_id');
     }
 }

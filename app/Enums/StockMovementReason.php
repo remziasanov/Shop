@@ -28,6 +28,14 @@ enum StockMovementReason: string
     case CustomerReturn = 'return';
     case ReturnCancelled = 'return_cancelled';
     case VariantsChanged = 'variants_changed';
+    /** API-07 (stage 36): a stock write of the API. */
+    case Api = 'api';
+
+    /**
+     * Stage 36: values no code writes yet. The part of the stage that starts writing a value removes it here, so the
+     * filters of the admin look as before until then (NF-173).
+     */
+    private const NOT_WRITTEN_YET = [self::Api];
 
     public function label(): string
     {
@@ -42,7 +50,9 @@ enum StockMovementReason: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            $options[$case->value] = $case->label();
+            if (! in_array($case, self::NOT_WRITTEN_YET, true)) {
+                $options[$case->value] = $case->label();
+            }
         }
 
         return $options;

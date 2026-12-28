@@ -62,8 +62,8 @@ class AssignOrderManagers implements ShouldBeUniqueUntilProcessing, ShouldQueue
             }
 
             foreach ($byUser as $user => $orders) {
-                // Query builder: updated_at of the requests stays.
-                DB::table('orders')->whereIn('id', $orders)->whereNull('manager_id')->update(['manager_id' => $user]);
+                // API-06: a change of a request moves updated_at (the API and the exchange follow it).
+                DB::table('orders')->whereIn('id', $orders)->whereNull('manager_id')->update(['manager_id' => $user, 'updated_at' => now()]);
             }
 
             $after = (int) $ids->last();

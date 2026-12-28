@@ -9,6 +9,7 @@ use App\Events\CustomerEmailVerified;
 use App\Events\OrderCreated;
 use App\Events\OrderItemsChanged;
 use App\Events\OrderStatusChanged;
+use App\Listeners\CancelWebhooksOfAnonymizedCustomer;
 use App\Listeners\EraseWholesaleApplicationData;
 use App\Listeners\LinkGuestOrders;
 use App\Listeners\NotifyCustomerInTelegram;
@@ -29,6 +30,8 @@ class CustomerServiceProvider extends ServiceProvider
     {
         Event::listen(CustomerEmailVerified::class, [LinkGuestOrders::class, 'onEmailVerified']);
         Event::listen(CustomerAnonymizing::class, [EraseWholesaleApplicationData::class, 'onAnonymizing']);
+        // WH-12: unsent webhook messages about their orders.
+        Event::listen(CustomerAnonymizing::class, [CancelWebhooksOfAnonymizedCustomer::class, 'onAnonymizing']);
         Event::listen(OrderStatusChanged::class, [NotifyCustomerOfStatusChange::class, 'onStatusChanged']);
         Event::listen(OrderItemsChanged::class, [NotifyCustomerOfOrderChange::class, 'onItemsChanged']);
 

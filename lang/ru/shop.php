@@ -89,6 +89,12 @@ return [
         'security' => [
             'title' => 'Безопасность',
         ],
+        'integrations' => [
+            'title' => 'Интеграции',
+        ],
+        'b2b' => [
+            'title' => 'B2B',
+        ],
         'loyalty' => [
             'title' => 'Сертификаты и бонусы',
         ],

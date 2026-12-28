@@ -1,0 +1,195 @@
+a href=/admin/products
+Товары
+Список
+Товары
+a href=/admin/products/create
+Создать
+input type=hidden
+button type=button
+button type=button
+Открыть действия
+button type=button
+Активировать
+button type=button
+Скрыть
+button type=button
+Перенести в категорию
+button type=button
+Задать режим продаж
+button type=button
+Задать возрастное ограничение
+button type=button
+Задать / снять метки
+button type=button
+Задать характеристику
+button type=button
+Снять характеристику
+button type=button
+Изменить цену
+button type=button
+Цены группы
+button type=button
+Экспорт в Excel
+button type=button
+Удалить отмеченное
+Поиск
+input type=search
+button type=button
+0
+Фильтры
+button type=button
+Сбросить
+Категория (с подкатегориями)
+filament::loading.label
+filament::loading.label
+Активность
+select
+-
+Да
+Нет
+Наличие
+select
+Все
+Есть в наличии
+Нет в наличии
+Не учитывается
+Режим продаж (задан у товара)
+select
+Все
+Наследуется
+Корзина
+Резерв
+Корзина и резерв
+Заявка
+Витрина
+Возрастное ограничение
+select
+Все
+Нет
+16+
+18+
+Унаследовано от категории
+Любое ограничение
+Метки
+filament::loading.label
+filament::loading.label
+button type=button
+С модификациями
+button type=button
+Без фото
+button type=button
+Есть скидка
+Цена от, ₽
+input type=text
+Цена до, ₽
+input type=text
+Бренд
+filament::loading.label
+filament::loading.label
+Удаленные записи
+select
+Без удаленных записей
+С удаленными записями
+Только удаленные записи
+button type=button
+Применить фильтры
+button type=button
+Столбцы
+button type=button
+Сбросить
+input type=checkbox
+input type=checkbox
+input type=checkbox
+button type=button
+Применить столбцы
+button type=button
+Выбрать всё 2
+button type=button
+Убрать выделение со всех
+2 записи
+Загрузка…
+input type=checkbox
+Фото
+button type=button
+Название
+button type=button
+Артикул
+Модификации
+button type=button
+Категория
+button type=button
+Цена
+button type=button
+Доступно / остаток
+Возраст
+Режим
+Активен
+button type=button
+Обновлён
+input type=checkbox
+a href=/admin/products/N/edit
+a href=/admin/products/N/edit
+Кеды
+a href=/admin/products/N/edit
+BASE-2
+a href=/admin/products/N/edit
+—
+a href=/admin/products/N/edit
+Обувь
+a href=/admin/products/N/edit
+300 ₽
+a href=/admin/products/N/edit
+20 / 20
+a href=/admin/products/N/edit
+—
+a href=/admin/products/N/edit
+Корзина (из настроек магазина)
+input type=hidden
+a href=/admin/products/N/edit
+01.03.2027 12:00
+a href=/admin/products/N/edit
+Изменить
+a href=/product/kedy
+Открыть на сайте
+button type=button
+Дублировать
+input type=checkbox
+a href=/admin/products/N/edit
+a href=/admin/products/N/edit
+Ботинки
+a href=/admin/products/N/edit
+BASE-1
+a href=/admin/products/N/edit
+—
+a href=/admin/products/N/edit
+Обувь
+a href=/admin/products/N/edit
+500 ₽
+a href=/admin/products/N/edit
+50 / 50
+a href=/admin/products/N/edit
+—
+a href=/admin/products/N/edit
+Корзина (из настроек магазина)
+input type=hidden
+a href=/admin/products/N/edit
+01.03.2027 12:00
+a href=/admin/products/N/edit
+Изменить
+a href=/product/botinki
+Открыть на сайте
+button type=button
+Дублировать
+Показано с 1 по 2 из 2
+select
+5
+10
+25
+50
+на страницу
+на страницу
+select
+5
+10
+25
+50
