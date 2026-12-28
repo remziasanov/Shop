@@ -33,7 +33,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Все результаты"
    <box class="ml-auto flex items-center gap-3">
     <box class="relative">
-     <button class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" type="button" open="">
+     <button class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" type="button">
       <svg class="h-5 w-5 flex-none">
        <path>
       <span class="ym-hide-content hidden truncate md:inline">
@@ -142,7 +142,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
     <box class="rounded-card border border-line p-4">
      <box data-collapse="">
       <h class="text-lg font-semibold">
-       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
         <span>
          "Способ получения"
          <span class="text-danger">
@@ -427,7 +427,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
     <box class="rounded-card border border-line p-4">
      <box data-collapse="">
       <h class="text-lg font-semibold">
-       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
         <span>
          "Комментарий к заказу"
         <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">

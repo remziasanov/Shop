@@ -292,10 +292,10 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "В корзину"
   <box class="mt-10">
    <box class="flex gap-1 border-b border-line max-md:hidden">
-    <button type="button" role="tab">
-     "document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'description' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Описание"
-    <button type="button" role="tab">
-     "document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'specs' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Характеристики"
+    <button class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'description' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'" type="button" role="tab">
+     "Описание"
+    <button class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'specs' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'" type="button" role="tab">
+     "Характеристики"
    <box class="border-b border-line md:hidden">
     <h class="text-lg font-semibold">
      <button class="flex min-h-12 w-full items-center justify-between gap-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">

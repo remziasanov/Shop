@@ -33,7 +33,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        "Все результаты"
    <box class="ml-auto flex items-center gap-3">
     <box class="relative">
-     <button class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" type="button" open="">
+     <button class="flex min-w-11 max-w-40 items-center justify-center gap-1 rounded-btn px-2 py-1 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none" type="button">
       <svg class="h-5 w-5 flex-none">
        <path>
       <span class="ym-hide-content hidden truncate md:inline">

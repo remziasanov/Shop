@@ -67,7 +67,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
     <box class="rounded-card border border-line p-4">
      <box data-collapse="">
       <h class="text-lg font-semibold">
-       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
         <span>
          "Способ получения"
          <span class="text-danger">
@@ -120,7 +120,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
     <box class="rounded-card border border-line p-4">
      <box data-collapse="">
       <h class="text-lg font-semibold">
-       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
+       <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button">
         <span>
          "Комментарий к заказу"
         <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">

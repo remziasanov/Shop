@@ -20,6 +20,12 @@ final class A11yDom
 {
     public static function load(string $html): DOMDocument
     {
+        // libxml before 2.14 has no HTML5 tokenizer: an attribute name that starts with `@` (Alpine's `@click`) throws
+        // it off, and it then turns the rest of the tag into made-up attributes (`open=""`) or text. The event handlers
+        // are never seen and no style selects on them, so they are taken out first: every libxml then reads the page
+        // the same way (Ubuntu 24.04 ships 2.9, the CI runner 2.15).
+        $html = (string) preg_replace('/\s@[\w.:-]+=(?:"[^"]*"|\'[^\']*\')/', '', $html);
+
         $document = new DOMDocument;
         $previous = libxml_use_internal_errors(true);
         // libxml reads HTML as Latin-1 unless told otherwise.
@@ -159,7 +165,9 @@ final class A11yDom
             return $attributes;
         }
 
-        $root = dirname(__DIR__, 2);
+        // The fixtures are recorded on main (UPDATE_A11Y_SNAPSHOTS=1) but must hold the attributes this branch selects on:
+        // there A11Y_STYLES_FROM names the root of this branch.
+        $root = getenv('A11Y_STYLES_FROM') ?: dirname(__DIR__, 2);
         $sources = [];
 
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/resources/css', FilesystemIterator::SKIP_DOTS)) as $file) {

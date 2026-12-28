@@ -233,7 +233,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
      <box class="ym-hide-content ym-disable-keys" x-cloak="" x-show="current && current.can.notify">
       <p class="py-3 font-medium text-ink-mid" x-cloak="" x-show="$wire.subscribed.includes((current ? current.id : 0))">
        "Вы подписаны на поступление"
-      <button class="rounded-btn bg-primary px-6 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button" x-show="! $wire.subscribed.includes((current ? current.id : 0))" open="true"" data-action="notify">
+      <button class="rounded-btn bg-primary px-6 py-3 font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" type="button" x-show="! $wire.subscribed.includes((current ? current.id : 0))" data-action="notify">
        "Сообщить о поступлении"
       <box class="fixed inset-0 z-50 flex items-end justify-center bg-scrim/50 sm:items-center sm:p-4" x-cloak="" x-show="open">
        <box class="shop-sheet-pad max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-surface px-5 pt-5 shadow-xl sm:max-w-lg sm:rounded-card sm:pb-5">
@@ -351,10 +351,10 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "В корзину"
   <box class="mt-10">
    <box class="flex gap-1 border-b border-line max-md:hidden">
-    <button type="button" role="tab">
-     "document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'description' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Описание"
-    <button type="button" role="tab">
-     "document.getElementById('tab-' + tab).focus())" @keydown.arrow-left.prevent="tab = tab === 'description' ? 'specs' : 'description'; $nextTick(() => document.getElementById('tab-' + tab).focus())" class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'specs' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'">Характеристики"
+    <button class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'description' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'" type="button" role="tab">
+     "Описание"
+    <button class="-mb-px border-b-2 px-4 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" :class="tab === 'specs' ? 'border-primary text-primary' : 'border-transparent text-ink-mid hover:text-ink'" type="button" role="tab">
+     "Характеристики"
    <box class="border-b border-line md:hidden">
     <h class="text-lg font-semibold">
      <button class="flex min-h-12 w-full items-center justify-between gap-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button">
