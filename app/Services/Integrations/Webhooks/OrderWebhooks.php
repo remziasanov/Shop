@@ -21,7 +21,10 @@ final class OrderWebhooks
         private readonly OrderPayload $payload,
     ) {}
 
-    public function publish(WebhookEvent $event, Order $order): void
+    /**
+     * @param  array<string, mixed>  $extra  fields of this event only, such as `previous_status`
+     */
+    public function publish(WebhookEvent $event, Order $order, array $extra = []): void
     {
         if (! $this->features->enabled()) {
             return;
@@ -44,7 +47,7 @@ final class OrderWebhooks
 
         foreach ($endpoints as $endpoint) {
             $contacts = $endpoint['with_contacts'];
-            $data = $built[(int) $contacts] ??= $this->data($fresh, $contacts);
+            $data = ($built[(int) $contacts] ??= $this->data($fresh, $contacts)) + $extra;
 
             if ($event === WebhookEvent::OrderUpdated) {
                 $this->outbox->replaceOrderUpdate($endpoint['id'], $fresh->id, $data);

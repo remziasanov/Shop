@@ -246,7 +246,8 @@ final class WebhookEndpoints
         $data = match ($delivery->event) {
             WebhookEvent::Ping => ['message' => 'ping'],
             WebhookEvent::StockChanged => $this->currentStock($delivery),
-            WebhookEvent::OrderCreated, WebhookEvent::OrderStatusChanged, WebhookEvent::OrderUpdated => $this->currentOrder($delivery, $endpoint->with_contacts),
+            WebhookEvent::OrderCreated, WebhookEvent::OrderUpdated => $this->currentOrder($delivery, $endpoint->with_contacts),
+            WebhookEvent::OrderStatusChanged => $this->currentOrder($delivery, $endpoint->with_contacts) + $this->previousStatus($delivery),
             default => $this->storedData($delivery),
         };
 
@@ -265,6 +266,17 @@ final class WebhookEndpoints
         }
 
         return $this->orders->data($order, $contacts);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function previousStatus(WebhookDelivery $delivery): array
+    {
+        $decoded = $delivery->payload === null ? null : json_decode($delivery->payload, true);
+        $previous = is_array($decoded) ? ($decoded['data']['previous_status'] ?? null) : null;
+
+        return $previous === null ? [] : ['previous_status' => $previous];
     }
 
     /**

@@ -14,6 +14,7 @@ use App\Enums\SignInIpMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Concerns\ShowsStage36Functions;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Integrations\IntegrationSettingsWriter;
 use App\Settings\IntegrationSettings;
 use BackedEnum;
@@ -51,7 +52,8 @@ class ManageIntegrationSettings extends SettingsPage
         return $schema->components([
             Tabs::make('integrations')->tabs([
                 Tab::make(__('integrations.tabs.webhooks'))->schema([
-                    $this->stateLine($settings->webhooks_enabled),
+                    // NF-173: what the function still lacks.
+                    $this->stateLine($settings->webhooks_enabled, WebhookEndpoint::query()->where('is_active', true)->whereNull('disabled_at')->exists() ? [] : [__('integrations.state.no_endpoints')]),
                     $this->functionToggle('webhooks_enabled', 'integrations'),
                     TextInput::make('webhook_disable_after_hours')->label(__('integrations.settings.webhook_disable_after_hours'))->integer()->minValue(1)->maxValue(720)->required(),
                     TextInput::make('webhook_journal_days')->label(__('integrations.settings.webhook_journal_days'))->integer()->minValue(1)->maxValue(365)->required(),

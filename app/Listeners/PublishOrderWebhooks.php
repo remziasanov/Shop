@@ -23,7 +23,7 @@ final class PublishOrderWebhooks
 {
     public function __construct(private readonly WebhookFeatures $features) {}
 
-    public function handle(OrderCreated|OrderStatusChanged|OrderItemsChanged|OrderChangedForReports $event): void
+    public function onOrderChange(OrderCreated|OrderStatusChanged|OrderItemsChanged|OrderChangedForReports $event): void
     {
         try {
             if (! $this->features->enabled()) {
@@ -41,17 +41,20 @@ final class PublishOrderWebhooks
                 default => WebhookEvent::OrderUpdated,
             };
 
-            $this->publish($kind, $event->order);
+            $this->publish($kind, $event->order, $event instanceof OrderStatusChanged ? ['previous_status' => $event->from->value] : []);
         } catch (Throwable $e) {
             report($e);
         }
     }
 
-    private function publish(WebhookEvent $event, Order $order): void
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function publish(WebhookEvent $event, Order $order, array $extra): void
     {
-        DB::afterCommit(static function () use ($event, $order): void {
+        DB::afterCommit(static function () use ($event, $order, $extra): void {
             try {
-                app(OrderWebhooks::class)->publish($event, $order);
+                app(OrderWebhooks::class)->publish($event, $order, $extra);
             } catch (Throwable $e) {
                 report($e);
             }

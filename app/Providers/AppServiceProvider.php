@@ -221,7 +221,7 @@ class AppServiceProvider extends ServiceProvider
         foreach ([OrderChangedForReports::class, OrderCreated::class, OrderStatusChanged::class, OrderItemsChanged::class] as $event) {
             Event::listen($event, [MarkReportDayDirty::class, 'onOrderChange']);
             // WH-03: webhook messages; nothing while webhooks are off.
-            Event::listen($event, [PublishOrderWebhooks::class, 'handle']);
+            Event::listen($event, [PublishOrderWebhooks::class, 'onOrderChange']);
         }
         // NF-15, D-226: an error of this send is masked by the exact recipient.
         Event::listen(MessageSending::class, function (MessageSending $event): void {
