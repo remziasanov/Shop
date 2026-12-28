@@ -6,6 +6,7 @@ require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/reviews.php';
 
 use App\Enums\OrderStatus;
+use App\Enums\StaffSecurityNotice;
 use App\Enums\StockDocumentStatus;
 use App\Enums\VerificationPurpose;
 use App\Jobs\SendCertificateReminder;
@@ -20,6 +21,7 @@ use App\Jobs\SendPointsExpiryReminder;
 use App\Jobs\SendReviewNotification;
 use App\Jobs\SendReviewRequest;
 use App\Jobs\SendShipmentMail;
+use App\Jobs\SendStaffSecurityNotice;
 use App\Jobs\SendWholesaleApplicationNotification;
 use App\Mail\BackInStockMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -147,6 +149,9 @@ $sends = array_map(
         certificatesOn();
         dispatch(new SendCertificateReminder(issueCertificate(['recipientEmail' => SECRET_EMAIL, 'expiresAt' => now()->addDays(5)])->id));
     }],
+    'staff security notice job' => [function (): void {
+        dispatch(new SendStaffSecurityNotice(User::factory()->create(['email' => SECRET_EMAIL])->id, StaffSecurityNotice::Enabled, ['at' => '01.01.2027']));
+    }],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');
         $notification->url = 'https://shop.test/reset';
@@ -187,6 +192,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendPointsExpiryReminder::class,
         SendReviewNotification::class,
         SendShipmentMail::class,
+        SendStaffSecurityNotice::class,
         SendWholesaleApplicationNotification::class,
     ]);
 });

@@ -28,7 +28,7 @@ class StaffSignInFactory extends Factory
             'channel' => StaffSignInChannel::Admin,
             'result' => StaffSignInResult::Success,
             'reason' => null,
-            'method' => StaffSignInMethod::Password,
+            'method' => StaffSignInMethod::PasswordOnly,
             'ip' => '203.0.113.'.fake()->numberBetween(1, 254),
             'device_hash' => null,
             'new_device' => false,

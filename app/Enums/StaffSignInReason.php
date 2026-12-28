@@ -9,7 +9,7 @@ namespace App\Enums;
  */
 enum StaffSignInReason: string
 {
-    case Password = 'password';
+    case PasswordMismatch = 'password';
     case Code = 'code';
     case RecoveryCode = 'recovery_code';
     case Inactive = 'inactive';

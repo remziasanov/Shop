@@ -29,6 +29,7 @@ use App\Mail\PointsExpiringMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\ShipmentStatusMail;
+use App\Mail\StaffSecurityNoticeMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\TestMail;
 use App\Mail\WholesaleApplicationShopMail;
@@ -55,6 +56,8 @@ final class MailTemplateCatalog
         ReviewAuthorMail::class,
         TestMail::class,
         MarketingTestMail::class,
+        // Stage 35: service messages about the staff account have fixed texts.
+        StaffSecurityNoticeMail::class,
     ];
 
     /**

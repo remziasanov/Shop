@@ -235,7 +235,7 @@ final class StaffTwoFactor
         $previous = $this->recoveryCodesOf($user);
 
         $this->write($user, [
-            'app_authentication_recovery_codes' => $hashes === null ? null : Crypt::encryptString((string) json_encode(array_values($hashes))),
+            'app_authentication_recovery_codes' => $hashes === null ? null : Crypt::encryptString((string) json_encode($hashes)),
         ]);
 
         // One code less and nothing new: a recovery code was spent.

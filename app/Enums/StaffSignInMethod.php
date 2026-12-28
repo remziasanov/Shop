@@ -9,7 +9,7 @@ namespace App\Enums;
  */
 enum StaffSignInMethod: string
 {
-    case Password = 'password';
+    case PasswordOnly = 'password';
     case Code = 'code';
     case RecoveryCode = 'recovery_code';
     case Remember = 'remember';

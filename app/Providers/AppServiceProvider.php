@@ -10,14 +10,17 @@ use App\Events\OrderCreated;
 use App\Events\OrderItemsChanged;
 use App\Events\OrderStatusChanged;
 use App\Http\Controllers\Admin\StaffLogoutController;
+use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Listeners\ApplyShopNameToMail;
 use App\Listeners\MarkReportDayDirty;
+use App\Listeners\TrackStaffSignIn;
 use App\Models\Category;
 use App\Models\DiscountRule;
 use App\Models\DiscountRuleTarget;
 use App\Models\Page;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Blog\BlogPosts;
 use App\Services\Blog\Contracts\BlogPosts as BlogPostsContract;
 use App\Services\Bundles\BundleAggregator;
@@ -50,6 +53,8 @@ use App\Services\Themes\ActiveTheme;
 use App\Services\Themes\FontRegistry;
 use App\Services\Themes\ThemeRegistry;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffSecurityContext;
+use App\Services\Users\StaffSessions;
 use App\Services\Variants\VariantAggregator;
 use App\Settings\DiscountSettings;
 use App\Settings\PhoneVerificationSettings;
@@ -64,6 +69,9 @@ use Filament\Auth\Http\Controllers\LogoutController as FilamentLogoutController;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Database\Eloquent\Model;
@@ -74,6 +82,7 @@ use Illuminate\Queue\Failed\DatabaseUuidFailedJobProvider;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -123,6 +132,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(SegmentReferences::class);
         $this->app->singleton(HtmlSanitizer::class);
         $this->app->singleton(PermissionService::class);
+        // Stage 35: what the current login request knows.
+        $this->app->scoped(StaffSecurityContext::class);
         $this->app->singleton(ImageProcessor::class);
         $this->app->singleton(StorefrontComposer::class);
         // Themes (stage 20): the registries are read once, the active theme is resolved once per request.
@@ -218,6 +229,18 @@ class AppServiceProvider extends ServiceProvider
             : $this->app->make(StorefrontComposer::class)->compose($view));
         // TH-05: `$theme` and the theme assets for the storefront and the error pages.
         View::composer(['storefront.*', 'errors.*'], ThemeComposer::class);
+
+        // LJ-03, LJ-13, TF-11: the staff guards at sign-in.
+        Event::listen(Login::class, [TrackStaffSignIn::class, 'signedIn']);
+        Event::listen(Failed::class, [TrackStaffSignIn::class, 'failed']);
+        // A new password of a staff member ends the sessions they had (LJ-13).
+        Event::listen(PasswordReset::class, function (PasswordReset $event): void {
+            if ($event->user instanceof User) {
+                $this->app->make(StaffSessions::class)->end($event->user);
+            }
+        });
+        // TF-09: the download routes of Filament outside the admin path are admin routes too.
+        $this->app->booted(fn () => Route::pushMiddlewareToGroup('filament.actions', EnsureStaffSecurity::class));
 
         // TS-05: a Livewire update of the «Рабочее место» runs the staff check of its page again (TS-02).
         Livewire::addPersistentMiddleware([EnsureTelegramStaff::class]);

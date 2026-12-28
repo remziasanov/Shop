@@ -8,6 +8,7 @@ use App\Enums\ImportStatus;
 use App\Models\Import;
 use App\Models\IndexNowUrl;
 use App\Models\Review;
+use App\Models\StaffSignIn;
 use App\Models\Stocktake;
 use App\Services\Cart\CartService;
 use App\Services\Certificates\CertificatePersonalData;
@@ -27,6 +28,7 @@ use App\Services\Stock\BackInStockService;
 use App\Services\Stock\StockJournalPruner;
 use App\Services\Users\AuditLogger;
 use App\Services\Warehouse\StocktakeFileReader;
+use App\Settings\SecuritySettings;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -56,11 +58,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, sign_ins: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'sign_ins' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -106,6 +108,8 @@ final class Cleanup
             'segment_members' => fn (): int => app(SegmentBuilder::class)->purgeOldBuilds($deadline),
             // ML-18: system links of mailings finished long ago.
             'mailing_links' => fn (): int => app(MailingMaintenance::class)->expireLinks($deadline),
+            // LJ-05: lines of the staff sign-in journal past their term; no query while the journal was never on.
+            'sign_ins' => fn (): int => $this->purgeSignIns($deadline),
             // NF-154: recipients of finished certificates without an account, 180 days later.
             'certificate_recipients' => fn (): int => app(CertificatePersonalData::class)->purgeRecipients($deadline),
         ];
@@ -125,6 +129,26 @@ final class Cleanup
         }
 
         return $summary;
+    }
+
+    private function purgeSignIns(float $deadline): int
+    {
+        $settings = app(SecuritySettings::class);
+
+        if (! $settings->sign_in_journal_seen) {
+            return 0;
+        }
+
+        $purged = 0;
+        $before = now()->subDays($settings->sign_in_retention_days);
+
+        do {
+            $ids = StaffSignIn::query()->where('created_at', '<', $before)->orderBy('id')->limit(1000)->pluck('id');
+            $deleted = $ids->isEmpty() ? 0 : StaffSignIn::query()->whereKey($ids->all())->delete();
+            $purged += $deleted;
+        } while ($deleted === 1000 && microtime(true) < $deadline);
+
+        return $purged;
     }
 
     /**

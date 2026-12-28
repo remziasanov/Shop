@@ -76,6 +76,7 @@ use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureReviewsEnabled;
+use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Http\Middleware\RequireWarehouseFeature;
 use App\Http\Middleware\StorefrontOpen;
@@ -355,7 +356,7 @@ Route::middleware(EnsureCertificatePage::class)->group(function (): void {
 });
 
 // Admin file endpoints (exports, import template): panel authentication, administrators and managers only.
-Route::middleware([FilamentAuthenticate::class])
+Route::middleware([FilamentAuthenticate::class, EnsureStaffSecurity::class])
     ->prefix((string) config('shop.admin_path'))
     ->group(function (): void {
         Route::get('/exports/{export}/download', ExportDownloadController::class)->name('admin.exports.download');
@@ -380,7 +381,7 @@ Route::middleware([FilamentAuthenticate::class])
 // ---------------------------------------------------------------------------------------------
 // Admin: requests (stage 4, OR-06). Kept apart from the storefront routes above.
 // ---------------------------------------------------------------------------------------------
-Route::middleware([FilamentAuthenticate::class])
+Route::middleware([FilamentAuthenticate::class, EnsureStaffSecurity::class])
     ->prefix((string) config('shop.admin_path'))
     ->group(function (): void {
         Route::get('/orders/{order}/print', OrderPrintController::class)->name('admin.orders.print');
@@ -397,7 +398,7 @@ Route::middleware([FilamentAuthenticate::class])
 
 // Stage 25 T4 (PM-31): download of a promo link QR code (`promo_links.view`, 60 requests a minute per staff member).
 // No file extension in the path: shared hosting may serve `*.png` / `*.svg` as static files without reaching PHP.
-Route::middleware([FilamentAuthenticate::class, 'throttle:60,1,promo-qr'])
+Route::middleware([FilamentAuthenticate::class, EnsureStaffSecurity::class, 'throttle:60,1,promo-qr'])
     ->prefix((string) config('shop.admin_path'))
     ->group(function (): void {
         Route::get('/promo-links/{promoLink}/qr/{format}', PromoLinkQrController::class)
@@ -407,7 +408,7 @@ Route::middleware([FilamentAuthenticate::class, 'throttle:60,1,promo-qr'])
     });
 
 // AD-11: cron setup instructions linked from the scheduler warning; administrators and managers.
-Route::middleware([FilamentAuthenticate::class])
+Route::middleware([FilamentAuthenticate::class, EnsureStaffSecurity::class])
     ->prefix((string) config('shop.admin_path'))
     ->group(function (): void {
         Route::get('/help/cron', CronHelpController::class)->name('admin.help.cron');

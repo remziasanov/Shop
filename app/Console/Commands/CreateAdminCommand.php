@@ -9,6 +9,7 @@ use App\Enums\SystemRole;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Users\AuditLogger;
+use App\Settings\SecuritySettings;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -81,6 +82,13 @@ class CreateAdminCommand extends Command
         app(AuditLogger::class)->record(AuditAction::UserCreated, null, $user, ['role' => SystemRole::Admin->value, 'active' => true, 'source' => 'console']);
 
         $this->components->info(__('shop.command.created', ['email' => $email]));
+
+        // TF-17: a new administrator has the setup term of the second step.
+        $security = app(SecuritySettings::class);
+
+        if ($security->two_factor_enabled) {
+            $this->components->info(__('security.console.admin_grace', ['days' => $security->two_factor_grace_days]));
+        }
 
         return self::SUCCESS;
     }

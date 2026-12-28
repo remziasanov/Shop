@@ -8,6 +8,7 @@ use App\Models\TelegramAccount;
 use App\Services\Telegram\Staff\StaffAccess;
 use App\Services\Telegram\TelegramLinkService;
 use App\Services\Telegram\TelegramMessages;
+use App\Services\Users\StaffTwoFactor;
 
 /**
  * `/start` (TG-05, TG-07): welcome with «Открыть магазин», or a one-time link parameter. Re-enables notifications.
@@ -59,6 +60,10 @@ class StartCommand
 
         if (! $this->staff->canEnterWorkplace($user)) {
             return $this->messages->reply($account, __('telegram_staff.bot.unavailable'));
+        }
+
+        if (! app(StaffTwoFactor::class)->allowsTelegram($user)) {
+            return $this->messages->reply($account, __('security.telegram.setup_required'));
         }
 
         return $this->messages->reply($account, __('telegram_staff.bot.workplace_text'), ['inline_keyboard' => [[$this->messages->workplaceButton()]]]);
