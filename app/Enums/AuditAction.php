@@ -155,6 +155,15 @@ enum AuditAction: string
     case IntegrationSettingsChanged = 'integrations.settings_changed';
     /** NF-173 (stage 36): «Настройки → B2B». */
     case B2bSettingsChanged = 'b2b.settings_changed';
+    /** Stage 36 (WH-12): changes of webhook addresses. */
+    case WebhookCreated = 'webhook.created';
+    case WebhookUpdated = 'webhook.updated';
+    case WebhookDeleted = 'webhook.deleted';
+    case WebhookSecretRotated = 'webhook.secret_rotated';
+    case WebhookContactsEnabled = 'webhook.contacts_enabled';
+    case WebhookContactsDisabled = 'webhook.contacts_disabled';
+    case WebhookDisabled = 'webhook.disabled';
+    case WebhookEnabled = 'webhook.enabled';
     case SignInIpsTrimmed = 'security.sign_in_ips_trimmed';
     case StaffUnlocked = 'staff.unlocked';
     case StaffSessionsEnded = 'staff.sessions_ended';

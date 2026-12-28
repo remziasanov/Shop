@@ -32,6 +32,7 @@ use App\Mail\ShipmentStatusMail;
 use App\Mail\StaffSecurityNoticeMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\TestMail;
+use App\Mail\WebhookDisabledMail;
 use App\Mail\WholesaleApplicationShopMail;
 use App\Mail\WholesaleDecisionMail;
 
@@ -56,6 +57,8 @@ final class MailTemplateCatalog
         ReviewAuthorMail::class,
         TestMail::class,
         MarketingTestMail::class,
+        // Stage 36 (WH-08): the notice about a switched off webhook address has a fixed text.
+        WebhookDisabledMail::class,
         // Stage 35: service messages about the staff account have fixed texts.
         StaffSecurityNoticeMail::class,
     ];

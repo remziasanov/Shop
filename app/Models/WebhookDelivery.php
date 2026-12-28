@@ -67,6 +67,16 @@ class WebhookDelivery extends Model
     }
 
     /**
+     * The order the message is about (`subject_type` = order), deleted ones included.
+     *
+     * @return BelongsTo<Order, $this>
+     */
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'subject_id')->withTrashed();
+    }
+
+    /**
      * @return BelongsTo<WebhookEndpoint, $this>
      */
     public function endpoint(): BelongsTo

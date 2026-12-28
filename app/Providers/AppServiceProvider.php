@@ -14,6 +14,7 @@ use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Listeners\ApplyShopNameToMail;
 use App\Listeners\MarkReportDayDirty;
+use App\Listeners\PublishOrderWebhooks;
 use App\Listeners\TrackStaffSignIn;
 use App\Models\Category;
 use App\Models\DiscountRule;
@@ -219,6 +220,8 @@ class AppServiceProvider extends ServiceProvider
         // RP-07: a change of a request marks its day of the sales reports.
         foreach ([OrderChangedForReports::class, OrderCreated::class, OrderStatusChanged::class, OrderItemsChanged::class] as $event) {
             Event::listen($event, [MarkReportDayDirty::class, 'onOrderChange']);
+            // WH-03: webhook messages; nothing while webhooks are off.
+            Event::listen($event, [PublishOrderWebhooks::class, 'handle']);
         }
         // NF-15, D-226: an error of this send is masked by the exact recipient.
         Event::listen(MessageSending::class, function (MessageSending $event): void {

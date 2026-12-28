@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\WebhookDisableReason;
 use Carbon\CarbonInterface;
 use Database\Factories\WebhookEndpointFactory;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -77,6 +78,25 @@ class WebhookEndpoint extends Model
             'last_failure_at' => 'datetime',
             'created_by_user_id' => 'integer',
         ];
+    }
+
+    /**
+     * The decrypted address and the secrets that sign now (two for a day after a rotation).
+     *
+     * @return array{0: string, 1: list<string>}
+     *
+     * @throws DecryptException when the application key has changed (NF-177)
+     */
+    public function credentials(): array
+    {
+        $url = (string) $this->getAttribute('url');
+        $secrets = [(string) $this->getAttribute('secret')];
+
+        if ($this->previous_secret_until !== null && $this->previous_secret_until->isFuture() && $this->getAttribute('previous_secret') !== null) {
+            $secrets[] = (string) $this->getAttribute('previous_secret');
+        }
+
+        return [$url, $secrets];
     }
 
     /**

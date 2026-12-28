@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\Services\Integrations\Webhooks\WebhookMaintenance;
+use App\Settings\IntegrationSettings;
+use Illuminate\Console\Command;
+
+/**
+ * NF-175: the ten-minute round of the integrations. It only queues work, with a budget of 20 seconds, and asks the
+ * database nothing while no integration was ever switched on.
+ */
+class IntegrationsCommand extends Command
+{
+    public const BUDGET_SECONDS = 20;
+
+    protected $signature = 'shop:integrations';
+
+    protected $description = 'Sweep webhook deliveries and other integration work (TZ section 8, NF-175)';
+
+    public function handle(IntegrationSettings $settings, WebhookMaintenance $webhooks): int
+    {
+        if (! ($settings->webhooks_seen || $settings->api_seen || $settings->exchange_seen || $settings->automation_seen)) {
+            $this->line(__('integrations.command.off'));
+
+            return self::SUCCESS;
+        }
+
+        $deadline = microtime(true) + self::BUDGET_SECONDS;
+
+        if ($settings->webhooks_seen) {
+            $summary = $webhooks->sweep($deadline);
+            $this->line(__('integrations.command.webhooks', $summary));
+        }
+
+        return self::SUCCESS;
+    }
+}

@@ -32,6 +32,7 @@ use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Integrations\Webhooks\WebhookHealth;
 use App\Services\Loyalty\LoyaltyAudit;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\ReferralFeatures;
@@ -48,6 +49,7 @@ use App\Services\Variants\VariantAggregator;
 use App\Settings\ContentSettings;
 use App\Settings\DeliverySettings;
 use App\Settings\DiscountSettings;
+use App\Settings\IntegrationSettings;
 use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
 use App\Settings\OrderDeskSettings;
@@ -94,7 +96,7 @@ class EnvironmentChecker
 
     private const EXTENSIONS = [
         'pdo_mysql', 'mbstring', 'intl', 'gd', 'zip', 'fileinfo',
-        'bcmath', 'openssl', 'curl', 'xml', 'xmlwriter', 'ctype', 'tokenizer', 'dom',
+        'bcmath', 'openssl', 'curl', 'xml', 'xmlwriter', 'xmlreader', 'ctype', 'tokenizer', 'dom',
     ];
 
     /** Extensions of the PDF library (CX-12, D-079); `dom` and `mbstring` are required, `gd` draws the images. */
@@ -131,6 +133,9 @@ class EnvironmentChecker
             'storage_link' => fn () => $this->storageLink(),
             'feed_dir' => fn () => $this->creatable('feed_dir', Storage::disk('local')->path('feeds')),
             'feed_parts_dir' => fn () => $this->creatable('feed_parts_dir', Storage::disk('local')->path('feeds/tmp')),
+            // WH-13, NF-182: the folders of the exchange with the accounting program.
+            'exchange_in_dir' => fn () => $this->creatable('exchange_in_dir', storage_path('app/exchange/in')),
+            'exchange_out_dir' => fn () => $this->creatable('exchange_out_dir', storage_path('app/exchange/out')),
             'feed_build' => fn () => $this->feedBuild(),
             'indexnow_queue' => fn () => $this->indexNowQueue(),
             'order_desk' => fn () => $this->orderDesk(),
@@ -213,6 +218,17 @@ class EnvironmentChecker
 
         if ($invitations) {
             $checks['referral'] = fn () => $this->referral();
+        }
+
+        // WH-13: only once webhooks were switched on.
+        try {
+            $webhooks = app(IntegrationSettings::class)->webhooks_seen;
+        } catch (Throwable) {
+            $webhooks = false;
+        }
+
+        if ($webhooks) {
+            $checks['webhooks'] = fn () => $this->webhooks();
         }
 
         // TF-17: only while the second step is on; nothing changes for a shop without it.
@@ -1135,6 +1151,32 @@ class EnvironmentChecker
 
         return $this->result('legal_pages', CheckStatus::Warning, __('system.values.legal_template'),
             __('system.hints.legal_pages', ['pages' => implode(', ', $pending)]));
+    }
+
+    /**
+     * WH-13: cURL with HTTPS, paused and disabled addresses, messages that wait too long, unreadable secrets, contacts
+     * sent without the policy mark, overflowed queues.
+     */
+    private function webhooks(): CheckResult
+    {
+        $protocols = function_exists('curl_version') ? (curl_version()['protocols'] ?? []) : [];
+
+        if (! in_array('https', $protocols, true)) {
+            return $this->result('webhooks', CheckStatus::Error, __('system.values.no_https'), __('system.hints.outbound_https'));
+        }
+
+        $state = app(WebhookHealth::class)->get();
+        $lines = [];
+
+        foreach (['paused', 'disabled', 'stale', 'unreadable', 'contacts_no_policy', 'overflow'] as $key) {
+            if ($state[$key] > 0) {
+                $lines[] = __('integrations.webhooks.doctor.'.$key, ['count' => $state[$key]]);
+            }
+        }
+
+        return $lines === []
+            ? $this->result('webhooks', CheckStatus::Ok, __('integrations.webhooks.doctor.ok', ['count' => $state['endpoints']]))
+            : $this->result('webhooks', CheckStatus::Warning, implode('; ', $lines));
     }
 
     /**

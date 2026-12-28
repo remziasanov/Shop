@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Orders\OrderService;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Stock\StockService;
+use App\Settings\IntegrationSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -114,6 +115,11 @@ function stage36Snapshot(object $test): array
     // ---- actions: the query counts of placing an order, changing its status and writing a stock figure
     $count = function (string $name, Closure $action) use (&$queries): void {
         Cache::flush();
+        // WH-01: a switched off function is checked through the cached settings, which are warm on a running shop; the
+        // class does not exist on main.
+        if (class_exists(IntegrationSettings::class)) {
+            app(IntegrationSettings::class)->toArray();
+        }
         DB::flushQueryLog();
         DB::enableQueryLog();
         $action();
