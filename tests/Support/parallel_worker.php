@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId>; the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -18,6 +18,7 @@ use App\Exceptions\InsufficientStockException;
 use App\Exceptions\LoyaltyException;
 use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
+use App\Filament\Pages\Auth\Login;
 use App\Jobs\PostStocktakeChunk;
 use App\Models\Cart;
 use App\Models\Customer;
@@ -45,16 +46,20 @@ use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Returns\ReturnService;
 use App\Services\Stock\StockService;
+use App\Services\Users\StaffAppAuthentication;
 use App\Services\Variants\VariantService;
 use App\Services\Warehouse\DocumentNumberGenerator;
 use App\Services\Warehouse\ReceivingService;
 use App\Services\Warehouse\StocktakeException;
 use App\Services\Warehouse\StocktakePoster;
 use App\Services\Warehouse\StocktakeService;
+use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Livewire;
 
 require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
@@ -63,6 +68,14 @@ require_once __DIR__.'/certificates.php';
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+// The security actions share the counters and locks of the parent through one file cache directory.
+if (is_string($shared = getenv('SECURITY_CACHE_DIR')) && $shared !== '') {
+    config(['cache.default' => 'file', 'cache.stores.file.path' => $shared, 'cache.stores.file.lock_path' => $shared]);
+    // The limiter was resolved at boot with the store of the tests.
+    app()->forgetInstance(CacheRateLimiter::class);
+    RateLimiter::clearResolvedInstances();
+}
 
 [, $action, $id] = $argv;
 $extra = array_slice($argv, 3);
@@ -82,6 +95,16 @@ $edit = function () use ($id, $extra): void {
 
 try {
     match ($action) {
+        // staff-login <userId>: one wrong password posted to the login page of the panel (LJ-11). Tells the parent it
+        // is about to post, then whether the password was checked or the attempt was refused by the lockout.
+        'staff-login' => (function () use ($id, $shared): void {
+            $email = User::query()->findOrFail((int) $id)->email;
+            touch($shared.'/ready-'.getmypid());
+            $errors = Livewire::test(Login::class)->set('data.email', $email)->set('data.password', 'wrong-password')->call('authenticate')->errors();
+            echo str_contains((string) $errors->first('data.email'), mb_substr(__('security.errors.locked'), 0, 20)) ? 'LOCKED ' : 'CHECKED ';
+        })(),
+        // staff-recovery <userId> <code>: a recovery code spent at the second step (TF-05).
+        'staff-recovery' => print (app(StaffAppAuthentication::class)->recoverable()->verifyRecoveryCode($extra[0], User::query()->findOrFail((int) $id)) ? 'SPENT ' : 'REJECTED '),
         // mailings 0: one run of `shop:mailings` (ML-03).
         'mailings' => app(MarketingDispatcher::class)->run(),
         // reengage 0: one run of `shop:reengage` (AC-04, TC-05).

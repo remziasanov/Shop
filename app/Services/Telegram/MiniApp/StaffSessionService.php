@@ -32,6 +32,9 @@ final class StaffSessionService
 {
     public const GUARD = 'telegram_staff';
 
+    /** Session flag: the last entry was refused because the second step is overdue. */
+    public const SETUP_REQUIRED = 'staff_setup_required';
+
     public function __construct(
         private readonly TelegramInitDataValidator $validator,
         private readonly MiniAppConfig $config,
@@ -95,6 +98,14 @@ final class StaffSessionService
             $this->forgetCustomer($session);
             $this->forgetCustomerKeys($session);
             $session->regenerate();
+        }
+
+        // TF-13: an overdue second step opens nothing and writes no sign-in; the page says what to do.
+        if (! $this->twoFactor->allowsTelegram($user)) {
+            $this->end($session);
+            $session->put([TelegramMode::SESSION_KEY => true, self::SETUP_REQUIRED => true]);
+
+            return route('tg.staff.home', [], false);
         }
 
         /** @var SessionGuard $guard */

@@ -16,4 +16,5 @@ enum StaffSecurityNotice: string
     case RecoveryCodeUsed = 'recovery_code_used';
     case Reset = 'reset';
     case NewDevice = 'new_device';
+    case CodeGuessing = 'code_guessing';
 }

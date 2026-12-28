@@ -6,6 +6,7 @@ namespace App\Services\Themes;
 
 use App\Models\User;
 use App\Services\Users\PermissionService;
+use App\Services\Users\StaffTwoFactor;
 use Illuminate\Contracts\Session\Session;
 
 /**
@@ -27,7 +28,8 @@ final class ThemePreview
 
     public function canPreview(?User $user): bool
     {
-        return $user !== null && $user->is_active && $this->permissions->allows($user, self::PERMISSION);
+        return $user !== null && $user->is_active && $this->permissions->allows($user, self::PERMISSION)
+            && app(StaffTwoFactor::class)->allowsStaffViews($user);
     }
 
     /**

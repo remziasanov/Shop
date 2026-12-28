@@ -33,6 +33,7 @@ use SensitiveParameter;
  * @property Carbon|null $two_factor_grace_started_at
  * @property bool $two_factor_was_protected
  * @property Carbon|null $sessions_ended_at LJ-13
+ * @property Carbon|null $remember_token_issued_at TF-11
  */
 #[Fillable(['name', 'email', 'password', 'is_active'])]
 #[Hidden(['password', 'remember_token', 'app_authentication_secret', 'app_authentication_recovery_codes'])]
@@ -58,7 +59,28 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'two_factor_grace_started_at' => 'datetime',
             'two_factor_was_protected' => 'boolean',
             'sessions_ended_at' => 'datetime',
+            'remember_token_issued_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // TF-11: every new «remember me» token, whoever writes it (the guard, a reset, «end all sessions»).
+        static::saving(function (User $user): void {
+            if ($user->isDirty('remember_token')) {
+                $user->remember_token_issued_at = now();
+            }
+        });
+    }
+
+    /**
+     * TF-11: is the «remember me» token older than the days allowed? A token of unknown age is.
+     */
+    public function rememberTokenExpired(int $days): bool
+    {
+        $issued = $this->remember_token_issued_at;
+
+        return $issued === null || $issued->copy()->addDays($days)->lessThanOrEqualTo(now());
     }
 
     /**

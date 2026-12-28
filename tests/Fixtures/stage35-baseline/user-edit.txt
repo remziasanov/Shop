@@ -1,0 +1,33 @@
+a href=/admin/users
+Пользователи
+Редактирование
+Редактирование Пользователь
+button type=button
+Удалить
+form
+Имя
+*
+input type=text
+Email
+*
+input type=email
+Роль
+*
+filament::loading.label
+filament::loading.label
+Выберите вариант.
+button type=button
+Активен
+Пароль
+input type=password
+button type=button
+button type=button
+Оставьте пустым, чтобы не менять пароль. Не короче 10 символов.
+Повтор пароля
+input type=password
+button type=button
+button type=button
+button type=submit
+Сохранить
+button type=button
+Отмена
