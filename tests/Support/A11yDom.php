@@ -9,6 +9,9 @@ use DOMElement;
 use DOMNode;
 use DOMText;
 use DOMXPath;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 
 /**
  * AX-03: helpers over a rendered page with the built-in DOMDocument (D-383).
@@ -30,13 +33,18 @@ final class A11yDom
     /**
      * What a sighted visitor with a mouse can see, as text: the elements with their classes and addresses and the
      * words. Left out are the things AX-02 lets change without a switch: aria-*, role, autocomplete, id / for,
-     * tabindex, Alpine / Livewire / data attributes, alt and the elements only a screen reader gets (sr-only).
+     * tabindex, Alpine / Livewire / data attributes, alt and the elements only a screen reader gets (sr-only) —
+     * except the attributes the styles of the shop select on (see {@see styledAttributes()}), which change the look.
      * The tags that only name a landmark, and the heading levels, are folded: their look comes from the classes.
      */
     public static function visible(string $html): string
     {
         $document = self::load($html);
         $lines = [];
+
+        if ($document->documentElement instanceof DOMElement && ($styled = self::styled($document->documentElement)) !== []) {
+            $lines[] = 'html: '.implode(' ', $styled);
+        }
 
         foreach (['style', 'body'] as $tag) {
             foreach ($document->getElementsByTagName($tag) as $node) {
@@ -90,7 +98,7 @@ final class A11yDom
 
         $attributes = [];
 
-        foreach (['class', 'href', 'src', 'srcset', 'type', 'value', 'placeholder', 'title', 'style', 'hidden', 'disabled', 'checked', 'x-cloak', 'x-show', 'open'] as $name) {
+        foreach (['class', ':class', 'x-bind:class', 'x-text', 'href', 'src', 'srcset', 'width', 'height', 'type', 'value', 'placeholder', 'title', 'style', 'hidden', 'disabled', 'checked', 'x-cloak', 'x-show', 'open'] as $name) {
             if ($node->hasAttribute($name) && ! ($name === 'value' && in_array($node->getAttribute('name'), ['_token', 'form_token'], true))) {
                 $value = trim((string) preg_replace('/\s+/u', ' ', $node->getAttribute($name)));
 
@@ -103,11 +111,92 @@ final class A11yDom
             }
         }
 
+        $attributes = [...$attributes, ...self::styled($node)];
+
         $lines[] = str_repeat(' ', $depth).'<'.$tag.($attributes === [] ? '' : ' '.implode(' ', $attributes)).'>';
 
         foreach ($node->childNodes as $child) {
             self::walk($child, $depth + 1, $lines);
         }
+    }
+
+    /**
+     * The `data-*`, `aria-*` and `role` attributes of an element that the styles select on.
+     *
+     * @return list<string>
+     */
+    private static function styled(DOMElement $element): array
+    {
+        $found = [];
+
+        foreach (self::styledAttributes() as $name => $values) {
+            if (! $element->hasAttribute($name)) {
+                continue;
+            }
+
+            $value = trim((string) preg_replace('/\s+/u', ' ', $element->getAttribute($name)));
+
+            if ($values === null || in_array($value, $values, true)) {
+                $found[] = $name.'="'.$value.'"';
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Read from the stylesheets and the classes that write CSS, so that a new selector is compared without a change
+     * here. For `data-*` every value counts (null); for `aria-*` and `role` only the values selected on, unless a
+     * selector takes any.
+     *
+     * @return array<string, list<string>|null> attribute => values
+     */
+    public static function styledAttributes(): array
+    {
+        static $attributes = null;
+
+        if ($attributes !== null) {
+            return $attributes;
+        }
+
+        $root = dirname(__DIR__, 2);
+        $sources = [];
+
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/resources/css', FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'css') {
+                $sources[] = (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($file->getPathname()));
+            }
+        }
+
+        foreach (glob($root.'/app/Services/Themes/*Css*.php') ?: [] as $file) {
+            $sources[] = php_strip_whitespace($file);
+        }
+
+        $css = implode("\n", $sources);
+        $attributes = [];
+
+        preg_match_all('/\[\s*(data-[\w-]+)/', $css, $data);
+
+        foreach ($data[1] as $name) {
+            $attributes[$name] = null;
+        }
+
+        preg_match_all('/\[\s*(aria-[\w-]+|role)\s*(?:=\s*\\\\?[\'"]?([\w-]+))?/', $css, $aria, PREG_SET_ORDER);
+
+        foreach ($aria as $match) {
+            $name = $match[1];
+            $value = $match[2] ?? null;
+
+            if ($value === null || (array_key_exists($name, $attributes) && $attributes[$name] === null)) {
+                $attributes[$name] = null;
+            } else {
+                $attributes[$name] = array_values(array_unique([...($attributes[$name] ?? []), $value]));
+            }
+        }
+
+        ksort($attributes);
+
+        return $attributes;
     }
 
     /**

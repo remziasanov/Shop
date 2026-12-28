@@ -1,8 +1,9 @@
 status: 200
+html: data-age-badge="" data-age-on="" data-surface="line"
 style: :root{--shop-bg: #ffffff;--shop-surface: #ffffff;--shop-ink: #0f172b;--shop-muted: #62748e;--shop-line: #e2e8f0;--shop-primary: #2563eb;--shop-on-primary: #ffffff;--shop-accent: #f59e0b;--shop-on-accent: #0f172b;--shop-hero-bg: #ffffff;--shop-hero-ink: #0f172b;--shop-tile: #f8fafc;--shop-radius: 8px;--shop-radius-btn: 4px;--shop-border-w: 1px;--shop-font-display: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-body: ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";--shop-font-mono: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--shop-display-weight: 700;--shop-display-case: none;--shop-display-scale: 1;--shop-display-style: normal;}html[data-tg]{--shop-success-text: color-mix(in srgb, #007a55 95%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 90%, var(--shop-ink));--shop-danger-text: #c10007;--shop-primary-text: color-mix(in srgb, var(--shop-primary) 95%, var(--shop-ink));--shop-focus: var(--shop-primary);}html[data-tg][data-tg-scheme="dark"]{--shop-success-text: color-mix(in srgb, #007a55 60%, var(--shop-ink));--shop-warn-deep-text: color-mix(in srgb, #bb4d00 60%, var(--shop-ink));--shop-danger-text: color-mix(in srgb, #c10007 45%, var(--shop-ink));--shop-primary-text: color-mix(in srgb, var(--shop-primary) 60%, var(--shop-ink));--shop-focus: var(--shop-ink);}html[data-tg] .text-success:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-success-text)}@media (hover:hover){html[data-tg] .hover\:text-success:hover{color:var(--shop-success-text)}}html[data-tg] .text-warn-deep:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-warn-deep-text)}@media (hover:hover){html[data-tg] .hover\:text-warn-deep:hover{color:var(--shop-warn-deep-text)}}html[data-tg] .text-danger:not([class^="bg-"]):not([class*=" bg-"]){color:var(--shop-danger-text)}@media (hover:hover){html[data-tg] .hover\:text-danger:hover{color:var(--shop-danger-text)}}html[data-tg] .text-primary:not([class^="bg-"]):not([class*=" bg-"]),html[data-tg] .active\:text-primary:active,html[data-tg] .\[\&_a\]\:text-primary a{color:var(--shop-primary-text)}@media (hover:hover){html[data-tg] .hover\:text-primary:hover{color:var(--shop-primary-text)}}html[data-tg] .focus-visible\:outline-primary:focus-visible{outline-color:var(--shop-focus)}html[data-tg] .focus-visible\:ring-primary:focus-visible{--tw-ring-color:var(--shop-focus)}
 style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[role="tabpanel"]{display:block!important}
-<body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased md:pb-0">
- <box class="border-b border-line bg-surface">
+<body class="flex min-h-screen flex-col overflow-x-clip bg-bg pb-[var(--shop-nav-total)] text-ink antialiased md:pb-0" data-nav="off" data-sticky="">
+ <box class="border-b border-line bg-surface" data-header="H1">
   <box class="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
    <button class="rounded-btn p-2 hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none md:hidden" type="button">
     <svg class="h-6 w-6">
@@ -17,16 +18,16 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
       <svg class="h-5 w-5">
        <path>
     <ul class="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-btn border border-line bg-surface shadow-lg" x-cloak="" x-show="open && items.length">
-     <li class="border-b border-hairline px-3 py-2 text-xs text-muted" x-show="corrected">
+     <li class="border-b border-hairline px-3 py-2 text-xs text-muted" x-text="corrected ? 'Показаны результаты по запросу «:term».'.replace(':term', () => corrected) : ''" x-show="corrected">
      <template>
       <li>
-       <a class="flex items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2">
+       <a class="flex items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2" :class="index === active ? 'bg-surface-3' : ''">
         <span class="age-media h-10 w-10 flex-none overflow-hidden rounded-tile">
-         <img class="age-media-img h-10 w-10 object-cover" x-show="item.image">
+         <img class="age-media-img h-10 w-10 object-cover" width="40" height="40" x-show="item.image">
         <span class="min-w-0 flex-1">
-         <span class="block truncate">
-         <span class="block truncate text-xs text-muted">
-        <span class="flex-none whitespace-nowrap font-medium">
+         <span class="block truncate" x-text="item.name">
+         <span class="block truncate text-xs text-muted" x-text="item.sku">
+        <span class="flex-none whitespace-nowrap font-medium" x-text="item.price">
      <li class="border-t border-hairline">
       <button class="block w-full px-3 py-2 text-left text-sm text-primary hover:bg-surface-2" type="submit">
        "Все результаты"
@@ -114,20 +115,20 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "(необязательно)"
       <input class="w-full rounded-btn border border-line-strong px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-invalid:border-danger-solid" type="email">
     <box class="rounded-card border border-line p-4">
-     <box>
+     <box data-collapse="">
       <h class="text-lg font-semibold">
        <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
         <span>
          "Способ получения"
          <span class="text-danger">
           "*"
-        <svg class="h-5 w-5 flex-none transition-transform">
+        <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">
          <path>
        <span class="max-md:hidden">
         "Способ получения"
         <span class="text-danger">
          "*"
-      <box class="mt-3">
+      <box class="mt-3" :class="{ 'max-md:hidden': ! open }">
        <box class="space-y-3">
         <box class="grid gap-3 md:grid-cols-2">
          <box>
@@ -365,16 +366,16 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
        <button class="min-h-11 flex-none rounded-btn border border-line-strong px-4 text-sm font-medium hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60" type="button">
         "Применить"
     <box class="rounded-card border border-line p-4">
-     <box>
+     <box data-collapse="">
       <h class="text-lg font-semibold">
        <button class="flex w-full items-center justify-between gap-3 text-left md:hidden" type="button" open="">
         <span>
          "Комментарий к заказу"
-        <svg class="h-5 w-5 flex-none transition-transform">
+        <svg class="h-5 w-5 flex-none transition-transform" :class="{ 'rotate-180': open }">
          <path>
        <span class="max-md:hidden">
         "Комментарий к заказу"
-      <box class="mt-3 max-md:hidden">
+      <box class="mt-3 max-md:hidden" :class="{ 'max-md:hidden': ! open }">
        <box>
         <label class="mb-1 block text-sm font-medium">
          "Комментарий"
@@ -475,8 +476,8 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
     "Настройки cookie"
  <box class="pointer-events-none shop-above-nav fixed inset-x-0 z-50 flex justify-center px-4 md:bottom-6 md:justify-end">
   <box class="pointer-events-auto">
-   <box class="flex items-center gap-3 rounded-card px-4 py-3 text-sm shadow-lg" x-cloak="" x-show="visible">
-    <span>
+   <box class="flex items-center gap-3 rounded-card px-4 py-3 text-sm shadow-lg" :class="error ? 'bg-danger text-on-solid' : 'bg-ink text-bg'" x-cloak="" x-show="visible">
+    <span x-text="message">
     <a class="font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg" href="https://example.ru/cart" x-show="! error">
      "Перейти в корзину"
     <button class="rounded-btn p-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg" type="button">
@@ -484,7 +485,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
       <path>
  <box class="pointer-events-none shop-above-nav fixed inset-x-0 z-50 flex justify-center px-4 md:bottom-6 md:justify-end">
   <p class="pointer-events-auto rounded-card bg-danger px-4 py-3 text-sm text-on-solid shadow-lg" hidden="">
- <box class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg" x-show="visible">
+ <box class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg" x-show="visible" data-cookie-banner="">
   <form class="mx-auto flex max-w-7xl flex-col gap-3">
    <input type="hidden">
    <p class="text-sm text-ink-soft">
