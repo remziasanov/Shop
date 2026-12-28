@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Enums\OrderStatus;
 use App\Enums\SystemRole;
 use App\Livewire\Storefront\CheckoutForm;
+use App\Mail\NewRequestShopMail;
+use App\Mail\OrderPlacedCustomerMail;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\CustomerCompany;
@@ -17,7 +19,9 @@ use App\Models\User;
 use App\Services\Orders\OrderService;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Stock\StockService;
+use App\Services\Telegram\Staff\StaffOrderNotifier;
 use App\Settings\IntegrationSettings;
+use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -27,7 +31,8 @@ require_once __DIR__.'/admin_outline.php';
 
 /**
  * NF-173: «after the update nothing changed». The outline (text, fields, buttons, links — {@see outlineOf()}) and the
- * number of SQL queries of the key pages and actions, and the prices of a few products, groups and quantities. The
+ * number of SQL queries of the key pages and actions, the prices of a few products, groups and quantities, the answers
+ * of the stage 36 API paths and the messages about a new request. The
  * fixtures in tests/Fixtures/stage36-baseline were made by this very function on origin/main before stage 36, so it may
  * only use code that existed there.
  *
@@ -154,6 +159,41 @@ function stage36Snapshot(object $test): array
     ] as $name => $url) {
         $page($name, $url, 'main');
     }
+
+    // Last, so that they cannot warm anything the query counts above depend on.
+    // ---- the messages about a new request: the letter to the customer, the letter and the Telegram message to the staff
+    $letter = function (Mailable $mail): string {
+        $subject = $mail->envelope()->subject;
+
+        // The footer of the mail theme prints the year of the machine, not of the test clock.
+        return 'Subject: '.$subject."\n".preg_replace('/© \d{4}/u', '© YYYY', outlineOf($mail->render(), 'body'));
+    };
+    $outlines['mail-customer-placed'] = $letter(new OrderPlacedCustomerMail($order->fresh()->forceFill(['customer_email' => 'buyer@example.test'])));
+    $outlines['mail-staff-new'] = $letter(new NewRequestShopMail($order->fresh()));
+    $telegram = app(StaffOrderNotifier::class)->content($order->fresh());
+    $outlines['telegram-staff-new'] = preg_replace('#https?:\\\\?/\\\\?/[^/"\\s\\\\]+#', '', $telegram['text']."\n".json_encode($telegram['markup'], JSON_UNESCAPED_UNICODE))."\n";
+
+    // ---- the API paths of stage 36: while everything is off they answer like any unknown address. Debug off, as on a
+    // live shop (and the trace would hold the paths of the machine).
+    $debug = config('app.debug');
+    config(['app.debug' => false]);
+    $answer = function (string $method, string $path) use ($test): string {
+        $response = $test->json($method, $path);
+
+        $plain = ltrim($path, '/');
+
+        return $response->getStatusCode().' '.str_replace([$plain, str_replace('/', '\\/', $plain)], '{path}', (string) $response->getContent());
+    };
+    $api = [];
+
+    foreach (['GET' => '/api/v1/orders', 'POST' => '/api/v1/stock'] as $method => $path) {
+        $actual = $answer($method, $path);
+        expect($actual)->toBe($answer($method, '/api/v1/no-such-route'), $method.' '.$path);
+        $api[] = "{$method} {$path}: {$actual}";
+    }
+
+    $outlines['api'] = implode("\n", $api)."\n";
+    config(['app.debug' => $debug]);
 
     // The menu is compared on its own: its query count belongs to the users page.
     $outlines['queries'] = implode("\n", $queries)."\n";
