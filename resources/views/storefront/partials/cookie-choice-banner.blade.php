@@ -5,7 +5,7 @@
     $cookieButton = 'inline-flex min-h-11 items-center justify-center rounded-btn border border-primary bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 @endphp
 <div x-data="cookieChoice" x-show="visible" data-cookie-banner data-cookie-choice @if ($counterPage) data-counter-page="{{ $counterPage }}" @endif role="region" aria-label="{{ __('seo.cookie.label') }}"
-     class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 max-h-[70vh] overflow-y-auto border-t border-line bg-surface p-4 shadow-lg">
+     class="shop-above-nav-flush fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface p-4 shadow-lg">
     <form method="POST" action="{{ route('cookie-consent', [], false) }}" x-on:submit="submit($event)" class="mx-auto flex max-w-7xl flex-col gap-3">
         @csrf
         <p class="text-sm text-ink-soft">
@@ -14,7 +14,7 @@
                 <a href="{{ $cookiePolicyUrl }}" class="text-primary underline">{{ __('seo.cookie.policy') }}</a>
             @endif
         </p>
-        <div x-show="details" x-cloak id="cookie-categories">
+        <div x-show="details" x-cloak id="cookie-categories" class="max-h-[35vh] overflow-y-auto">
             @include('storefront.partials.cookie-categories', ['choice' => null, 'withCookies' => false])
         </div>
         <div class="grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
