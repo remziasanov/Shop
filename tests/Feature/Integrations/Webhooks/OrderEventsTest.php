@@ -11,6 +11,8 @@ use App\Jobs\DeliverWebhook;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\WebhookDelivery;
+use App\Services\Integrations\Webhooks\OrderWebhooks;
+use App\Services\Integrations\Webhooks\WebhookEndpointIndex;
 use App\Services\Orders\OrderService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,7 @@ function webhookBody(WebhookDelivery $delivery): array
 
 beforeEach(function (): void {
     sales(['min_order_amount' => 0]);
+    $this->queue = app('queue');
     webhooksOn();
 });
 
@@ -156,28 +159,50 @@ it('cuts a very long order down and says so (WH-04)', function (): void {
     expect($body['data']['items'])->toHaveCount(500)->and($body['data']['items_truncated'])->toBeTrue();
 });
 
-it('costs one read of the addresses (none when cached) and one insert per address (NF-176)', function (): void {
-    webhookEndpoint([WebhookEvent::OrderUpdated]);
-    webhookEndpoint([WebhookEvent::OrderStatusChanged]);
-    webhookEndpoint([WebhookEvent::OrderStatusChanged]);
-    $order = newOrder();
-    Cache::forget('webhooks.active');
-
+it('costs exactly the queries stated by NF-176, counting all of them', function (int $addresses): void {
+    // The real database queue, so that the insert of every job is counted.
+    config(['queue.default' => 'database']);
+    $realQueue = $this->queue;
+    Queue::swap($realQueue);
     $admin = User::factory()->admin()->create();
-    $count = function (OrderStatus $to) use ($order, $admin): array {
+    $queries = function (Closure $action): array {
         DB::flushQueryLog();
         DB::enableQueryLog();
-        app(OrderService::class)->changeStatus($order->refresh(), $to, $admin);
-        $log = DB::getQueryLog();
+        $action();
         DB::disableQueryLog();
-        $with = fn (string $verb, string $table): int => count(array_filter($log, fn (array $entry): bool => str_starts_with($entry['query'], $verb) && str_contains($entry['query'], $table)));
 
-        return [$with('select', 'webhook_endpoints'), $with('insert', 'webhook_deliveries')];
+        return array_column(DB::getQueryLog(), 'query');
+    };
+    $confirm = function () use ($admin, $queries): int {
+        $order = newOrder();
+        Cache::forget('webhooks.active');
+
+        return count($queries(fn () => app(OrderService::class)->changeStatus($order->refresh(), OrderStatus::Confirmed, $admin)));
     };
 
-    expect($count(OrderStatus::Confirmed))->toBe([1, 2]);
-    expect($count(OrderStatus::Ready))->toBe([0, 2]);
-});
+    webhooksOn(['webhooks_enabled' => false]);
+    Queue::swap($realQueue);
+    $confirm(); // warms what is read once per process
+    $off = $confirm();
+    webhooksOn();
+    Queue::swap($realQueue);
+
+    foreach (range(1, $addresses) as $i) {
+        webhookEndpoint([WebhookEvent::OrderStatusChanged, WebhookEvent::OrderUpdated]);
+    }
+
+    // The status change: the addresses (cold cache), the order, its lines; per address the message and its job.
+    expect($confirm() - $off)->toBe(3 + 2 * $addresses);
+
+    $order = newOrder();
+    $publish = fn () => app(OrderWebhooks::class)->publish(WebhookEvent::OrderUpdated, $order);
+    app(WebhookEndpointIndex::class)->all();
+
+    // A new `order.updated`: order, lines; per address the waiting one, the queue limit, the message, the job.
+    expect($queries($publish))->toHaveCount(2 + 4 * $addresses);
+    // Replacing a waiting one: per address the lookup and the update.
+    expect($queries($publish))->toHaveCount(2 + 2 * $addresses);
+})->with([1, 2]);
 
 it('does nothing at all while webhooks are off (WH-01, NF-173)', function (): void {
     webhookEndpoint();

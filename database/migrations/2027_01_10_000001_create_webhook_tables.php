@@ -62,6 +62,8 @@ return new class extends Migration
             $table->index(['status', 'next_attempt_at']);
             $table->index(['webhook_endpoint_id', 'id']);
             $table->index('created_at');
+            // The waiting `order.updated` of an order and the erasure of an anonymized customer look up by subject.
+            $table->index(['subject_type', 'subject_id']);
         });
 
         Schema::create('webhook_stock_marks', function (Blueprint $table): void {

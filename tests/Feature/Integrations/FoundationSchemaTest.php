@@ -64,6 +64,7 @@ it('creates the 18 tables and the new columns of NF-179', function (): void {
     expect(Schema::hasIndex('orders', ['credit_account_id']))->toBeTrue()
         ->and(Schema::hasIndex('orders', ['customer_company_id', 'id']))->toBeTrue()
         ->and(Schema::hasIndex('customer_companies', ['customer_id']))->toBeTrue()
+        ->and(Schema::hasIndex('webhook_deliveries', ['subject_type', 'subject_id']))->toBeTrue()
         ->and(Schema::hasIndex('customer_companies', ['customer_id'], 'unique'))->toBeFalse();
 });
 

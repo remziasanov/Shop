@@ -6,7 +6,9 @@ namespace App\Services\Integrations\Webhooks;
 
 use App\Enums\WebhookEvent;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Services\Integrations\OrderPayload;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * WH-03, WH-04: turns a committed change of a request into one message per address that asked for it. Nothing happens
@@ -37,10 +39,14 @@ final class OrderWebhooks
         }
 
         // A fresh copy: the object of the event may hold the lines of before the change.
-        $fresh = Order::withTrashed()->with($this->payload->relations())->whereKey($order->getKey())->first();
+        $fresh = Order::withTrashed()->whereKey($order->getKey())->first();
 
         if ($fresh === null) {
             return;
+        }
+
+        if (! $fresh->trashed()) {
+            $this->loadLines($fresh);
         }
 
         $built = [];
@@ -57,6 +63,16 @@ final class OrderWebhooks
 
             $this->outbox->add($endpoint['id'], $event, $data, $fresh->id);
         }
+    }
+
+    /**
+     * The lines, with a query for the parts only when the order holds a bundle (NF-176).
+     */
+    private function loadLines(Order $order): void
+    {
+        $order->load('items');
+        $order->items->reject(fn (OrderItem $item): bool => $item->is_bundle)
+            ->each(fn (OrderItem $item) => $item->setRelation('components', new Collection));
     }
 
     /**
