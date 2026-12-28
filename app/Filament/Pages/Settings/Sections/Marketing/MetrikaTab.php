@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Marketing;
 
 use App\Services\Analytics\MetrikaConfig;
+use App\Services\Consent\ConsentState;
 use App\Settings\LegalSettings;
 use App\Settings\SeoSettings;
 use Filament\Forms\Components\TextInput;
@@ -52,7 +53,12 @@ final class MetrikaTab
                     ->label(__('analytics.fields.metrika_webvisor'))
                     ->helperText(__('analytics.hints.metrika_webvisor')),
                 Toggle::make('metrika_miniapp')->label(__('analytics.fields.metrika_miniapp')),
-                Toggle::make('metrika_require_consent')->label(__('analytics.fields.metrika_require_consent')),
+                // CK-08: in the banner mode with categories the counter always waits for the consent; the stored value stays.
+                Toggle::make('metrika_require_consent')
+                    ->label(__('analytics.fields.metrika_require_consent'))
+                    ->helperText(fn (): ?string => app(ConsentState::class)->choiceMode() ? __('cookies.metrika.consent_forced') : null)
+                    ->disabled(fn (): bool => app(ConsentState::class)->choiceMode())
+                    ->formatStateUsing(fn (mixed $state): bool => app(ConsentState::class)->choiceMode() || (bool) $state),
                 Section::make(__('analytics.policy.heading'))
                     ->description(__('analytics.policy.check'))
                     ->collapsed()

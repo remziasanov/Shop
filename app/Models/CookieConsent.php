@@ -11,6 +11,7 @@ use Database\Factories\CookieConsentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * CK-14: one choice of a visitor. Only added.
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $text_hash
  * @property string|null $ip
  * @property string|null $user_agent
+ * @property Carbon|null $created_at
  */
 class CookieConsent extends Model
 {

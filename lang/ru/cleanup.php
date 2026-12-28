@@ -28,5 +28,6 @@ return [
     'certificate_recipients' => 'Очищено получателей сертификатов: :count',
     'mailing_links' => 'Выключено ссылок старых рассылок: :count',
     'sign_ins' => 'Удалено записей журнала входов: :count',
+    'cookie_consents' => 'Удалено записей журнала согласий на cookie: :count',
     'delivery' => 'Записи доставки (журнал, пункты, синхронизации): :count',
 ];
