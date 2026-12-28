@@ -82,7 +82,9 @@ final class WebhookMaintenance
                     return $result;
                 }
 
-                $this->deliverer->postpone((int) $id, now()->addMinutes(intdiv($position, WebhookThrottle::PER_MINUTE)));
+                // Not due again for a while, so a busy queue or a stopped cron does not get a second job for the same
+                // message from the next sweeps right away.
+                $this->deliverer->postpone((int) $id, now()->addSeconds(self::LOST_AFTER_SECONDS)->addMinutes(intdiv($position, WebhookThrottle::PER_MINUTE)));
                 $result['queued']++;
             }
         }

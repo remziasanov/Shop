@@ -58,9 +58,14 @@ it('queues again the messages that lost their job, once per sweep (WH-07, NF-175
     Queue::assertPushed(DeliverWebhook::class, 1);
     Queue::assertPushed(fn (DeliverWebhook $job): bool => $job->deliveryId === $lost->id);
     Queue::assertPushed(CollectStockWebhooks::class, 1);
-    expect($lost->refresh()->next_attempt_at->getTimestamp())->toBe(now()->getTimestamp())
+    // The job is delayed to the moment the message becomes due again.
+    Queue::assertPushed(fn (DeliverWebhook $job): bool => $job->delay->getTimestamp() === now()->addSeconds(120)->getTimestamp());
+    expect($lost->refresh()->next_attempt_at->getTimestamp())->toBe(now()->addSeconds(120)->getTimestamp())
         ->and($due->refresh()->attempts)->toBe(0)->and($later->refresh()->attempts)->toBe(0);
 
+    // Another sweep while that job still waits: nothing more (the message that was due now is not late yet either).
+    $due->delete();
+    $this->travel(3)->minutes();
     Artisan::call('shop:integrations');
     Queue::assertPushed(DeliverWebhook::class, 1);
 });
