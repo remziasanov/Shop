@@ -60,6 +60,7 @@ return [
         'certificates' => 'Сертификаты',
         'certificate_batch_pdf' => 'Сертификаты партии (PDF с кодами)',
         'certificate_batch_xlsx' => 'Сертификаты партии (таблица с кодами)',
+        'orders_commerceml' => 'Заказы (CommerceML)',
     ],
 
     'export_statuses' => [

@@ -10,6 +10,9 @@ return [
         'customer' => 'Покупатель',
         'system' => 'Система',
         'delivery' => 'Служба доставки (автоматически)',
+        'api' => 'API',
+        'exchange' => 'Обмен',
+        'automation' => 'Правило',
     ],
 
     'message_kind' => [

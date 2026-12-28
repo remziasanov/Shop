@@ -15,6 +15,8 @@ enum PriceSource: string
     case Retail = 'retail';
     /** OE-03: a price typed in by a manager in the order editor. */
     case Manual = 'manual';
+    /** CP-02 (stage 36): a price of a contract price list. */
+    case Contract = 'contract';
 
     public function label(): string
     {

@@ -58,6 +58,7 @@ use Illuminate\Support\Facades\Storage;
  * @property bool $dry_run
  * @property CarbonInterface|null $last_activity_at
  * @property CarbonInterface|null $files_purged_at
+ * @property int|null $exchange_source_id IX-06: the source of an automatic import
  * @property-read User|null $user
  */
 class Import extends Model
@@ -70,6 +71,7 @@ class Import extends Model
 
     protected $fillable = [
         'user_id',
+        'exchange_source_id',
         'status',
         'mode',
         'original_name',
@@ -117,6 +119,7 @@ class Import extends Model
     protected function casts(): array
     {
         return [
+            'exchange_source_id' => 'integer',
             'status' => ImportStatus::class,
             'mode' => ImportMode::class,
             'media_source' => MediaSource::class,
@@ -194,5 +197,15 @@ class Import extends Model
         }
 
         return (int) min(100, floor($this->rows_processed * 100 / $this->rows_total));
+    }
+
+    /**
+     * IX-06.
+     *
+     * @return BelongsTo<ExchangeSource, $this>
+     */
+    public function exchangeSource(): BelongsTo
+    {
+        return $this->belongsTo(ExchangeSource::class, 'exchange_source_id');
     }
 }

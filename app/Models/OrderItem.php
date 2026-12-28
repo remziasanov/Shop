@@ -47,6 +47,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property-read Product|null $product
  * @property-read ProductVariant|null $variant
  * @property string $points_discount LP-16
+ * @property int|null $price_list_id CP-02
+ * @property string|null $price_list_name snapshot of the price list name (CP-10)
  */
 class OrderItem extends Model implements StockRow
 {
@@ -70,6 +72,7 @@ class OrderItem extends Model implements StockRow
     {
         return [
             'points_discount' => 'decimal:2',
+            'price_list_id' => 'integer',
             'price' => 'decimal:2',
             'total' => 'decimal:2',
             'qty' => 'integer',
@@ -160,5 +163,15 @@ class OrderItem extends Model implements StockRow
     public function displayName(): string
     {
         return $this->variant_label !== null && $this->variant_label !== '' ? $this->name.' ('.$this->variant_label.')' : $this->name;
+    }
+
+    /**
+     * CP-10.
+     *
+     * @return BelongsTo<PriceList, $this>
+     */
+    public function priceList(): BelongsTo
+    {
+        return $this->belongsTo(PriceList::class);
     }
 }
