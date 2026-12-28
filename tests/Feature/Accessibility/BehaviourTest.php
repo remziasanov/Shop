@@ -109,6 +109,11 @@ it('names prices and extra photos, and links a product once (AX-12)', function (
         ->and((string) $this->get('/catalog')->getContent())->toContain('tabindex="-1" aria-hidden="true" data-tile');
 });
 
+it('continues «Подробнее» on a slide with its title (AX-12)', function (): void {
+    $this->get('/')->assertOk()->assertSee('Подробнее<span class="sr-only">: Распродажа</span>', false)
+        ->assertSee('Подробнее<span class="sr-only">: Второй слайд</span>', false);
+});
+
 it('groups the slides with their number and hides what is off screen (AX-13)', function (): void {
     $this->get('/')->assertOk()->assertSee('aria-roledescription="slide"', false)
         ->assertSee('aria-label="'.__('home.storefront.slide_of', ['n' => 2, 'total' => 2]).'"', false);

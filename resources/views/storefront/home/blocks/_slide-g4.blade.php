@@ -16,7 +16,7 @@
                     <p class="max-w-md text-base opacity-80">{{ $slide['subtitle'] }}</p>
                 @endif
                 @if ($slide['buttonText'])
-                    <a href="{{ $slide['url'] }}" class="inline-flex min-h-11 items-center font-semibold underline decoration-2 underline-offset-4 hover:opacity-80 active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary motion-reduce:transition-none">{{ $slide['buttonText'] }}</a>
+                    <a href="{{ $slide['url'] }}" class="inline-flex min-h-11 items-center font-semibold underline decoration-2 underline-offset-4 hover:opacity-80 active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary motion-reduce:transition-none">@include('storefront.home.blocks._button-text')</a>
                 @endif
             </div>
         @endif
