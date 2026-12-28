@@ -292,10 +292,12 @@ it('requests exactly the punycode host that was checked for an ordinary IDN', fu
 
 it('requests the pinned host without its trailing dot, so curl cannot resolve the name again (D-213, rebinding)', function () {
     $sent = [];
-    Http::globalMiddleware(fn (callable $handler): Closure => function ($request, array $options) use ($handler, &$sent) {
-        $sent[] = [(string) $request->getUri(), $options['curl'][CURLOPT_RESOLVE] ?? []];
+    Http::globalMiddleware(function (callable $handler) use (&$sent): Closure {
+        return function ($request, array $options) use ($handler, &$sent) {
+            $sent[] = [(string) $request->getUri(), $options['curl'][CURLOPT_RESOLVE] ?? []];
 
-        return $handler($request, $options);
+            return $handler($request, $options);
+        };
     });
     Http::fake(['*' => jpegResponse()]);
 

@@ -51,10 +51,12 @@ it('accepts a public https address on port 443 or 1024-65535 and pins it (D-395)
 it('requests the very host it pinned, so the pin always applies (WH-06, rebinding)', function (string $url): void {
     Http::fake(['*' => Http::response('', 200)]);
     $options = [];
-    Http::globalMiddleware(fn (callable $handler): Closure => function ($request, array $sent) use ($handler, &$options) {
-        $options[] = [$request->getUri()->getHost(), $sent['curl'][CURLOPT_RESOLVE] ?? []];
+    Http::globalMiddleware(function (callable $handler) use (&$options): Closure {
+        return function ($request, array $sent) use ($handler, &$options) {
+            $options[] = [$request->getUri()->getHost(), $sent['curl'][CURLOPT_RESOLVE] ?? []];
 
-        return $handler($request, $sent);
+            return $handler($request, $sent);
+        };
     });
     $target = guardFor()->check($url);
 
