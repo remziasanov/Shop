@@ -31,6 +31,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 /**
@@ -158,6 +159,30 @@ it('adds the customer\'s lines to the XLSX export of the customer (CK-15)', func
     expect($zip->getFromName('xl/workbook.xml'))->toContain('Согласия на cookie');
     $zip->close();
     unlink($path);
+});
+
+it('gives a customer without any order the consent lines in the Excel export (CK-15)', function (): void {
+    $customer = Customer::factory()->create();
+    signInCustomer($this, $customer);
+    $send = fn (string $format): TestResponse => $this->post(route('customer.exports.store'), ['from' => '2026-01-01', 'until' => '2026-01-31', 'format' => $format]);
+
+    // Nothing to export without lines, or while the journal was never on.
+    $send('xlsx')->assertSessionHasErrors(['export' => __('customer_export.errors.empty')]);
+    CookieConsent::factory()->create(['customer_id' => $customer->id, 'created_at' => now()->subYear()]);
+    $send('xlsx')->assertSessionHasErrors(['export' => __('customer_export.errors.empty')]);
+
+    legalSettings(['cookie_journal_seen' => true]);
+    $send('pdf')->assertSessionHasErrors(['export' => __('customer_export.errors.consents_xlsx')]);
+
+    $response = $send('xlsx')->assertOk()->assertDownload();
+    $zip = new ZipArchive;
+    $zip->open($response->baseResponse->getFile()->getPathname());
+    expect($zip->getFromName('xl/workbook.xml'))->toContain('Согласия на cookie');
+    $zip->close();
+
+    // A customer with orders keeps the usual «nothing for this period» answer.
+    Order::factory()->create(['customer_id' => $customer->id, 'created_at' => now()->subYears(2)]);
+    $send('xlsx')->assertSessionHasErrors(['export' => __('customer_export.errors.empty')]);
 });
 
 it('shows the journal only with the right and once it was on, read only (CK-15, NF-164)', function (): void {

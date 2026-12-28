@@ -70,7 +70,14 @@ final class CustomerExportService
         $orders = $this->exporter->countOrders($customer, $params);
 
         if ($orders === 0) {
-            return new ExportPlan(0, false, __('customer_export.errors.empty'));
+            // CK-15: a customer without a single order still gets the consent journal lines, in the Excel file.
+            if (! $this->exporter->hasConsentsOnly($customer)) {
+                return new ExportPlan(0, false, __('customer_export.errors.empty'));
+            }
+
+            return $type === ExportType::CustomerOrdersXlsx
+                ? new ExportPlan(0, true)
+                : new ExportPlan(0, false, __('customer_export.errors.consents_xlsx'));
         }
 
         if ($type === ExportType::CustomerOrdersPdf) {
