@@ -10,7 +10,7 @@ return [
         'customer' => 'Покупатель',
         'system' => 'Система',
         'delivery' => 'Служба доставки (автоматически)',
-        'api' => 'API',
+        'api' => 'Запрос API',
         'exchange' => 'Обмен',
         'automation' => 'Правило',
     ],
