@@ -1,0 +1,153 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Content\DefaultPageTemplates;
+use App\Support\ContentLinks;
+use Tests\Support\A11yDom;
+
+require_once __DIR__.'/../../Support/a11y.php';
+require_once __DIR__.'/../../Support/telegram_miniapp.php';
+
+/*
+ * AX-01, AX-05…AX-19: what the keyboard and screen readers get, read from the markup and its Alpine attributes. The
+ * behaviour in a browser is in the manual checklist (docs/PROGRESS.md).
+ */
+
+/** The first element of an XPath query in a page, as its attributes. */
+function a11yFirst(string $html, string $query): ?DOMElement
+{
+    return A11yDom::elements(new DOMXPath(A11yDom::load($html)), $query)[0] ?? null;
+}
+
+beforeEach(function (): void {
+    $this->shop = a11yShop();
+});
+
+it('gives both layouts a skip link first, landmarks with different names and a current breadcrumb (AX-01, AX-05)', function (): void {
+    $site = (string) $this->get('/product/futbolka')->assertOk()->getContent();
+    $tg = (string) $this->withSession(tgSession(App\Models\TelegramAccount::factory()->create()))->get('/product/futbolka')->getContent();
+
+    foreach ([$site, $tg] as $html) {
+        expect(a11yFirst($html, '//body//a[@href]')?->getAttribute('href'))->toBe('#content')
+            ->and(a11yFirst($html, '//nav//*[@aria-current="page"]'))->not->toBeNull()
+            ->and(a11yFirst($html, '//main[@id="content"]'))->not->toBeNull();
+    }
+});
+
+it('operates the header menus, the windows and the gallery with the keyboard (AX-06, AX-10)', function (): void {
+    $html = (string) $this->get('/product/futbolka')->getContent();
+
+    expect($html)
+        ->toContain('x-data="flyoutMenu"')->toContain('aria-haspopup="true"')
+        ->toContain('x-trap.noscroll.inert="open"')->toContain('@keydown.escape.window="open = false"')
+        ->toContain("querySelector('[aria-controls=mobile-menu]')?.focus()")
+        // A window opens on its heading.
+        ->toMatch('/<h2 id="reservation-\d+-title" tabindex="-1" autofocus/');
+
+    signInCustomer($this, $this->shop['customer']);
+    $this->get('/account')->assertOk()->assertSee('x-data="dropdownMenu"', false)->assertSee('@keydown="onKey($event)"', false);
+});
+
+it('keeps the focus after a removed line of the cart (AX-06)', function (): void {
+    $this->withCookie('cart', $this->shop['cart']->token)->get('/cart')
+        ->assertOk()->assertSee('data-focus-after="[data-cart-remove]"', false);
+
+    expect(file_get_contents(resource_path('js/a11y.js')))->toContain('data-focus-after')->toContain('data-focus-fallback');
+});
+
+it('marks required fields with words, links errors and names the groups (AX-08)', function (): void {
+    $html = (string) $this->withCookie('cart', $this->shop['cart']->token)->get('/checkout')->assertOk()->getContent();
+
+    expect($html)->toContain('<span class="sr-only">'.__('a11y.required').'</span>')
+        ->toContain('autocomplete="name"')->toContain('autocomplete="tel"')->toContain('autocomplete="email"')
+        ->toContain('<fieldset')->toContain('aria-required="true"')
+        // The collapsed comment block and its field no longer share an id.
+        ->toContain('id="co-note-comment"')->toContain('id="co-comment"');
+});
+
+it('keeps one polite and one urgent live region and marks the figures to announce (AX-09)', function (): void {
+    foreach (['/', '/cart', '/checkout'] as $url) {
+        $html = (string) $this->withCookie('cart', $this->shop['cart']->token)->get($url)->assertOk()->getContent();
+
+        expect(substr_count($html, 'data-announce-polite'))->toBe(1)->and(substr_count($html, 'data-announce-urgent'))->toBe(1);
+    }
+
+    expect($html)->toContain('data-announce-change="'.__('a11y.announce.total').'"')
+        ->toContain('data-announce-change="'.__('a11y.announce.cart_count').'"')
+        ->and(file_get_contents(resource_path('js/a11y.js')))->toContain("setAttribute('aria-busy'")
+        ->and(file_get_contents(resource_path('js/wishlist.js')))->toContain('shopAnnounce');
+});
+
+it('makes the cookie banner a region at the end of the page with a skip link to it (AX-10)', function (): void {
+    $html = (string) $this->get('/')->getContent();
+    $banner = a11yFirst($html, '//*[@id="cookie-banner"]');
+
+    expect($banner?->getAttribute('role'))->toBe('region')->and($banner?->getAttribute('aria-label'))->not->toBe('')
+        ->and(a11yFirst($html, '//a[@data-cookie-skip]')?->getAttribute('href'))->toBe('#cookie-banner')
+        ->and($html)->not->toContain('data-cookie-banner role="dialog"');
+
+    $this->withUnencryptedCookie('cookie_consent', '1')->get('/')->assertDontSee('data-cookie-skip', false);
+});
+
+it('offers the values of a variant as named radio groups that say what is unavailable (AX-11)', function (): void {
+    $this->get('/product/futbolka')->assertOk()
+        ->assertSee('role="radiogroup" :aria-label="axis.name" @keydown="onRadioKey($event, axis)"', false)
+        ->assertSee('role="radio"', false)->assertSee(':aria-checked="(selection[axis.id] === value.id).toString()"', false)
+        ->assertSee("shaded(axis.id, value.id) ? ' — ' + labels.unavailable", false);
+
+    expect(file_get_contents(resource_path('js/app.js')))->toContain('onRadioKey')->toContain('this.announce()');
+});
+
+it('names prices and extra photos, and links a product once (AX-12)', function (): void {
+    $product = (string) $this->get('/product/kruzhka')->assertOk()->getContent();
+
+    expect($product)->toContain(__('a11y.price.old').':')->toContain(__('a11y.price.current').':')
+        ->toContain('alt="'.__('a11y.photo_of', ['name' => 'Кружка', 'n' => 2, 'total' => 3]).'"')
+        ->and((string) $this->get('/catalog')->getContent())->toContain('tabindex="-1" aria-hidden="true" data-tile');
+});
+
+it('groups the slides with their number and hides what is off screen (AX-13)', function (): void {
+    $this->get('/')->assertOk()->assertSee('aria-roledescription="slide"', false)
+        ->assertSee('aria-label="'.__('home.storefront.slide_of', ['n' => 2, 'total' => 2]).'"', false);
+
+    expect(file_get_contents(resource_path('js/app.js')))->toContain("toggleAttribute('inert'")
+        ->toContain('prefers-reduced-motion: reduce');
+});
+
+it('tells about links that open a new tab, in templates and in formatted text (AX-15)', function (): void {
+    $html = ContentLinks::mark('<p><a href="https://example.com" target="_blank">Сайт</a> <a href="/page/x">Наш</a></p>');
+
+    expect($html)->toContain('rel="noopener"')->toContain('>Сайт<span class="sr-only">'.__('a11y.new_tab').'</span></a>')
+        ->toContain('<a href="/page/x">Наш</a>')
+        ->and(ContentLinks::mark('<a href="/a" rel="nofollow" target="_blank">A</a>'))->toContain('rel="noopener nofollow"')
+        ->and(ContentLinks::mark('<p>без ссылок</p>'))->toBe('<p>без ссылок</p>');
+
+    $this->get('/page/'.$this->shop['pageSlug'])->assertSee(__('a11y.new_tab'));
+});
+
+it('does not block zoom (AX-16)', function (): void {
+    foreach (['/', '/checkout'] as $url) {
+        $viewport = a11yFirst((string) $this->withCookie('cart', $this->shop['cart']->token)->get($url)->getContent(), '//meta[@name="viewport"]');
+
+        expect($viewport?->getAttribute('content'))->not->toContain('user-scalable')->not->toContain('maximum-scale');
+    }
+});
+
+it('names statuses and actions of the account with their order (AX-17)', function (): void {
+    signInCustomer($this, $this->shop['customer']);
+    $order = $this->shop['customer']->orders()->firstOrFail();
+
+    $this->get('/account/orders')->assertOk()->assertSee('<span class="sr-only">'.__('a11y.order_status').' </span>', false)
+        ->assertSee(__('mobile.cabinet.open').': ', false);
+    $this->get('/account/orders/'.$order->uuid)->assertOk()->assertSee('<span class="sr-only">: '.$order->number.'</span>', false);
+});
+
+it('keeps a draft of the page «Доступность сайта» that the shop never publishes by itself (AX-19)', function (): void {
+    $page = App\Models\Page::query()->where('slug', DefaultPageTemplates::ACCESSIBILITY_SLUG)->firstOrFail();
+
+    expect($page->is_active)->toBeFalse()->and($page->content)->toContain(DefaultPageTemplates::MARKER)->toContain('WCAG 2.1');
+    $this->get('/page/'.DefaultPageTemplates::ACCESSIBILITY_SLUG)->assertNotFound();
+
+    expect(file_get_contents(base_path('docs/ACCESSIBILITY.md')))->toContain('WCAG 2.1');
+});
