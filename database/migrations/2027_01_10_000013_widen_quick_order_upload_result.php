@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\Stage36RollbackGuard;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -20,6 +21,9 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Sorts after the guarding migration of the stage, so it is rolled back first: the same check, before anything.
+        Stage36RollbackGuard::assertAllowed();
+
         // The rows live for a day; a too long result cannot be cut down to TEXT.
         Schema::table('quick_order_uploads', function (Blueprint $table): void {
             $table->text('result')->nullable()->change();
