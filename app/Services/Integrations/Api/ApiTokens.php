@@ -76,7 +76,7 @@ final class ApiTokens
 
         $values = [
             'name' => $this->name($data['name'] ?? null),
-            'abilities' => $this->abilities($actor, $data['abilities'] ?? null),
+            'abilities' => $this->abilities($actor, $data['abilities'] ?? null, []),
             'allowed_ips' => $this->allowedIps($data['allowed_ips'] ?? null),
         ];
         $days = $this->days($data['days'] ?? $this->settings->api_token_days);
@@ -117,7 +117,7 @@ final class ApiTokens
 
         $values = [
             'name' => $this->name($data['name'] ?? $token->name),
-            'abilities' => $this->abilities($actor, $data['abilities'] ?? $token->abilities),
+            'abilities' => $this->abilities($actor, $data['abilities'] ?? $token->abilities, $token->abilities),
             'allowed_ips' => $this->allowedIps(array_key_exists('allowed_ips', $data) ? $data['allowed_ips'] : $token->allowed_ips),
         ];
 
@@ -172,9 +172,13 @@ final class ApiTokens
     }
 
     /**
+     * NF-178: `orders.contacts` can be newly granted only once the privacy policy names the receivers; a token that
+     * already holds it keeps it (the answer itself is gated when it is read).
+     *
+     * @param  list<string>  $held  the abilities the token has now
      * @return list<string>
      */
-    private function abilities(User $actor, mixed $abilities): array
+    private function abilities(User $actor, mixed $abilities, array $held): array
     {
         $chosen = [];
 
@@ -200,6 +204,11 @@ final class ApiTokens
             if (! $this->permissions->allows($actor, self::staffPermission($ability))) {
                 throw new AuthorizationException(__('api.errors.token_right', ['ability' => $ability->value]));
             }
+        }
+
+        if (isset($chosen[ApiAbility::OrdersContacts->value]) && ! in_array(ApiAbility::OrdersContacts->value, $held, true)
+            && ! $this->settings->integrations_policy_ack) {
+            $this->fail('abilities', 'token_contacts_policy');
         }
 
         // The order of the enum, whatever the order of the form.
