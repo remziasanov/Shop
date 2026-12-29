@@ -9,6 +9,9 @@
 @if ($phone && $shopPhones !== [])
     <a href="tel:{{ preg_replace('/[^\d+]/', '', $shopPhones[0]) }}" class="hidden text-sm font-medium md:inline" aria-label="{{ __('storefront.header.phone') }}">{{ $shopPhones[0] }}</a>
 @endif
+<?php if ($quickOrderHeader ?? false): ?>
+    <a href="{{ route('quick-order') }}" class="inline-flex min-h-11 items-center rounded-btn px-2 text-sm font-medium hover:bg-surface-3 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary max-md:hidden" data-quick-order-header>{{ __('b2b.quick.title') }}</a>
+<?php endif; ?>
 @if ($searchToggle && $searchEnabled)
     {{-- Without JavaScript the icon is a plain link to the search page. --}}
     <a href="{{ route('search') }}" class="{{ $iconBtn }} max-md:hidden" data-search-toggle aria-label="{{ __('storefront_blocks.header.search_open') }}"

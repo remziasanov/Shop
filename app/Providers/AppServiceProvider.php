@@ -64,7 +64,9 @@ use App\Services\Users\PermissionService;
 use App\Services\Users\StaffSecurityContext;
 use App\Services\Users\StaffSessions;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\B2bSettings;
 use App\Settings\DiscountSettings;
+use App\Settings\GeneralSettings;
 use App\Settings\PhoneVerificationSettings;
 use App\Settings\ReengagementSettings;
 use App\Settings\TelegramSettings;
@@ -277,6 +279,20 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(SettingsSaved::class, function (SettingsSaved $event): void {
             if ($event->settings instanceof TelegramSettings) {
                 (new MiniAppConfig($event->settings))->rememberSiteLinkBase();
+            }
+        });
+
+        // QO-01, NF-176: the storefront asks the general settings (loaded anyway) whether the quick order exists at all.
+        Event::listen(SettingsSaved::class, function (SettingsSaved $event): void {
+            if (! $event->settings instanceof B2bSettings) {
+                return;
+            }
+
+            $general = app(GeneralSettings::class);
+
+            if ($general->quick_order_storefront !== $event->settings->quick_order_enabled) {
+                $general->quick_order_storefront = $event->settings->quick_order_enabled;
+                $general->save();
             }
         });
 

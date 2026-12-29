@@ -339,7 +339,7 @@ final class ProductPresenter
      *
      * @return array{text: string, state: string}|null
      */
-    private function availability(Stockable $unit, AccessSet $access): ?array
+    public function availability(Stockable $unit, AccessSet $access): ?array
     {
         // CG-27: the display mode of the group; «inherit» follows the sales settings.
         $display = $access->stockDisplay->resolve($this->sales->stock_display);
