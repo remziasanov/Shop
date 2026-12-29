@@ -524,12 +524,13 @@ it('splits the requests at the export position by updated_at and then id (IX-11)
     'just after it: still to be carried' => [-1, 7],
 ]);
 
-it('does not subtract the past orders of a status added to the export (IX-11)', function (): void {
+it('subtracts the open orders of a status added to the export until the export carries them (IX-11)', function (): void {
     [$source, $product] = exportedSource([
         'exchange_orders_types' => ['order'],
         'exchange_orders_statuses' => ['completed', 'confirmed'],
     ]);
     $this->travel(-2)->days();
+    // Behind the position, but open: its next change moves it past the position, and the export carries it then.
     takenOrder($product, 5, OrderStatus::Confirmed);
     // A status that is not exported and can still change: the export will carry it then.
     takenOrder($product, 7, OrderStatus::New);
@@ -541,7 +542,7 @@ it('does not subtract the past orders of a status added to the export (IX-11)', 
     Http::fake(fn () => Http::response(csvBody([['A-1', 50, '100']])));
     exchangeCheck($source);
 
-    expect($product->refresh()->stock_qty)->toBe(41);
+    expect($product->refresh()->stock_qty)->toBe(36);
 });
 
 it('takes the file time for a final status the export leaves out, and nothing for a marked request (IX-11)', function (): void {
