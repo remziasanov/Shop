@@ -59,6 +59,9 @@ enum ImportField: string
     /** Prefix of mapping values that denote a group price column: "gp:opt" (exact price) or "gp:opt:10" (tier from 10 pcs), GP-15. */
     public const GROUP_PRICE_PREFIX = 'gp:';
 
+    /** CP-11: mapping targets of the prices of contract price lists. */
+    public const PRICE_LIST_PREFIX = 'pl:';
+
     public function label(): string
     {
         return __('import.fields.'.$this->value);
@@ -246,5 +249,47 @@ enum ImportField: string
         $qty = isset($match[2]) ? (int) $match[2] : 1;
 
         return $qty >= 1 ? ['code' => $match[1], 'qty' => $qty] : null;
+    }
+
+    /**
+     * CP-11: mapping value of a price list column: `pl:<code>` (from one piece) or `pl:<code>:<N>`, the code lower-cased.
+     */
+    public static function priceListKey(string $code, ?int $qty = null): string
+    {
+        $key = self::PRICE_LIST_PREFIX.mb_strtolower($code, 'UTF-8');
+
+        return $qty === null || $qty <= 1 ? $key : $key.':'.$qty;
+    }
+
+    /**
+     * @return array{code: string, qty: int}|null
+     */
+    public static function priceListTarget(?string $mappingValue): ?array
+    {
+        if ($mappingValue === null || preg_match('/^pl:([a-z0-9][a-z0-9_-]{0,63})(?::(\d{1,9}))?$/', $mappingValue, $match) !== 1) {
+            return null;
+        }
+
+        $qty = isset($match[2]) ? (int) $match[2] : 1;
+
+        return $qty >= 1 ? ['code' => $match[1], 'qty' => $qty] : null;
+    }
+
+    /**
+     * A price column of either kind: a customer group or a price list (`list`).
+     *
+     * @return array{code: string, qty: int, list: bool}|null
+     */
+    public static function priceColumnTarget(?string $mappingValue): ?array
+    {
+        $group = self::groupPriceTarget($mappingValue);
+
+        if ($group !== null) {
+            return $group + ['list' => false];
+        }
+
+        $list = self::priceListTarget($mappingValue);
+
+        return $list === null ? null : $list + ['list' => true];
     }
 }
