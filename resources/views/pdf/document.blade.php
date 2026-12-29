@@ -48,7 +48,7 @@
                 {{ __('pdf.document.inn') }} {{ $company->inn }}@if ($company->kpp), {{ __('pdf.document.kpp') }} {{ $company->kpp }}@endif @if ($company->ogrn), {{ __('pdf.document.ogrn') }} {{ $company->ogrn }}@endif<br>
                 {{ $company->legal_address }}
             @else
-                <strong>{{ $order->customer_name }}</strong>@if ($order->customer_phone), {{ $order->customer_phone }}@endif
+                <strong>{{ $order->customer_name }}</strong>@if ($contacts && $order->customer_phone), {{ $order->customer_phone }}@endif
             @endif
         </td>
     </tr>
