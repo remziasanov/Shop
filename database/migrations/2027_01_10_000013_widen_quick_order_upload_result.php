@@ -8,7 +8,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * QO-03: the rows of a file of up to `quick_order_file_rows` (5000) lines do not fit into 64 KB of MySQL TEXT.
+ * QO-03: the rows of a file of up to `quick_order_file_rows` lines (500 by default, up to 5000) do not fit into 64 KB of MySQL TEXT.
  */
 return new class extends Migration
 {
