@@ -115,7 +115,8 @@ final class VariantPicker
             ] + ($state['kop'] !== null ? ['k' => $state['kop']] : [])
               + ($state['tiers'] !== [] ? ['t' => $state['tiers']] : [])
               + ($state['retail'] !== null ? ['r' => $state['retail']] : [])
-              + ($state['notify'] ? ['n' => 1] : []);
+              + ($state['notify'] ? ['n' => 1] : [])
+              + ($state['contract'] ? ['cp' => 1] : []);
 
             if ($state['kop'] !== null) {
                 $cost = $variant->cost_price ?? $product->cost_price;

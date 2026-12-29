@@ -155,6 +155,12 @@ enum AuditAction: string
     case IntegrationSettingsChanged = 'integrations.settings_changed';
     /** NF-173 (stage 36): «Настройки → B2B». */
     case B2bSettingsChanged = 'b2b.settings_changed';
+    case PriceListCreated = 'price_list.created';
+    case PriceListUpdated = 'price_list.updated';
+    case PriceListDeleted = 'price_list.deleted';
+    case PriceListRowsChanged = 'price_list.rows_changed';
+    case PriceListImported = 'price_list.imported';
+    case PriceListAssigned = 'price_list.assigned';
     /** API-12: name and abilities, never the value. */
     case ApiTokenCreated = 'api_token.created';
     case ApiTokenUpdated = 'api_token.updated';

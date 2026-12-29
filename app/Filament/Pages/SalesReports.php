@@ -15,6 +15,7 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Jobs\RecalculateReportDays;
 use App\Models\User;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
@@ -40,7 +41,7 @@ use UnitEnum;
  */
 class SalesReports extends Page
 {
-    public const TABS = ['overview', 'products', 'categories', 'channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers', 'returns'];
+    public const TABS = ['overview', 'products', 'categories', 'channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers', 'price_sources', 'returns'];
 
     private const BREAKDOWNS = [
         'channels' => ReportDimension::Channel,
@@ -49,6 +50,7 @@ class SalesReports extends Page
         'promo' => ReportDimension::Promo,
         'managers' => ReportDimension::Manager,
         'payments' => ReportDimension::Payment,
+        'price_sources' => ReportDimension::PriceSource,
     ];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
@@ -203,6 +205,8 @@ class SalesReports extends Page
         $tabs = array_values(array_filter(self::TABS, fn (string $tab): bool => match ($tab) {
             'payments' => $settings->payments_enabled,
             'returns' => $returns,
+            // CP-10: the cut of contract prices while they are on.
+            'price_sources' => app(ContractPrices::class)->enabled(),
             default => true,
         }));
         $tab = in_array($this->tab, $tabs, true) ? $this->tab : 'overview';

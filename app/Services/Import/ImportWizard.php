@@ -286,7 +286,7 @@ final class ImportWizard
         $warnings = $mapping === null ? $this->mapper->autoMapWithWarnings($headers)->warnings($headers) : $result->warnings($headers);
 
         // GP-15: columns of unknown customer groups are ignored with a warning.
-        $groupColumns = (new GroupPriceColumns)->filter($result->mapping, $headers);
+        $groupColumns = (new GroupPriceColumns)->filter($result->mapping, $headers, fn (): bool => app(PriceListImportAccess::class)->allowsImport($import));
         $result = new MappingResult($groupColumns['mapping'], $result->duplicates);
         $warnings = [...$warnings, ...$groupColumns['warnings']];
 
@@ -310,9 +310,11 @@ final class ImportWizard
      * @param  list<string>  $headers
      * @param  array<int, string>  $mapping
      * @param  list<string>  $groupCodes  customer groups offered even without a «Цена: код» column (IX-07)
+     * @param  list<string>  $priceListCodes  price lists offered the same way (CP-11)
+     * @param  bool  $priceLists  whether price list targets are offered at all: the right to manage price lists (NF-174)
      * @return array<string, string>
      */
-    public function targetOptions(array $headers, array $mapping = [], array $groupCodes = []): array
+    public function targetOptions(array $headers, array $mapping = [], array $groupCodes = [], array $priceListCodes = [], bool $priceLists = false): array
     {
         $options = ['' => __('import_ui.mapping.ignore')];
 
@@ -329,11 +331,17 @@ final class ImportWizard
             $groupPrices[ImportField::groupPriceKey($code, null)] = true;
         }
 
+        foreach ($priceLists ? $priceListCodes : [] as $code) {
+            $groupPrices[ImportField::priceListKey($code, null)] = true;
+        }
+
         foreach ($headers as $header) {
-            $groupKey = ColumnMapper::groupPriceKeyFromHeader($header);
+            $groupKey = ColumnMapper::groupPriceKeyFromHeader($header) ?? ColumnMapper::priceListKeyFromHeader($header);
 
             if ($groupKey !== null) {
-                $groupPrices[$groupKey] = true;
+                if ($priceLists || ! PriceListImportAccess::isListTarget($groupKey)) {
+                    $groupPrices[$groupKey] = true;
+                }
 
                 continue;
             }
@@ -362,7 +370,7 @@ final class ImportWizard
                 $variantOptions[$target] = true;
             }
 
-            if (ImportField::groupPriceTarget($target) !== null) {
+            if (ImportField::priceColumnTarget($target) !== null && ($priceLists || ! PriceListImportAccess::isListTarget($target))) {
                 $groupPrices[$target] = true;
             }
         }
@@ -410,7 +418,7 @@ final class ImportWizard
             $valid = ImportField::tryFrom($target) !== null
                 || (ImportField::attributeName($target) !== null && mb_strlen($target) <= 255)
                 || (ImportField::optionName($target) !== null && mb_strlen($target) <= 255)
-                || ImportField::groupPriceTarget($target) !== null;
+                || ImportField::priceColumnTarget($target) !== null;
 
             if (! $valid) {
                 throw ValidationException::withMessages([
@@ -498,6 +506,11 @@ final class ImportWizard
         }
 
         $validMapping = $this->validateMapping($mapping, $headers);
+
+        // CP-11: whoever saves the mapping may not point a column at a price list without the right, even in another's import.
+        if (PriceListImportAccess::hasListColumns($validMapping) && ! app(PriceListImportAccess::class)->allowsUser($user)) {
+            $validMapping = array_map(fn (?string $target): ?string => PriceListImportAccess::isListTarget($target) ? null : $target, $validMapping);
+        }
 
         $import->forceFill([
             'sheet' => $sheet,

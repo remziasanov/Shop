@@ -174,4 +174,17 @@ class OrderItem extends Model implements StockRow
     {
         return $this->belongsTo(PriceList::class);
     }
+
+    /**
+     * GP-12, CP-10: where the unit price came from; the name of the price list is a snapshot and survives its deletion.
+     */
+    public function priceSourceName(): ?string
+    {
+        return match (true) {
+            $this->price_source === null => null,
+            $this->price_source === PriceSource::Tier && $this->tier_min_qty !== null => __('admin_group_prices.order.tier', ['qty' => $this->tier_min_qty]),
+            $this->price_source === PriceSource::Contract && $this->price_list_name !== null => __('b2b.order.contract', ['name' => $this->price_list_name]),
+            default => $this->price_source->label(),
+        };
+    }
 }

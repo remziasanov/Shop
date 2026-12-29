@@ -9,10 +9,14 @@ use App\Enums\PriceChangeSource;
 use App\Exceptions\VariantException;
 use App\Models\ApiToken;
 use App\Models\CustomerGroup;
+use App\Models\PriceList;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\B2b\PriceLists\PriceListRows;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Pricing\PriceTierService;
+use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantService;
 use App\Settings\IntegrationSettings;
 use App\Support\Money;
@@ -23,7 +27,8 @@ use Illuminate\Validation\ValidationException;
  * API-08: prices, one transaction per row. Without a group the base price changes as an import row in «prices and stock
  * only» mode does (the model or VariantService, so the final price, history and card aggregates follow); with a group
  * the exact price or a tier goes through {@see PriceTierService}. Prices come as JSON strings only: no value ever passes
- * through a binary fraction (NF-180). Price lists are part 5a of the stage: `price_list` is always unknown for now.
+ * through a binary fraction (NF-180). With `price_list` (CP-11) the row of that price list is added or updated, or removed
+ * by `"price": null`; it needs contract prices on and a token issued by a staff member with `price_lists.manage`.
  */
 final class ApiPriceWriter
 {
@@ -32,12 +37,20 @@ final class ApiPriceWriter
     /** @var array<string, CustomerGroup|null> */
     private array $groups = [];
 
+    /** @var array<string, int|null> */
+    private array $priceLists = [];
+
+    private bool $mayWriteLists = false;
+
     public function __construct(
         private readonly ApiSkuIndex $index,
         private readonly PriceChangeContext $context,
         private readonly PriceTierService $tiers,
         private readonly VariantService $variants,
         private readonly ApiIndexNow $indexNow,
+        private readonly PriceListRows $listRows,
+        private readonly ContractPrices $contracts,
+        private readonly PermissionService $permissions,
     ) {}
 
     /**
@@ -47,10 +60,15 @@ final class ApiPriceWriter
     {
         $units = $this->index->find(array_values(array_filter(array_map(ApiSkuIndex::skuOf(...), $rows), fn (?string $sku): bool => $sku !== null)));
         $maxPercent = app(IntegrationSettings::class)->api_max_price_change_percent;
+        // CP-11: price list rows only for a token of a staff member who may manage price lists.
+        $author = $token->createdBy;
+        $this->mayWriteLists = $author !== null && $this->permissions->allows($author, 'price_lists.manage');
 
         return $this->context->run(PriceChangeSource::Api, null, function () use ($rows, $budget, $units, $maxPercent): ApiWriteResult {
             $items = [];
             $changed = [];
+            // A price list price is not public, so search engines are not told about it.
+            $public = [];
             $complete = true;
 
             foreach ($rows as $row) {
@@ -73,12 +91,16 @@ final class ApiPriceWriter
 
                 if ($result === 'ok' && $ids !== null) {
                     $changed[] = $ids['product'];
+
+                    if ($parsed['list'] === null) {
+                        $public[] = $ids['product'];
+                    }
                 }
 
                 $items[] = ['sku' => $parsed['sku'], 'result' => $result];
             }
 
-            $this->indexNow->queue($changed);
+            $this->indexNow->queue($public);
 
             return new ApiWriteResult($items, count($changed), $complete);
         }, apiTokenId: $token->id);
@@ -87,7 +109,7 @@ final class ApiPriceWriter
     /**
      * The checked row, or the result that refuses it.
      *
-     * @return array{sku: string, price: int, has_compare: bool, compare: int|null, group: CustomerGroup|null, min_qty: int}|string
+     * @return array{sku: string, price: int|null, has_compare: bool, compare: int|null, group: CustomerGroup|null, list: int|null, min_qty: int}|string
      */
     private function parse(mixed $row): array|string
     {
@@ -105,16 +127,34 @@ final class ApiPriceWriter
         $priceList = $data['price_list'] ?? null;
         $minQty = $data['min_qty'] ?? null;
 
-        if ($price === null || ($hasCompare && $data['compare_at_price'] !== null && $compare === null)
+        // CP-11: only a price list row may be removed with «null».
+        $removes = $priceList !== null && array_key_exists('price', $data) && $data['price'] === null;
+
+        if (($price === null && ! $removes) || ($hasCompare && $data['compare_at_price'] !== null && $compare === null)
             || ($groupCode !== null && (! is_string($groupCode) || $priceList !== null))
             || ($minQty !== null && ($groupCode === null && $priceList === null))
             || ($minQty !== null && (! is_int($minQty) || $minQty < 1 || $minQty > self::MAX_QTY))
-            || ($hasCompare && $groupCode !== null)) {
+            || ($hasCompare && ($groupCode !== null || $priceList !== null))) {
             return 'invalid';
         }
 
+        $list = null;
+
         if ($priceList !== null) {
-            return 'unknown_price_list';
+            if (! is_string($priceList) || $priceList === '') {
+                return 'invalid';
+            }
+
+            // Before the lookup: a token without the right must not learn which codes exist.
+            if (! $this->mayWriteLists) {
+                return 'forbidden_price_list';
+            }
+
+            $list = $this->priceList($priceList);
+
+            if ($list === null) {
+                return 'unknown_price_list';
+            }
         }
 
         $group = null;
@@ -127,7 +167,7 @@ final class ApiPriceWriter
             }
         }
 
-        return ['sku' => $sku, 'price' => $price, 'has_compare' => $hasCompare, 'compare' => $compare, 'group' => $group, 'min_qty' => $minQty ?? 1];
+        return ['sku' => $sku, 'price' => $price, 'has_compare' => $hasCompare, 'compare' => $compare, 'group' => $group, 'list' => $list, 'min_qty' => $minQty ?? 1];
     }
 
     /** A price as a JSON string with at most two decimals, 0.01 … 9 999 999.99; null otherwise. */
@@ -142,6 +182,19 @@ final class ApiPriceWriter
         return $kopecks >= 1 ? $kopecks : null;
     }
 
+    /** The id of a price list by its code; none while contract prices are off (CP-01). */
+    private function priceList(string $code): ?int
+    {
+        $key = mb_strtolower($code);
+
+        if (! array_key_exists($key, $this->priceLists)) {
+            $id = $this->contracts->enabled() ? PriceList::query()->whereRaw('lower(code) = ?', [$key])->value('id') : null;
+            $this->priceLists[$key] = $id === null ? null : (int) $id;
+        }
+
+        return $this->priceLists[$key];
+    }
+
     private function group(string $code): ?CustomerGroup
     {
         if (! array_key_exists($code, $this->groups)) {
@@ -153,7 +206,7 @@ final class ApiPriceWriter
 
     /**
      * @param  array{product: int, variant: int|null}  $ids
-     * @param  array{sku: string, price: int, has_compare: bool, compare: int|null, group: CustomerGroup|null, min_qty: int}  $row
+     * @param  array{sku: string, price: int|null, has_compare: bool, compare: int|null, group: CustomerGroup|null, list: int|null, min_qty: int}  $row
      */
     private function transaction(array $ids, array $row, int $maxPercent): string
     {
@@ -166,7 +219,7 @@ final class ApiPriceWriter
 
     /**
      * @param  array{product: int, variant: int|null}  $ids
-     * @param  array{sku: string, price: int, has_compare: bool, compare: int|null, group: CustomerGroup|null, min_qty: int}  $row
+     * @param  array{sku: string, price: int|null, has_compare: bool, compare: int|null, group: CustomerGroup|null, list: int|null, min_qty: int}  $row
      */
     private function apply(array $ids, array $row, int $maxPercent): string
     {
@@ -178,6 +231,11 @@ final class ApiPriceWriter
 
         ['product' => $product, 'variant' => $variant] = $locked;
 
+        // CP-06: a row of the card applies to its variants without rows of their own, and a bundle may have any price.
+        if ($row['list'] !== null) {
+            return $this->listPrice($row['list'], $product, $variant, $row['min_qty'], $row['price']);
+        }
+
         if ($variant === null && $product->has_variants) {
             return 'is_card';
         }
@@ -186,28 +244,45 @@ final class ApiPriceWriter
             return 'is_bundle_auto';
         }
 
+        // Only a price list row may come without a price.
+        if ($row['price'] === null) {
+            return 'invalid';
+        }
+
         return $row['group'] === null
-            ? $this->basePrice($product, $variant, $row, $maxPercent)
+            ? $this->basePrice($product, $variant, $row, $row['price'], $maxPercent)
             : $this->groupPrice($variant ?? $product, $row['group'], $row['min_qty'], $row['price']);
     }
 
+    private function listPrice(int $listId, Product $product, ?ProductVariant $variant, int $minQty, ?int $price): string
+    {
+        $result = 'unchanged';
+        $this->listRows->within($listId, function (PriceList $list) use ($product, $variant, $minQty, $price, &$result): bool {
+            $result = $this->listRows->put($list, $product->id, $variant?->id, $minQty, $price);
+
+            return $result === 'ok';
+        });
+
+        return $result === 'limit' ? 'price_list_full' : $result;
+    }
+
     /**
-     * @param  array{sku: string, price: int, has_compare: bool, compare: int|null, group: CustomerGroup|null, min_qty: int}  $row
+     * @param  array{sku: string, price: int|null, has_compare: bool, compare: int|null, group: CustomerGroup|null, list: int|null, min_qty: int}  $row
      */
-    private function basePrice(Product $product, ?ProductVariant $variant, array $row, int $maxPercent): string
+    private function basePrice(Product $product, ?ProductVariant $variant, array $row, int $price, int $maxPercent): string
     {
         $unit = $variant ?? $product;
         $changes = [];
         $own = $unit->base_price === null ? null : Money::fromRubles((string) $unit->base_price);
 
-        if ($own !== $row['price']) {
+        if ($own !== $price) {
             $current = $own ?? Money::fromRubles((string) $product->base_price);
 
-            if ($maxPercent > 0 && $current > 0 && abs($row['price'] - $current) * 100 > $current * $maxPercent) {
+            if ($maxPercent > 0 && $current > 0 && abs($price - $current) * 100 > $current * $maxPercent) {
                 return 'too_large';
             }
 
-            $changes['base_price'] = Money::toRubles($row['price']);
+            $changes['base_price'] = Money::toRubles($price);
         }
 
         if ($row['has_compare']) {

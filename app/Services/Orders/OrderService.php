@@ -1598,6 +1598,8 @@ final class OrderService
             // DS-18: not mass assignable.
             $item->forceFill([
                 'auto_discount' => Money::toRubles($discounts?->lineFor(self::promoKey($line['product'], $line['variant'], $line['choice'] ?? '')) ?? 0),
+                // CP-10: the price list the price came from, its name kept as text.
+                ...($line['resolved']?->priceListId === null ? [] : ['price_list_id' => $line['resolved']->priceListId, 'price_list_name' => $line['resolved']->priceListName]),
                 // BN-66: written only where there is a choice.
                 ...(($line['choice'] ?? '') === '' ? [] : ['bundle_choice' => $line['choice']]),
                 // WD-05: not mass assignable.
@@ -1715,7 +1717,7 @@ final class OrderService
      */
     private function oldPriceOf(array $line): ?int
     {
-        return isset($line['bundle'])
+        return isset($line['bundle']) && ! $line['resolved']->isContract()
             ? $line['bundle']->oldPrice($line['price'], $this->bundleFeatures->countsAsDiscounted())
             : PromoLine::oldPriceOf($line['resolved']);
     }

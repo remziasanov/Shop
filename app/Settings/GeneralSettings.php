@@ -34,6 +34,9 @@ class GeneralSettings extends Settings
 
     public ?string $footer_text;
 
+    // QO-01: a copy of B2bSettings::$quick_order_enabled, kept by AppServiceProvider (NF-176).
+    public bool $quick_order_storefront;
+
     public bool $shop_open;
 
     public ?string $closed_message;

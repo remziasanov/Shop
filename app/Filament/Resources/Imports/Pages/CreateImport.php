@@ -11,19 +11,23 @@ use App\Enums\ImportStatus;
 use App\Enums\MediaSource;
 use App\Exceptions\ImportBusyException;
 use App\Exceptions\ImportFileException;
+use App\Exceptions\ImportRefusedException;
 use App\Filament\Resources\Exchange\ExchangeSources\ExchangeSourceResource;
 use App\Filament\Resources\Imports\ImportResource;
 use App\Models\CustomerGroup;
 use App\Models\Import;
+use App\Models\PriceList;
 use App\Models\User;
 use App\Services\Import\ColumnMapper;
 use App\Services\Import\ImportAnalyzer;
 use App\Services\Import\ImportOptions;
 use App\Services\Import\ImportRunner;
 use App\Services\Import\ImportWizard;
+use App\Services\Import\PriceListImportAccess;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Integrations\Exchange\ExchangeImports;
 use App\Services\Integrations\Exchange\ExchangeSources;
+use App\Services\Pricing\ContractPrices;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
@@ -235,7 +239,12 @@ class CreateImport extends Page
         $source = $this->renderedImport()?->exchangeSource;
         $groups = $source?->format === ExchangeFormat::CommerceMl ? CustomerGroup::query()->ordered()->pluck('code')->all() : [];
 
-        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups);
+        // CP-11, NF-174: price list targets only for a staff member who may manage price lists.
+        $user = Auth::user();
+        $mayLists = app(ContractPrices::class)->enabled() && app(PriceListImportAccess::class)->allowsUser($user instanceof User ? $user : null);
+        $lists = $source?->format === ExchangeFormat::CommerceMl && $mayLists ? PriceList::query()->orderBy('code')->pluck('code')->all() : [];
+
+        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups, $lists, $mayLists);
     }
 
     /**
@@ -552,7 +561,7 @@ class CreateImport extends Page
             $actor = auth()->user();
 
             app(ImportRunner::class)->start($import, $actor instanceof User ? $actor : abort(403));
-        } catch (ImportBusyException $e) {
+        } catch (ImportBusyException|ImportRefusedException $e) {
             Notification::make()->warning()->title($e->getMessage())->send();
 
             return;

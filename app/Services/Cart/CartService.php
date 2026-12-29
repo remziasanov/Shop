@@ -787,7 +787,7 @@ final class CartService
                 $issue = __('bundles.cart.unavailable');
             }
 
-            $oldPrice = $bundle !== null ? $bundle->oldPrice($current, $this->bundleFeatures->countsAsDiscounted()) : PromoLine::oldPriceOf($resolved);
+            $oldPrice = $bundle !== null && ! $resolved->isContract() ? $bundle->oldPrice($current, $this->bundleFeatures->countsAsDiscounted()) : PromoLine::oldPriceOf($resolved);
             $target = $kind?->target($choice);
             $lineTotal = $unavailable ? 0 : $current * $item->qty;
 

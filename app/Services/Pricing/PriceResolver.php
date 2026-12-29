@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Pricing;
 
+use App\Enums\ContractPriceMode;
 use App\Enums\PriceSource;
 use App\Models\CustomerGroup;
 use App\Settings\PricingSettings;
@@ -17,6 +18,9 @@ use App\Settings\PricingSettings;
  *  3. the denormalized group price (rules bound to the group and the group discount, GP-06);
  *  4. the retail `final_price`.
  *
+ * CP-03 (D-406): when the group instance carries a buyer's contract price list and the unit has a row there, the contract
+ * price is step zero ({@see contracted()}).
+ *
  * Lists load the data of all their items at once with {@see preload()} and pass the {@see PriceBook} to every
  * {@see resolve()} call; without a book the item's data is loaded by two queries (fine for a single item, not for a loop).
  */
@@ -29,16 +33,88 @@ class PriceResolver
      */
     public function preload(iterable $items, CustomerGroup $group): PriceBook
     {
-        return PriceBook::load($items, $group->id);
+        // A viewer with a price list of a group without own prices reads only the list (NF-176).
+        return PriceBook::load($items, (int) $group->id, $group->contractList, $group->contractList === null || $group->hasPriceDataFlag() !== false);
     }
 
     public function resolve(Priceable $item, CustomerGroup $group, int $qty, ?PriceBook $book = null): ResolvedPrice
     {
-        if ($book === null || ! $book->covers($item, $group->id)) {
+        if ($book === null || ! $book->covers($item, $group)) {
             $book = $this->preload([$item], $group);
         }
 
         $qty = max(1, $qty);
+        $rows = $book->contractRows($item);
+
+        return $rows === [] ? $this->ordinary($item, $qty, $book) : $this->contracted($item, $qty, $book, $rows);
+    }
+
+    /**
+     * CP-03: a unit with rows in the buyer's price list. «fixed»: the contract wins; «best»: the lower of the contract
+     * and the ordinary price, the contract on a tie. Below the smallest min_qty of the list the ordinary price applies.
+     *
+     * @param  array<int, int>  $rows  min_qty => price
+     */
+    private function contracted(Priceable $item, int $qty, PriceBook $book, array $rows): ResolvedPrice
+    {
+        $price = fn (int $quantity): ResolvedPrice => $this->contractOrOrdinary($item, $quantity, $book, $rows);
+        $current = $price($qty);
+        $breaks = array_filter(array_keys($rows), fn (int $min): bool => $min > $qty);
+
+        foreach (array_keys($book->tiers($item)) as $min) {
+            if ($min > $qty && $min >= 2) {
+                $breaks[] = $min;
+            }
+        }
+
+        sort($breaks);
+        $next = null;
+
+        // GP-11: the hint takes the tiers of the price list into account: the first quantity that is cheaper.
+        foreach (array_unique($breaks) as $min) {
+            $later = $price($min);
+
+            if ($later->unitPrice < $current->unitPrice) {
+                $next = new NextTier($min, $later->unitPrice);
+
+                break;
+            }
+        }
+
+        return new ResolvedPrice($current->unitPrice, $current->source, $current->tierMinQty, $current->oldPrice, $current->retailPrice, $next, $current->priceListId, $current->priceListName);
+    }
+
+    /**
+     * @param  array<int, int>  $rows
+     */
+    private function contractOrOrdinary(Priceable $item, int $qty, PriceBook $book, array $rows): ResolvedPrice
+    {
+        $matched = null;
+
+        foreach ($rows as $min => $unused) {
+            if ($min <= $qty) {
+                $matched = $min;
+            }
+        }
+
+        if ($matched === null) {
+            return $this->ordinary($item, $qty, $book);
+        }
+
+        $contract = new ResolvedPrice($rows[$matched], PriceSource::Contract, $matched >= 2 ? $matched : null, null,
+            $item->retailPriceKopecks(), null, $book->contractList?->id, $book->contractName());
+
+        if ($book->contractList?->mode === ContractPriceMode::Best) {
+            $ordinary = $this->ordinary($item, $qty, $book);
+
+            return $ordinary->unitPrice < $contract->unitPrice ? $ordinary : $contract;
+        }
+
+        return $contract;
+    }
+
+    private function ordinary(Priceable $item, int $qty, PriceBook $book): ResolvedPrice
+    {
         $retail = $item->retailPriceKopecks();
         $tiers = $book->tiers($item);
 

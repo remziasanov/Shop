@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Exceptions\ImportRowException;
 use App\Models\CustomerGroup;
+use App\Models\Import;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Pricing\PriceTierService;
@@ -24,7 +25,15 @@ final class GroupPriceImporter
     /** @var array<string, CustomerGroup|null> lower-cased code => group */
     private array $groups = [];
 
-    public function __construct(private readonly PriceTierService $tiers) {}
+    public function __construct(private readonly PriceTierService $tiers, private readonly PriceListImportCells $lists) {}
+
+    /** The import whose rows are applied, for the right to write price lists (CP-11). */
+    public function forImport(Import $import): self
+    {
+        $this->lists->forImport($import);
+
+        return $this;
+    }
 
     /**
      * @param  list<array<string, mixed>>  $cells  `values['group_prices']` of the staged row
@@ -35,12 +44,18 @@ final class GroupPriceImporter
     public function apply(Product|ProductVariant $item, array $cells, bool $clear): array
     {
         $byGroup = [];
+        $byList = [];
 
         foreach ($cells as $cell) {
-            $byGroup[(string) ($cell['code'] ?? '')][] = $cell;
+            if (($cell['list'] ?? false) === true) {
+                $byList[(string) ($cell['code'] ?? '')][] = $cell;
+            } else {
+                $byGroup[(string) ($cell['code'] ?? '')][] = $cell;
+            }
         }
 
-        $changed = false;
+        // CP-11: the columns of price lists.
+        $changed = $byList !== [] && $this->lists->apply($item, $byList, $clear);
         $warnings = [];
 
         foreach ($byGroup as $code => $groupCells) {

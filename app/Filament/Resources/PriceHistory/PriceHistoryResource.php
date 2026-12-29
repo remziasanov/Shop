@@ -10,9 +10,12 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Models\CustomerGroup;
 use App\Models\PriceHistory;
 use App\Models\Product;
+use App\Services\B2b\PriceLists\PriceListRows;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceHistoryRecorder;
 use App\Services\Search\SearchNormalizer;
+use App\Services\Users\PermissionService;
 use App\Support\Money;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -76,7 +79,7 @@ class PriceHistoryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => self::visibleRows($query)->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name', 'priceList:id,name'])
                 // IX-10: the source of an automatic import; nothing is read while the exchange was never on.
                 ->when(app(ExchangeFeatures::class)->seen(), fn (Builder $q): Builder => $q->with(['import:id,user_id,exchange_source_id', 'import.exchangeSource:id,name'])))
             ->columns([
@@ -91,7 +94,9 @@ class PriceHistoryResource extends Resource
                     ->wrap(),
                 TextColumn::make('field')
                     ->label(__('admin_pricing.history.columns.field'))
-                    ->formatStateUsing(fn (string $state): string => self::fieldLabel($state)),
+                    ->formatStateUsing(fn (string $state): string => self::fieldLabel($state))
+                    // CP-08: a change of a price list row names the list.
+                    ->description(fn (PriceHistory $record): ?string => $record->priceList?->name),
                 TextColumn::make('group.name')
                     ->label(__('admin_group_prices.history.group'))
                     ->placeholder('—'),
@@ -160,6 +165,24 @@ class PriceHistoryResource extends Resource
     }
 
     /**
+     * CP-08, NF-174: contract price changes are shown only with `price_lists.view`.
+     *
+     * @template TQuery of Builder
+     *
+     * @param  TQuery  $query
+     * @return TQuery
+     */
+    public static function visibleRows(Builder $query): Builder
+    {
+        return self::seesContractPrices() ? $query : $query->where('field', '!=', PriceListRows::HISTORY_FIELD);
+    }
+
+    private static function seesContractPrices(): bool
+    {
+        return app(PermissionService::class)->allowsCurrent('price_lists.view');
+    }
+
+    /**
      * IX-10: «Обмен: название источника» for a price set by an automatic import.
      */
     private static function exchangeSource(PriceHistory $record): ?string
@@ -183,6 +206,10 @@ class PriceHistoryResource extends Resource
      */
     public static function fieldLabel(string $field): string
     {
+        if ($field === PriceListRows::HISTORY_FIELD) {
+            return __('b2b.price_lists.history_field');
+        }
+
         if (in_array($field, self::GROUP_FIELDS, true)) {
             return __('admin_group_prices.history.fields.'.$field);
         }
@@ -199,7 +226,9 @@ class PriceHistoryResource extends Resource
     {
         $options = [];
 
-        foreach ([...PriceHistoryRecorder::TRACKED_FIELDS, ...self::GROUP_FIELDS] as $field) {
+        $contract = app(ContractPrices::class)->enabled() && self::seesContractPrices() ? [PriceListRows::HISTORY_FIELD] : [];
+
+        foreach ([...PriceHistoryRecorder::TRACKED_FIELDS, ...self::GROUP_FIELDS, ...$contract] as $field) {
             $options[$field] = self::fieldLabel($field);
         }
 

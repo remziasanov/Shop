@@ -512,6 +512,7 @@ final class SalesReportQuery
             ReportDimension::Manager => $key === '' ? __('reports.labels.no_manager') : ($label ?? '#'.$key),
             ReportDimension::Total => __('reports.labels.total'),
             ReportDimension::ReturnReason => ReturnReason::tryFrom($key)?->label() ?? $key,
+            ReportDimension::PriceSource => __('b2b.order.contract', ['name' => $label ?? $key]),
         };
     }
 

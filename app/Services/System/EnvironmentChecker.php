@@ -19,12 +19,14 @@ use App\Enums\StocktakeStatus;
 use App\Models\AutomationRule;
 use App\Models\BlogPost;
 use App\Models\Collection;
+use App\Models\Customer;
 use App\Models\DiscountRule;
 use App\Models\ExchangeSource;
 use App\Models\FeedBuild;
 use App\Models\GiftCertificate;
 use App\Models\Import;
 use App\Models\Order;
+use App\Models\PriceList;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\ReportDay;
@@ -48,6 +50,7 @@ use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Marketing\MarketingMailer;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Promo\AttemptScope;
 use App\Services\Promo\PromoAttemptGuard;
 use App\Services\Seo\IndexNowClient;
@@ -208,6 +211,17 @@ class EnvironmentChecker
 
         if ($exchange) {
             $checks['exchange_sources'] = fn () => $this->exchangeSources();
+        }
+
+        // NF-182: expired price lists that are still assigned; only while contract prices are on.
+        try {
+            $contracts = app(ContractPrices::class)->enabled();
+        } catch (Throwable) {
+            $contracts = false;
+        }
+
+        if ($contracts) {
+            $checks['price_lists'] = fn () => $this->priceLists();
         }
 
         // NF-182: rules switched off by the system; only once the rules were switched on.
@@ -959,6 +973,17 @@ class EnvironmentChecker
         return $disabled === 0
             ? $this->result('automation_rules', CheckStatus::Ok, $text)
             : $this->result('automation_rules', CheckStatus::Warning, $text, __('system.hints.automation_rules'));
+    }
+
+    private function priceLists(): CheckResult
+    {
+        $expired = PriceList::query()->whereDate('valid_until', '<', ContractPrices::today())
+            ->whereIn('id', Customer::query()->whereNotNull('price_list_id')->select('price_list_id'))->count();
+        $text = __('system.values.price_lists', ['count' => $expired]);
+
+        return $expired === 0
+            ? $this->result('price_lists', CheckStatus::Ok, $text)
+            : $this->result('price_lists', CheckStatus::Warning, $text, __('system.hints.price_lists'));
     }
 
     /** NF-142: the invariants of the bundles and of their snapshots in the orders. */

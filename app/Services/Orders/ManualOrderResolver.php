@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Customers\EmailNormalizer;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
@@ -156,7 +157,8 @@ final class ManualOrderResolver
     private function group(ManualOrderData $data, ?Customer $customer, User $actor): array
     {
         if ($customer !== null) {
-            $group = $customer->effectiveGroup();
+            // CP-05: a manual order is priced with the buyer's price list.
+            $group = app(ContractPrices::class)->apply($customer->effectiveGroup(), $customer);
 
             return [$group, $group];
         }

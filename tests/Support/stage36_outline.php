@@ -20,6 +20,7 @@ use App\Services\Orders\OrderService;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Stock\StockService;
 use App\Services\Telegram\Staff\StaffOrderNotifier;
+use App\Settings\B2bSettings;
 use App\Settings\IntegrationSettings;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
@@ -142,6 +143,11 @@ function stage36Snapshot(object $test): array
 
     // ---- the admin panel
     $test->actingAs($admin);
+    // CP-01: the menu checks the switch of contract prices in the settings, warm on a running shop like the ones above;
+    // the class does not exist on main.
+    if (class_exists(B2bSettings::class)) {
+        app(B2bSettings::class)->toArray();
+    }
     $page('admin-users', '/admin/users', 'aside');
     $outlines['admin-menu'] = implode("\n", array_values(array_filter(explode("\n", $outlines['admin-users']), fn (string $line): bool => str_starts_with($line, 'a '))))."\n";
     unset($outlines['admin-users']);

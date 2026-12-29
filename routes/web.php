@@ -21,6 +21,7 @@ use App\Http\Controllers\Storefront\Account\BonusesController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
 use App\Http\Controllers\Storefront\Account\CertificatesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
+use App\Http\Controllers\Storefront\Account\ContractPricesController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
 use App\Http\Controllers\Storefront\Account\LoginController;
@@ -59,6 +60,7 @@ use App\Http\Controllers\Storefront\PriceListController;
 use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
 use App\Http\Controllers\Storefront\PromoLinkController;
+use App\Http\Controllers\Storefront\QuickOrderController;
 use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\ReviewController;
 use App\Http\Controllers\Storefront\RobotsController;
@@ -77,6 +79,7 @@ use App\Http\Middleware\EnsureAddressHints;
 use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
+use App\Http\Middleware\EnsureQuickOrder;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
@@ -313,6 +316,10 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::post('/security/delete/confirm', [SecurityController::class, 'confirmDeletion'])->name('customer.security.delete.confirm');
         Route::post('/security/delete/resend', [SecurityController::class, 'resendDeletionCode'])->name('customer.security.delete.resend');
 
+        // CP-09: «Ваши цены по договору»; the file at most 10 times per hour.
+        Route::get('/contract-prices', [ContractPricesController::class, 'show'])->name('customer.contract-prices');
+        Route::get('/contract-prices/download', [ContractPricesController::class, 'download'])->middleware('throttle:10,60')->name('customer.contract-prices.download');
+
         // CG-17: the wholesale price list of the customer's group, 10 downloads per hour.
         Route::get('/price-list', [PriceListController::class, 'account'])->middleware('throttle:10,60')->name('customer.price-list');
 
@@ -338,6 +345,13 @@ Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->nam
 
 // «Приведи друга» (stage 34, LP-37): the personal link of a customer; the limit is in the controller.
 Route::get('/r/{code}', ReferralLinkController::class)->where('code', '[A-Za-z0-9]{1,12}')->name('referral');
+
+// Quick order (stage 36, QO-01): 404 while it is off and for a viewer without access.
+Route::middleware([EnsureQuickOrder::class, 'account.private'])->prefix('quick-order')->group(function (): void {
+    Route::get('/', [QuickOrderController::class, 'show'])->name('quick-order');
+    Route::post('/file', [QuickOrderController::class, 'upload'])->middleware('throttle:30,1,quick-order-post')->name('quick-order.file');
+    Route::get('/sample', [QuickOrderController::class, 'sample'])->middleware('throttle:30,1,quick-order-sample')->name('quick-order.sample');
+});
 
 // Sales (stage 4): cart, checkout and the "thank you" page addressed by the order UUID (SF-40…47).
 Route::get('/cart', [CartController::class, 'show'])->name('cart');

@@ -105,6 +105,9 @@
                             @elseif (! $line->unavailable)
                                 <p class="mt-1 text-sm text-ink-mid">{{ \App\Support\Money::format($line->currentPrice) }}</p>
                             @endif
+<?php if ($line->priceSource === \App\Enums\PriceSource::Contract && ! $line->unavailable): ?>
+                                <p class="mt-1 text-xs font-semibold text-primary" data-contract-price>{{ __('b2b.storefront.contract_price') }}</p>
+<?php endif; ?>
                             @if ($line->tierHint && ! $line->unavailable)
                                 {{-- GP-11: the next quantity tier is close. --}}
                                 <p class="mt-1 text-sm text-success-ink" data-tier-hint>{{ __('group_prices.cart.tier_hint', ['missing' => $line->tierHint->missingQty, 'price' => \App\Support\Money::format($line->tierHint->price), 'unit' => $product?->unit]) }}</p>

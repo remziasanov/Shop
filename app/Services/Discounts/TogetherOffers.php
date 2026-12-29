@@ -8,6 +8,7 @@ use App\Enums\BundleChoiceMode;
 use App\Enums\DiscountFloor;
 use App\Enums\DiscountRuleType;
 use App\Enums\OrderChannel;
+use App\Enums\PriceSource;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
@@ -804,7 +805,13 @@ final class TogetherOffers
 
         // A composition with an unknown cost has no floor: the known extremes are what may cut the discount.
         $costs = array_unique([$unknownCost ? null : $least, $most], SORT_REGULAR);
-        $flags = $this->bundles->countsAsDiscounted() ? array_unique([$sums[0] > $price, $sums[1] > $price]) : [false];
+        // CP-04: a bundle sold at a contract price is discounted whatever it sums up to.
+        $contract = $this->prices->for($product, $group, $book)->source === PriceSource::Contract;
+        $flags = match (true) {
+            $contract => [true],
+            $this->bundles->countsAsDiscounted() => array_unique([$sums[0] > $price, $sums[1] > $price]),
+            default => [false],
+        };
         $shapes = [];
 
         foreach ($flags as $discounted) {
@@ -824,6 +831,8 @@ final class TogetherOffers
     private function line(string $key, Product $product, ?ProductVariant $variant, int $price, ?PriceBook $book, array $parts): DiscountLine
     {
         $group = $this->viewer->group();
+        $viewerPrice = $this->prices->for($variant ?? $product, $group, $book);
+        $contract = $viewerPrice->source === PriceSource::Contract;
 
         if ($variant === null && $product->isBundle()) {
             $cost = $this->bundlePricer->cost($parts);
@@ -839,11 +848,14 @@ final class TogetherOffers
                 };
                 $discounted = $sum > $price;
             }
+
+            $discounted = $discounted || $contract;
         } else {
             $own = $variant->cost_price ?? $product->cost_price;
             $cost = $own === null ? null : Money::fromRubles((string) $own);
-            $old = $this->prices->for($variant ?? $product, $group, $book)->oldPrice;
-            $discounted = $old !== null && $old > $price;
+            $old = $viewerPrice->oldPrice;
+            // CP-04: a contract price is a discounted position.
+            $discounted = $contract || ($old !== null && $old > $price);
         }
 
         return new DiscountLine($key, (int) $product->id, $variant?->id, $product->category_id, $product->brand, 1, $price,

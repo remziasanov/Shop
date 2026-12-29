@@ -257,9 +257,12 @@ paths:
       summary: Write prices (ability prices.write)
       description: |
         Without `group` the base price of the unit changes, as in an import of prices only, with price history. With
-        `group` (the code of a customer group) the exact group price or, with `min_qty`, a price tier changes. Price
-        lists are not available yet: `price_list` answers `unknown_price_list` (with `group` the row is `invalid`).
-        Prices are JSON strings with at most two decimals from "0.01" to "9999999.99": a JSON number is `invalid`.
+        `group` (the code of a customer group) the exact group price or, with `min_qty`, a price tier changes. With
+        `price_list` (the code of a contract price list) the row of the unit and `min_qty` (default 1) in that list is
+        added or updated; `"price": null` removes it. It needs contract prices to be on (otherwise `unknown_price_list`)
+        and a token issued by a staff member with the right `price_lists.manage` (otherwise `forbidden_price_list`);
+        `group` or `compare_at_price` together with it make the row `invalid`. A card with variants may have a row of its
+        own: it applies to the variants without rows. Prices are JSON strings with at most two decimals from "0.01" to "9999999.99": a JSON number is `invalid`.
       parameters:
         - {$ref: "#/components/parameters/IdempotencyKey"}
       requestBody:
@@ -279,15 +282,15 @@ paths:
                     required: [sku, price]
                     properties:
                       sku: {type: string, maxLength: 100}
-                      price: {type: string, pattern: '^\d{1,7}(\.\d{1,2})?$', example: "1234.50"}
+                      price: {type: string, nullable: true, pattern: '^\d{1,7}(\.\d{1,2})?$', example: "1234.50", description: "null (with price_list only) removes the row"}
                       compare_at_price:
                         type: string
                         nullable: true
                         pattern: '^\d{1,7}(\.\d{1,2})?$'
                         description: Absent keeps the old price, null clears it; not allowed with group
                       group: {type: string, description: Code of a customer group}
-                      min_qty: {type: integer, minimum: 1, maximum: 999999999, description: "Tier of a group; needs group"}
-                      price_list: {type: string, description: Reserved for price lists}
+                      min_qty: {type: integer, minimum: 1, maximum: 999999999, description: "Tier of a group or price list; needs one of them"}
+                      price_list: {type: string, description: Code of a contract price list}
             example: {items: [{sku: CUP-1, price: "1234.50"}]}
       responses:
         "200":
@@ -308,7 +311,7 @@ paths:
                         sku: {type: string, description: "Left out of a replayed answer that was too large to store"}
                         result:
                           type: string
-                          enum: [ok, unchanged, not_found, is_card, is_bundle_auto, unknown_group, unknown_price_list, too_large, invalid]
+                          enum: [ok, unchanged, not_found, is_card, is_bundle_auto, unknown_group, unknown_price_list, forbidden_price_list, price_list_full, too_large, invalid]
                   rest: {type: string, enum: [not_processed]}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}

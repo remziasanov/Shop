@@ -13,6 +13,7 @@ use App\Jobs\ExportCertificateBatchXlsx;
 use App\Jobs\ExportCertificates;
 use App\Jobs\ExportLoyaltyTransactions;
 use App\Jobs\ExportOrders;
+use App\Jobs\ExportPriceList;
 use App\Jobs\ExportPromoBatch;
 use App\Jobs\ExportReturns;
 use App\Jobs\ExportReviews;
@@ -25,9 +26,11 @@ use App\Models\Export;
 use App\Models\GiftCertificateBatch;
 use App\Models\Stocktake;
 use App\Models\User;
+use App\Services\B2b\PriceLists\PriceListExporter;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Marketing\MarketingFeatures;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Warehouse\StocktakeService;
@@ -64,6 +67,7 @@ final class ExportManager
         private readonly CertificateExporter $certificates,
         private readonly LoyaltyExporter $loyalty,
         private readonly CertificateBatchExporter $certificateBatches,
+        private readonly PriceListExporter $priceLists,
     ) {}
 
     /** How long a file with certificate codes stays (GC-30). */
@@ -120,6 +124,7 @@ final class ExportManager
             ExportType::LoyaltyTransactions => $this->loyalty->count($filters),
             ExportType::CertificateBatchPdf => $this->certificateBatches->pdfCount($filters),
             ExportType::CertificateBatchXlsx => $this->certificateBatches->count($filters),
+            ExportType::ContractPriceList => $this->priceLists->count($filters),
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
         };
     }
@@ -142,6 +147,7 @@ final class ExportManager
             ExportType::SegmentCustomers => 'segments.export',
             ExportType::Certificates => 'gift_certificates.export',
             ExportType::LoyaltyTransactions => 'loyalty.export',
+            ExportType::ContractPriceList => 'price_lists.view',
             // The right of a batch file depends on the author: checked below.
             ExportType::CertificateBatchPdf, ExportType::CertificateBatchXlsx => null,
             default => throw new InvalidArgumentException('Not a staff export: '.$type->value),
@@ -197,6 +203,11 @@ final class ExportManager
             $filters['order_number'] = $user !== null && $this->permissions->allows($user, 'orders.view');
         }
 
+        // CP-01: no file of a switched off function.
+        if ($type === ExportType::ContractPriceList && ! app(ContractPrices::class)->enabled()) {
+            throw new AuthorizationException;
+        }
+
         $rows = $this->count($type, $filters);
 
         if ($type === ExportType::Reviews && $rows > ReviewsExporter::MAX_ROWS) {
@@ -245,6 +256,7 @@ final class ExportManager
             ExportType::LoyaltyTransactions => ExportLoyaltyTransactions::dispatch($export->id),
             ExportType::CertificateBatchPdf => ExportCertificateBatchPdf::dispatch($export->id),
             ExportType::CertificateBatchXlsx => ExportCertificateBatchXlsx::dispatch($export->id),
+            ExportType::ContractPriceList => ExportPriceList::dispatch($export->id),
         };
 
         return $export;
@@ -277,6 +289,7 @@ final class ExportManager
                 ExportType::LoyaltyTransactions => $this->loyalty->export($params, $disk->path($relative)),
                 ExportType::CertificateBatchPdf => $this->certificateBatches->exportPdf($params, $disk->path($relative)),
                 ExportType::CertificateBatchXlsx => $this->certificateBatches->exportTable($params, $disk->path($relative)),
+                ExportType::ContractPriceList => $this->priceLists->export((int) ($params['price_list_id'] ?? 0), $disk->path($relative)),
                 default => throw new InvalidArgumentException('Not a staff export: '.$export->type->value),
             };
         } catch (Throwable $e) {

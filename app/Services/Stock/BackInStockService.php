@@ -20,6 +20,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramMessage;
 use App\Services\Access\CatalogAccess;
 use App\Services\Access\ViewerContext;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Telegram\CustomerTelegramMessageBuilder;
@@ -278,7 +279,7 @@ final class BackInStockService
         }
 
         $customer = $this->customerFor($subscription);
-        $offer = $this->offer($subscription, $this->groupFor($customer));
+        $offer = $this->offer($subscription, app(ContractPrices::class)->apply($this->groupFor($customer), $customer));
 
         if ($offer === null) {
             $this->release($subscription);
@@ -336,7 +337,7 @@ final class BackInStockService
         }
 
         $customer = $this->customerFor($subscription);
-        $offer = $customer !== null ? $this->offer($subscription, $this->groupFor($customer)) : null;
+        $offer = $customer !== null ? $this->offer($subscription, app(ContractPrices::class)->apply($this->groupFor($customer), $customer)) : null;
 
         if ($customer === null || $offer === null) {
             StockSubscription::markUndelivered($subscription->id);
