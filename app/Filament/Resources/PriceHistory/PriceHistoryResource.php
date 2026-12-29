@@ -10,7 +10,9 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Models\CustomerGroup;
 use App\Models\PriceHistory;
 use App\Models\Product;
+use App\Services\B2b\PriceLists\PriceListRows;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceHistoryRecorder;
 use App\Services\Search\SearchNormalizer;
 use App\Support\Money;
@@ -76,7 +78,7 @@ class PriceHistoryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name', 'priceList:id,name'])
                 // IX-10: the source of an automatic import; nothing is read while the exchange was never on.
                 ->when(app(ExchangeFeatures::class)->seen(), fn (Builder $q): Builder => $q->with(['import:id,user_id,exchange_source_id', 'import.exchangeSource:id,name'])))
             ->columns([
@@ -91,7 +93,9 @@ class PriceHistoryResource extends Resource
                     ->wrap(),
                 TextColumn::make('field')
                     ->label(__('admin_pricing.history.columns.field'))
-                    ->formatStateUsing(fn (string $state): string => self::fieldLabel($state)),
+                    ->formatStateUsing(fn (string $state): string => self::fieldLabel($state))
+                    // CP-08: a change of a price list row names the list.
+                    ->description(fn (PriceHistory $record): ?string => $record->priceList?->name),
                 TextColumn::make('group.name')
                     ->label(__('admin_group_prices.history.group'))
                     ->placeholder('—'),
@@ -183,6 +187,10 @@ class PriceHistoryResource extends Resource
      */
     public static function fieldLabel(string $field): string
     {
+        if ($field === PriceListRows::HISTORY_FIELD) {
+            return __('b2b.price_lists.history_field');
+        }
+
         if (in_array($field, self::GROUP_FIELDS, true)) {
             return __('admin_group_prices.history.fields.'.$field);
         }
@@ -199,7 +207,9 @@ class PriceHistoryResource extends Resource
     {
         $options = [];
 
-        foreach ([...PriceHistoryRecorder::TRACKED_FIELDS, ...self::GROUP_FIELDS] as $field) {
+        $contract = app(ContractPrices::class)->enabled() ? [PriceListRows::HISTORY_FIELD] : [];
+
+        foreach ([...PriceHistoryRecorder::TRACKED_FIELDS, ...self::GROUP_FIELDS, ...$contract] as $field) {
             $options[$field] = self::fieldLabel($field);
         }
 

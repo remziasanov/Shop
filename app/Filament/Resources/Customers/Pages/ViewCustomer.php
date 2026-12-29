@@ -11,6 +11,7 @@ use App\Exceptions\CustomerAuthException;
 use App\Exceptions\CustomerThrottledException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
+use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Resources\Reviews\Actions\ReviewsLink;
 use App\Filament\Support\TagControls;
 use App\Models\Customer;
@@ -70,6 +71,7 @@ class ViewCustomer extends ViewRecord
             ReviewsLink::make('customer_id'),
             $this->changeGroupAction(),
             TagControls::cardAction(TagKind::Customer),
+            PriceListAssignment::cardAction(fn (): Customer => $this->record),
             $this->blockAction(),
             $this->unblockAction(),
             $this->resendCodeAction(),

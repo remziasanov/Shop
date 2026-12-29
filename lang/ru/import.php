@@ -62,6 +62,7 @@ return [
         'certificate_batch_pdf' => 'Сертификаты партии (PDF с кодами)',
         'certificate_batch_xlsx' => 'Сертификаты партии (таблица с кодами)',
         'orders_commerceml' => 'Заказы (CommerceML)',
+        'contract_price_list' => 'Прайс-лист по договору',
     ],
 
     'export_statuses' => [

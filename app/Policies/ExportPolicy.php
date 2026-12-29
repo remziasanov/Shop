@@ -55,6 +55,11 @@ class ExportPolicy
             return false;
         }
 
+        // CP-08: a price list file needs `price_lists.view`, whoever made it.
+        if ($export->type === ExportType::ContractPriceList && ! $this->allows($user, 'price_lists.view')) {
+            return false;
+        }
+
         // RV-30: a file of reviews needs `reviews.view`, whoever made it.
         if ($export->type === ExportType::Reviews && ! $this->allows($user, 'reviews.view')) {
             return false;
@@ -105,6 +110,7 @@ class ExportPolicy
             || $export->type === ExportType::Certificates
             || $export->type === ExportType::LoyaltyTransactions
             // The view rights are checked above.
+            || $export->type === ExportType::ContractPriceList
             || $export->type === ExportType::Stocktake || $export->type === ExportType::Returns || $export->type === ExportType::SegmentCustomers;
     }
 

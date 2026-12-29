@@ -9,6 +9,7 @@ use App\Enums\TagKind;
 use App\Exceptions\CustomerAccountException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
+use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Support\TagControls;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
@@ -217,6 +218,7 @@ final class CustomersTable
             ->toolbarActions([
                 BulkActionGroup::make([
                     self::changeGroupBulkAction(),
+                    PriceListAssignment::bulkAction(),
                     TagControls::bulkAction(TagKind::Customer),
                 ]),
             ])

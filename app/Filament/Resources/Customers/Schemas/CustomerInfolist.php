@@ -9,6 +9,7 @@ use App\Enums\MarketingConsentAction;
 use App\Enums\MarketingConsentSource;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
+use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Resources\Referrals\ReferralResource;
 use App\Filament\Support\TagControls;
 use App\Models\Customer;
@@ -50,6 +51,11 @@ final class CustomerInfolist
                             ->placeholder(__('customers.view.dash'))
                             ->url(fn (Customer $record): ?string => $record->phone === null ? null : 'tel:'.$record->phone),
                         TextEntry::make('group.name')->label(__('customers.view.group'))->badge()->color('gray'),
+                        // CP-08: shown only while contract prices are on.
+                        TextEntry::make('price_list')
+                            ->label(__('b2b.price_lists.fields.price_list'))
+                            ->state(fn (Customer $record): string => PriceListAssignment::listName($record))
+                            ->visible(fn (): bool => PriceListAssignment::visible()),
                         TextEntry::make('created_at')->label(__('customers.view.registered'))->dateTime('d.m.Y H:i'),
                         TextEntry::make('last_login_at')->label(__('customers.view.last_login'))->dateTime('d.m.Y H:i')->placeholder(__('customers.view.dash')),
                         // SG-08.
