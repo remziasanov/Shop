@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\B2b\Credit\CreditReminders;
 use App\Services\B2b\Credit\CreditService;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\Companies\CompanyMemberService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Mail;
@@ -139,4 +140,24 @@ it('does not tell a removed member about a company order (CR-06, CO-04)', functi
 
     Mail::assertSent(CreditReminderMail::class, 1);
     Mail::assertSent(CreditReminderMail::class, fn (CreditReminderMail $mail): bool => $mail->hasTo('owner@example.com'));
+});
+
+it('reads the memberships again in a queue worker that already read them (CR-06, CO-04)', function (): void {
+    companiesOn();
+    $owner = makeCustomer(['email' => 'owner@example.com']);
+    $buyer = makeCustomer(['email' => 'buyer@example.com']);
+    $company = companyOf($owner);
+    $member = addMember($company, $buyer);
+    creditAccount($company);
+    $buyer->forceFill(['active_company_id' => $company->id])->save();
+    $order = placeOnCredit($buyer->refresh(), sellable(['base_price' => '700.00']));
+    $order->forceFill(['payment_due_at' => '2027-03-02'])->save();
+    // An earlier job of the same worker run read the membership; another process removes it.
+    expect(app(CompanyAccess::class)->canSeeOrder($buyer, $order->refresh()))->toBeTrue();
+    $member->delete();
+    Mail::fake();
+
+    app()->call([new SendCreditReminder($order->id, $buyer->id, 'before'), 'handle']);
+
+    Mail::assertNothingSent();
 });
