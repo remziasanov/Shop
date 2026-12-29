@@ -7,6 +7,8 @@ namespace App\Services\System;
 use App\Enums\BlogPostStatus;
 use App\Enums\CarrierCheckResult;
 use App\Enums\CheckStatus;
+use App\Enums\CompanyMemberStatus;
+use App\Enums\CompanyRole;
 use App\Enums\CookieBannerMode;
 use App\Enums\CookieCategory;
 use App\Enums\ExchangePauseReason;
@@ -16,10 +18,12 @@ use App\Enums\ImportStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
 use App\Enums\StocktakeStatus;
+use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BlogPost;
 use App\Models\Collection;
 use App\Models\Customer;
+use App\Models\CustomerCompany;
 use App\Models\DiscountRule;
 use App\Models\ExchangeSource;
 use App\Models\FeedBuild;
@@ -43,6 +47,8 @@ use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Integrations\Api\ApiFeatures;
+use App\Services\Integrations\Api\ApiTokenExpiry;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Integrations\Webhooks\WebhookHealth;
 use App\Services\Loyalty\LoyaltyAudit;
@@ -59,6 +65,7 @@ use App\Services\Telegram\TelegramDoctor;
 use App\Services\Users\TwoFactorOverview;
 use App\Services\Variants\SkuGuard;
 use App\Services\Variants\VariantAggregator;
+use App\Settings\B2bSettings;
 use App\Settings\ContentSettings;
 use App\Settings\DeliverySettings;
 use App\Settings\DiscountSettings;
@@ -75,6 +82,8 @@ use App\Support\Money;
 use App\Support\TrustedHosts;
 use Closure;
 use Composer\InstalledVersions;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -222,6 +231,35 @@ class EnvironmentChecker
 
         if ($contracts) {
             $checks['price_lists'] = fn () => $this->priceLists();
+        }
+
+        // NF-182: expired and soon expiring API tokens; only once the API was switched on.
+        try {
+            $api = app(ApiFeatures::class)->seen();
+        } catch (Throwable) {
+            $api = false;
+        }
+
+        if ($api) {
+            $checks['api_tokens'] = fn () => $this->apiTokens();
+        }
+
+        // NF-182: companies without a manager (only once companies were switched on) and deferred payment on while the
+        // payment marks it counts the debt by are off.
+        try {
+            $b2b = app(B2bSettings::class);
+            $companies = $b2b->companies_seen;
+            $credit = $b2b->credit_enabled;
+        } catch (Throwable) {
+            $companies = $credit = false;
+        }
+
+        if ($companies) {
+            $checks['companies'] = fn () => $this->companies();
+        }
+
+        if ($credit) {
+            $checks['credit_payments'] = fn () => $this->creditPayments();
         }
 
         // NF-182: rules switched off by the system; only once the rules were switched on.
@@ -978,12 +1016,52 @@ class EnvironmentChecker
     private function priceLists(): CheckResult
     {
         $expired = PriceList::query()->whereDate('valid_until', '<', ContractPrices::today())
-            ->whereIn('id', Customer::query()->whereNotNull('price_list_id')->select('price_list_id'))->count();
+            ->where(fn (Builder $query) => $query
+                ->whereIn('id', Customer::query()->whereNotNull('price_list_id')->select('price_list_id'))
+                ->orWhereIn('id', CustomerCompany::query()->whereNotNull('price_list_id')->select('price_list_id')))
+            ->count();
         $text = __('system.values.price_lists', ['count' => $expired]);
 
         return $expired === 0
             ? $this->result('price_lists', CheckStatus::Ok, $text)
             : $this->result('price_lists', CheckStatus::Warning, $text, __('system.hints.price_lists'));
+    }
+
+    private function apiTokens(): CheckResult
+    {
+        $active = ApiToken::query()->whereNull('revoked_at')->whereNotNull('expires_at');
+        $expired = (clone $active)->where('expires_at', '<=', now())->count();
+        $expiring = (clone $active)->where('expires_at', '>', now())
+            ->where('expires_at', '<=', now()->addDays(ApiTokenExpiry::DAYS_BEFORE))->count();
+        $text = __('system.values.api_tokens', ['expired' => $expired, 'expiring' => $expiring, 'days' => ApiTokenExpiry::DAYS_BEFORE]);
+
+        return $expired + $expiring === 0
+            ? $this->result('api_tokens', CheckStatus::Ok, $text)
+            : $this->result('api_tokens', CheckStatus::Warning, $text, __('system.hints.api_tokens'));
+    }
+
+    /** CO-04: a company that is not archived keeps an active manager. */
+    private function companies(): CheckResult
+    {
+        $orphans = CustomerCompany::query()->whereNull('archived_at')
+            ->whereNotExists(fn (QueryBuilder $query) => $query->select(DB::raw('1'))->from('company_members')
+                ->whereColumn('company_members.customer_company_id', 'customer_companies.id')
+                ->where('company_members.role', CompanyRole::Owner->value)
+                ->where('company_members.status', CompanyMemberStatus::Active->value))
+            ->count();
+        $text = __('system.values.companies', ['count' => $orphans]);
+
+        return $orphans === 0
+            ? $this->result('companies', CheckStatus::Ok, $text)
+            : $this->result('companies', CheckStatus::Warning, $text, __('system.hints.companies'));
+    }
+
+    /** CR-01: the debt is counted by the payment marks; the settings pages refuse this pair, a manual edit does not. */
+    private function creditPayments(): CheckResult
+    {
+        return app(OrderDeskSettings::class)->payments_enabled
+            ? $this->result('credit_payments', CheckStatus::Ok, __('system.values.credit_payments_ok'))
+            : $this->result('credit_payments', CheckStatus::Warning, __('system.values.credit_payments_off'), __('system.hints.credit_payments'));
     }
 
     /** NF-142: the invariants of the bundles and of their snapshots in the orders. */

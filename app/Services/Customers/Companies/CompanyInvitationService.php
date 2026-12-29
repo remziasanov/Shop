@@ -30,6 +30,8 @@ final class CompanyInvitationService
 
     public const UNANSWERED_PER_ADDRESS = 3;
 
+    private const PURGE_CHUNK = 1000;
+
     private const ATTEMPTS = 3;
 
     public function __construct(private readonly CompanyAccess $access, private readonly CompanyGuard $guard) {}
@@ -131,6 +133,28 @@ final class CompanyInvitationService
     public static function hash(string $token): string
     {
         return hash('sha256', $token);
+    }
+
+    /**
+     * NF-175: the step of `shop:cleanup` that removes invitations nobody accepted in time, in chunks. No query while
+     * companies were never switched on. Invited rows belong to no account, so no «in companies» mark changes.
+     */
+    public function purgeExpired(float $deadline): int
+    {
+        if (! app(B2bSettings::class)->companies_seen) {
+            return 0;
+        }
+
+        $purged = 0;
+
+        do {
+            $ids = CompanyMember::query()->where('status', CompanyMemberStatus::Invited->value)
+                ->where('invite_expires_at', '<=', Carbon::now())->orderBy('id')->limit(self::PURGE_CHUNK)->pluck('id');
+            $deleted = $ids->isEmpty() ? 0 : CompanyMember::query()->whereKey($ids->all())->where('status', CompanyMemberStatus::Invited->value)->delete();
+            $purged += $deleted;
+        } while ($deleted === self::PURGE_CHUNK && microtime(true) < $deadline);
+
+        return $purged;
     }
 
     /**
