@@ -113,6 +113,10 @@ function stage36Snapshot(object $test): array
 
     signInCustomer($test, $customer->refresh());
     $page('shop-account', '/account');
+    // CO-03: the page asks whether companies are on; the settings are warm on a running shop, as for the menu below.
+    if (class_exists(B2bSettings::class)) {
+        app(B2bSettings::class)->toArray();
+    }
     $page('shop-account-company', '/account/company');
     $page('shop-account-orders', '/account/orders');
     Auth::guard('customer')->logout();

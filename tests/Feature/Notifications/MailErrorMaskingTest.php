@@ -5,6 +5,8 @@ declare(strict_types=1);
 require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/reviews.php';
 
+use App\Enums\CompanyMemberStatus;
+use App\Enums\CompanyRole;
 use App\Enums\OrderStatus;
 use App\Enums\StaffSecurityNotice;
 use App\Enums\StockDocumentStatus;
@@ -12,6 +14,8 @@ use App\Enums\VerificationPurpose;
 use App\Jobs\SendApiTokenNotice;
 use App\Jobs\SendAutomationNotice;
 use App\Jobs\SendCertificateReminder;
+use App\Jobs\SendCompanyInvitation;
+use App\Jobs\SendCompanyOrderNotices;
 use App\Jobs\SendExchangeAlert;
 use App\Jobs\SendGiftCertificate;
 use App\Jobs\SendMailNotification;
@@ -37,6 +41,8 @@ use App\Mail\CustomerExportReadyMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\TelegramLinkedMail;
 use App\Mail\WholesaleDecisionMail;
+use App\Models\CompanyMember;
+use App\Models\CustomerCompany;
 use App\Models\OrderReturn;
 use App\Models\Review;
 use App\Models\User;
@@ -160,6 +166,21 @@ $sends = array_map(
     'api token notice job' => [fn () => dispatch(new SendApiTokenNotice(SendApiTokenNotice::MAIL, SECRET_EMAIL, ['name' => 'x', 'prefix' => 'shp_abcd', 'date' => '01.01.2027']))],
     'price list notice job' => [fn () => dispatch(new SendPriceListNotice(SendPriceListNotice::MAIL, SECRET_EMAIL, ['name' => 'x', 'date' => '01.01.2027']))],
     'automation notice job' => [fn () => dispatch(new SendAutomationNotice(SendAutomationNotice::MAIL, SECRET_EMAIL, 'x', '', ['x'], null, false))],
+    'company invitation job' => [function (): void {
+        $member = CompanyMember::factory()->create(['customer_id' => null, 'status' => CompanyMemberStatus::Invited, 'invited_email' => SECRET_EMAIL, 'joined_at' => null]);
+        dispatch(new SendCompanyInvitation($member->id));
+    }],
+    'company order notice job' => [function (): void {
+        companiesOn();
+        $company = CustomerCompany::factory()->create();
+        $owner = makeCustomer(['email' => SECRET_EMAIL]);
+        CompanyMember::factory()->create(['customer_company_id' => $company->id, 'customer_id' => $owner->id, 'role' => CompanyRole::Owner, 'status' => CompanyMemberStatus::Active, 'notify_on_orders' => true]);
+        $buyer = makeCustomer();
+        CompanyMember::factory()->create(['customer_company_id' => $company->id, 'customer_id' => $buyer->id, 'role' => CompanyRole::Buyer, 'status' => CompanyMemberStatus::Active]);
+        $order = newOrder();
+        $order->forceFill(['customer_id' => $buyer->id, 'customer_company_id' => $company->id])->save();
+        dispatch(new SendCompanyOrderNotices($order->id));
+    }],
     'exchange alert job' => [fn () => dispatch(new SendExchangeAlert(SendExchangeAlert::MAIL, SECRET_EMAIL, ['event' => 'halted', 'name' => 'x', 'detail' => 'x']))],
     'webhook alert job' => [fn () => dispatch(new SendWebhookAlert(SendWebhookAlert::MAIL, SECRET_EMAIL, ['name' => 'x', 'host' => 'hooks.example.com', 'reason' => 'x', 'error' => 'x']))],
     'staff password reset notification' => [function (): void {
@@ -192,6 +213,8 @@ it('has a hand-listed case for every queued class of the application that sends 
     expect($found)->toEqualCanonicalizing([
         ...array_column($queuedMailables, 0),
         SendMailNotification::class,
+        SendCompanyInvitation::class,
+        SendCompanyOrderNotices::class,
         SendCertificateReminder::class,
         SendGiftCertificate::class,
         SendOrderChangedMail::class,
