@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * IX-11, the source setting `stock_minus_open`: what the shop has taken from stock for requests the accounting program
- * does not know yet: those that went into no order export, or (the export off or never succeeded) those made (picked up,
- * for a reservation) after the time of the file.
+ * does not know yet: those an order export has still to carry, and those made (picked up, for a reservation) after the
+ * time of the file that no export holds. With the export off or never succeeded, only the time counts.
  */
 final class ExchangeOpenOrders
 {
@@ -132,7 +132,9 @@ final class ExchangeOpenOrders
     }
 
     /**
-     * Only what the accounting program does not know.
+     * Only what the accounting program does not know. With the export on, a marked request is known. An unmarked one is
+     * unknown while the export will still carry it ({@see carriedLater()}); otherwise the export never brings it, and the
+     * file time counts, as with the export off.
      */
     private function unknown(Builder $query, Import $import, bool $byExport, string $takenAt): Builder
     {
@@ -144,13 +146,32 @@ final class ExchangeOpenOrders
             return $query->where($takenAt, '>', $since);
         }
 
-        $types = app(IntegrationSettings::class)->exchange_orders_types;
+        return $query->whereNull('orders.exchange_exported_at')->where(fn (Builder $unknown) => $unknown
+            ->where($takenAt, '>', $since)
+            ->orWhere(fn (Builder $pending) => $this->carriedLater($pending)));
+    }
 
-        // The kinds the export carries are known once exported. The kinds it leaves out never reach the accounting
-        // program through it, so for them the file time counts, as with the export off.
-        return $query->where(fn (Builder $unknown) => $unknown
-            ->where(fn (Builder $exported) => $exported->whereIn('orders.type', $types)->whereNull('orders.exchange_exported_at'))
-            ->orWhere(fn (Builder $other) => $other->whereNotIn('orders.type', $types)->where($takenAt, '>', $since)));
+    /**
+     * The export will still select the request: its kind is exported, and it is either in an exported status after the
+     * position `exchange_orders_cursor`, or in another status that can still change (the change moves it past the
+     * position). One the position has passed by, or in a final status that is not exported, is never selected.
+     */
+    private function carriedLater(Builder $query): void
+    {
+        $settings = app(IntegrationSettings::class);
+        $statuses = $settings->exchange_orders_statuses;
+        $cursor = $settings->exchange_orders_cursor;
+        $final = array_values(array_map(
+            static fn (OrderStatus $status): string => $status->value,
+            array_filter(OrderStatus::cases(), static fn (OrderStatus $status): bool => $status->isFinal()),
+        ));
+
+        $query->whereIn('orders.type', $settings->exchange_orders_types)->where(fn (Builder $status) => $status
+            ->whereNotIn('orders.status', [...$statuses, ...$final])
+            ->orWhere(fn (Builder $exported) => $exported->whereIn('orders.status', $statuses)->when(
+                $cursor !== null,
+                fn (Builder $query) => $query->where(fn (Builder $next) => ExchangeOrdersSelection::after($next, $cursor)),
+            )));
     }
 
     /**
