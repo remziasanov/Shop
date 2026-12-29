@@ -16,6 +16,8 @@ use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Models\WholesaleApplication;
+use App\Services\Automation\AutomationDispatcher;
+use App\Services\Automation\RuleConditions;
 use App\Services\Notifications\JobFanOut;
 use App\Services\Notifications\TelegramNotifier;
 use App\Services\Telegram\CustomerTelegramNotifier;
@@ -150,6 +152,7 @@ final class WholesaleApplicationService
 
         $this->forgetCount();
         $this->notifyShop($application);
+        app(AutomationDispatcher::class)->wholesale($application, RuleConditions::STAGE_SUBMITTED);
 
         return $application;
     }
@@ -220,6 +223,7 @@ final class WholesaleApplicationService
 
         $this->forgetCount();
         $this->notifyCustomer($decided, $group);
+        app(AutomationDispatcher::class)->wholesale($decided, RuleConditions::STAGE_APPROVED);
 
         return $decided;
     }

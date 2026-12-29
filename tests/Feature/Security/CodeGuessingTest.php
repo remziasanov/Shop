@@ -48,6 +48,11 @@ it('accepts a code one step old and refuses one two steps old (TF-03)', function
     $user = securityAdmin();
     ['secret' => $secret] = giveSecondStep($user);
     $google = app(Google2FA::class);
+    // The app codes follow the real clock in 30-second windows: a check that falls into the next window would see the
+    // code one step closer (two ahead becomes one ahead and is accepted), so the code is made well inside a window.
+    while (time() % 30 >= 25) {
+        usleep(200_000);
+    }
 
     codeStep($user, $google->oathTotp($secret, $google->getTimestamp() - $steps));
 

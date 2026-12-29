@@ -12,6 +12,7 @@ use App\Livewire\Staff\Concerns\RequiresTelegramStaff;
 use App\Models\Order;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\TrackingLink;
+use App\Services\Tags\TagFeatures;
 use App\Services\Telegram\Staff\StaffActionResult;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Telegram\Staff\StaffOrderActions;
@@ -122,6 +123,8 @@ class OrderCard extends Component
 
         return view('livewire.staff.order-card', [
             'order' => $order,
+            // AR-12: only while tags are on.
+            'tags' => app(TagFeatures::class)->enabled() ? $order->tags()->pluck('name')->all() : [],
             'canUpdate' => $canUpdate,
             'actions' => array_values(array_filter(
                 $staffActions->available($order, workplace: true),

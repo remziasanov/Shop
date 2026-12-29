@@ -20,6 +20,8 @@ enum OrderChangeKind: string
     case Payment = 'payment';
     /** RT-06. */
     case Return = 'return';
+    /** AR-07: what an automation rule did. */
+    case Rule = 'rule';
 
     public function label(): string
     {

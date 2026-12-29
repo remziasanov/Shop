@@ -16,6 +16,7 @@ use App\Enums\ImportStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
 use App\Enums\StocktakeStatus;
+use App\Models\AutomationRule;
 use App\Models\BlogPost;
 use App\Models\Collection;
 use App\Models\DiscountRule;
@@ -30,6 +31,7 @@ use App\Models\ReportDay;
 use App\Models\Review;
 use App\Models\StockMovement;
 use App\Models\Stocktake;
+use App\Services\Automation\AutomationFeatures;
 use App\Services\Bundles\BundleDoctor;
 use App\Services\Catalog\AttributeMigrationState;
 use App\Services\Certificates\CertificateAudit;
@@ -206,6 +208,17 @@ class EnvironmentChecker
 
         if ($exchange) {
             $checks['exchange_sources'] = fn () => $this->exchangeSources();
+        }
+
+        // NF-182: rules switched off by the system; only once the rules were switched on.
+        try {
+            $automation = app(AutomationFeatures::class)->seen();
+        } catch (Throwable) {
+            $automation = false;
+        }
+
+        if ($automation) {
+            $checks['automation_rules'] = fn () => $this->automationRules();
         }
 
         // GC-03, GC-11, NF-152: only once a certificate exists. Reading the settings may itself fail on a broken
@@ -936,6 +949,16 @@ class EnvironmentChecker
 
         return $this->result('content_run', $stale ? CheckStatus::Warning : CheckStatus::Ok,
             $last->setTimezone((string) config('app.timezone'))->format('d.m.Y H:i'), $stale ? __('system.hints.cron') : null);
+    }
+
+    private function automationRules(): CheckResult
+    {
+        $disabled = AutomationRule::query()->whereNotNull('disabled_reason')->count();
+        $text = __('system.values.automation_rules', ['count' => $disabled]);
+
+        return $disabled === 0
+            ? $this->result('automation_rules', CheckStatus::Ok, $text)
+            : $this->result('automation_rules', CheckStatus::Warning, $text, __('system.hints.automation_rules'));
     }
 
     /** NF-142: the invariants of the bundles and of their snapshots in the orders. */

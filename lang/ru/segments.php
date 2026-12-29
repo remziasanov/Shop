@@ -132,6 +132,7 @@ return [
             'consent_email_at' => 'Дата согласия (почта)',
             'consent_telegram' => 'Согласие на Telegram',
             'consent_telegram_at' => 'Дата согласия (Telegram)',
+            'tags' => 'Метки',
         ],
     ],
     'presets' => [

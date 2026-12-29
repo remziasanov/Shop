@@ -123,6 +123,7 @@ return [
             'to_pay' => 'К оплате',
             'points_paid' => 'Оплачено баллами',
             'points_accrued' => 'Начислено баллов',
+            'tags' => 'Метки',
             'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',

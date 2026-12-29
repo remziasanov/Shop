@@ -16,6 +16,7 @@ use App\Services\Discounts\AutoDiscounts;
 use App\Services\Integrations\Exchange\ExchangeOrdersAmounts;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Orders\OrderQuery;
+use App\Services\Tags\TagFeatures;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -162,6 +163,8 @@ final class OrdersExporter
             'certificates' => app(CertificateFeatures::class)->enabled(),
             // LP-33: the points columns only while points are on.
             'points' => app(LoyaltyFeatures::class)->enabled(),
+            // AR-02: «Метки» only while tags are on.
+            'tags' => app(TagFeatures::class)->enabled(),
         ];
     }
 
@@ -184,7 +187,8 @@ final class OrdersExporter
                 ...($flags['shipments'] ? ['carrier_cost', 'delivery_state'] : []),
                 ...($flags['bundles'] ? ['bundle_parts'] : []),
                 ...($flags['certificates'] ? ['certificate_amount', 'to_pay'] : []),
-                ...($flags['points'] ? ['points_paid', 'points_accrued'] : [])],
+                ...($flags['points'] ? ['points_paid', 'points_accrued'] : []),
+                ...($flags['tags'] ? ['tags'] : [])],
         );
         $book->header($columns);
 
@@ -198,7 +202,7 @@ final class OrdersExporter
     private function relations(array $flags): array
     {
         return ['items', ...($flags['bundles'] ? ['items.components'] : []), ...($flags['manual'] ? ['createdBy'] : []), ...($flags['managers'] ? ['manager'] : []),
-            ...($flags['discounts'] ? ['discounts'] : []), ...($flags['shipments'] ? ['shipments'] : [])];
+            ...($flags['discounts'] ? ['discounts'] : []), ...($flags['shipments'] ? ['shipments'] : []), ...($flags['tags'] ? ['tags'] : [])];
     }
 
     /**
@@ -215,6 +219,7 @@ final class OrdersExporter
                 ...($flags['bundles'] ? [$item !== null && $item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
                 ...($flags['certificates'] ? $this->certificateCells($order) : []),
                 ...($flags['points'] ? $this->pointsCells($order) : []),
+                ...($flags['tags'] ? [CustomerOrdersExporter::safeText($order->tags->pluck('name')->implode(', '))] : []),
             ];
         }
 

@@ -1120,6 +1120,40 @@ final class OrderService
         });
     }
 
+    /**
+     * AR-04: the responsible staff member set by an automation rule (no actor). A set value stays unless `$replace`.
+     *
+     * @return 'assigned'|'already_set'|'gone'
+     */
+    public function assignManagerByRule(int $orderId, User $manager, bool $replace): string
+    {
+        return DB::transaction(function () use ($orderId, $manager, $replace): string {
+            $fresh = Order::query()->whereKey($orderId)->lockForUpdate()->first();
+
+            if ($fresh === null) {
+                return 'gone';
+            }
+
+            if ($fresh->manager_id !== null && (! $replace || $fresh->manager_id === $manager->id)) {
+                return 'already_set';
+            }
+
+            $fresh->manager_id = $manager->id;
+            $fresh->version = (int) $fresh->version + 1;
+            $fresh->updated_by_user_id = null;
+            $fresh->save();
+
+            app(AuditLogger::class)->record(AuditAction::OrderManagerChanged, null, $fresh, [
+                'number' => $fresh->number,
+                'manager_id' => $manager->id,
+            ], StatusChangeSource::Automation);
+
+            DB::afterCommit(fn () => OrderChangedForReports::dispatch($fresh));
+
+            return 'assigned';
+        }, self::DEADLOCK_ATTEMPTS);
+    }
+
     /** TR-05: an order whose number may still be entered or changed. */
     public static function allowsTracking(Order $order): bool
     {

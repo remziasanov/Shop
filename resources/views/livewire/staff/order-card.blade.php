@@ -7,6 +7,15 @@
         <span class="shrink-0 rounded-btn bg-surface-2 px-2 py-1 text-sm text-ink-mid" data-staff-status>{{ $order->status->label($order->type) }}</span>
     </div>
 
+    {{-- AR-12: shown only; tags are put and removed in the admin. --}}
+    @if ($tags !== [])
+        <ul class="mt-2 flex flex-wrap gap-2 text-sm" aria-label="{{ __('automation.tags.column') }}" data-staff-tags>
+            @foreach ($tags as $tag)
+                <li class="rounded-btn border border-line bg-surface-2 px-2 py-1 text-ink-mid">{{ $tag }}</li>
+            @endforeach
+        </ul>
+    @endif
+
     @if ($returnLine !== null)
         <p class="mt-2 text-sm font-medium" data-staff-return>{{ $returnLine }}</p>
     @endif

@@ -6,11 +6,13 @@ namespace App\Filament\Resources\Orders\Pages;
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\TagKind;
 use App\Exceptions\CertificateException;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\Concerns\ShipmentActions;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\TagControls;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
@@ -93,6 +95,7 @@ class ViewOrder extends ViewRecord
             $this->extendAction(),
             $this->managerAction(),
             $this->managerCommentAction(),
+            TagControls::cardAction(TagKind::Order),
             $this->paymentActions(),
             ...$this->certificateActions(),
             $this->trackingAction(),

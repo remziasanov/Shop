@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Customers\Pages;
 
 use App\Enums\MarketingChannel;
+use App\Enums\TagKind;
 use App\Exceptions\CustomerAccountException;
 use App\Exceptions\CustomerAuthException;
 use App\Exceptions\CustomerThrottledException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
 use App\Filament\Resources\Reviews\Actions\ReviewsLink;
+use App\Filament\Support\TagControls;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
@@ -67,6 +69,7 @@ class ViewCustomer extends ViewRecord
             EditAction::make(),
             ReviewsLink::make('customer_id'),
             $this->changeGroupAction(),
+            TagControls::cardAction(TagKind::Customer),
             $this->blockAction(),
             $this->unblockAction(),
             $this->resendCodeAction(),

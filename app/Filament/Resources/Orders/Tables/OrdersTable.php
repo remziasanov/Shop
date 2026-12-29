@@ -11,7 +11,9 @@ use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
 use App\Enums\ShipmentProblem;
+use App\Enums\TagKind;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\TagControls;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Analytics\SourceOptions;
@@ -151,6 +153,8 @@ final class OrdersTable
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->visible(fn (): bool => app(OrderDeskSettings::class)->manager_field_enabled),
+                // AR-02: only while tags are on.
+                TagControls::column(),
                 TextColumn::make('items_count')
                     ->label(__('admin_orders.table.items'))
                     ->counts('items')
@@ -169,6 +173,7 @@ final class OrdersTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'relatedOrder:id,number,type', 'promoLink:id,name',
                 ...(app(OrderDeskSettings::class)->manager_field_enabled ? ['manager:id,name'] : []),
+                ...(TagControls::enabled() ? ['tags'] : []),
             ]))
             ->searchUsing(fn (Builder $query, string $search) => OrderQuery::search($query, $search))
             ->filters([
@@ -277,6 +282,8 @@ final class OrdersTable
                     ->toggle()
                     ->query(fn (Builder $query): Builder => $query->whereHas('problemShipment'))
                     ->visible(fn (): bool => self::followsShipments()),
+                TagControls::filter(TagKind::Order)
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['tag_ids' => self::tagIds($data['values'] ?? null)])),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()
@@ -292,6 +299,7 @@ final class OrdersTable
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    TagControls::bulkAction(TagKind::Order),
                     // D-051: deletion goes through the service so active requests give their stock back.
                     DeleteBulkAction::make()
                         // PS-05: warns when paid requests are among the selected ones.
@@ -343,6 +351,18 @@ final class OrdersTable
         }
 
         return ctype_digit((string) $value) ? (int) $value : null;
+    }
+
+    /**
+     * AR-02: applied only while tags are on.
+     *
+     * @return list<int>|null
+     */
+    public static function tagIds(mixed $value): ?array
+    {
+        $ids = is_array($value) ? array_values(array_filter(array_map(intval(...), array_filter($value, 'is_scalar')))) : [];
+
+        return $ids === [] || ! TagControls::enabled() ? null : $ids;
     }
 
     /** «Вручную» is not applied while manual orders are off (RP-20). */

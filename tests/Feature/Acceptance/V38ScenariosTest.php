@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Enums\ApiAbility;
 use App\Enums\ApiIdempotencyState;
 use App\Enums\AuditAction;
+use App\Enums\AutomationRunResult;
+use App\Enums\AutomationTrigger;
 use App\Enums\ExchangeRunState;
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
@@ -18,11 +20,20 @@ use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookEvent;
 use App\Enums\WebhookFailure;
 use App\Exceptions\ImportBusyException;
+use App\Filament\Resources\Automation\AutomationRules\Pages\CreateAutomationRule;
+use App\Filament\Resources\Automation\AutomationRules\Pages\ListAutomationRules;
+use App\Filament\Resources\Automation\AutomationRuns\AutomationRunResource;
+use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Exchange\ExchangeSources\Pages\ListExchangeSources;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Imports\Pages\CreateImport;
+use App\Filament\Resources\Orders\Pages\ListOrders;
+use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\Tags\Pages\ManageTags;
 use App\Jobs\AssignOrderManagers;
+use App\Jobs\CollectStockWebhooks;
 use App\Jobs\DeliverWebhook;
+use App\Jobs\RunAutomationRule;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
 use App\Mail\ExchangeAlertMail;
@@ -30,12 +41,17 @@ use App\Models\AdminAuditEntry;
 use App\Models\ApiIdempotencyKey;
 use App\Models\ApiRequest;
 use App\Models\ApiToken;
+use App\Models\AutomationRule;
+use App\Models\AutomationRun;
+use App\Models\Category;
+use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\ExchangeRun;
 use App\Models\Export;
 use App\Models\GiftCertificate;
 use App\Models\Import;
 use App\Models\Order;
+use App\Models\OrderChange;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Models\OrderStatusHistory;
@@ -44,10 +60,16 @@ use App\Models\PriceRule;
 use App\Models\Product;
 use App\Models\ProductPriceTier;
 use App\Models\StockMovement;
+use App\Models\Tag;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookStockMark;
+use App\Services\Automation\AutomationDispatcher;
+use App\Services\Automation\AutomationRuleIndex;
+use App\Services\Automation\AutomationRules;
+use App\Services\Automation\RuleRunner;
+use App\Services\Customers\WholesaleApplicationService;
 use App\Services\Export\ExportManager;
 use App\Services\Import\HostResolver;
 use App\Services\Import\ImportRunner;
@@ -62,13 +84,16 @@ use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Stock\StockService;
+use App\Services\Tags\Tags;
 use App\Settings\IntegrationSettings;
 use App\Settings\NotificationSettings;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -78,12 +103,16 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mime\Email;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeHostResolver;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
 
 require_once __DIR__.'/../../Support/order_edit.php';
+require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/telegram_staff.php';
 
 /**
  * Acceptance scenario 55 (TZ 14): webhooks, off → address → signature → failures and retries → switching off.
@@ -740,6 +769,275 @@ it('runs scenario 57: the exchange from switched off to the order export', funct
         ->and($byNumber[$order->number]['requisites']['Отменён'])->toBe('true')
         ->and($byNumber[$other->number]['requisites']['ПометкаУдаления'])->toBe('true');
 });
+
+it('runs scenario 58: a tag, a rule, once per request and the limits', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    Http::preventStrayRequests();
+    fakeTelegramSend();
+    notif();
+    desk(['manager_field_enabled' => true]);
+    sales(['min_order_amount' => 0]);
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    $writer = app(IntegrationSettingsWriter::class);
+    $unit = sellable(['sku' => 'BIG', 'name' => 'Шкаф', 'base_price' => '5000.00', 'stock_qty' => 1000]);
+    $checkout = function (int $qty) use ($unit): Order {
+        $cart = cartWith($unit->refresh());
+        $cart->items()->update(['qty' => $qty]);
+
+        return app(OrderService::class)->createFromCart($cart, checkoutData('kurerskaia-dostavka'))->refresh();
+    };
+    $mails = fn (): Collection => app('mail.manager')->mailer()->getSymfonyTransport()->messages()
+        ->map(fn (SentMessage $sent): Email => $sent->getOriginalMessage());
+    $mailsTo = fn (string $address): Collection => $mails()->filter(fn (Email $mail): bool => $mail->getTo()[0]->getAddress() === $address)->values();
+    $text = fn (Email $mail): string => $mail->getSubject().' '.$mail->getHtmlBody();
+    $exportHeader = function () use ($admin): array {
+        $export = app(ExportManager::class)->request(ExportType::Orders, [], $admin);
+
+        return xlsxRows(Storage::disk(ExportManager::DISK)->path((string) $export->file_path));
+    };
+
+    // Everything off: no «Метки» column, a checkout queues no rule and costs what it did.
+    $queue = Queue::getFacadeRoot();
+    $cost = function () use ($checkout): array {
+        Queue::fake();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $checkout(1);
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return [$queries, array_keys(Queue::pushedJobs())];
+    };
+    $cost();
+    [$before, $jobs] = $cost();
+    $waiting = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_telegram', 'to' => 'chat']]);
+    [$after, $jobsAfter] = $cost();
+    expect($after)->toBe($before)->and($jobsAfter)->toBe($jobs)->not->toContain(RunAutomationRule::class)
+        ->and(AutomationRun::query()->count())->toBe(0);
+    $waiting->delete();
+    Queue::swap($queue);
+    Order::query()->delete();
+    Livewire::test(ListOrders::class)->assertTableColumnHidden('tag_list')->assertTableFilterHidden('tags');
+    Livewire::test(ListCustomers::class)->assertTableColumnHidden('tag_list')->assertTableFilterHidden('tags');
+
+    // «Метки» on: a tag of an order, two orders tagged by the bulk action, the filter and the export.
+    $writer->save($admin, ['tags_enabled' => true]);
+    Livewire::test(ManageTags::class)->callAction('create', ['kind' => 'order', 'name' => 'Крупный', 'tone' => 'warning', 'position' => 1])->assertHasNoActionErrors();
+    $tag = Tag::query()->sole();
+    $buyer = Customer::factory()->create(['email_verified_at' => now()]);
+    [$first, $second, $third] = [$checkout(1), $checkout(1), $checkout(1)];
+    $first->forceFill(['customer_id' => $buyer->id])->save();
+    Livewire::test(ListOrders::class)
+        ->callTableBulkAction('tags', [$first, $second], ['operation' => 'put', 'tag_ids' => [$tag->id]])
+        ->filterTable('tags', [$tag->id])
+        ->assertCanSeeTableRecords([$first, $second])
+        ->assertCanNotSeeTableRecords([$third]);
+    $rows = $exportHeader();
+    expect($rows[0])->toContain('Метки')->and(array_filter($rows, fn (array $row): bool => in_array('Крупный', $row, true)))->toHaveCount(2);
+
+    // Neither the account of the buyer nor the letters show the tag.
+    app(OrderService::class)->changeStatus($first->refresh(), OrderStatus::Confirmed, $admin);
+    signInCustomer($this, $buyer);
+    $this->get(route('customer.orders.show', $first->uuid))->assertOk()->assertSee($first->number)->assertDontSee('Крупный');
+    auth('customer')->logout();
+    $letters = $mailsTo('ivan@example.com');
+    expect($letters)->not->toBeEmpty()->and($letters->map($text)->implode(' '))->not->toContain('Крупный');
+    $this->actingAs($admin);
+    // From here on the only messages of the work chat are those of the rules.
+    Queue::fake([SendOrderNotifications::class]);
+
+    // «Правила» on: the rule for a big order, turns of two.
+    $writer->save($admin, ['automation_enabled' => true]);
+    [$anna, $boris] = [User::factory()->create(['name' => 'Анна']), User::factory()->create(['name' => 'Борис'])];
+    $data = [
+        'name' => 'Крупный заказ',
+        'trigger' => 'order_total_reached',
+        'conditions' => ['total_from' => '50000'],
+        'actions' => [
+            ['type' => 'notify_telegram', 'to' => 'chat'],
+            ['type' => 'add_tag', 'tag_id' => $tag->id],
+            ['type' => 'assign_manager', 'mode' => 'round_robin', 'user_ids' => [$anna->id, $boris->id]],
+        ],
+        'is_active' => true,
+    ];
+    $rules = app(AutomationRules::class);
+    expect(fn () => $rules->create(staffWith(['automation_rules.manage']), $data))->toThrow(ValidationException::class);
+
+    foreach ([
+        ['type' => 'notify_email', 'to' => 'shop', 'email' => 'out@example.net'],
+        ['type' => 'notify_email', 'to' => 'out@example.net'],
+    ] as $outside) {
+        expect(fn () => $rules->create($admin, ['actions' => [$outside]] + $data))->toThrow(ValidationException::class);
+    }
+
+    Livewire::test(CreateAutomationRule::class)->fillForm($data)->call('create')->assertHasNoFormErrors();
+    $big = AutomationRule::query()->sole();
+
+    // 60 000: a message without the buyer, the tag, the manager and the line of the history.
+    $chat = fn (): array => array_values(array_filter(
+        array_map(fn (array $call): string => (string) json_encode($call, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), telegramCalls()['sendMessage'] ?? []),
+        fn (string $call): bool => str_contains($call, 'Крупный заказ'),
+    ));
+    $large = $checkout(12);
+    expect($chat())->toHaveCount(1)
+        ->and($chat()[0])->toContain($large->number)
+        ->not->toContain('900')->not->toContain('123-45-67')->not->toContain('ivan@example.com')->not->toContain('Тестов')->not->toContain('Тестоград')->not->toContain('Примерная')
+        ->and($large->tags()->pluck('name')->all())->toBe(['Крупный'])
+        ->and($large->manager_id)->toBe($anna->id);
+    Livewire::test(ViewOrder::class, ['record' => $large->uuid])->assertSee('Правило «Крупный заказ»');
+
+    // 40 000 is left alone; after an edit to 55 000 the rule fires once. Whoever edits takes the order (RP-12),
+    // so the manager of the edited one stays.
+    $small = $checkout(8);
+    expect(runOf($big, $small->id))->toBeNull()->and($small->manager_id)->toBeNull()->and($small->tags()->count())->toBe(0);
+    saveEdit($small, withQty($small, $unit->refresh(), 11), $admin);
+    saveEdit($small, withQty($small, $unit->refresh(), 12), $admin);
+    expect($small->refresh()->tags()->count())->toBe(1)->and($chat())->toHaveCount(2)
+        ->and(AutomationRun::query()->where('subject_id', $small->id)->count())->toBe(1)
+        ->and($small->manager_id)->toBe($admin->id)
+        ->and(runOf($big, $small->id)->results[2]['code'])->toBe('already_set')
+        ->and($big->refresh()->round_robin_cursor)->toBe($anna->id);
+
+    // A repeat of the job and of the events does nothing.
+    $done = fn (): array => [AutomationRun::query()->count(), count($chat()), DB::table('order_tag')->count(), OrderChange::query()->where('field', 'automation')->count(), $big->refresh()->fired_count, $big->round_robin_cursor];
+    $state = $done();
+    app()->call([new RunAutomationRule($big->id, 'order_total_reached', 'order', $large->id, 'total'), 'handle']);
+    app(AutomationDispatcher::class)->orderCreated($large);
+    app(AutomationDispatcher::class)->orderChanged($large);
+    expect($done())->toBe($state);
+
+    // The next big order gets the second manager.
+    expect($checkout(12)->manager_id)->toBe($boris->id);
+
+    // The assignment changes the order but starts neither «sum from» nor «status» again.
+    $assign = automationRule(AutomationTrigger::OrderCreated, [['type' => 'assign_manager', 'mode' => 'user', 'user_id' => $anna->id]]);
+    $sum = automationRule(AutomationTrigger::OrderTotalReached, [['type' => 'notify_email', 'to' => 'shop']], ['total_from' => '1.00']);
+    $status = automationRule(AutomationTrigger::OrderStatusChanged, [['type' => 'notify_email', 'to' => 'shop']], ['statuses' => ['new']]);
+    $plain = $checkout(1);
+    expect($plain->manager_id)->toBe($anna->id)
+        ->and(AutomationRun::query()->where('subject_id', $plain->id)->pluck('automation_rule_id')->sort()->values()->all())->toBe([$assign->id, $sum->id])
+        ->and(runOf($status))->toBeNull();
+    AutomationRule::query()->whereKey([$assign->id, $sum->id, $status->id])->get()->each->delete();
+    AutomationRuleIndex::forget();
+
+    // An order cancelled before the job ran is not a new one any more.
+    $new = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'shop']], [], ['name' => 'Новый заказ']);
+    $inline = Queue::getFacadeRoot();
+    Queue::fake([RunAutomationRule::class, SendOrderNotifications::class]);
+    $cancelled = $checkout(1);
+    app(OrderService::class)->changeStatus($cancelled, OrderStatus::Cancelled, $admin);
+    app()->call([Queue::pushed(RunAutomationRule::class)->first(), 'handle']);
+    Queue::swap($inline);
+    expect(runOf($new)->result)->toBe(AutomationRunResult::Skipped)
+        ->and(AutomationRunResource::details(runOf($new)))->toContain('условия не подошли на момент выполнения');
+    $new->delete();
+    AutomationRuleIndex::forget();
+
+    // The outer loop: the receiver of the webhook writes the stock back through the API, once a day per unit.
+    warehouse(['low_stock_enabled' => true]);
+    sales(['low_stock_threshold' => 3, 'stock_tracking' => true]);
+    $inline = Queue::getFacadeRoot();
+    webhooksOn();
+    $endpoint = webhookEndpoint();
+    Queue::swap($inline);
+    Queue::fake([SendOrderNotifications::class, DeliverWebhook::class, CollectStockWebhooks::class]);
+    apiOn();
+    [, $token] = apiToken([ApiAbility::StockWrite]);
+    $loop = automationRule(AutomationTrigger::LowStock, [['type' => 'send_webhook', 'endpoint_id' => $endpoint->id]]);
+    sellable(['sku' => 'LOOP', 'stock_qty' => 9]);
+
+    foreach (range(1, 3) as $round) {
+        apiCall($this, 'PUT', 'stock', $token, ['items' => [['sku' => 'LOOP', 'stock' => 1]]])->assertOk();
+        apiCall($this, 'PUT', 'stock', $token, ['items' => [['sku' => 'LOOP', 'stock' => 9]]])->assertOk();
+    }
+
+    // The API request signs nobody in; the admin goes on.
+    $this->actingAs($admin);
+    expect(AutomationRun::query()->where('automation_rule_id', $loop->id)->count())->toBe(1)
+        ->and(WebhookDelivery::query()->where('event', WebhookEvent::AutomationFired->value)->count())->toBe(1);
+    $loop->delete();
+    AutomationRuleIndex::forget();
+
+    // «Мало на складе → письмо»: an import lowers 120 units, one message with 50 of them and the rest counted.
+    $keeper = User::factory()->create(['email' => 'keeper@example.com']);
+    $low = automationRule(AutomationTrigger::LowStock, [['type' => 'notify_email', 'to' => 'staff', 'user_ids' => [$keeper->id]]], [], ['name' => 'Склад']);
+    $lower = function (string $prefix, int $count) use ($admin): void {
+        $category = Category::factory()->create();
+        Product::factory()->count($count)->inCategory($category)->sequence(fn (Sequence $sequence): array => ['sku' => $prefix.($sequence->index + 1)])->create(['stock_qty' => 10]);
+        $file = ImportFiles::csv([['Артикул', 'Остаток'], ...array_map(fn (int $n): array => [$prefix.$n, '1'], range(1, $count))]);
+        ImportHarness::run(ImportHarness::analyzed($file, ['mode' => ImportMode::PricesStock, 'user_id' => $admin->id]));
+    };
+    $lower('B-', 120);
+    expect($mailsTo('keeper@example.com'))->toHaveCount(0)->and($low->refresh()->fired_count)->toBe(120);
+    $this->artisan('shop:integrations')->assertSuccessful();
+    expect($mailsTo('keeper@example.com'))->toHaveCount(1)
+        ->and(substr_count($text($mailsTo('keeper@example.com')[0]), 'арт. B-'))->toBe(50)
+        ->and($text($mailsTo('keeper@example.com')[0]))->toContain(__('automation.notice.more', ['count' => 70]));
+
+    // 300 units: 200 runs, then an hour of pause and one notice to the owner.
+    $this->travel(2)->hours();
+    $lower('C-', 300);
+    $paused = fn (): int => $mailsTo('shop@example.com')->filter(fn (Email $mail): bool => str_contains($text($mail), 'приостановлено'))->count();
+    expect($low->refresh()->fired_count)->toBe(320)
+        ->and($low->paused_until?->equalTo(now()->addHour()))->toBeTrue()
+        ->and(AutomationRun::query()->where('automation_rule_id', $low->id)->where('result', AutomationRunResult::Done->value)->count())->toBe(320)
+        ->and($paused())->toBe(1);
+    $this->artisan('shop:integrations')->assertSuccessful();
+    expect($mailsTo('keeper@example.com'))->toHaveCount(2)
+        ->and($text($mailsTo('keeper@example.com')[1]))->toContain(__('automation.notice.more', ['count' => 150]))
+        ->and($paused())->toBe(1);
+    $low->delete();
+    AutomationRuleIndex::forget();
+
+    // A switched off staff member is skipped in the turns.
+    $boris->forceFill(['is_active' => false])->save();
+    expect([$checkout(12)->manager_id, $checkout(12)->manager_id])->toBe([$anna->id, $anna->id]);
+
+    // An approved wholesale application: the tag of the customer and a letter to the staff member.
+    $vip = customerTag('Опт: новый');
+    $wholesale = automationRule(AutomationTrigger::WholesaleCustomer, [
+        ['type' => 'add_tag', 'tag_id' => $vip->id],
+        ['type' => 'notify_email', 'to' => 'staff', 'user_ids' => [$keeper->id]],
+    ], ['stage' => 'approved']);
+    $applicant = Customer::factory()->create(['email_verified_at' => now()]);
+    $applications = app(WholesaleApplicationService::class);
+    $application = $applications->submit($applicant, ['company_name' => 'ООО Ромашка', 'inn' => '7707083893', 'contact_name' => 'Иван', 'phone' => '+79001234567'], '127.0.0.1', 'Pest');
+    $sent = $mailsTo('keeper@example.com')->count();
+    $applications->approve($application, CustomerGroup::factory()->create(), $admin);
+    expect(runOf($wholesale)->result)->toBe(AutomationRunResult::Done)
+        ->and($applicant->tags()->pluck('name')->all())->toBe(['Опт: новый'])
+        ->and($mailsTo('keeper@example.com'))->toHaveCount($sent + 1);
+
+    // «Проверить на заказе» says what would happen and does nothing.
+    $untouched = $checkout(1);
+    $state = [...$done(), $untouched->manager_id, $untouched->tags()->count()];
+    Livewire::test(ListAutomationRules::class)->callTableAction('check', $big, ['number' => $large->number])->assertNotified();
+    Livewire::test(ListAutomationRules::class)->callTableAction('check', $big, ['number' => $untouched->number])->assertNotified();
+    expect(app(RuleRunner::class)->preview($big->refresh(), $large->refresh())['actions'])->toHaveCount(3)
+        ->and(app(RuleRunner::class)->preview($big, $untouched->refresh())['failed'])->toBe(['total_from'])
+        ->and([...$done(), $untouched->refresh()->manager_id, $untouched->tags()->count()])->toBe($state);
+
+    // The tag of the rule is deleted: its action is skipped, the list warns.
+    app(Tags::class)->delete($admin, $tag);
+    Livewire::test(ListAutomationRules::class)->assertSee(__('automation.codes.recipient_not_found'));
+    $last = $checkout(12);
+    expect(array_column(runOf($big, $last->id)->results, 'code'))->toBe(['queued', 'recipient_not_found', 'manager_assigned'])
+        ->and(runOf($big, $last->id)->result)->toBe(AutomationRunResult::Partial);
+});
+
+it('scenario 58, MySQL: two orders at once get different managers', function (): void {
+    automationOn();
+    desk(['manager_field_enabled' => true]);
+    [$first, $second] = User::factory()->count(2)->create()->all();
+    $rule = automationRule(AutomationTrigger::OrderCreated, [['type' => 'assign_manager', 'mode' => 'round_robin', 'user_ids' => [$first->id, $second->id]]]);
+    [$one, $two] = Order::factory()->order()->count(2)->create()->all();
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    assertRoundRobinUnderLock($rule, $one, $two, $first, $second);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 beforeEach(function (): void {
     $this->committedFixtures = false;

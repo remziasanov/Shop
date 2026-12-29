@@ -16,6 +16,7 @@ return [
         'stock' => 'Остаток',
         'payment' => 'Оплата',
         'return' => 'Возврат',
+        'rule' => 'Правило',
     ],
 
     'fields' => [

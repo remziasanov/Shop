@@ -45,6 +45,17 @@ final class TemplateText
     }
 
     /**
+     * The values put in as they are, for a text that the caller escapes as a whole (AR-04).
+     *
+     * @param  array<string, string>  $values
+     * @param  list<string>  $allowed
+     */
+    public function values(string $source, array $values, array $allowed): string
+    {
+        return strtr($source, $this->replacements($values, $allowed, false));
+    }
+
+    /**
      * Markdown with the values escaped for Markdown (and HTML).
      *
      * @param  array<string, string>  $values

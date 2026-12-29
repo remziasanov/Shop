@@ -15,6 +15,7 @@ use App\Listeners\LinkGuestOrders;
 use App\Listeners\NotifyCustomerInTelegram;
 use App\Listeners\NotifyCustomerOfOrderChange;
 use App\Listeners\NotifyCustomerOfStatusChange;
+use App\Listeners\RemoveTagsOfAnonymizedCustomer;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
@@ -32,6 +33,8 @@ class CustomerServiceProvider extends ServiceProvider
         Event::listen(CustomerAnonymizing::class, [EraseWholesaleApplicationData::class, 'onAnonymizing']);
         // WH-12: unsent webhook messages about their orders.
         Event::listen(CustomerAnonymizing::class, [CancelWebhooksOfAnonymizedCustomer::class, 'onAnonymizing']);
+        // AR-02: the tags of the customer go too.
+        Event::listen(CustomerAnonymizing::class, [RemoveTagsOfAnonymizedCustomer::class, 'onAnonymizing']);
         Event::listen(OrderStatusChanged::class, [NotifyCustomerOfStatusChange::class, 'onStatusChanged']);
         Event::listen(OrderItemsChanged::class, [NotifyCustomerOfOrderChange::class, 'onItemsChanged']);
 
