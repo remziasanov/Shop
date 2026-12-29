@@ -91,8 +91,11 @@ final class ExchangeSources
         // Another address, format or kind: the next look is not compared with the last file.
         $changed = isset($values['url']) || $values['format'] !== $source->format || $values['kind'] !== $source->kind;
 
-        // CP-11: another file would feed the price list columns of the saved mapping.
-        if ($changed && ($source->options[PriceListImportAccess::SOURCE_OPTION] ?? false) === true
+        // CP-11: another file would feed the price list columns of the saved mapping, and «очищать» would delete their
+        // rows on blank cells.
+        $policyChanged = ($values['options']['empty_cell_policy'] ?? null) !== ($source->options['empty_cell_policy'] ?? EmptyCellPolicy::Keep->value);
+
+        if (($changed || $policyChanged) && ($source->options[PriceListImportAccess::SOURCE_OPTION] ?? false) === true
             && ! $this->permissions->allows($actor, PriceListImportAccess::PERMISSION)) {
             $this->fail('url', __('b2b.price_lists.import.source_forbidden'));
         }

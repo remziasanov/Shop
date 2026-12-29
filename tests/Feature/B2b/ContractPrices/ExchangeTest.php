@@ -69,6 +69,13 @@ it('saves a source mapping with price list columns only for staff with price_lis
     // Another address would feed the price list: the same right is asked.
     $data = ['name' => $source->name, 'kind' => 'url', 'format' => 'csv', 'url' => 'https://files.example.com/other.csv'];
     expect(fn () => app(ExchangeSources::class)->update($staff, $source, $data))->toThrow(ValidationException::class);
+
+    // «Очищать» would delete the price list rows on blank cells: the same right is asked.
+    $data = ['name' => $source->name, 'kind' => 'url', 'format' => 'csv', 'empty_cell_policy' => 'clear'];
+    expect(fn () => app(ExchangeSources::class)->update($staff, $source, $data))->toThrow(ValidationException::class)
+        ->and($source->refresh()->options['empty_cell_policy'] ?? 'keep')->not->toBe('clear');
+    app(ExchangeSources::class)->update($admin, $source, $data);
+    expect($source->refresh()->options['empty_cell_policy'])->toBe('clear');
 });
 
 it('loads price list columns of an automatic import only for a mapping saved with the right (CP-11, IX-06)', function (bool $saved, array $prices): void {

@@ -11,6 +11,7 @@ use App\Enums\ImportStatus;
 use App\Enums\MediaSource;
 use App\Exceptions\ImportBusyException;
 use App\Exceptions\ImportFileException;
+use App\Exceptions\ImportRefusedException;
 use App\Filament\Resources\Exchange\ExchangeSources\ExchangeSourceResource;
 use App\Filament\Resources\Imports\ImportResource;
 use App\Models\CustomerGroup;
@@ -560,7 +561,7 @@ class CreateImport extends Page
             $actor = auth()->user();
 
             app(ImportRunner::class)->start($import, $actor instanceof User ? $actor : abort(403));
-        } catch (ImportBusyException $e) {
+        } catch (ImportBusyException|ImportRefusedException $e) {
             Notification::make()->warning()->title($e->getMessage())->send();
 
             return;
