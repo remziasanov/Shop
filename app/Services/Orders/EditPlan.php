@@ -55,6 +55,9 @@ final class EditPlan
     public int $autoDiscount = 0;
 
     /** DS-19: the «Автоматические скидки» checkbox was changed. */
+    /** CR-08: the order gets deferred payment (true) or leaves it (false); null = unchanged. */
+    public ?bool $creditSwitch = null;
+
     public bool $autoToggled = false;
 
     /** The rules of a new (manual) order, to be written as its snapshot. */

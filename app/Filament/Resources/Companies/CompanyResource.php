@@ -9,6 +9,7 @@ use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Companies\Pages\ViewCompany;
 use App\Filament\Resources\Companies\RelationManagers\MembersRelationManager;
 use App\Filament\Resources\Companies\RelationManagers\OrdersRelationManager;
+use App\Filament\Support\CreditControls;
 use App\Models\CustomerCompany;
 use App\Models\PriceList;
 use App\Services\Pricing\ContractPrices;
@@ -100,6 +101,7 @@ class CompanyResource extends Resource
                     TextEntry::make('blocked_reason')->label(__('b2b.companies.admin.blocked_reason'))
                         ->visible(fn (CustomerCompany $record): bool => $record->is_blocked && $record->blocked_reason !== null)->columnSpanFull(),
                 ]),
+            CreditControls::section(),
         ]);
     }
 

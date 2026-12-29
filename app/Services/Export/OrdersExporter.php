@@ -9,6 +9,7 @@ use App\Enums\ShipmentState;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Delivery\DeliveryFeatures;
@@ -76,6 +77,7 @@ final class OrdersExporter
             $flags = $this->flags(
                 fn (): bool => $this->query($params)->where('orders.auto_discount', '>', 0)->exists(),
                 fn (): bool => OrderItem::query()->whereNotNull('price_list_name')->whereIn('order_id', $this->query($params)->select('orders.id'))->exists(),
+                fn (): bool => $this->query($params)->whereNotNull('orders.credit_account_id')->exists(),
             );
             $this->head($book, $flags);
             $this->query($params)
@@ -102,7 +104,7 @@ final class OrdersExporter
      */
     public function exchangeRelations(): array
     {
-        return [...$this->relations($this->flags(fn (): bool => true, fn (): bool => true)), 'items.components'];
+        return [...$this->relations($this->flags(fn (): bool => true, fn (): bool => true, fn (): bool => true)), 'items.components'];
     }
 
     /**
@@ -122,6 +124,7 @@ final class OrdersExporter
             $flags = $this->flags(
                 fn (): bool => Order::query()->where('auto_discount', '>', 0)->exists(),
                 fn (): bool => OrderItem::query()->whereNotNull('price_list_name')->exists(),
+                fn (): bool => Order::query()->whereNotNull('credit_account_id')->exists(),
             );
             $width = $this->head($book, $flags);
 
@@ -144,9 +147,10 @@ final class OrdersExporter
     /**
      * @param  Closure(): bool  $hasDiscounts
      * @param  Closure(): bool  $hasContract
+     * @param  Closure(): bool  $hasCredit
      * @return array<string, bool>
      */
-    private function flags(Closure $hasDiscounts, Closure $hasContract): array
+    private function flags(Closure $hasDiscounts, Closure $hasContract, Closure $hasCredit): array
     {
         // NF-81, DO-12: «Создал» and «Откуда заказ» are appended only while manual orders are on.
         $desk = app(OrderDeskSettings::class);
@@ -175,6 +179,8 @@ final class OrdersExporter
             'tags' => app(TagFeatures::class)->enabled(),
             // CP-10: «Источник цены» while contract prices are on, or when the export holds a contract line.
             'price_sources' => app(ContractPrices::class)->enabled() || $hasContract(),
+            // CR-08: «Отсрочка» and «Оплатить до» while deferred payment is on, or when the export holds such an order.
+            'credit' => app(CreditService::class)->enabled() || $hasCredit(),
         ];
     }
 
@@ -199,7 +205,8 @@ final class OrdersExporter
                 ...($flags['certificates'] ? ['certificate_amount', 'to_pay'] : []),
                 ...($flags['points'] ? ['points_paid', 'points_accrued'] : []),
                 ...($flags['tags'] ? ['tags'] : []),
-                ...($flags['price_sources'] ? ['price_source'] : [])],
+                ...($flags['price_sources'] ? ['price_source'] : []),
+                ...($flags['credit'] ? ['credit', 'payment_due_at'] : [])],
         );
         $book->header($columns);
 
@@ -232,6 +239,7 @@ final class OrdersExporter
                 ...($flags['points'] ? $this->pointsCells($order) : []),
                 ...($flags['tags'] ? [CustomerOrdersExporter::safeText($order->tags->pluck('name')->implode(', '))] : []),
                 ...($flags['price_sources'] ? [$item === null ? null : CustomerOrdersExporter::safeText((string) $item->priceSourceName())] : []),
+                ...($flags['credit'] ? [$order->credit_account_id === null ? null : __('b2b.credit.yes'), $order->payment_due_at?->format('d.m.Y')] : []),
             ];
         }
 

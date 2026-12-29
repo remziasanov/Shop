@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | credit-checkout <cartId> <customerId> | credit-switch <orderId> <userId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\AutomationTrigger;
@@ -20,6 +20,7 @@ use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
 use App\Exceptions\LoyaltyException;
 use App\Exceptions\ReturnException;
+use App\Exceptions\SalesException;
 use App\Exceptions\StaleDocumentException;
 use App\Filament\Pages\Auth\Login;
 use App\Jobs\PostStocktakeChunk;
@@ -34,6 +35,7 @@ use App\Models\Stocktake;
 use App\Models\User;
 use App\Services\Access\ViewerContext;
 use App\Services\Automation\RuleRunner;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Certificates\CertificateExpiry;
 use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
@@ -75,6 +77,7 @@ require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
 require_once __DIR__.'/manual_order.php';
 require_once __DIR__.'/certificates.php';
+require_once __DIR__.'/credit.php';
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
@@ -129,6 +132,20 @@ try {
         'company-accept' => app(CompanyInvitationService::class)->accept(Customer::query()->findOrFail((int) $id), $extra[0]),
         // company-demote <companyId> <memberId> <customerId>: a manager gives up the own role (CO-04, NF-180).
         'company-demote' => app(CompanyMemberService::class)->update(Customer::query()->findOrFail((int) $extra[1]), (int) $id, (int) $extra[0], ['role' => CompanyRole::Buyer]),
+        // credit-checkout <cartId> <customerId>: a checkout on deferred payment at the limit (CR-04, NF-180).
+        'credit-checkout' => (function () use ($id, $extra): void {
+            Auth::guard('customer')->setUser(Customer::query()->findOrFail((int) $extra[0]));
+            request()->setLaravelSession(app('session.store'));
+            app(ViewerContext::class)->actingAs(null);
+            app(ViewerContext::class)->beginRequest();
+            app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), creditCheckoutData());
+        })(),
+        // credit-switch <orderId> <userId>: the editor moves an order to deferred payment (CR-08, NF-180).
+        'credit-switch' => (function () use ($id, $extra): void {
+            $order = Order::query()->with('items')->findOrFail((int) $id);
+            $data = EditData::fromOrder($order)->with(['paymentMethod' => CreditService::KEY]);
+            app(OrderEditor::class)->apply($order->id, (int) $order->version, $data, User::query()->findOrFail((int) $extra[0]));
+        })(),
         // company-checkout <cartId> <customerId>: a checkout for a company (CO-05, CO-08): the memberships are read, the
         // parent is told, then the order is placed and waits for the parent's change.
         'company-checkout' => (function () use ($id, $extra): void {
@@ -243,4 +260,6 @@ try {
     echo 'REFUSED';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';
+} catch (SalesException) {
+    echo 'REFUSED';
 }

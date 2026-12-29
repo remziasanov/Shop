@@ -20,6 +20,7 @@ use App\Services\Dashboard\DashboardStats;
 use App\Services\Orders\ShippingCarriers;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Users\AuditLogger;
+use App\Settings\B2bSettings;
 use App\Settings\OrderDeskSettings;
 use BackedEnum;
 use Filament\Pages\SettingsPage;
@@ -145,6 +146,11 @@ class ManageOrderDeskSettings extends SettingsPage
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        // CR-01: the debt of deferred payment is counted from the payment marks.
+        if (array_key_exists('payments_enabled', $data) && ! $data['payments_enabled'] && app(B2bSettings::class)->credit_enabled) {
+            throw ValidationException::withMessages(['data.payments_enabled' => __('b2b.errors.payments_locked')]);
+        }
+
         // The select fields give strings, the settings properties are enums.
         foreach (['report_sale_mode' => ReportSaleMode::class, 'manual_order_status' => OrderStatus::class] as $key => $enum) {
             if (is_string($data[$key] ?? null)) {

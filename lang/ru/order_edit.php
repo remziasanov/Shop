@@ -21,6 +21,8 @@ return [
 
     'fields' => [
         'customer_name' => 'Имя',
+        'payment_method' => 'Способ оплаты',
+        'payment_due_at' => 'Оплатить до',
         'customer_phone' => 'Телефон',
         'customer_email' => 'Email',
         'customer_comment' => 'Комментарий покупателя',

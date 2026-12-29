@@ -117,12 +117,11 @@ it('keeps every switch of an unmerged part disabled with an explanation; the mer
         $integrations->assertFormFieldIsEnabled($switch);
     }
 
-    $b2b = Livewire::test(ManageB2bSettings::class)->assertSee('Пока недоступно');
-    // Stage 36 part 5a opens the contract prices and the quick order, part 5b the companies; deferred payment waits.
-    $open = ['contract_prices_enabled', 'quick_order_enabled', 'companies_enabled'];
+    // Stage 36 parts 5a…5c opened every switch of «B2B».
+    $b2b = Livewire::test(ManageB2bSettings::class)->assertDontSee('Пока недоступно');
 
     foreach (B2bSettingsWriter::SWITCHES as $switch) {
-        in_array($switch, $open, true) ? $b2b->assertFormFieldIsEnabled($switch) : $b2b->assertFormFieldIsDisabled($switch);
+        $b2b->assertFormFieldIsEnabled($switch);
     }
 });
 
@@ -141,7 +140,9 @@ it('saves the other settings, journals them and refuses a switch of an unmerged 
         ->and(app(B2bSettings::class)->contract_price_mode)->toBe(ContractPriceMode::Best)
         ->and(AdminAuditEntry::query()->pluck('action')->all())->toContain(AuditAction::IntegrationSettingsChanged->value, AuditAction::B2bSettingsChanged->value);
 
-    expect(fn () => app(B2bSettingsWriter::class)->save($admin, ['credit_enabled' => true]))->toThrow(ValidationException::class)
+    // A part that is not merged stays closed even to a forged request.
+    app(Stage36Functions::class)->makeAvailable([]);
+    expect(fn () => app(B2bSettingsWriter::class)->save($admin, ['quick_order_enabled' => true]))->toThrow(ValidationException::class)
         ->and(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['webhook_journal_days' => 0]))->toThrow(ValidationException::class)
         ->and(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['api_token_days' => 31]))->toThrow(ValidationException::class)
         ->and(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['exchange_orders_statuses' => ['nope']]))->toThrow(ValidationException::class)

@@ -21,6 +21,7 @@ use App\Models\TelegramAccount;
 use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
+use App\Services\B2b\Credit\CreditAccounts;
 use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Delivery\OrderDeliveryRecorder;
@@ -102,6 +103,8 @@ final class CustomerAnonymizer
             // CO-10: companies are handed over, closed or removed first; the payer of the orders of a company that stays is
             // kept for its documents.
             $surviving = $this->companies->erase($locked->id, $oldEmail);
+            // NF-178: an open debt does not stop the erasure; the orders keep their snapshot, the terms stop.
+            CreditAccounts::deactivate('customer_id', $locked->id);
             Order::withTrashed()->where('customer_id', $locked->id)
                 ->where(fn ($query) => $query->whereNull('customer_company_id')->orWhereNotIn('customer_company_id', $surviving))
                 ->update(['payer_snapshot' => null]);

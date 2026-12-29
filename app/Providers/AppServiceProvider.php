@@ -25,6 +25,7 @@ use App\Models\Page;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Automation\AutomationContext;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Blog\BlogPosts;
 use App\Services\Blog\Contracts\BlogPosts as BlogPostsContract;
 use App\Services\Bundles\BundleAggregator;
@@ -160,6 +161,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(Stage36Functions::class);
         // CO-04: one reading of the memberships per request.
         $this->app->singleton(CompanyAccess::class);
+        // NF-176: one instance per request, so a checkout submit shares its account lookup.
+        $this->app->scoped(CreditService::class);
         $this->app->scoped(AutomationContext::class);
         // PB-03: page blocks get articles and collections through these two interfaces.
         $this->app->bind(BlogPostsContract::class, BlogPosts::class);
@@ -298,8 +301,11 @@ class AppServiceProvider extends ServiceProvider
 
             $general = app(GeneralSettings::class);
 
-            if ($general->quick_order_storefront !== $event->settings->quick_order_enabled) {
+            if ($general->quick_order_storefront !== $event->settings->quick_order_enabled
+                || $general->credit_storefront !== $event->settings->credit_enabled) {
                 $general->quick_order_storefront = $event->settings->quick_order_enabled;
+                // CR-01, NF-176: the same for the deferred payment.
+                $general->credit_storefront = $event->settings->credit_enabled;
                 $general->save();
             }
         });

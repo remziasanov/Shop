@@ -9,6 +9,7 @@ use App\Enums\CompanyRole;
 use App\Models\CompanyMember;
 use App\Models\CustomerCompany;
 use App\Models\Order;
+use App\Services\B2b\Credit\CreditAccounts;
 use App\Services\Customers\EmailNormalizer;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -142,6 +143,8 @@ final class CompanyAccountErasure
     private function close(CustomerCompany $company): void
     {
         CompanyMember::query()->where('customer_company_id', $company->id)->delete();
+        // NF-178: the orders keep their debt, the terms stop.
+        CreditAccounts::deactivate('customer_company_id', $company->id);
         $blank = [
             'name' => __('b2b.companies.deleted_name'),
             'inn' => '',

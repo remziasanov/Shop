@@ -20,6 +20,7 @@ use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Age\AgeGate;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Certificates\CertificatePayments;
@@ -334,8 +335,15 @@ class CreateOrder extends Page
                     ->columnSpanFull(),
                 Select::make('payment_method')
                     ->label(__('admin_orders.view.payment_method'))
-                    ->options(fn (): array => collect($methods->allPayments())->mapWithKeys(fn ($option): array => [$option->key => $option->name])->all())
+                    ->options(fn (Get $get): array => collect($methods->allPayments())->mapWithKeys(fn ($option): array => [$option->key => $option->name])->all()
+                        + $this->creditOption($get('buyer_mode'), $get('customer_id')))
+                    ->live()
                     ->native(false),
+                // CR-08: a sum above the limit needs the right and a reason.
+                TextInput::make('credit_reason')
+                    ->label(__('b2b.credit.override_reason'))
+                    ->maxLength(500)
+                    ->visible(fn (Get $get): bool => $get('payment_method') === CreditService::KEY && app(PermissionService::class)->allowsCurrent('credit.override')),
                 Toggle::make('payment_received')
                     ->label(__('payments.fields.received'))
                     ->live()
@@ -557,6 +565,24 @@ class CreateOrder extends Page
             && app(PermissionService::class)->allowsCurrent('loyalty.spend');
     }
 
+    /**
+     * CR-08: «Оплата с отсрочкой» for a found buyer with active terms.
+     *
+     * @return array<string, string>
+     */
+    private function creditOption(mixed $buyerMode, mixed $customerId): array
+    {
+        $credit = app(CreditService::class);
+
+        if ($buyerMode !== 'existing' || ! is_numeric($customerId) || ! $credit->enabled() || ! $this->canSearchCustomers()) {
+            return [];
+        }
+
+        $account = $credit->personalAccount((int) $customerId);
+
+        return $account === null ? [] : [CreditService::KEY => CreditService::methodName($account->term_days)];
+    }
+
     private function certificateText(): string
     {
         $certificate = GiftCertificate::query()->listed()->find($this->certificateId);
@@ -670,6 +696,7 @@ class CreateOrder extends Page
             destination: DestinationFields::destination($state),
             pickupPointId: is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
             certificateId: $this->certificateId,
+            creditReason: filled($state['credit_reason'] ?? null) ? (string) $state['credit_reason'] : null,
             points: $this->maySpendPoints($state['buyer_mode'] ?? null, $customerId) && is_numeric($state['points'] ?? null) ? max(0, (int) $state['points']) : 0,
         );
     }

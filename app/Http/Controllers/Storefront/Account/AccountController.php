@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Customer;
 use App\Services\Access\ViewerContext;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\B2b\PriceLists\CustomerPriceList;
 use App\Services\Certificates\CertificateCabinet;
 use App\Services\Customers\Companies\CompanyAccess;
@@ -26,7 +27,7 @@ class AccountController extends Controller
 {
     use RendersAccountPages;
 
-    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty, ReferralCabinet $referrals, CustomerPriceList $contractList, CompanyAccess $companies): View
+    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty, ReferralCabinet $referrals, CustomerPriceList $contractList, CompanyAccess $companies, CreditService $credit): View
     {
         $customer = $request->user('customer');
         abort_unless($customer instanceof Customer, 403);
@@ -42,6 +43,8 @@ class AccountController extends Controller
             'referral' => $referrals->visible($customer, $viewer->group()),
             'contractList' => $contractList->current($customer),
             'companiesOn' => $companies->participates($customer),
+            // CR-07: only for a buyer with terms; nothing is read while deferred payment is off.
+            'hasCredit' => $credit->enabled() && $credit->accountForCabinet($customer) !== null,
         ]);
     }
 }
