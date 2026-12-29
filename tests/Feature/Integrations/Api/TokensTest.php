@@ -111,3 +111,30 @@ it('changes and revokes a token with the same checks; a revoked token is gone at
     expect(fn () => $service->update($this->staff, $token, ['name' => 'c']))->toThrow(ValidationException::class)
         ->and(AdminAuditEntry::query()->pluck('action')->all())->toContain(AuditAction::ApiTokenUpdated->value, AuditAction::ApiTokenRevoked->value);
 });
+
+it('grants orders.contacts only with the policy flag, keeping one already held (NF-178, API-04)', function (): void {
+    apiOn(['integrations_policy_ack' => false]);
+    $service = app(ApiTokens::class);
+    $contacts = ['orders.read', 'orders.contacts'];
+    $message = __('api.errors.token_contacts_policy');
+
+    expect(fn () => $service->create($this->staff, ['name' => 'a', 'abilities' => $contacts]))->toThrow(ValidationException::class, $message)
+        ->and(ApiToken::query()->count())->toBe(0);
+
+    [$token] = $service->create($this->staff, ['name' => 'a', 'abilities' => ['orders.read']]);
+    expect(fn () => $service->update($this->staff, $token, ['abilities' => $contacts]))->toThrow(ValidationException::class, $message)
+        ->and($token->fresh()->abilities)->toBe(['orders.read']);
+
+    apiOn(['integrations_policy_ack' => true]);
+    $service->update($this->staff, $token, ['abilities' => $contacts]);
+    [$created] = $service->create($this->staff, ['name' => 'b', 'abilities' => $contacts]);
+    expect($token->fresh()->abilities)->toBe($contacts)->and($created->abilities)->toBe($contacts);
+
+    // Every switching on is an entry of the action journal that names the ability.
+    $entries = AdminAuditEntry::query()->orderBy('id')->get()->filter(fn (AdminAuditEntry $entry): bool => in_array('orders.contacts', $entry->data['abilities'] ?? [], true));
+    expect($entries->pluck('action')->values()->all())->toBe([AuditAction::ApiTokenUpdated->value, AuditAction::ApiTokenCreated->value]);
+
+    apiOn(['integrations_policy_ack' => false]);
+    $service->update($this->staff, $token, ['name' => 'renamed']);
+    expect($token->fresh()->abilities)->toBe($contacts)->and($token->fresh()->name)->toBe('renamed');
+});

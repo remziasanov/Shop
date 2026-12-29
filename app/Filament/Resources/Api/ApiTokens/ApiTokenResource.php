@@ -94,6 +94,10 @@ class ApiTokenResource extends Resource
                 ->label(__('integrations.api.abilities_label'))
                 ->helperText(__('integrations.api.abilities_hint'))
                 ->options(fn (?ApiToken $record): array => self::abilityOptions($record))
+                ->disableOptionWhen(fn (string $value, ?ApiToken $record): bool => self::contactsLocked($value, $record))
+                ->descriptions(fn (?ApiToken $record): array => self::contactsLocked(ApiAbility::OrdersContacts->value, $record)
+                    ? [ApiAbility::OrdersContacts->value => __('api.errors.token_contacts_policy')]
+                    : [])
                 ->required(),
             Select::make('days')
                 ->label(__('integrations.api.term'))
@@ -187,6 +191,14 @@ class ApiTokenResource extends Resource
         }
 
         return $options;
+    }
+
+    /** NF-178: contacts cannot be newly granted while the policy flag is off (the service refuses it too). */
+    public static function contactsLocked(string $ability, ?ApiToken $token): bool
+    {
+        return $ability === ApiAbility::OrdersContacts->value
+            && ! app(IntegrationSettings::class)->integrations_policy_ack
+            && ! in_array($ability, $token === null ? [] : $token->abilities, true);
     }
 
     public static function abilityLabel(string $ability): string
