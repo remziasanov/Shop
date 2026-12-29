@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\B2b\Credit\CreditReminders;
 use App\Services\B2b\Credit\CreditService;
+use App\Services\Customers\Companies\CompanyMemberService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -117,4 +118,25 @@ it('moves the due date of one order only with the right and a reason (CR-05)', f
     expect($order->refresh()->payment_due_at->toDateString())->toBe('2027-03-11')
         ->and($order->credit_overdue_notified_at)->toBeNull()
         ->and(AdminAuditEntry::query()->where('action', AuditAction::CreditDueMoved->value)->count())->toBe(1);
+});
+
+it('does not tell a removed member about a company order (CR-06, CO-04)', function (): void {
+    companiesOn();
+    $owner = makeCustomer(['email' => 'owner@example.com']);
+    $buyer = makeCustomer(['email' => 'buyer@example.com']);
+    $company = companyOf($owner);
+    $member = addMember($company, $buyer);
+    creditAccount($company);
+    $buyer->forceFill(['active_company_id' => $company->id])->save();
+    $order = placeOnCredit($buyer->refresh(), sellable(['base_price' => '700.00']));
+    $order->forceFill(['payment_due_at' => '2027-03-02'])->save();
+    app(CompanyMemberService::class)->remove($owner->refresh(), $company->id, $member->id);
+    Queue::fake();
+    app(CreditReminders::class)->remind();
+    $jobs = Queue::pushed(SendCreditReminder::class);
+    Mail::fake();
+    $jobs->each(fn (SendCreditReminder $job) => app()->call([$job, 'handle']));
+
+    Mail::assertSent(CreditReminderMail::class, 1);
+    Mail::assertSent(CreditReminderMail::class, fn (CreditReminderMail $mail): bool => $mail->hasTo('owner@example.com'));
 });

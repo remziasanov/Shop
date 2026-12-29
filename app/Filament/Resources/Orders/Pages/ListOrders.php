@@ -179,7 +179,7 @@ class ListOrders extends ListRecords
             ...(app(CreditService::class)->enabled() ? [
                 'credit' => ($this->getTableFilterState('credit')['isActive'] ?? false) ? true : null,
                 'credit_overdue' => ($this->getTableFilterState('credit_overdue')['isActive'] ?? false) ? true : null,
-                'credit_account_id' => $this->getTableFilterState('credit_account')['value'] ?? null,
+                'credit_account_id' => OrdersTable::showsCreditAccounts() ? ($this->getTableFilterState('credit_account')['value'] ?? null) : null,
             ] : []),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));

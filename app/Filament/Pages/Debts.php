@@ -82,7 +82,7 @@ class Debts extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $money = fn (mixed $state): string => Money::format((int) round((float) $state));
+        $money = fn (mixed $state): string => Money::format(CreditDebt::kopecks($state));
 
         return $table
             ->query(self::debtors())
@@ -100,7 +100,7 @@ class Debts extends Page implements HasTable
                 TextColumn::make('available')->label(__('b2b.credit.available'))->alignEnd()
                     ->state(fn (CreditAccount $record): string => Money::format(self::available($record))),
                 TextColumn::make('overdue')->label(__('b2b.credit.overdue'))->alignEnd()->formatStateUsing($money)
-                    ->color(fn (mixed $state): ?string => (float) $state > 0 ? 'danger' : null),
+                    ->color(fn (mixed $state): ?string => CreditDebt::kopecks($state) > 0 ? 'danger' : null),
             ])
             ->recordActions([
                 Action::make('orders')->label(__('b2b.credit.debts.orders'))->icon(Heroicon::OutlinedShoppingBag)
@@ -134,6 +134,6 @@ class Debts extends Page implements HasTable
 
     public static function available(CreditAccount $account): int
     {
-        return $account->is_active ? max(0, Money::fromRubles($account->credit_limit) - (int) round((float) $account->getAttribute('debt'))) : 0;
+        return $account->is_active ? max(0, Money::fromRubles($account->credit_limit) - CreditDebt::kopecks($account->getAttribute('debt'))) : 0;
     }
 }
