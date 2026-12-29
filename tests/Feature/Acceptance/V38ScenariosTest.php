@@ -1480,6 +1480,8 @@ it('runs scenario 60: a second company, a buyer, the roles and the manager who l
 
     // The name of the second company does not become a link in the letter.
     $invite($anna, $personalFirm, 'vera@example.test')->assertSessionDoesntHaveErrors();
+    preg_match('#company-invitations/([A-Za-z0-9]+)#', Mail::sent(CompanyInvitationMail::class)->last()->acceptUrl, $found);
+    $veraToken = $found[1];
     expect(Mail::sent(CompanyInvitationMail::class)->last()->render())->not->toContain('best-shop.example')->toContain("best-shop\u{2060}.\u{2060}example");
 
     foreach (range(3, 10) as $i) {
@@ -1492,11 +1494,13 @@ it('runs scenario 60: a second company, a buyer, the roles and the manager who l
     // Another address, even one that differs only by an accent, cannot accept; Boris with the confirmed one can.
     $url = route('customer.company.invitation', $token);
 
-    foreach ([makeCustomer(['email' => 'viktor@example.test']), makeCustomer(['email' => 'bóris@example.test'])] as $stranger) {
+    // The accent collation of MySQL takes «véra» for «vera» (D-392), so Vera herself has no account here.
+    foreach ([[$url, $romashka, 'viktor@example.test'], [route('customer.company.invitation', $veraToken), $personalFirm, 'véra@example.test']] as [$link, $company, $email]) {
+        $stranger = makeCustomer(['email' => $email]);
         nextRequest();
         signInCustomer($this, $stranger);
-        $this->post($url)->assertSessionHasErrors('invitation');
-        expect(memberOf($romashka, $stranger))->toBeNull();
+        $this->post($link)->assertSessionHasErrors('invitation');
+        expect(memberOf($company, $stranger))->toBeNull();
         $stranger->delete();
     }
 
