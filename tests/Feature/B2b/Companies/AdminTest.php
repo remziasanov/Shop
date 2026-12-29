@@ -13,6 +13,7 @@ use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Models\AdminAuditEntry;
 use App\Models\CompanyMember;
+use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\Order;
 use App\Models\User;
@@ -119,4 +120,40 @@ it('shows the company in the order list with a filter and on the customer card (
 it('keeps the price list assignment behind price_lists.assign (RB-11)', function (): void {
     expect(fn () => app(PriceListService::class)->assignCompany(User::factory()->manager()->create(), $this->company->id, null))
         ->toThrow(AuthorizationException::class);
+});
+
+it('adds members only with customers.view, and searches literally (RB-05, CO-09)', function (): void {
+    makeCustomer(['name' => 'Пётр 100%', 'email' => 'percent@example.com']);
+    makeCustomer(['name' => 'Иван Сотый', 'email' => 'plain@example.com']);
+
+    $this->actingAs(staffWith(['companies.view', 'companies.update']));
+    membersOf($this)->assertTableActionHidden('add_member');
+
+    $this->actingAs(staffWith(['companies.view', 'companies.update', 'customers.view']));
+    $page = membersOf($this)->assertTableActionVisible('add_member')->mountTableAction('add_member');
+    $select = $page->instance()->getSchema('mountedActionSchema0')->getComponent('customer_id');
+
+    expect(array_values($select->getSearchResults('%')))->toBe(['Пётр 100% · percent@example.com'])
+        ->and($select->getSearchResults('_'))->toBe([])
+        ->and($select->getSearchResults('plain@'))->toHaveCount(1);
+});
+
+it('offers the company filter of the order list only with companies.view, searched with a limit (CO-09)', function (): void {
+    $order = Order::factory()->create();
+    $order->forceFill(['customer_company_id' => $this->company->id])->save();
+    $plain = Order::factory()->create();
+
+    $this->actingAs(staffWith(['orders.view']));
+    Livewire::test(ListOrders::class)->assertTableFilterHidden('company')
+        ->set('tableFilters.company.value', $this->company->id)->assertCanSeeTableRecords([$order, $plain]);
+
+    CustomerCompany::factory()->count(55)->create(['customer_id' => null]);
+    $this->actingAs(staffWith(['orders.view', 'companies.view']));
+    $filter = Livewire::test(ListOrders::class)->assertTableFilterVisible('company')->instance()->getTable()->getFilter('company');
+
+    expect($filter->getOptions())->toBe([])
+        ->and($filter->getSearchResultsUsingCallback()('Ромашка'))->toBe([$this->company->id => 'ООО «Ромашка»'])
+        ->and($filter->getSearchResultsUsingCallback()(''))->toHaveCount(50)
+        ->and($filter->getSearchResultsUsingCallback()('%'))->toBe([])
+        ->and($filter->getOptionLabelUsingCallback()($this->company->id))->toBe('ООО «Ромашка»');
 });

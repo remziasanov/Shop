@@ -13,6 +13,7 @@ use App\Models\Customer;
 use App\Models\CustomerCompany;
 use App\Models\User;
 use App\Services\Customers\Companies\CompanyMemberService;
+use App\Services\Search\SearchNormalizer;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -64,12 +65,18 @@ class MembersRelationManager extends RelationManager
             ->headerActions([
                 Action::make('add_member')
                     ->label(__('b2b.companies.admin.add_member'))
-                    ->visible(fn (): bool => $this->mayUpdate())
+                    // The search shows names and e-mails of all customers: it needs `customers.view` too.
+                    ->visible(fn (): bool => $this->mayUpdate() && Gate::allows('viewAny', Customer::class))
                     ->schema([
                         Select::make('customer_id')->label(__('b2b.companies.admin.customer'))->required()->searchable()
-                            ->getSearchResultsUsing(fn (string $search): array => Customer::query()->whereNull('anonymized_at')
-                                ->where(fn (Builder $query) => $query->where('email', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%'))
-                                ->limit(20)->get()->mapWithKeys(fn (Customer $customer): array => [$customer->id => $customer->name.' · '.$customer->email])->all())
+                            ->getSearchResultsUsing(function (string $search): array {
+                                $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
+
+                                return Customer::query()->whereNull('anonymized_at')
+                                    ->where(fn (Builder $query) => $query->whereRaw("email like ? escape '!'", [$like])->orWhereRaw("name like ? escape '!'", [$like]))
+                                    ->orderBy('id')->limit(20)->get()
+                                    ->mapWithKeys(fn (Customer $customer): array => [$customer->id => $customer->name.' · '.$customer->email])->all();
+                            })
                             ->getOptionLabelUsing(fn ($value): ?string => Customer::query()->find($value)?->name),
                         Select::make('role')->label(__('b2b.companies.fields.role'))->options(CompanyRole::options())->default(CompanyRole::Buyer->value)->required(),
                     ])

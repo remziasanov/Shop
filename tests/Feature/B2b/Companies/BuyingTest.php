@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\CompanyGroupSource;
 use App\Enums\CompanyPointsMode;
 use App\Enums\CompanyRole;
+use App\Enums\SalesMode;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\SalesException;
 use App\Livewire\Storefront\CheckoutForm;
@@ -20,6 +21,7 @@ use App\Services\Loyalty\LoyaltyPayments;
 use App\Services\Orders\OrderService;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Telegram\Staff\StaffOrderNotifier;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
 /*
@@ -254,3 +256,78 @@ it('shows the cabinet list of the company to managers and buyers only while buyi
     buyFor($this, null);
     $this->get(route('customer.contract-prices'))->assertNotFound();
 });
+
+it('refuses a reservation from the product page above the limit (CO-08)', function (): void {
+    $this->member->update(['order_limit' => '500.00']);
+    buyFor($this, $this->company->id);
+    actingCustomer($this->buyer);
+    $orders = app(OrderService::class);
+
+    expect(fn () => $orders->createReservation($this->product, reservationData()))->toThrow(SalesException::class, 'Сумма больше вашего предела')
+        ->and(Order::query()->count())->toBe(0);
+
+    $this->member->update(['order_limit' => '800.00']);
+    actingCustomer($this->buyer);
+    expect($orders->createReservation($this->product, reservationData())->customer_company_id)->toBe($this->company->id);
+});
+
+it('compares the limit with the order and the reservation of one checkout together (CO-08, D-417)', function (): void {
+    $reserved = sellable(['name' => 'Бронь', 'slug' => 'bron', 'base_price' => '1000.00', 'sales_mode' => SalesMode::Reservation]);
+    $this->member->update(['order_limit' => '1500.00']);
+    buyFor($this, $this->company->id);
+    $cart = companyCart($this->buyer, $this->product);
+    app(CartService::class)->add($cart, $reserved, 1);
+
+    // Each part is 800 and within the limit, the sum is 1600.
+    expect(fn () => app(OrderService::class)->createFromCart($cart, checkoutData()))->toThrow(SalesException::class, 'Сумма больше вашего предела')
+        ->and(Order::query()->count())->toBe(0);
+
+    $this->member->update(['order_limit' => '1600.00']);
+    actingCustomer($this->buyer);
+    app(OrderService::class)->createFromCart($cart, checkoutData());
+    expect(Order::query()->pluck('total')->all())->toBe(['800.00', '800.00']);
+});
+
+it('compares the limit before points and the certificate (CO-08)', function (): void {
+    pointsOn();
+    certificatesOn();
+    givePoints($this->buyer, 100);
+    $certificate = issueCertificate(['amount' => 10000]);
+    $this->member->update(['order_limit' => '750.00']);
+    buyFor($this, $this->company->id);
+    $cart = companyCart($this->buyer, $this->product);
+    $cart->forceFill(['points_to_spend' => 100, 'gift_certificate_id' => $certificate->id])->save();
+
+    // 800 minus 100 points and 100 of the certificate would be within the limit of 750.
+    expect(fn () => app(OrderService::class)->createFromCart($cart, checkoutData()))->toThrow(SalesException::class, 'Сумма больше вашего предела')
+        ->and(Order::query()->count())->toBe(0);
+
+    $this->member->update(['order_limit' => '800.00']);
+    actingCustomer($this->buyer);
+    $order = app(OrderService::class)->createFromCart($cart, checkoutData());
+    expect($order->refresh()->points_discount)->toBe('100.00')->and($order->certificate_amount)->toBe('100.00')->and($order->total)->toBe('700.00');
+});
+
+it('stops a request whose «Покупаю как» changed between the read and the lock (CO-05, CO-08)', function (string $path): void {
+    buyFor($this, $this->company->id);
+    $inquiry = sellable(['name' => 'Запрос', 'slug' => 'zapros', 'sales_mode' => SalesMode::Inquiry]);
+    $cart = companyCart($this->buyer, $this->product);
+    expect(app(CompanyAccess::class)->acting($this->buyer->refresh())?->companyId)->toBe($this->company->id);
+
+    // Removed by somebody else: the memberships this request has read still name the company.
+    DB::table('company_members')->where('id', $this->member->id)->delete();
+    $orders = app(OrderService::class);
+
+    try {
+        match ($path) {
+            'checkout' => $orders->createFromCart($cart, checkoutData()),
+            'reservation' => $orders->createReservation($this->product, reservationData()),
+            'inquiry' => $orders->createInquiry($inquiry, inquiryData()),
+        };
+        $this->fail('The request was placed.');
+    } catch (SalesException $e) {
+        expect($e instanceof CartChangedException ? $e->reasons : [$e->getMessage()])->toBe([__('b2b.companies.checkout.changed')]);
+    }
+
+    expect(Order::query()->count())->toBe(0);
+})->with(['checkout', 'reservation', 'inquiry']);
