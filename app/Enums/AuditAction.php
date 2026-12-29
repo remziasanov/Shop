@@ -155,20 +155,22 @@ enum AuditAction: string
     case IntegrationSettingsChanged = 'integrations.settings_changed';
     /** NF-173 (stage 36): «Настройки → B2B». */
     case B2bSettingsChanged = 'b2b.settings_changed';
-    /** Stage 36 (WH-12): changes of webhook addresses. */
     /** API-12: name and abilities, never the value. */
     case ApiTokenCreated = 'api_token.created';
     case ApiTokenUpdated = 'api_token.updated';
     case ApiTokenRevoked = 'api_token.revoked';
+    /** IX-02: changes of exchange sources (the address and header are never written). */
     case ExchangeSourceCreated = 'exchange_source.created';
     case ExchangeSourceUpdated = 'exchange_source.updated';
     case ExchangeSourceDeleted = 'exchange_source.deleted';
+    /** AR-08: the tag dictionary and the automation rules. */
     case TagCreated = 'tag.created';
     case TagUpdated = 'tag.updated';
     case TagDeleted = 'tag.deleted';
     case AutomationRuleCreated = 'automation_rule.created';
     case AutomationRuleUpdated = 'automation_rule.updated';
     case AutomationRuleDeleted = 'automation_rule.deleted';
+    /** Stage 36 (WH-12): changes of webhook addresses. */
     case WebhookCreated = 'webhook.created';
     case WebhookUpdated = 'webhook.updated';
     case WebhookDeleted = 'webhook.deleted';

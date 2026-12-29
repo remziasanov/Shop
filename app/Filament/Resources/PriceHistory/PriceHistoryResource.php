@@ -76,7 +76,7 @@ class PriceHistoryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name'])
                 // IX-10: the source of an automatic import; nothing is read while the exchange was never on.
                 ->when(app(ExchangeFeatures::class)->seen(), fn (Builder $q): Builder => $q->with(['import:id,user_id,exchange_source_id', 'import.exchangeSource:id,name'])))
             ->columns([

@@ -121,6 +121,36 @@ it('offers only the abilities the staff member may grant and refuses a forged on
         ->and(ApiToken::query()->count())->toBe(0);
 });
 
+it('disables the contacts right in the form while the policy flag is off, except for a token that has it (NF-178)', function (): void {
+    apiAdmin();
+    apiOn(['integrations_policy_ack' => false]);
+    [$plain] = apiToken([ApiAbility::OrdersRead]);
+    [$holder] = apiToken([ApiAbility::OrdersRead, ApiAbility::OrdersContacts]);
+    $hint = __('api.errors.token_contacts_policy');
+
+    expect(ApiTokenResource::contactsLocked('orders.contacts', null))->toBeTrue()
+        ->and(ApiTokenResource::contactsLocked('orders.contacts', $plain))->toBeTrue()
+        ->and(ApiTokenResource::contactsLocked('orders.contacts', $holder))->toBeFalse()
+        ->and(ApiTokenResource::contactsLocked('orders.read', null))->toBeFalse();
+
+    Livewire::test(CreateApiToken::class)->assertSee($hint)
+        ->fillForm(['name' => 'x', 'abilities' => ['orders.read', 'orders.contacts']])
+        ->call('create')
+        ->assertHasFormErrors();
+    expect(ApiToken::query()->count())->toBe(2);
+
+    Livewire::test(EditApiToken::class, ['record' => $holder->getRouteKey()])->assertDontSee($hint)
+        ->fillForm(['name' => 'kept'])->call('save')->assertHasNoFormErrors();
+    expect($holder->refresh()->name)->toBe('kept')->and($holder->abilities)->toBe(['orders.read', 'orders.contacts']);
+
+    apiOn(['integrations_policy_ack' => true]);
+    Livewire::test(CreateApiToken::class)->assertDontSee($hint)
+        ->fillForm(['name' => 'x', 'abilities' => ['orders.read', 'orders.contacts']])
+        ->call('create')
+        ->assertHasNoFormErrors();
+    expect(ApiToken::query()->count())->toBe(3);
+});
+
 it('says the limit of active tokens clearly (API-02)', function (): void {
     apiAdmin();
 
