@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Support\Stage36RollbackGuard;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -41,10 +41,7 @@ return new class extends Migration
     public function down(): void
     {
         // Rolled back first, so the refusal of 000007 comes before anything of the stage is dropped.
-        if (DB::table('customer_companies')->whereNull('customer_id')->exists()
-            || DB::table('customer_companies')->select('customer_id')->groupBy('customer_id')->havingRaw('count(*) > 1')->exists()) {
-            throw new RuntimeException('Cannot roll back stage 36: customer_companies has companies without a customer or several companies of one customer. Leave one company per customer (and remove the ownerless ones) first.');
-        }
+        Stage36RollbackGuard::assertAllowed();
 
         Schema::table('price_history', function (Blueprint $table): void {
             $table->dropConstrainedForeignId('api_token_id');
