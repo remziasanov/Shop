@@ -26,6 +26,7 @@ use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -88,6 +89,7 @@ final class ExchangeSources
         // Another address, format or kind: the next look is not compared with the last file.
         $changed = isset($values['url']) || $values['format'] !== $source->format || $values['kind'] !== $source->kind;
 
+        $this->dropUnreadable($source, $values);
         $source->forceFill($values + ($changed ? ['last_etag' => null, 'last_sha256' => null, 'failures_in_row' => 0] : []))->save();
 
         if ($source->kind === ExchangeSourceKind::Folder) {
@@ -103,12 +105,29 @@ final class ExchangeSources
     {
         $this->authorize($actor);
 
-        // What waits for a decision is not applied without its source.
-        Import::query()->where('exchange_source_id', $source->id)
-            ->whereIn('status', [ImportStatus::AwaitingDecision->value, ImportStatus::Analyzing->value, ImportStatus::Analyzed->value])
-            ->update(['status' => ImportStatus::Cancelled->value, 'finished_at' => now()]);
-        $this->record(AuditAction::ExchangeSourceDeleted, $actor, $source);
-        $source->delete();
+        // Under the import slot: no import of the source is created while it goes away.
+        app(ExchangeImports::class)->exclusively(fn () => DB::transaction(function () use ($actor, $source): void {
+            // What waits for a decision is not applied without its source.
+            Import::query()->where('exchange_source_id', $source->id)
+                ->whereIn('status', [ImportStatus::AwaitingDecision->value, ImportStatus::Analyzing->value, ImportStatus::Analyzed->value])
+                ->update(['status' => ImportStatus::Cancelled->value, 'finished_at' => now()]);
+
+            // A started import would go on as a manual one once the foreign key is null.
+            if ($this->isImporting($source)) {
+                $this->fail('delete', __('integrations.exchange.errors.delete_running'));
+            }
+
+            $this->record(AuditAction::ExchangeSourceDeleted, $actor, $source);
+            $source->delete();
+        }));
+    }
+
+    /** An import of the source was started and has not finished. */
+    public function isImporting(ExchangeSource $source): bool
+    {
+        return Import::query()->where('exchange_source_id', $source->id)
+            ->whereIn('status', [ImportStatus::Queued->value, ImportStatus::Processing->value])
+            ->exists();
     }
 
     public function pause(User $actor, ExchangeSource $source): void
@@ -307,14 +326,54 @@ final class ExchangeSources
             $this->fail('url', __('integrations.exchange.errors.url_required'));
         }
 
-        return $values + $this->header($data, $source, isset($values['url']) && $source !== null && $source->url_host !== $values['url_host']);
+        return $values + $this->header($data, $source, isset($values['url']) && $source !== null && $this->originOf($source) !== $this->origin($values['url']));
+    }
+
+    /**
+     * NF-177: a value that cannot be decrypted must be replaced, and is forgotten before it is: saving compares the new
+     * value with the old one, which would decrypt it.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function dropUnreadable(ExchangeSource $source, #[SensitiveParameter] array $values): void
+    {
+        foreach (['url' => 'url_required', 'auth_header_value' => 'header_value_required'] as $column => $error) {
+            try {
+                $source->getAttribute($column);
+            } catch (DecryptException) {
+                if (! array_key_exists($column, $values)) {
+                    $this->fail($column, __('integrations.exchange.errors.'.$error));
+                }
+
+                $source->setRawAttributes(array_merge($source->getAttributes(), [$column => null]), true);
+            }
+        }
+    }
+
+    /** The origin of the saved address; null when there is none or it cannot be read. */
+    private function originOf(ExchangeSource $source): ?string
+    {
+        try {
+            return $source->url === null ? null : $this->origin($source->url);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
+    /** Scheme, host and port (IX-03, D-414). */
+    private function origin(#[SensitiveParameter] string $url): string
+    {
+        $parts = parse_url($url) ?: [];
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+        return $scheme.'://'.strtolower((string) ($parts['host'] ?? '')).':'.($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
     }
 
     /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function header(#[SensitiveParameter] array $data, ?ExchangeSource $source, bool $otherHost): array
+    private function header(#[SensitiveParameter] array $data, ?ExchangeSource $source, bool $otherOrigin): array
     {
         $name = array_key_exists('auth_header_name', $data) ? (string) $data['auth_header_name'] : (string) $source?->auth_header_name;
 
@@ -330,7 +389,7 @@ final class ExchangeSources
 
         if ($value === '') {
             // A saved secret is not carried over to another server.
-            if ($source === null || $source->auth_header_name !== $name || $otherHost || ! $this->readable($source)) {
+            if ($source === null || $source->auth_header_name !== $name || $otherOrigin || ! $this->readable($source)) {
                 $this->fail('auth_header_value', __('integrations.exchange.errors.header_value_required'));
             }
 

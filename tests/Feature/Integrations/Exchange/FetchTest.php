@@ -9,6 +9,7 @@ use App\Models\ExchangeRun;
 use App\Models\Import;
 use App\Services\Integrations\Exchange\ExchangeFileInspector;
 use App\Services\Integrations\Exchange\RemoteFileFetcher;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -130,4 +131,19 @@ it('keeps the address and the header out of the journal and the log (NF-177)', f
         ->and($run->message_key)->toBe('integrations.exchange.errors.unreachable')
         ->and(implode('', $logged))->not->toContain('hidden-key')->not->toContain('top-secret')
         ->and(json_encode($source->refresh()))->not->toContain('hidden-key')->not->toContain('top-secret');
+});
+
+// The fake transport never reports progress: the fake hands the callback of the real request the figures itself.
+it('stops a download that grows over the limit without a Content-Length (IX-03, IX-13)', function (): void {
+    exchangeOn(['exchange_max_mb' => 1]);
+    $answers = [];
+    Http::fake(function (Request $request, array $options) use (&$answers): never {
+        $answers = [$options['progress'](0, 1024 * 1024), $options['progress'](0, 1024 * 1024 + 1), $options['progress'](0, 10)];
+
+        throw new ConnectionException('cURL error 42: Callback aborted');
+    });
+
+    expect(fetchReason())->toBe('too_big')
+        ->and($answers)->toBe([0, 1, 1])
+        ->and(glob(exchangeTestRoot().'/.tmp/*'))->toBe([]);
 });

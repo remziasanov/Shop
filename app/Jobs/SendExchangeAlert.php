@@ -33,7 +33,7 @@ class SendExchangeAlert implements ShouldQueue
     public int $timeout = 30;
 
     /**
-     * @param  array<string, string>  $params  `event` (halted, unreachable, paused), `name`, `detail`
+     * @param  array<string, string>  $params  `event` (halted, unreachable, paused, unreadable), `name`, `detail`
      */
     public function __construct(
         public readonly string $channel,

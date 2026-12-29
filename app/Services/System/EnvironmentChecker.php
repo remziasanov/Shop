@@ -10,6 +10,7 @@ use App\Enums\CheckStatus;
 use App\Enums\CookieBannerMode;
 use App\Enums\CookieCategory;
 use App\Enums\ExchangePauseReason;
+use App\Enums\ExchangeSourceKind;
 use App\Enums\FeedBuildStatus;
 use App\Enums\ImportStatus;
 use App\Enums\PcntlState;
@@ -942,9 +943,11 @@ class EnvironmentChecker
     {
         $paused = ExchangeSource::query()->whereNotNull('paused_at')->where('pause_reason', ExchangePauseReason::Failures->value)->count();
         $waiting = Import::query()->where('status', ImportStatus::AwaitingDecision->value)->count();
-        $text = __('system.values.exchange_sources', ['paused' => $paused, 'waiting' => $waiting]);
+        $unreadable = ExchangeSource::query()->where('kind', ExchangeSourceKind::Url->value)->get()
+            ->reject(fn (ExchangeSource $source): bool => $source->isReadable())->count();
+        $text = __('system.values.exchange_sources', ['paused' => $paused, 'waiting' => $waiting, 'unreadable' => $unreadable]);
 
-        return $paused + $waiting === 0
+        return $paused + $waiting + $unreadable === 0
             ? $this->result('exchange_sources', CheckStatus::Ok, $text)
             : $this->result('exchange_sources', CheckStatus::Warning, $text, __('system.hints.exchange_sources'));
     }

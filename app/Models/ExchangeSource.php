@@ -92,6 +92,18 @@ class ExchangeSource extends Model
         return [(string) $this->url, $this->auth_header_name === null ? null : $this->auth_header_value];
     }
 
+    /** False when the address or the header cannot be decrypted (NF-177). */
+    public function isReadable(): bool
+    {
+        try {
+            $this->credentials();
+
+            return true;
+        } catch (DecryptException) {
+            return false;
+        }
+    }
+
     /**
      * @return HasMany<ExchangeRun, $this>
      */

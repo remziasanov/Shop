@@ -53,13 +53,16 @@ class EditExchangeSource extends EditRecord
             ExchangeSourceResource::sampleAction(),
             ExchangeSourceResource::pauseAction(),
             ExchangeSourceResource::resumeAction(),
-            DeleteAction::make()->using(function (ExchangeSource $record): bool {
-                $actor = auth()->user();
-                abort_unless($actor instanceof User, 403);
-                app(ExchangeSources::class)->delete($actor, $record);
+            DeleteAction::make()
+                ->disabled(fn (ExchangeSource $record): bool => app(ExchangeSources::class)->isImporting($record))
+                ->tooltip(fn (ExchangeSource $record): ?string => app(ExchangeSources::class)->isImporting($record) ? __('integrations.exchange.errors.delete_running') : null)
+                ->using(function (ExchangeSource $record): bool {
+                    $actor = auth()->user();
+                    abort_unless($actor instanceof User, 403);
+                    app(ExchangeSources::class)->delete($actor, $record);
 
-                return true;
-            }),
+                    return true;
+                }),
         ];
     }
 }
