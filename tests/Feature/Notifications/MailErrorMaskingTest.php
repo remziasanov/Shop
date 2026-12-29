@@ -16,6 +16,8 @@ use App\Jobs\SendAutomationNotice;
 use App\Jobs\SendCertificateReminder;
 use App\Jobs\SendCompanyInvitation;
 use App\Jobs\SendCompanyOrderNotices;
+use App\Jobs\SendCreditDigest;
+use App\Jobs\SendCreditReminder;
 use App\Jobs\SendExchangeAlert;
 use App\Jobs\SendGiftCertificate;
 use App\Jobs\SendMailNotification;
@@ -165,6 +167,14 @@ $sends = array_map(
     }],
     'api token notice job' => [fn () => dispatch(new SendApiTokenNotice(SendApiTokenNotice::MAIL, SECRET_EMAIL, ['name' => 'x', 'prefix' => 'shp_abcd', 'date' => '01.01.2027']))],
     'price list notice job' => [fn () => dispatch(new SendPriceListNotice(SendPriceListNotice::MAIL, SECRET_EMAIL, ['name' => 'x', 'date' => '01.01.2027']))],
+    'credit reminder job' => [function (): void {
+        creditOn(['credit_reminders' => true]);
+        $customer = makeCustomer(['email' => SECRET_EMAIL]);
+        $order = newOrder();
+        $order->forceFill(['customer_id' => $customer->id, 'credit_account_id' => creditAccount($customer)->id, 'payment_due_at' => now()->addDay()])->save();
+        dispatch(new SendCreditReminder($order->id, $customer->id, 'before'));
+    }],
+    'credit digest job' => [fn () => dispatch(new SendCreditDigest(SendCreditDigest::MAIL, SECRET_EMAIL, ['count' => '1', 'amount' => '1']))],
     'automation notice job' => [fn () => dispatch(new SendAutomationNotice(SendAutomationNotice::MAIL, SECRET_EMAIL, 'x', '', ['x'], null, false))],
     'company invitation job' => [function (): void {
         $member = CompanyMember::factory()->create(['customer_id' => null, 'status' => CompanyMemberStatus::Invited, 'invited_email' => SECRET_EMAIL, 'joined_at' => null]);
@@ -231,6 +241,8 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendAutomationNotice::class,
         SendApiTokenNotice::class,
         SendPriceListNotice::class,
+        SendCreditReminder::class,
+        SendCreditDigest::class,
         SendWholesaleApplicationNotification::class,
     ]);
 });
