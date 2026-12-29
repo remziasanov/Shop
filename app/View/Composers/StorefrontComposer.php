@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\View\Composers;
 
 use App\Enums\StorefrontSection;
+use App\Models\Customer;
 use App\Models\MenuItem;
 use App\Services\Access\ViewerContext;
 use App\Services\Cart\QuickOrderAccess;
@@ -12,6 +13,8 @@ use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Consent\ConsentState;
 use App\Services\Content\MenuService;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Sales\CartAvailability;
 use App\Services\Themes\ActiveTheme;
@@ -135,7 +138,27 @@ class StorefrontComposer
             // CA-18: unread cabinet notifications (one count query for a signed-in customer, nothing for a guest).
             'accountUnread' => $customer !== null ? $this->notifications->unreadCount($customer) : 0,
             'previewGroup' => $this->viewer->isPreview() ? $this->viewer->group()->name : null,
+            // CO-05: null (and nothing read) for a visitor without memberships.
+            'buyingAs' => $this->buyingAs($customer),
         ];
+    }
+
+    /**
+     * CO-05: the companies the customer may buy for and the chosen one.
+     *
+     * @return array{current: int|null, options: array<int, string>}|null
+     */
+    private function buyingAs(?Customer $customer): ?array
+    {
+        $access = app(CompanyAccess::class);
+
+        if (! $access->participates($customer) || $customer === null) {
+            return null;
+        }
+
+        $options = array_map(fn (Membership $membership): string => $membership->name, $access->orderable($customer));
+
+        return $options === [] ? null : ['current' => $access->acting($customer)?->companyId, 'options' => $options];
     }
 
     /**

@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Loyalty;
 
+use App\Enums\CompanyPointsMode;
 use App\Enums\ReferralStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Returns\ReturnAmounts;
+use App\Settings\B2bSettings;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Collection;
@@ -32,6 +34,11 @@ final class LoyaltyAccrual
     public function accrue(Order $order): void
     {
         if (! $this->features->enabled() || $order->customer_id === null || $order->points_accrued_at !== null) {
+            return;
+        }
+
+        // CO-05: «company_points = none» — nothing for orders of companies.
+        if ($order->customer_company_id !== null && app(B2bSettings::class)->company_points === CompanyPointsMode::None) {
             return;
         }
 

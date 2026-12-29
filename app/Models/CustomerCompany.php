@@ -85,6 +85,16 @@ class CustomerCompany extends Model
     }
 
     /**
+     * The orders placed for the company (CO-05).
+     *
+     * @return HasMany<Order, $this>
+     */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'customer_company_id');
+    }
+
+    /**
      * CP-02.
      *
      * @return BelongsTo<PriceList, $this>

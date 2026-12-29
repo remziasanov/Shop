@@ -108,8 +108,11 @@ final class OrderPdfRenderer
 
     /**
      * One order as a document (CX-10, CX-11, CX-13): invoice or blank.
+     *
+     * @param  bool  $contacts  false for another member of the company (CO-10, NF-178): no phone of the orderer, and no
+     *                          requisites read from the orderer's account when the order has no snapshot
      */
-    public function document(Order $order): string
+    public function document(Order $order, bool $contacts = true): string
     {
         $order->loadMissing(['items', 'customer.company']);
 
@@ -131,7 +134,8 @@ final class OrderPdfRenderer
             'title' => $this->documentTitle($order),
             'invoice' => $invoice,
             'tenderLines' => $tenderLines,
-            'company' => PayerSnapshot::companyFor($order),
+            'company' => $contacts || is_array($order->payer_snapshot) ? PayerSnapshot::companyFor($order) : null,
+            'contacts' => $contacts,
             'money' => $this->moneyFormatter(),
             'discountLines' => OrderDiscountLines::for($order),
             'totalInWords' => $total === null ? null : (new NumberToWordsRu)->rubles($total),

@@ -57,6 +57,12 @@ class PriceList extends Model
         return $this->hasMany(PriceListItem::class);
     }
 
+    /** CP-08: how many buyers and companies the list is assigned to. */
+    public function assignments(): int
+    {
+        return $this->customers()->count() + $this->companies()->count();
+    }
+
     /**
      * @return HasMany<Customer, $this>
      */

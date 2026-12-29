@@ -34,6 +34,7 @@ use App\Services\Collections\Contracts\CollectionScope;
 use App\Services\Consent\ConsentState;
 use App\Services\Content\HtmlSanitizer;
 use App\Services\Content\MenuService;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
@@ -157,6 +158,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
         // Stage 36: one list of the functions that can be switched on per application (tests override it).
         $this->app->singleton(Stage36Functions::class);
+        // CO-04: one reading of the memberships per request.
+        $this->app->singleton(CompanyAccess::class);
         $this->app->scoped(AutomationContext::class);
         // PB-03: page blocks get articles and collections through these two interfaces.
         $this->app->bind(BlogPostsContract::class, BlogPosts::class);
@@ -219,6 +222,11 @@ class AppServiceProvider extends ServiceProvider
         $this->hideExceptionArguments();
 
         // A queue worker lives longer than a request: re-read the category tree from the cache per job.
+        // CO-04: a worker never reuses the memberships read for an earlier job.
+        Queue::before(function (): void {
+            app(CompanyAccess::class)->flush();
+        });
+
         Queue::looping(function (): void {
             $this->app->make(CategoryTree::class)->forgetMemo();
             $this->app->make(PriceRuleRepository::class)->forgetMemo();

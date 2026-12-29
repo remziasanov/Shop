@@ -9,6 +9,7 @@ use App\Enums\AuditAction;
 use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Enums\CheckoutChoice;
+use App\Enums\CompanyRole;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
@@ -54,6 +55,8 @@ use App\Services\Bundles\BundlePart;
 use App\Services\Bundles\BundlePricer;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Certificates\CertificatePayments;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Delivery\CheckoutQuotes;
 use App\Services\Delivery\DeliveryFeatures;
@@ -153,6 +156,7 @@ final class OrderService
         private readonly LoyaltyAccrual $accrual,
         private readonly PaymentLedger $payments,
         private readonly BundleChoice $bundleChoice,
+        private readonly CompanyAccess $companies,
     ) {}
 
     /**
@@ -217,6 +221,14 @@ final class OrderService
 
                     if ($items->isEmpty()) {
                         throw new SalesException(__('sales.errors.cart_empty'));
+                    }
+
+                    // CO-05, CO-08: the company is locked before the products; a change of membership stops the checkout.
+                    $chosen = $this->companies->acting($this->viewer->customer())?->companyId;
+                    $company = $this->actingUnderLock();
+
+                    if (($company?->companyId) !== $chosen || ($data->shownCompany !== null && $data->shownCompany !== ($company->companyId ?? 0))) {
+                        return new CartChangedException([__('b2b.companies.checkout.changed')]);
                     }
 
                     // BN-35, NF-142: the products of the components join the same query, ascending.
@@ -433,6 +445,9 @@ final class OrderService
                         $order->syncOriginalAttribute('related_order_id');
                         $reservation->syncOriginalAttribute('related_order_id');
                     }
+
+                    // CO-08: the limit of one order of a buyer, on the sums as created.
+                    $this->assertWithinCompanyLimit($company, array_values(array_filter([$order, $reservation])));
 
                     // NF-152, D-345: after the numbers of both parts and the promo code — the certificate, then the points
                     // account. The points lower the total before the certificate is debited; the spend is written last.
@@ -775,6 +790,7 @@ final class OrderService
 
         $attempt = function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
             return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
+                $company = $this->actingAsPriced();
                 [$locked, $variant, $bundleLine] = $this->lockForReservation($product, $variantId, $expansion, $choice);
                 $unit = $variant ?? $locked;
                 $actions = $this->availability->actionsFor($unit);
@@ -805,7 +821,7 @@ final class OrderService
                     $line['bundle'] = $this->bundleLine($bundleLine['parts'], $this->viewer->group(), $bundleLine['book']);
                 }
 
-                return $this->storeReservation(
+                $reservation = $this->storeReservation(
                     [$line],
                     $data->name,
                     $phone,
@@ -821,6 +837,9 @@ final class OrderService
                     phoneVerified: $phoneVerified,
                     source: $data->source,
                 );
+                $this->assertWithinCompanyLimit($company, [$reservation]);
+
+                return $reservation;
             }, self::DEADLOCK_ATTEMPTS);
         };
 
@@ -855,6 +874,8 @@ final class OrderService
         }
 
         return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice): Order {
+            // CO-05: the company first, as everywhere; a changed choice stops the request.
+            $this->actingAsPriced();
             [$locked, $variant] = $this->lockSellable($product, $variantId);
 
             if ($choice !== []) {
@@ -1461,6 +1482,55 @@ final class OrderService
     }
 
     /**
+     * CO-08: the company the viewer buys for, with its rows locked. Nothing is read for a customer without memberships.
+     */
+    private function actingUnderLock(): ?Membership
+    {
+        $customer = $this->viewer->customer();
+
+        return $customer !== null && $customer->in_companies ? $this->companies->lockActing($customer) : null;
+    }
+
+    /**
+     * CO-05: for a request from the product page: the choice this request was priced with must still hold under the
+     * lock, otherwise it would be stored for one payer at the prices of another.
+     *
+     * @throws SalesException
+     */
+    private function actingAsPriced(): ?Membership
+    {
+        $chosen = $this->companies->acting($this->viewer->customer())?->companyId;
+        $company = $this->actingUnderLock();
+
+        if ($company?->companyId !== $chosen) {
+            throw new SalesException(__('b2b.companies.checkout.changed'));
+        }
+
+        return $company;
+    }
+
+    /**
+     * CO-08: a buyer's order above the own limit is refused and nothing is created (the transaction is rolled back).
+     *
+     * @param  list<Order>  $orders
+     *
+     * @throws SalesException
+     */
+    private function assertWithinCompanyLimit(?Membership $company, array $orders): void
+    {
+        if ($company === null || $company->orderLimit === null || $company->role !== CompanyRole::Buyer) {
+            return;
+        }
+
+        $limit = Money::fromRubles($company->orderLimit);
+        $sum = array_sum(array_map(fn (Order $order): int => Money::fromRubles((string) ($order->total ?? '0')), $orders));
+
+        if ($sum > $limit) {
+            throw new SalesException(__('b2b.companies.checkout.over_limit', ['limit' => Money::format($limit)]));
+        }
+    }
+
+    /**
      * PV-13 г: the value of `orders.phone_verified` of a request created now; throws when the phone has to be verified
      * (guest scenarios, PV-07) or the account is locked (registration «обязательно», PV-13 а) and it is not.
      *
@@ -1563,8 +1633,15 @@ final class OrderService
             $order->customer_id = $customer->id;
             $order->customer_group_id = $group->exists ? $group->id : null;
             $order->customer_group_name = $group->name;
+            // CO-05: an order for a company carries it and its requisites; «as myself» has no payer company.
+            $company = $customer->in_companies ? $this->companies->acting($customer) : null;
+            $order->customer_company_id = $company?->companyId;
             // CX-10: the payer requisites of the invoice are those of the moment the order is placed.
-            $order->payer_snapshot = PayerSnapshot::for($customer);
+            $order->payer_snapshot = match (true) {
+                $company !== null => ['company' => $company->requisites()],
+                $this->companies->participates($customer) => ['company' => null],
+                default => PayerSnapshot::for($customer),
+            };
         }
 
         $order->user_agent = $userAgent === null ? null : Str::limit($userAgent, 500, '');

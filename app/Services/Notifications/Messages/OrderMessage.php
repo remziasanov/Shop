@@ -63,6 +63,11 @@ abstract class OrderMessage
             $this->e(__('notifications.telegram.channel')).': '.$this->e($order->channel->label()),
         ];
 
+        // CO-11: the company of the order.
+        if (($company = $order->companyName()) !== null) {
+            $head[] = $this->e(__('b2b.companies.notify.company')).': '.$this->e($this->clip($company));
+        }
+
         // TS-01: the current status, so a redrawn message tells what happened.
         if ($withStatus) {
             $head[] = $this->e(__('telegram_staff.status_line')).': <b>'.$this->e($order->status->label($order->type)).'</b>';

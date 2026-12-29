@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Enums\OrderType;
+use App\Models\CompanyMember;
 use App\Models\CookieConsent;
 use App\Models\CookieConsentText;
 use App\Models\Customer;
@@ -12,7 +13,9 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Services\Bundles\BundleFeatures;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Loyalty\LoyaltyFeatures;
+use App\Settings\B2bSettings;
 use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
@@ -177,6 +180,7 @@ final class CustomerOrdersExporter
             }
 
             $this->writeConsents($book, $customer);
+            $this->writeCompanies($book, $customer);
         } finally {
             $book->close();
         }
@@ -233,6 +237,34 @@ final class CustomerOrdersExporter
     }
 
     /**
+     * CO-10: the customer's memberships; no query while companies were never on.
+     */
+    private function writeCompanies(XlsxBook $book, Customer $customer): void
+    {
+        if (! app(B2bSettings::class)->companies_seen) {
+            return;
+        }
+
+        $members = CompanyMember::query()->with('company')->where('customer_id', $customer->id)->orderBy('id')->get();
+
+        if ($members->isEmpty()) {
+            return;
+        }
+
+        $book->sheet(__('b2b.companies.export.sheet'), [1 => 40, 2 => 18, 3 => 22, 4 => 18]);
+        $book->header(array_map(fn (string $key): string => __('b2b.companies.export.'.$key), ['company', 'role', 'status', 'joined']));
+
+        foreach ($members as $member) {
+            $book->row([
+                self::safeText($member->company?->name),
+                $member->role->label(),
+                __('b2b.companies.statuses.'.$member->status->value),
+                $member->joined_at?->format('d.m.Y'),
+            ]);
+        }
+    }
+
+    /**
      * The stored texts of a consent as one cell, a line per text (the writer cuts it to the cell limit).
      */
     private function agreedText(?string $body): string
@@ -281,7 +313,9 @@ final class CustomerOrdersExporter
      */
     private function constrain(Builder|QueryBuilder $query, Customer $customer, array $params): void
     {
+        // Own requests only, and not those of a company that is closed to the customer now (CO-04).
         $query->where('orders.customer_id', $customer->id);
+        app(CompanyAccess::class)->constrainOrders($query, $customer);
 
         if (($from = self::date($params['from'])) !== null) {
             $query->where('orders.created_at', '>=', $from->startOfDay());

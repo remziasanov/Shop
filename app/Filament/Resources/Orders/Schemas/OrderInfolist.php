@@ -154,6 +154,11 @@ final class OrderInfolist
                     ->columns(['default' => 1, 'md' => 3])
                     ->schema([
                         TextEntry::make('customer_name')->label(__('admin_orders.view.name')),
+                        // CO-09.
+                        TextEntry::make('company')
+                            ->label(__('b2b.companies.admin.column'))
+                            ->state(fn (Order $record): ?string => $record->companyName())
+                            ->visible(fn (Order $record): bool => $record->companyName() !== null),
                         TextEntry::make('customer_phone')
                             ->label(__('admin_orders.view.phone'))
                             // MB-14: a clearly tappable call link on a phone.

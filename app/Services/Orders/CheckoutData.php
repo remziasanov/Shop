@@ -61,5 +61,7 @@ final readonly class CheckoutData
         public ?int $shownCertificate = null,
         /** LP-15: the points the form showed as spent; null = not compared. */
         public ?int $shownPoints = null,
+        /** CO-05: the company the form showed («Покупаю как»; 0 = as myself); null = no choice was shown. */
+        public ?int $shownCompany = null,
     ) {}
 }

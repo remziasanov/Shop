@@ -6,6 +6,7 @@ namespace App\Services\Loyalty;
 
 use App\Enums\AuditAction;
 use App\Enums\CheckoutChoice;
+use App\Enums\CompanyPointsMode;
 use App\Enums\LoyaltyOperation;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\LoyaltyException;
@@ -21,9 +22,11 @@ use App\Models\User;
 use App\Services\Bundles\BundleAllocator;
 use App\Services\Cart\CartPricingResult;
 use App\Services\Cart\CartSummary;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Returns\ReturnLineState;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
+use App\Settings\B2bSettings;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
 use Illuminate\Support\Collection;
@@ -131,7 +134,7 @@ final class LoyaltyPayments
      */
     public function offer(?Customer $customer, ?CustomerGroup $group, array $rests, int $promoDiscount): ?array
     {
-        if (! $this->features->enabled() || $customer === null || ! LoyaltyFeatures::mayTakePart($customer) || LoyaltyFeatures::multiplier($group) === 0) {
+        if (! $this->features->enabled() || $customer === null || ! LoyaltyFeatures::mayTakePart($customer) || LoyaltyFeatures::multiplier($group) === 0 || $this->companyPointsBlocked($customer)) {
             return null;
         }
 
@@ -166,7 +169,7 @@ final class LoyaltyPayments
     {
         $requested = (int) $cart->points_to_spend;
 
-        if ($requested <= 0 || ! $this->features->enabled() || $customer === null || ! LoyaltyFeatures::mayTakePart($customer) || LoyaltyFeatures::multiplier($group) === 0) {
+        if ($requested <= 0 || ! $this->features->enabled() || $customer === null || ! LoyaltyFeatures::mayTakePart($customer) || LoyaltyFeatures::multiplier($group) === 0 || $this->companyPointsBlocked($customer)) {
             if ((int) $shown > 0) {
                 throw $this->changed();
             }
@@ -300,6 +303,11 @@ final class LoyaltyPayments
             return min($requested, $max);
         }
 
+        // CO-05: no points are taken for an order of a company when the shop chose so.
+        if ($order->customer_company_id !== null && app(B2bSettings::class)->company_points === CompanyPointsMode::None) {
+            throw new LoyaltyException(__('loyalty.errors.no_customer'));
+        }
+
         $customer = $order->customer_id === null ? null : Customer::query()->find($order->customer_id);
 
         if ($customer === null || ! LoyaltyFeatures::mayTakePart($customer) || LoyaltyFeatures::multiplier($customer->effectiveGroup()) === 0) {
@@ -315,6 +323,12 @@ final class LoyaltyPayments
         }
 
         return $requested;
+    }
+
+    /** CO-05: the buyer acts for a company and company orders take no points; nothing is read for others (NF-176). */
+    private function companyPointsBlocked(Customer $customer): bool
+    {
+        return $customer->in_companies && app(CompanyAccess::class)->pointsBlocked($customer);
     }
 
     /**

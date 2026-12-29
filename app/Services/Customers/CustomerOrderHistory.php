@@ -9,14 +9,15 @@ use App\Enums\StockDocumentStatus;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Orders\OrderQuery;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 
 /**
- * The order history of the cabinet (CA-11, CA-28): requests of all types of one customer. Every query starts from
- * `customer_id = :customer`, so another customer's request can neither be listed nor opened (the caller answers 404).
+ * The order history of the cabinet (CA-11, CA-28): requests of all types of one customer and, by membership and role,
+ * of the companies (CO-04). Another request can neither be listed nor opened (the caller answers 404).
  */
 final class CustomerOrderHistory
 {
@@ -29,7 +30,8 @@ final class CustomerOrderHistory
      */
     public function paginate(Customer $customer, array $filters = [], string $direction = 'desc', int $page = 1): LengthAwarePaginator
     {
-        $query = Order::query()->where('orders.customer_id', $customer->id)->withCount('items');
+        $query = Order::query()->withCount('items');
+        app(CompanyAccess::class)->constrainOrders($query, $customer);
 
         OrderQuery::apply($query, $filters);
 
@@ -50,11 +52,10 @@ final class CustomerOrderHistory
             return null;
         }
 
-        return Order::query()
-            ->where('orders.customer_id', $customer->id)
-            ->where('orders.uuid', $uuid)
-            ->with(['items', 'statusHistory'])
-            ->first();
+        $query = Order::query()->where('orders.uuid', $uuid)->with(['items', 'statusHistory']);
+        app(CompanyAccess::class)->constrainOrders($query, $customer);
+
+        return $query->first();
     }
 
     /**

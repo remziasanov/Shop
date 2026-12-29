@@ -23,6 +23,7 @@ use App\Services\Age\AgeGate;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Services\Certificates\CertificateFeatures;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\CustomerAddressService;
 use App\Services\Delivery\DeliveryPrice;
 use App\Services\Delivery\DeliveryPricing;
@@ -73,6 +74,9 @@ class CheckoutForm extends Component
 
     /** AG-11: «Мне исполнилось N лет», shown when the cart holds restricted products. */
     public bool $ageConfirmed = false;
+
+    /** CO-05: the key of the shown company among the locked «shown» values (no cart row has it). */
+    private const SHOWN_COMPANY = -3;
 
     /** CA-09: id of the chosen entry of the address book (a signed-in customer only). */
     public ?int $addressId = null;
@@ -308,6 +312,8 @@ class CheckoutForm extends Component
         unset($shownRows[self::SHOWN_CERTIFICATE]);
         $shownPoints = (int) ($shownRows[self::SHOWN_POINTS] ?? 0);
         unset($shownRows[self::SHOWN_POINTS]);
+        $shownCompany = isset($shownRows[self::SHOWN_COMPANY]) ? (int) $shownRows[self::SHOWN_COMPANY] : null;
+        unset($shownRows[self::SHOWN_COMPANY]);
 
         try {
             $result = $orders->checkoutFromCart($cart, new CheckoutData(
@@ -335,6 +341,7 @@ class CheckoutForm extends Component
                 pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
                 shownCertificate: $shownCertificate,
                 shownPoints: $shownPoints,
+                shownCompany: $shownCompany,
             ));
         } catch (CartChangedException $e) {
             // GC-14: only the certificate changed: the page is shown again with the new figures.
@@ -387,6 +394,11 @@ class CheckoutForm extends Component
         $this->deliveryShown($destination['quotes'][$this->delivery]['quote'] ?? null, $deliveryPrice);
         $autoDiscount = $promo['pricing']?->autoDiscount() ?? 0;
         $this->shownDiscount = app(AutoDiscounts::class)->enabled() ? $autoDiscount + $promo['discount'] : null;
+        // CO-05: what «Покупаю как» showed, compared at submit.
+        if (app(CompanyAccess::class)->participates($customer)) {
+            $this->shownTargets[self::SHOWN_COMPANY] = (string) (app(CompanyAccess::class)->acting($customer)->companyId ?? 0);
+        }
+
         $reviews = app(ReviewSettings::class);
         $total = ($summary !== null ? $summary->itemsTotal : 0) - $autoDiscount - $promo['discount'] + $deliveryPrice;
         // LP-13: the points after the promo code, before the certificate pays the total.

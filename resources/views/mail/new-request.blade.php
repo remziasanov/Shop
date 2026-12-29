@@ -7,6 +7,9 @@
 @if (filled($order->customer_email))
 {{ __('notifications.mail.email') }}: @mdi($order->customer_email)  
 @endif
+<?php if ($order->companyName() !== null) { ?>
+{{ __('b2b.companies.notify.company') }}: @mdi($order->companyName())  
+<?php } ?>
 @if ($order->type === \App\Enums\OrderType::Reservation && $order->reserved_until)
 {{ __('notifications.mail.reserved_until', ['date' => $order->reserved_until->format('d.m.Y H:i')]) }}  
 @endif

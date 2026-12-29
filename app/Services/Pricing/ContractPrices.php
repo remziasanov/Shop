@@ -5,15 +5,17 @@ declare(strict_types=1);
 namespace App\Services\Pricing;
 
 use App\Models\Customer;
+use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\PriceList;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Settings\B2bSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * CP-01, CP-03, CP-07: which contract price list, if any, applies to a buyer. The single place that decides it: part 5b
- * (companies) only has to extend {@see priceListIdFor()} for «Покупаю как: компания».
+ * CP-01, CP-03, CP-07: which contract price list, if any, applies to a buyer. The single place that decides it: while
+ * the buyer acts for a company (CO-05) it is the list of the company, otherwise the personal one.
  *
  * A buyer without an assigned list costs nothing: neither a query nor a read of the settings (NF-176).
  */
@@ -25,11 +27,18 @@ final class ContractPrices
     }
 
     /**
-     * CP-03: the list assigned to the customer (no companies yet, part 5b). Null for a guest.
+     * CP-03: the list of the company the buyer acts for, else the personal one. Null for a guest. A buyer without any
+     * membership costs nothing here (NF-176).
      */
     public function priceListIdFor(?Customer $customer): ?int
     {
-        return $customer?->price_list_id;
+        if ($customer === null) {
+            return null;
+        }
+
+        $acting = $customer->in_companies ? app(CompanyAccess::class)->acting($customer) : null;
+
+        return $acting === null ? $customer->price_list_id : $acting->priceListId;
     }
 
     /**
@@ -45,15 +54,32 @@ final class ContractPrices
     }
 
     /**
-     * As {@see apply()} for a request of the admin panel, where only the id of the buyer is known.
+     * The personal list of the buyer, whatever they act for now: manual orders and the price explanation of staff.
      */
-    public function applyForCustomerId(CustomerGroup $group, ?int $customerId): CustomerGroup
+    public function applyPersonal(CustomerGroup $group, ?Customer $customer): CustomerGroup
     {
-        if ($customerId === null || ! $this->enabled()) {
+        $id = $customer?->price_list_id;
+
+        return $id === null ? $group : $this->applyList($group, $id);
+    }
+
+    /**
+     * For a request that exists (the order editor): the list of its company (`orders.customer_company_id`) while companies
+     * are on, else the personal list of its buyer.
+     */
+    public function applyForOrder(CustomerGroup $group, ?int $customerId, ?int $companyId): CustomerGroup
+    {
+        if (! $this->enabled()) {
             return $group;
         }
 
-        return $this->apply($group, Customer::query()->find($customerId));
+        if ($companyId !== null && app(CompanyAccess::class)->enabled()) {
+            $id = CustomerCompany::query()->whereKey($companyId)->value('price_list_id');
+
+            return $id === null ? $group : $this->applyList($group, (int) $id);
+        }
+
+        return $customerId === null ? $group : $this->applyPersonal($group, Customer::query()->find($customerId));
     }
 
     private function applyList(CustomerGroup $group, int $priceListId): CustomerGroup

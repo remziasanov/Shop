@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Customers;
 
 use App\Models\Customer;
-use App\Models\CustomerCompany;
+use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Settings\CustomerSettings;
 use Throwable;
 
@@ -87,7 +87,7 @@ final class CustomerRetentionService
 
             // Addresses, codes and the other child rows go with the account (foreign keys cascade); the company does not
             // (NF-179), so it is removed here.
-            CustomerCompany::query()->whereIn('customer_id', $ids->all())->delete();
+            app(CompanyAccountErasure::class)->eraseMany(array_values($ids->map(intval(...))->all()));
             $deleted += Customer::query()->whereKey($ids->all())->delete();
         } while ($ids->count() === self::CHUNK && ($deadline === null || microtime(true) < $deadline));
 

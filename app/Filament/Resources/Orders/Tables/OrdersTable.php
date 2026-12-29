@@ -14,6 +14,7 @@ use App\Enums\ShipmentProblem;
 use App\Enums\TagKind;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\TagControls;
+use App\Models\CustomerCompany;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Analytics\SourceOptions;
@@ -23,6 +24,8 @@ use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\StaffOptions;
+use App\Services\Search\SearchNormalizer;
+use App\Settings\B2bSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
@@ -41,6 +44,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 /**
@@ -153,6 +157,13 @@ final class OrdersTable
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->visible(fn (): bool => app(OrderDeskSettings::class)->manager_field_enabled),
+                // CO-09: once companies were switched on.
+                TextColumn::make('company')
+                    ->label(__('b2b.companies.admin.column'))
+                    ->state(fn (Order $record): ?string => $record->companyName())
+                    ->placeholder('—')
+                    ->toggleable()
+                    ->visible(fn (): bool => app(B2bSettings::class)->companies_seen),
                 // AR-02: only while tags are on.
                 TagControls::column(),
                 TextColumn::make('items_count')
@@ -284,6 +295,19 @@ final class OrdersTable
                     ->visible(fn (): bool => self::followsShipments()),
                 TagControls::filter(TagKind::Order)
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['tag_ids' => self::tagIds($data['values'] ?? null)])),
+                SelectFilter::make('company')
+                    ->label(__('b2b.companies.admin.column'))
+                    ->searchable()
+                    ->getSearchResultsUsing(function (string $search): array {
+                        $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
+
+                        return CustomerCompany::query()->whereRaw("name like ? escape '!'", [$like])
+                            ->orderBy('name')->orderBy('id')->limit(50)->pluck('name', 'id')->all();
+                    })
+                    ->getOptionLabelUsing(fn ($value): ?string => CustomerCompany::query()->whereKey((int) $value)->value('name'))
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) ? $query->where('orders.customer_company_id', (int) $data['value']) : $query)
+                    // Company names are for `companies.view` (the policy also asks that companies were switched on).
+                    ->visible(fn (): bool => app(B2bSettings::class)->companies_seen && Gate::allows('viewAny', CustomerCompany::class)),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()

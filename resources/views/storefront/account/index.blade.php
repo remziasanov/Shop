@@ -41,52 +41,52 @@
                         <span class="block text-sm text-ink-mid">{{ __('account.index.profile_hint') }}</span>
                     </a>
                 </li>
-<?php if ($quickOrderLink ?? false): ?>
+<?php if ($quickOrderLink ?? false) { ?>
                     <li>
                         <a href="{{ route('quick-order') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-quick-order-link>
                             <span class="block font-semibold">{{ __('b2b.quick.title') }}</span>
                             <span class="block text-sm text-ink-mid">{{ __('b2b.quick.menu_hint') }}</span>
                         </a>
                     </li>
-<?php endif; ?>
+<?php } ?>
                 <li>
                     <a href="{{ route('customer.orders') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                         <span class="block font-semibold">{{ __('account.orders.title') }}</span>
                         <span class="block text-sm text-ink-mid">{{ __('account.index.orders_hint') }}</span>
                     </a>
                 </li>
-<?php if ($contractList !== null): ?>
+<?php if ($contractList !== null) { ?>
                     <li>
                         <a href="{{ route('customer.contract-prices') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contract-prices-link>
                             <span class="block font-semibold">{{ __('b2b.cabinet.title') }}</span>
                             <span class="block text-sm text-ink-mid">{{ $contractList->valid_until === null ? __('b2b.cabinet.no_term') : __('b2b.cabinet.until', ['date' => $contractList->valid_until->format('d.m.Y')]) }}</span>
                         </a>
                     </li>
-<?php endif; ?>
-<?php if (($points ?? null) !== null): ?>
+<?php } ?>
+<?php if (($points ?? null) !== null) { ?>
                 <li>
                     <a href="{{ route('customer.bonuses') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-bonuses-link>
                         <span class="block font-semibold">{{ __('loyalty.cabinet.menu', ['count' => $points['balance']]) }}</span>
                         <span class="block text-sm text-ink-mid">{{ __('loyalty.cabinet.menu_hint') }}</span>
                     </a>
                 </li>
-<?php endif; ?>
-<?php if ($referral ?? false): ?>
+<?php } ?>
+<?php if ($referral ?? false) { ?>
                 <li>
                     <a href="{{ route('customer.bonuses') }}#referral" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-referral-link>
                         <span class="block font-semibold">{{ __('loyalty.referral.tile') }}</span>
                         <span class="block text-sm text-ink-mid">{{ __('loyalty.referral.tile_hint') }}</span>
                     </a>
                 </li>
-<?php endif; ?>
-<?php if ($hasCertificates): ?>
+<?php } ?>
+<?php if ($hasCertificates) { ?>
                 <li>
                     <a href="{{ route('customer.certificates') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-certificates-link>
                         <span class="block font-semibold">{{ __('certificates.cabinet.title') }}</span>
                         <span class="block text-sm text-ink-mid">{{ __('certificates.cabinet.menu_hint') }}</span>
                     </a>
                 </li>
-<?php endif; ?>
+<?php } ?>
                 @if ($wishlistEnabled ?? false)
                     <li>
                         <a href="{{ route('favorites') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-wl-cabinet>
@@ -111,8 +111,8 @@
                 </li>
                 <li>
                     <a href="{{ route('customer.company') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-                        <span class="block font-semibold">{{ __('account.company.title') }}</span>
-                        <span class="block text-sm text-ink-mid">{{ __('account.index.company_hint') }}</span>
+                        <span class="block font-semibold">{{ __($companiesOn ? 'b2b.companies.title' : 'account.company.title') }}</span>
+                        <span class="block text-sm text-ink-mid">{{ __($companiesOn ? 'b2b.companies.menu_hint' : 'account.index.company_hint') }}</span>
                     </a>
                 </li>
                 <li>

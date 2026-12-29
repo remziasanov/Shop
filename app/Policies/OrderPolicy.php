@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\User;
 use App\Policies\Concerns\ChecksPermissions;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Settings\OrderDeskSettings;
 
 /**
@@ -36,7 +37,8 @@ class OrderPolicy
      */
     public function viewAsCustomer(Customer $customer, Order $order): bool
     {
-        return $order->customer_id !== null && $order->customer_id === $customer->id;
+        // CO-04: an order of a company by membership and role; without companies, the own one.
+        return app(CompanyAccess::class)->canSeeOrder($customer, $order);
     }
 
     /**
