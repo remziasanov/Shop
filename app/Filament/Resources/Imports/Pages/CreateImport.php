@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Imports\Pages;
 
+use App\Enums\ExchangeFormat;
 use App\Enums\ImportField;
 use App\Enums\ImportMode;
 use App\Enums\ImportStatus;
 use App\Enums\MediaSource;
+use App\Exceptions\ImportBusyException;
 use App\Exceptions\ImportFileException;
+use App\Filament\Resources\Exchange\ExchangeSources\ExchangeSourceResource;
 use App\Filament\Resources\Imports\ImportResource;
+use App\Models\CustomerGroup;
 use App\Models\Import;
 use App\Models\User;
 use App\Services\Import\ColumnMapper;
@@ -17,6 +21,9 @@ use App\Services\Import\ImportAnalyzer;
 use App\Services\Import\ImportOptions;
 use App\Services\Import\ImportRunner;
 use App\Services\Import\ImportWizard;
+use App\Services\Integrations\Exchange\ExchangeFeatures;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangeSources;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
@@ -97,6 +104,12 @@ class CreateImport extends Page
 
         $id = request()->query('import');
         $import = is_numeric($id) ? Import::query()->find((int) $id) : null;
+
+        if ($import !== null && Gate::allows('view', $import) && ExchangeImports::isAutomatic($import)) {
+            $this->redirect(ImportResource::getUrl('view', ['record' => $import]));
+
+            return;
+        }
 
         if ($import !== null && Gate::allows('view', $import)) {
             $this->importId = $import->id;
@@ -181,7 +194,7 @@ class CreateImport extends Page
 
         $import = Import::query()->find($this->importId);
 
-        if ($import === null || Gate::denies('view', $import)) {
+        if ($import === null || Gate::denies('view', $import) || ExchangeImports::isAutomatic($import)) {
             return null;
         }
 
@@ -207,7 +220,30 @@ class CreateImport extends Page
      */
     public function targetOptions(): array
     {
-        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping);
+        // IX-07: the price types of a CommerceML file are assigned to the retail price or to a customer group.
+        $source = $this->currentImport()?->exchangeSource;
+        $groups = $source?->format === ExchangeFormat::CommerceMl ? CustomerGroup::query()->ordered()->pluck('code')->all() : [];
+
+        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups);
+    }
+
+    /**
+     * IX-06: the note shown while an automatic import holds the only import slot.
+     */
+    public function autoImportNote(): ?string
+    {
+        if (! app(ExchangeFeatures::class)->seen()) {
+            return null;
+        }
+
+        $running = app(ExchangeImports::class)->running();
+
+        return $running === null ? null : __('integrations.exchange.auto_running', ['name' => (string) $running->exchangeSource?->name]);
+    }
+
+    public function isSourceSample(): bool
+    {
+        return $this->currentImport()?->exchange_source_id !== null;
     }
 
     /**
@@ -406,6 +442,22 @@ class CreateImport extends Page
             return;
         }
 
+        // IX-02: the mapping made on the sample of an exchange source belongs to the source.
+        if ($import->exchange_source_id !== null) {
+            try {
+                app(ExchangeSources::class)->saveMapping($user instanceof User ? $user : abort(403), $import, $this->sheet, $this->mapping);
+            } catch (ImportFileException $e) {
+                $this->addError('mapping', $e->getMessage());
+
+                return;
+            }
+
+            Notification::make()->success()->title(__('integrations.exchange.notifications.mapping_saved'))->send();
+            $this->redirect(ExchangeSourceResource::getUrl('index'));
+
+            return;
+        }
+
         try {
             $wizard = app(ImportWizard::class);
             $import = $wizard->saveMapping($import, $user instanceof User ? $user : abort(403), $this->sheet, $this->mapping, $this->options);
@@ -489,6 +541,10 @@ class CreateImport extends Page
             $actor = auth()->user();
 
             app(ImportRunner::class)->start($import, $actor instanceof User ? $actor : abort(403));
+        } catch (ImportBusyException $e) {
+            Notification::make()->warning()->title($e->getMessage())->send();
+
+            return;
         } catch (\LogicException) {
             $this->notifyWrongState();
 

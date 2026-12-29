@@ -10,6 +10,9 @@ use App\Enums\ImportStatus;
 use App\Exceptions\ImportFileException;
 use App\Models\Import;
 use App\Models\Product;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangeRows;
+use App\Settings\IntegrationSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -58,6 +61,7 @@ final class ImportAnalyzer
         private readonly ImportReader $reader,
         private readonly ColumnMapper $mapper,
         private readonly RowValidator $validator,
+        private readonly ExchangeRows $exchange,
     ) {}
 
     /**
@@ -134,7 +138,9 @@ final class ImportAnalyzer
 
         // Categories first: cheap, and the sheet is small.
         $categoryStats = ['rows' => 0, 'errors' => 0];
-        $hasCategoriesSheet = $sheet !== CategorySheetField::SHEET_NAME && in_array(CategorySheetField::SHEET_NAME, $sheets, true);
+        // IX-06: an automatic import changes products only.
+        $automatic = ExchangeImports::isAutomatic($import);
+        $hasCategoriesSheet = ! $automatic && $sheet !== CategorySheetField::SHEET_NAME && in_array(CategorySheetField::SHEET_NAME, $sheets, true);
 
         if ($hasCategoriesSheet) {
             $categoryStats = $this->stageCategories($source, $disk->path($categoriesPath), $options);
@@ -228,6 +234,9 @@ final class ImportAnalyzer
         $buffer = [];
         $offset = 0;
         $chunkSize = max(1, $import->chunk_size);
+        $exchange = ExchangeImports::isAutomatic($import) ? $this->exchange : null;
+        $maxRows = $exchange === null ? PHP_INT_MAX : app(IntegrationSettings::class)->exchange_max_rows;
+        $read = 0;
         // VR-17: the rows of variants are checked against the card above them and the axes it got.
         $this->checker = new VariantImportChecker;
 
@@ -255,10 +264,14 @@ final class ImportAnalyzer
                     continue;
                 }
 
+                if (++$read > $maxRows) {
+                    throw new ImportFileException(__('integrations.exchange.errors.too_many_rows'));
+                }
+
                 $buffer[] = ['row' => $number, 'mapped' => $this->mapper->mapRow($cells, $mapping), 'columns' => $mapping];
 
                 if (count($buffer) >= self::LOOKUP_BATCH) {
-                    $this->flushBatch($buffer, $headers, $options, $chunkSize, $seenSkus, $stats, $offset, $out);
+                    $this->flushBatch($buffer, $headers, $options, $chunkSize, $seenSkus, $stats, $offset, $out, $exchange);
                     $buffer = [];
                 }
             }
@@ -267,7 +280,7 @@ final class ImportAnalyzer
                 throw new ImportFileException(__('import.errors.empty_file'));
             }
 
-            $this->flushBatch($buffer, $headers, $options, $chunkSize, $seenSkus, $stats, $offset, $out);
+            $this->flushBatch($buffer, $headers, $options, $chunkSize, $seenSkus, $stats, $offset, $out, $exchange);
         } finally {
             fclose($out);
         }
@@ -284,10 +297,16 @@ final class ImportAnalyzer
      * @param  array<string, mixed>  $stats
      * @param  resource  $out
      */
-    private function flushBatch(array $buffer, array $headers, ImportOptions $options, int $chunkSize, array &$seenSkus, array &$stats, int &$offset, $out): void
+    private function flushBatch(array $buffer, array $headers, ImportOptions $options, int $chunkSize, array &$seenSkus, array &$stats, int &$offset, $out, ?ExchangeRows $exchange = null): void
     {
         if ($buffer === []) {
             return;
+        }
+
+        if ($exchange !== null) {
+            foreach ($exchange->prepare(array_map(fn (array $item): MappedRow => $item['mapped'], $buffer)) as $index => $mapped) {
+                $buffer[$index]['mapped'] = $mapped;
+            }
         }
 
         $checker = $this->checker ??= new VariantImportChecker;
@@ -318,6 +337,8 @@ final class ImportAnalyzer
 
             $checker->record($result, $mapped, $item['row']);
 
+            [$result, $skip] = $exchange === null ? [$result, false] : $exchange->inspect($result);
+
             $errors = array_map(fn (RowIssue $issue): array => $this->issueToArray($this->withHeader($issue, $headers, $item['columns'])), $result->errors);
             $warnings = array_map(fn (RowIssue $issue): array => $this->issueToArray($this->withHeader($issue, $headers, $item['columns'])), $result->warnings);
 
@@ -329,6 +350,7 @@ final class ImportAnalyzer
                 'errors' => $errors,
                 'warnings' => $warnings,
                 'action' => $result->action,
+                ...($skip ? ['skip' => true] : []),
             ], self::JSON_FLAGS)."\n";
 
             if ($stats['rows'] % $chunkSize === 0) {

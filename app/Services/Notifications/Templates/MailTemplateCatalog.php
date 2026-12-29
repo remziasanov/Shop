@@ -13,6 +13,7 @@ use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
 use App\Mail\CustomerEmailChangedMail;
 use App\Mail\CustomerExportReadyMail;
+use App\Mail\ExchangeAlertMail;
 use App\Mail\GiftCertificateMail;
 use App\Mail\LowStockDigestMail;
 use App\Mail\MarketingMail;
@@ -60,6 +61,7 @@ final class MailTemplateCatalog
         MarketingTestMail::class,
         // Stage 36 (WH-08): the notice about a switched off webhook address has a fixed text.
         WebhookDisabledMail::class,
+        ExchangeAlertMail::class,
         ApiTokenExpiringMail::class,
         // Stage 35: service messages about the staff account have fixed texts.
         StaffSecurityNoticeMail::class,

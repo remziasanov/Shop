@@ -11,6 +11,7 @@ use App\Enums\StockDocumentStatus;
 use App\Enums\VerificationPurpose;
 use App\Jobs\SendApiTokenNotice;
 use App\Jobs\SendCertificateReminder;
+use App\Jobs\SendExchangeAlert;
 use App\Jobs\SendGiftCertificate;
 use App\Jobs\SendMailNotification;
 use App\Jobs\SendOrderChangedMail;
@@ -155,6 +156,7 @@ $sends = array_map(
         dispatch(new SendStaffSecurityNotice(User::factory()->create(['email' => SECRET_EMAIL])->id, StaffSecurityNotice::Enabled, ['at' => '01.01.2027']));
     }],
     'api token notice job' => [fn () => dispatch(new SendApiTokenNotice(SendApiTokenNotice::MAIL, SECRET_EMAIL, ['name' => 'x', 'prefix' => 'shp_abcd', 'date' => '01.01.2027']))],
+    'exchange alert job' => [fn () => dispatch(new SendExchangeAlert(SendExchangeAlert::MAIL, SECRET_EMAIL, ['event' => 'halted', 'name' => 'x', 'detail' => 'x']))],
     'webhook alert job' => [fn () => dispatch(new SendWebhookAlert(SendWebhookAlert::MAIL, SECRET_EMAIL, ['name' => 'x', 'host' => 'hooks.example.com', 'reason' => 'x', 'error' => 'x']))],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');
@@ -198,6 +200,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendShipmentMail::class,
         SendStaffSecurityNotice::class,
         SendWebhookAlert::class,
+        SendExchangeAlert::class,
         SendApiTokenNotice::class,
         SendWholesaleApplicationNotification::class,
     ]);

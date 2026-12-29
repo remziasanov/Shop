@@ -10,6 +10,7 @@ use App\Filament\Resources\Products\ProductResource;
 use App\Models\CustomerGroup;
 use App\Models\PriceHistory;
 use App\Models\Product;
+use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Pricing\PriceHistoryRecorder;
 use App\Services\Search\SearchNormalizer;
 use App\Support\Money;
@@ -75,7 +76,9 @@ class PriceHistoryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name'])
+                // IX-10: the source of an automatic import; nothing is read while the exchange was never on.
+                ->when(app(ExchangeFeatures::class)->seen(), fn (Builder $q): Builder => $q->with(['import:id,user_id,exchange_source_id', 'import.exchangeSource:id,name'])))
             ->columns([
                 TextColumn::make('created_at')
                     ->label(__('admin_pricing.history.columns.created_at'))
@@ -109,7 +112,7 @@ class PriceHistoryResource extends Resource
                     // API-08: a change made with a token shows «API: token name».
                     ->state(fn (PriceHistory $record): ?string => $record->api_token_id !== null && $record->apiToken !== null
                         ? __('api.source', ['name' => $record->apiToken->name])
-                        : ($record->user->name ?? null))
+                        : ($record->user->name ?? self::exchangeSource($record)))
                     ->placeholder('—'),
             ])
             ->filters([
@@ -154,6 +157,18 @@ class PriceHistoryResource extends Resource
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('created_at')->orderByDesc('id'))
             ->recordActions([])
             ->toolbarActions([]);
+    }
+
+    /**
+     * IX-10: «Обмен: название источника» for a price set by an automatic import.
+     */
+    private static function exchangeSource(PriceHistory $record): ?string
+    {
+        if ($record->import_id === null || ! app(ExchangeFeatures::class)->seen() || $record->import?->exchangeSource === null) {
+            return null;
+        }
+
+        return __('integrations.exchange.journal_source', ['name' => $record->import->exchangeSource->name]);
     }
 
     public static function getPages(): array

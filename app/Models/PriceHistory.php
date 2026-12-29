@@ -93,6 +93,14 @@ class PriceHistory extends Model
     }
 
     /**
+     * @return BelongsTo<Import, $this>
+     */
+    public function import(): BelongsTo
+    {
+        return $this->belongsTo(Import::class);
+    }
+
+    /**
      * CP-08.
      *
      * @return BelongsTo<PriceList, $this>

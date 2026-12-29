@@ -89,7 +89,7 @@ class ImportResource extends Resource
                     ->badge()
                     ->color(fn (ImportStatus|string $state): string => match ($state instanceof ImportStatus ? $state : ImportStatus::from($state)) {
                         ImportStatus::Completed => 'success',
-                        ImportStatus::CompletedWithErrors => 'warning',
+                        ImportStatus::CompletedWithErrors, ImportStatus::AwaitingDecision => 'warning',
                         ImportStatus::Failed => 'danger',
                         ImportStatus::Queued, ImportStatus::Processing, ImportStatus::Analyzing => 'info',
                         default => 'gray',

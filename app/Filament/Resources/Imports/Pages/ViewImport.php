@@ -5,11 +5,17 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Imports\Pages;
 
 use App\Enums\ImportIssueLevel;
+use App\Enums\ImportStatus;
+use App\Exceptions\ImportBusyException;
 use App\Filament\Resources\Imports\ImportResource;
 use App\Models\Import;
 use App\Models\ImportIssue;
+use App\Models\User;
 use App\Services\Import\ImportProgress;
+use App\Services\Import\ImportRunner;
+use App\Services\Integrations\Exchange\ExchangeImports;
 use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -86,11 +92,42 @@ class ViewImport extends Page
             ->paginate(self::ISSUES_PER_PAGE, pageName: 'issuesPage');
     }
 
+    private function decide(bool $run): void
+    {
+        $actor = auth()->user();
+        abort_unless($actor instanceof User, 403);
+        $exchange = app(ExchangeImports::class);
+
+        try {
+            $run
+                ? $exchange->runAnyway($actor, $this->importRecord(), app(ImportRunner::class))
+                : $exchange->reject($actor, $this->importRecord());
+        } catch (ImportBusyException $e) {
+            Notification::make()->warning()->title($e->getMessage())->send();
+        }
+    }
+
     protected function getHeaderActions(): array
     {
         $import = $this->importRecord();
 
         return [
+            // IX-06: the two answers to «Ждёт решения».
+            Action::make('run_anyway')
+                ->label(__('integrations.exchange.actions.run_anyway'))
+                ->icon(Heroicon::OutlinedPlay)
+                ->color('warning')
+                ->requiresConfirmation()
+                ->modalDescription(__('integrations.exchange.actions.run_anyway_confirm'))
+                ->visible(fn (): bool => ImportResource::canCreate() && app(ExchangeImports::class)->canRunAnyway($this->importRecord()))
+                ->action(fn () => $this->decide(true)),
+            Action::make('reject')
+                ->label(__('integrations.exchange.actions.reject'))
+                ->icon(Heroicon::OutlinedXMark)
+                ->color('gray')
+                ->requiresConfirmation()
+                ->visible(fn (): bool => ImportResource::canCreate() && $this->importRecord()->status === ImportStatus::AwaitingDecision)
+                ->action(fn () => $this->decide(false)),
             Action::make('download_errors')
                 ->label(__('import_ui.report.download_errors'))
                 ->icon(Heroicon::OutlinedExclamationTriangle)

@@ -160,6 +160,9 @@ enum AuditAction: string
     case ApiTokenCreated = 'api_token.created';
     case ApiTokenUpdated = 'api_token.updated';
     case ApiTokenRevoked = 'api_token.revoked';
+    case ExchangeSourceCreated = 'exchange_source.created';
+    case ExchangeSourceUpdated = 'exchange_source.updated';
+    case ExchangeSourceDeleted = 'exchange_source.deleted';
     case WebhookCreated = 'webhook.created';
     case WebhookUpdated = 'webhook.updated';
     case WebhookDeleted = 'webhook.deleted';

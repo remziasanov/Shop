@@ -7,6 +7,7 @@ namespace App\Services\Import;
 use App\Enums\ImportMode;
 use App\Enums\ImportStatus;
 use App\Events\ImportFinished;
+use App\Exceptions\ImportBusyException;
 use App\Exceptions\ImportFileException;
 use App\Http\Controllers\Admin\ImportProcessNextController;
 use App\Jobs\ProcessImportChunk;
@@ -15,6 +16,9 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Bundles\BundleAggregator;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Integrations\Exchange\ExchangeFeatures;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangeZeroMissing;
 use App\Services\Pricing\PriceRuleRecalculator;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantAggregator;
@@ -85,6 +89,12 @@ final class ImportRunner
      */
     public function start(Import $import, ?User $actor = null): Import
     {
+        // IX-02, IX-06: the sample of a source only serves its mapping; an automatic import is never started by hand
+        // past its safeguards («Запустить всё равно» goes without an actor).
+        if ($import->exchange_source_id !== null && ($import->user_id !== null || $actor !== null)) {
+            throw new LogicException('An import of an exchange source cannot be started here.');
+        }
+
         if ($actor !== null) {
             $permissions = app(PermissionService::class);
 
@@ -93,7 +103,37 @@ final class ImportRunner
             }
         }
 
-        $started = DB::table('imports')
+        $exchange = app(ExchangeImports::class);
+
+        // IX-06: one import at a time; a manual one does not start beside an automatic one.
+        if ($import->exchange_source_id === null && app(ExchangeFeatures::class)->seen()) {
+            $started = $exchange->exclusively(function () use ($import, $exchange): int {
+                $running = $exchange->running();
+
+                if ($running !== null) {
+                    throw new ImportBusyException(__('integrations.exchange.auto_running', ['name' => (string) $running->exchangeSource?->name]));
+                }
+
+                return $this->claimStart($import);
+            });
+        } else {
+            $started = $this->claimStart($import);
+        }
+
+        if ($started === 0) {
+            throw new LogicException('Only an analyzed import can be started.');
+        }
+
+        $this->deleteWorkFiles($import);
+
+        ProcessImportChunk::dispatch($import->id);
+
+        return $import->refresh();
+    }
+
+    private function claimStart(Import $import): int
+    {
+        return DB::table('imports')
             ->where('id', $import->id)
             ->where('status', ImportStatus::Analyzed->value)
             ->update([
@@ -112,16 +152,6 @@ final class ImportRunner
                 'warning_count' => 0,
                 'last_activity_at' => now(),
             ]);
-
-        if ($started === 0) {
-            throw new LogicException('Only an analyzed import can be started.');
-        }
-
-        $this->deleteWorkFiles($import);
-
-        ProcessImportChunk::dispatch($import->id);
-
-        return $import->refresh();
     }
 
     /**
@@ -359,6 +389,24 @@ final class ImportRunner
                     unset($result['deactivation_progress']);
                     $result['deactivated'] = $deactivated['cards'];
                     $result['deactivated_variants'] = $deactivated['variants'];
+                }
+
+                // IX-06, `missing_units = zero`: units the file does not name.
+                $zero = app(ExchangeZeroMissing::class);
+
+                if (ExchangeImports::isAutomatic($import) && $zero->applies($import)) {
+                    $zeroed = $zero->run($import, $deadline);
+                    $result['zeroed'] = ($result['zeroed'] ?? 0) + $zeroed['zeroed'];
+
+                    if (! $zeroed['done']) {
+                        $analysis['result'] = $result;
+                        DB::table('imports')->where('id', $import->id)->update([
+                            'analysis' => json_encode($analysis, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                            'last_activity_at' => now(),
+                        ]);
+
+                        return false;
+                    }
                 }
 
                 $this->prices->dispatch($this->touchedIds($import));
