@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Import;
 
 use App\Exceptions\ImportRowException;
+use App\Models\Import;
 use App\Models\PriceList;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -15,17 +16,29 @@ use App\Services\Pricing\ContractPrices;
  * CP-11: the price list cells of a catalog or exchange import row («Цена: прайс код»). A cell sets the price of its
  * quantity, «-» removes it, a blank cell keeps it (or removes it under the «clear» empty-cell policy). Cells of an unknown
  * list never get here (the mapping drops them); a list deleted meanwhile is ignored. Nothing is written while contract
- * prices are off.
+ * prices are off, or without the right of {@see PriceListImportAccess} (a second guard after the mapping).
  */
 final class PriceListImportCells
 {
     /** @var array<string, int|null> lower-cased code => list id */
     private array $lists = [];
 
+    private ?Import $import = null;
+
+    private ?bool $allowed = null;
+
     public function __construct(
         private readonly PriceListRows $rows,
         private readonly ContractPrices $contracts,
+        private readonly PriceListImportAccess $access,
     ) {}
+
+    /** The import whose cells are applied; nothing is written before it is named. */
+    public function forImport(Import $import): void
+    {
+        $this->import = $import;
+        $this->allowed = null;
+    }
 
     /**
      * @param  array<string, list<array<string, mixed>>>  $byList  cells by lower-cased code
@@ -33,7 +46,9 @@ final class PriceListImportCells
      */
     public function apply(Product|ProductVariant $item, array $byList, bool $clear): bool
     {
-        if (! $this->contracts->enabled()) {
+        $this->allowed ??= $this->import !== null && $this->access->allowsImport($this->import);
+
+        if (! $this->allowed || ! $this->contracts->enabled()) {
             return false;
         }
 

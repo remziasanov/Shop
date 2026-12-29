@@ -243,7 +243,7 @@ final class RowImporter
         $this->prepareAttributes($lines, $products, $attributeColumns, $issues, $warnings);
         $this->optionService = app(OptionService::class);
         $this->variantService = app(VariantService::class);
-        $this->groupPrices = app(GroupPriceImporter::class);
+        $this->groupPrices = app(GroupPriceImporter::class)->forImport($import);
         $this->rememberVariantLabels($lines);
         // IX-11: what open orders of the shop already took is subtracted from the stock of the file.
         $open = ExchangeImports::isAutomatic($import)

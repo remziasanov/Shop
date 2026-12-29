@@ -21,6 +21,7 @@ use App\Models\Import;
 use App\Models\User;
 use App\Services\Import\ImportReader;
 use App\Services\Import\ImportWizard;
+use App\Services\Import\PriceListImportAccess;
 use App\Services\Integrations\OutboundUrlGuard;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -89,6 +90,12 @@ final class ExchangeSources
 
         // Another address, format or kind: the next look is not compared with the last file.
         $changed = isset($values['url']) || $values['format'] !== $source->format || $values['kind'] !== $source->kind;
+
+        // CP-11: another file would feed the price list columns of the saved mapping.
+        if ($changed && ($source->options[PriceListImportAccess::SOURCE_OPTION] ?? false) === true
+            && ! $this->permissions->allows($actor, PriceListImportAccess::PERMISSION)) {
+            $this->fail('url', __('b2b.price_lists.import.source_forbidden'));
+        }
 
         $this->dropUnreadable($source, $values);
         $source->forceFill($values + ($changed ? ['last_etag' => null, 'last_sha256' => null, 'failures_in_row' => 0] : []))->save();
@@ -255,8 +262,21 @@ final class ExchangeSources
         }
 
         $valid = app(ImportWizard::class)->validateMapping($mapping, $headers);
+        $lists = PriceListImportAccess::hasListColumns($valid);
+
+        // CP-11: an automatic import has no author, so the right is asked of whoever saves its mapping.
+        if ($lists && ! $this->permissions->allows($actor, PriceListImportAccess::PERMISSION)) {
+            // The key of the wizard step, so the message is shown there.
+            throw ValidationException::withMessages(['mapping' => __('b2b.price_lists.import.source_forbidden')]);
+        }
+
         $options = $source->options ?? [];
         $options['sheet'] = $sheet;
+        unset($options[PriceListImportAccess::SOURCE_OPTION]);
+
+        if ($lists) {
+            $options[PriceListImportAccess::SOURCE_OPTION] = true;
+        }
 
         $source->forceFill([
             'mapping' => $valid,
