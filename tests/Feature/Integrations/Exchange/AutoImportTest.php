@@ -420,6 +420,29 @@ it('subtracts by the export marks only once an export has succeeded (IX-11)', fu
     'after an export' => [true, 8],
 ]);
 
+it('subtracts the kinds the export leaves out by the file time (IX-11)', function (): void {
+    exchangeOn(['exchange_orders_enabled' => true, 'exchange_orders_types' => ['order'], 'exchange_max_zero_percent' => 100]);
+    $source = csvSource(['options' => ['stock_minus_open' => true]]);
+    $product = exchangeProduct('A-1', 20);
+    $stock = app(StockService::class);
+    ExchangeRun::factory()->create(['exchange_source_id' => null, 'direction' => ExchangeDirection::Out, 'state' => ExchangeRunState::Done]);
+
+    // Reservations are not exported: the one picked up before the file is in it, the later one is not.
+    $before = openRequest($product, 4);
+    $stock->holdForReservation($before);
+    $stock->completeReservation($before);
+    $this->travel(5)->minutes();
+    $after = openRequest($product, 3);
+    $stock->holdForReservation($after);
+    $stock->completeReservation($after);
+    $this->travelBack();
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 16, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe(13);
+});
+
 it('applies nothing when the analysis of an automatic import runs over its budget (IX-06, IX-13)', function (): void {
     exchangeOn();
     $source = csvSource();
