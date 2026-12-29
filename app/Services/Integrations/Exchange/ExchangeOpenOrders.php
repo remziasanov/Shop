@@ -152,9 +152,10 @@ final class ExchangeOpenOrders
     }
 
     /**
-     * The export will still select the request: its kind is exported, and it is either in an exported status after the
-     * position `exchange_orders_cursor`, or in another status that can still change (the change moves it past the
-     * position). One the position has passed by, or in a final status that is not exported, is never selected.
+     * The export will still select the request: its kind is exported, and it is either in a status that can still change
+     * (the change moves it past the position `exchange_orders_cursor`, whether that status is exported now or only after
+     * the change), or in a final exported status after the position. A final request the position has passed by, or in a
+     * final status that is not exported, is never selected.
      */
     private function carriedLater(Builder $query): void
     {
@@ -167,7 +168,7 @@ final class ExchangeOpenOrders
         ));
 
         $query->whereIn('orders.type', $settings->exchange_orders_types)->where(fn (Builder $status) => $status
-            ->whereNotIn('orders.status', [...$statuses, ...$final])
+            ->whereNotIn('orders.status', $final)
             ->orWhere(fn (Builder $exported) => $exported->whereIn('orders.status', $statuses)->when(
                 $cursor !== null,
                 fn (Builder $query) => $query->where(fn (Builder $next) => ExchangeOrdersSelection::after($next, $cursor)),
