@@ -62,9 +62,15 @@ class SendCreditReminder implements ShouldQueue
             return;
         }
 
-        // CO-04: a member removed from the company meanwhile is not told about its order.
-        if ($order->customer_company_id !== null && ! app(CompanyAccess::class)->canSeeOrder($customer, $order)) {
-            return;
+        // CO-04: a member removed from the company meanwhile is not told about its order. A queue worker keeps the
+        // memberships read by an earlier job of the same run, so they are read again.
+        if ($order->customer_company_id !== null) {
+            $access = app(CompanyAccess::class);
+            $access->flush();
+
+            if (! $access->canSeeOrder($customer, $order)) {
+                return;
+            }
         }
 
         $due = PaymentSummary::of($order)->remaining();
