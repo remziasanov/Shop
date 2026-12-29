@@ -27,6 +27,7 @@ use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\StaffOptions;
 use App\Services\Search\SearchNormalizer;
+use App\Services\Users\PermissionService;
 use App\Settings\B2bSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
@@ -331,10 +332,16 @@ final class OrdersTable
                 // CR-08: the link «Заказы» of the list «Задолженность».
                 SelectFilter::make('credit_account')
                     ->label(__('b2b.credit.filter_account'))
-                    ->options(fn (): array => CreditAccount::query()->with(['customer:id,name', 'company:id,name'])->get()
-                        ->mapWithKeys(fn (CreditAccount $account): array => [$account->id => $account->company->name ?? $account->customer->name ?? '#'.$account->id])->all())
+                    ->searchable()
+                    ->getSearchResultsUsing(fn (string $search): array => self::creditAccountOptions($search))
+                    ->getOptionLabelUsing(function ($value): ?string {
+                        $account = CreditAccount::query()->with(['customer:id,name', 'company:id,name'])->find((int) $value);
+
+                        return $account === null ? null : self::creditAccountLabel($account);
+                    })
                     ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['credit_account_id' => $data['value'] ?? null]))
-                    ->visible(fn (): bool => app(CreditService::class)->enabled()),
+                    // NF-174: the accounts are for `credit.view`; a hidden filter is not applied.
+                    ->visible(fn (): bool => self::showsCreditAccounts()),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()
@@ -424,6 +431,51 @@ final class OrdersTable
         return $channel === null || ($channel === OrderChannel::Manual && ! app(OrderDeskSettings::class)->manual_order_enabled)
             ? null
             : $channel->value;
+    }
+
+    public static function showsCreditAccounts(): bool
+    {
+        return app(CreditService::class)->enabled() && app(PermissionService::class)->allowsCurrent('credit.view');
+    }
+
+    /**
+     * @return array<int, string> at most 50 accounts found by the owner's name (a company only for `companies.view`) or number
+     */
+    private static function creditAccountOptions(string $search): array
+    {
+        if (! self::showsCreditAccounts()) {
+            return [];
+        }
+
+        $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
+        $companies = Gate::allows('viewAny', CustomerCompany::class);
+        $byName = fn (Builder $owner): Builder => $owner->whereRaw("name like ? escape '!'", [$like]);
+
+        return CreditAccount::query()->with(['customer:id,name', 'company:id,name'])
+            ->where(function (Builder $query) use ($search, $companies, $byName): void {
+                $query->whereHas('customer', $byName);
+
+                if ($companies) {
+                    $query->orWhereHas('company', $byName);
+                }
+
+                if (ctype_digit($search)) {
+                    $query->orWhere('id', (int) $search);
+                }
+            })
+            ->orderBy('id')->limit(50)->get()
+            ->mapWithKeys(fn (CreditAccount $account): array => [$account->id => self::creditAccountLabel($account)])->all();
+    }
+
+    private static function creditAccountLabel(CreditAccount $account): string
+    {
+        if ($account->customer_company_id === null) {
+            return $account->customer->name ?? '#'.$account->id;
+        }
+
+        return Gate::allows('viewAny', CustomerCompany::class)
+            ? (string) ($account->company->name ?? '#'.$account->id)
+            : __('b2b.credit.filter_company', ['id' => $account->id]);
     }
 
     /** RT-21: applied only while returns are on (RP-20). */

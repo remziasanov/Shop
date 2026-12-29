@@ -36,7 +36,22 @@ final class CreditDebt
 
         $row = $query->first();
 
-        return new CreditFigures((int) round((float) ($row->debt ?? 0)), (int) round((float) ($row->overdue ?? 0)));
+        return new CreditFigures(self::kopecks($row->debt ?? 0), self::kopecks($row->overdue ?? 0));
+    }
+
+    /**
+     * An SQL sum of {@see DUE} as integer kopecks. The value is integer-valued, as every row is rounded in SQL; MySQL
+     * gives «400030» or «400030.0000», SQLite an int or a float, so only the integer part of the text is read.
+     */
+    public static function kopecks(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        $text = is_float($value) ? sprintf('%.0F', $value) : (string) $value;
+
+        return (int) explode('.', $text, 2)[0];
     }
 
     /**

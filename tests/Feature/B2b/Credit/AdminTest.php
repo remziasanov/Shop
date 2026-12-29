@@ -237,3 +237,71 @@ it('stops the terms on anonymization and keeps the order as it was (NF-178)', fu
         ->and($account->refresh()->is_active)->toBeFalse()
         ->and($order->refresh()->credit_account_id)->toBe($account->id);
 });
+
+it('shows the account filter of the order list only with credit.view and ignores a crafted value (NF-174)', function (): void {
+    $customer = makeCustomer();
+    $account = creditAccount($customer);
+    $order = placeOnCredit($customer, sellable());
+    $plain = Order::factory()->create();
+
+    $this->actingAs(staffWith(['orders.view']));
+    $page = Livewire::test(ListOrders::class)->assertTableFilterHidden('credit_account')
+        ->set('tableFilters.credit_account.value', $account->id)->assertCanSeeTableRecords([$order, $plain]);
+    expect($page->instance()->exportParams())->not->toHaveKey('credit_account_id');
+
+    $this->actingAs(staffWith(['orders.view', 'credit.view']));
+    $page = Livewire::test(ListOrders::class)->assertTableFilterVisible('credit_account')
+        ->set('tableFilters.credit_account.value', $account->id)
+        ->assertCanSeeTableRecords([$order])->assertCanNotSeeTableRecords([$plain]);
+    expect($page->instance()->exportParams()['credit_account_id'])->toBe($account->id);
+});
+
+it('names a company account in the filter only with companies.view, searched with a limit (CR-08, CO-09)', function (): void {
+    companiesOn();
+    $personal = creditAccount(makeCustomer(['name' => 'Щукарёв Личный']));
+    $company = companyOf(makeCustomer(['name' => 'Руководитель']), ['name' => 'ООО «Щит-Долг»']);
+    $account = creditAccount($company);
+    foreach (range(1, 55) as $i) {
+        creditAccount(makeCustomer(['email' => "many{$i}@example.com"]));
+    }
+
+    $filter = function (array $permissions) {
+        $this->actingAs(staffWith(['orders.view', ...$permissions]));
+
+        return Livewire::test(ListOrders::class)->instance()->getTable()->getFilter('credit_account');
+    };
+
+    $limited = $filter(['credit.view']);
+    $neutral = 'Счёт компании №'.$account->id;
+    expect($limited->getSearchResultsUsingCallback()('Щит-'))->toBe([])
+        ->and($limited->getSearchResultsUsingCallback()(''))->toHaveCount(50)
+        ->and($limited->getSearchResultsUsingCallback()('Щукарёв'))->toBe([$personal->id => 'Щукарёв Личный'])
+        ->and($limited->getOptionLabelUsingCallback()($account->id))->toBe($neutral);
+
+    $full = $filter(['credit.view', 'companies.view']);
+    expect($full->getSearchResultsUsingCallback()('Щит-'))->toBe([$account->id => 'ООО «Щит-Долг»'])
+        ->and($full->getOptionLabelUsingCallback()($account->id))->toBe('ООО «Щит-Долг»');
+});
+
+it('lets a company order shrink but not grow without the right while companies are off (CR-02, CR-08)', function (): void {
+    companiesOn();
+    $owner = makeCustomer();
+    $company = companyOf($owner);
+    $account = creditAccount($company, '5000.00');
+    $owner->refresh()->forceFill(['active_company_id' => $company->id])->save();
+    $product = sellable(['base_price' => '700.00', 'stock_qty' => 50]);
+    $order = placeOnCredit($owner->refresh(), $product, 2);
+    expect($order->credit_account_id)->toBe($account->id);
+
+    companiesOn(['companies_enabled' => false]);
+    $plain = staffWith(['orders.view', 'orders.update', 'orders.edit_items']);
+
+    expect(fn () => saveEdit($order, withQty($order, $product, 3), $plain))->toThrow(SalesException::class, 'Превышен лимит')
+        ->and(app(CreditService::class)->exceeds($account->refresh(), $order->id, 140000))->not->toBeNull();
+    saveEdit($order, withQty($order, $product, 1), $plain);
+    expect($order->refresh()->total)->toBe('700.00');
+
+    $allowed = staffWith(['orders.view', 'orders.update', 'orders.edit_items', 'credit.override']);
+    saveEdit($order, withQty($order, $product, 3)->with(['creditReason' => 'Компании выключены временно']), $allowed);
+    expect($order->refresh()->total)->toBe('2100.00');
+});

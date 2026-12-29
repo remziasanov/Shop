@@ -76,7 +76,7 @@ final class CreditReminders
             return 0;
         }
 
-        $params = ['count' => (string) $count, 'amount' => Money::format((int) round((float) ($row->overdue_sum ?? 0)))];
+        $params = ['count' => (string) $count, 'amount' => Money::format(CreditDebt::kopecks($row->overdue_sum ?? 0))];
         $notifications = app(NotificationSettings::class);
         /** @var list<ShouldQueue> $jobs */
         $jobs = [];

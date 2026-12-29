@@ -27,7 +27,7 @@ final class DebtsExport
             $book->header(array_map(fn (string $key): string => __('b2b.credit.'.$key), ['debts.owner', 'limit', 'term', 'used', 'available', 'overdue']));
 
             foreach ($debtors->limit(5000)->get() as $account) {
-                $debt = (int) round((float) $account->getAttribute('debt'));
+                $debt = CreditDebt::kopecks($account->getAttribute('debt'));
                 $limit = Money::fromRubles($account->credit_limit);
                 $name = $account->customer_company_id !== null ? ($account->company->name ?? '') : ($account->customer->name ?? '');
                 $book->row([
@@ -36,7 +36,7 @@ final class DebtsExport
                     $account->term_days,
                     $book->money($debt),
                     $book->money($account->is_active ? max(0, $limit - $debt) : 0),
-                    $book->money((int) round((float) $account->getAttribute('overdue'))),
+                    $book->money(CreditDebt::kopecks($account->getAttribute('overdue'))),
                 ]);
             }
         } finally {

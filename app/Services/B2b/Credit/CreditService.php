@@ -24,7 +24,9 @@ use App\Settings\OrderDeskSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -38,7 +40,30 @@ final class CreditService
     /** The code of the method; configured codes are slugs, so it cannot collide with one. */
     public const KEY = '@credit';
 
+    /** @var array<string, CreditAccount|null>|null unlocked lookups, kept only inside {@see rememberingAccount()} */
+    private ?array $remembered = null;
+
     public function __construct(private readonly CreditDebt $debt) {}
+
+    /**
+     * NF-176: inside `$work` the terms of the buyer are looked up once; the check under lock reads them again.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $work
+     * @return TReturn
+     */
+    public function rememberingAccount(Closure $work): mixed
+    {
+        $outer = $this->remembered;
+        $this->remembered ??= [];
+
+        try {
+            return $work();
+        } finally {
+            $this->remembered = $outer;
+        }
+    }
 
     /**
      * CR-01. The first question is answered by the general settings every storefront page loads anyway (NF-176).
@@ -55,13 +80,30 @@ final class CreditService
      */
     public function accountFor(Customer $customer): ?CreditAccount
     {
-        $companies = app(CompanyAccess::class);
-        $company = $customer->in_companies ? $companies->acting($customer) : null;
+        $companyId = $this->actingCompanyId($customer);
 
-        return CreditAccount::query()
-            ->when($company !== null, fn ($q) => $q->where('customer_company_id', $company->companyId), fn ($q) => $q->where('customer_id', $customer->id))
-            ->where('is_active', true)
-            ->first();
+        if ($this->remembered === null) {
+            return $this->ownerQuery($customer, $companyId)->where('is_active', true)->first();
+        }
+
+        $key = $customer->id.':'.$companyId;
+
+        if (! array_key_exists($key, $this->remembered)) {
+            $this->remembered[$key] = $this->ownerQuery($customer, $companyId)->where('is_active', true)->first();
+        }
+
+        return $this->remembered[$key];
+    }
+
+    /**
+     * CR-07: the terms the cabinet shows: also switched off ones while something is still owed on them. Never used by
+     * the checkout.
+     */
+    public function accountForCabinet(Customer $customer): ?CreditAccount
+    {
+        $account = $this->ownerQuery($customer, $this->actingCompanyId($customer))->first();
+
+        return $account !== null && ($account->is_active || $this->figures($account)->debt > 0) ? $account : null;
     }
 
     /**
@@ -153,21 +195,20 @@ final class CreditService
 
         $due = PaymentSummary::of($order)->remaining();
 
-        // Paid in full by the certificate or the points: there is nothing to defer.
-        if ($due <= 0) {
-            return;
-        }
+        // Paid in full by the certificate or the points: nothing to compare, but the order is still attached to the
+        // account, so a later edit that grows it is checked.
+        if ($due > 0) {
+            $figures = $this->debt->figures($account->id, $order->id, locking: true);
 
-        $figures = $this->debt->figures($account->id, $order->id, locking: true);
+            if (app(B2bSettings::class)->credit_block_overdue && $figures->overdue > 0) {
+                throw new SalesException(__('b2b.credit.reasons.overdue'));
+            }
 
-        if (app(B2bSettings::class)->credit_block_overdue && $figures->overdue > 0) {
-            throw new SalesException(__('b2b.credit.reasons.overdue'));
-        }
+            $limit = Money::fromRubles($account->credit_limit);
 
-        $limit = Money::fromRubles($account->credit_limit);
-
-        if ($figures->debt + $due > $limit) {
-            throw new SalesException(__('b2b.credit.reasons.available', ['amount' => Money::format($figures->available($limit))]));
+            if ($figures->debt + $due > $limit) {
+                throw new SalesException(__('b2b.credit.reasons.available', ['amount' => Money::format($figures->available($limit))]));
+            }
         }
 
         $this->attach($order, $account);
@@ -239,9 +280,7 @@ final class CreditService
         }
 
         $figures = $this->debt->figures($account->id, $order->id, locking: true);
-        $limit = $account->is_active ? Money::fromRubles($account->credit_limit) : 0;
-
-        if ($figures->debt + $due > $limit) {
+        if ($figures->debt + $due > $this->usableLimit($account)) {
             $this->override($order, $account, $actor, $reason, $figures->debt + $due);
         }
     }
@@ -252,7 +291,7 @@ final class CreditService
     public function exceeds(CreditAccount $account, ?int $orderId, int $due): ?string
     {
         $figures = $this->debt->figures($account->id, $orderId);
-        $limit = $account->is_active ? Money::fromRubles($account->credit_limit) : 0;
+        $limit = $this->usableLimit($account);
 
         if ($figures->debt + $due <= $limit) {
             return null;
@@ -322,6 +361,28 @@ final class CreditService
     public static function isCreditType(Order $order): bool
     {
         return $order->type === OrderType::Order;
+    }
+
+    private function actingCompanyId(Customer $customer): ?int
+    {
+        return $customer->in_companies ? app(CompanyAccess::class)->acting($customer)?->companyId : null;
+    }
+
+    /**
+     * @return Builder<CreditAccount>
+     */
+    private function ownerQuery(Customer $customer, ?int $companyId): Builder
+    {
+        return CreditAccount::query()
+            ->when($companyId !== null, fn ($q) => $q->where('customer_company_id', $companyId), fn ($q) => $q->where('customer_id', $customer->id));
+    }
+
+    /** The limit an existing order may grow into: zero for switched off terms and for a company while companies are off. */
+    private function usableLimit(CreditAccount $account): int
+    {
+        $works = $account->is_active && ($account->customer_company_id === null || app(CompanyAccess::class)->enabled());
+
+        return $works ? Money::fromRubles($account->credit_limit) : 0;
     }
 
     private function lock(int $accountId): ?CreditAccount

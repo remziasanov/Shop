@@ -12,6 +12,9 @@
 <?php if ($company !== null) { ?>
         <p class="mt-1 text-sm text-ink-mid" data-credit-company>{{ __('b2b.credit.company', ['name' => $company]) }}</p>
 <?php } ?>
+<?php if ($inactive) { ?>
+        <p class="mt-2 text-sm font-semibold" data-credit-inactive>{{ __('b2b.credit.inactive') }}</p>
+<?php } ?>
 
         <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4" data-credit-figures>
             <div class="rounded-card border border-line p-3">
