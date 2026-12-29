@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Enums\ApiAbility;
 use App\Enums\ImportMode;
+use App\Enums\ImportStatus;
 use App\Enums\PriceChangeSource;
+use App\Exceptions\ImportRefusedException;
 use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Jobs\ProcessImportChunk;
 use App\Jobs\ProcessImportPhotos;
@@ -21,6 +23,7 @@ use App\Services\B2b\PriceLists\ContractPriceExplanation;
 use App\Services\B2b\PriceLists\PriceListService;
 use App\Services\Demo\DemoContractSeeder;
 use App\Services\Import\ColumnMapper;
+use App\Services\Import\ImportRunner;
 use App\Services\Import\ImportWizard;
 use App\Settings\B2bSettings;
 use App\Settings\NotificationSettings;
@@ -156,6 +159,25 @@ it('checks the right once more when a row is written (CP-11)', function (): void
     ImportHarness::run($import->fresh());
 
     expect(PriceListItem::query()->count())->toBe(0);
+});
+
+it('lets only staff with price_lists.manage start an import whose mapping has price list columns (CP-11)', function (): void {
+    Storage::fake('local');
+    Product::factory()->create(['sku' => 'A-1', 'base_price' => '100.00']);
+    PriceList::factory()->create(['code' => 'acme']);
+    Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    $import = ImportHarness::analyzed(ImportFiles::csv([['Артикул', 'Цена: прайс acme'], ['A-1', '70']]), [
+        'mode' => ImportMode::PricesStock, 'user_id' => User::factory()->admin()->create()->id,
+    ]);
+
+    // A colleague with the import rights only: the import stays analyzed.
+    expect(fn () => app(ImportRunner::class)->start($import, staffWith(['imports.view', 'imports.run'])))
+        ->toThrow(ImportRefusedException::class, __('b2b.price_lists.import.start_forbidden'))
+        ->and($import->refresh()->status)->toBe(ImportStatus::Analyzed);
+
+    app(ImportRunner::class)->start($import, staffWith(['imports.view', 'imports.run', 'price_lists.manage']));
+
+    expect($import->refresh()->status)->toBe(ImportStatus::Queued);
 });
 
 it('has no price list columns while contract prices are off (CP-01)', function (): void {
