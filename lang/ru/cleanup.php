@@ -34,5 +34,6 @@ return [
     'api_requests' => 'Удалено записей журнала запросов API: :count',
     'api_idempotency_keys' => 'Удалено сохранённых ключей повтора API: :count',
     'exchange_runs' => 'Удалено записей журнала обмена: :count',
+    'company_invitations' => 'Удалено просроченных приглашений в компании: :count',
     'delivery' => 'Записи доставки (журнал, пункты, синхронизации): :count',
 ];

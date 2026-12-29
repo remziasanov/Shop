@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\CreditAccount;
 use App\Models\Order;
 use App\Services\B2b\Credit\CreditService;
 use App\Services\Orders\OrderService;
@@ -97,3 +98,40 @@ it('never lets a switch to deferred payment and a new order exceed the limit tog
         ->and($order->refresh()->credit_account_id)->toBeNull()
         ->and(app(CreditService::class)->figures($account)->debt)->toBe(60000);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+/*
+ * The two cases above would pass even without the lock of the account: the locking read of the debt also waits for an
+ * order the first request has already written. Here the first request holds only the account and writes its order after
+ * the second one has started. Without the lock of the account in the check these cases fail, either on the expected
+ * refusal and debt or on a MySQL deadlock (1213) at the order the first request inserts.
+ */
+it('counts the debt only after the lock of the account, at the checkout and in the editor (CR-04, CR-08, NF-180)', function (string $path): void {
+    creditOn();
+    $customer = makeCustomer();
+    $account = creditAccount($customer, '1000.00');
+    $product = sellable(['base_price' => '600.00']);
+    $editable = editableOrder([[$product, 1]], attributes: ['customer_id' => $customer->id]);
+    $cart = companyCart($customer, sellable(['base_price' => '600.00']));
+    $editor = staffWith(['orders.view', 'orders.update', 'orders.edit_items']);
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    CreditAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
+
+    $child = $path === 'checkout'
+        ? creditWorker('credit-checkout', (string) $cart->id, (string) $customer->id)
+        : creditWorker('credit-switch', (string) $editable->id, (string) $editor->id);
+    usleep(2_000_000);
+    expect($child->isRunning())->toBeTrue();
+
+    Order::factory()->create(['total' => '600.00', 'items_total' => '600.00'])
+        ->forceFill(['credit_account_id' => $account->id, 'credit_term_days' => 14, 'payment_due_at' => now()->addDays(14)])->save();
+
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toBe('REFUSED')
+        ->and(creditFigures($account)->debt)->toBe(60000);
+})->with(['checkout', 'editor'])->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

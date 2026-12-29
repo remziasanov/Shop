@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | credit-checkout <cartId> <customerId> | credit-switch <orderId> <userId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | api-put <token> <idempotencyKey> <sku> <stock> | exchange-check <sourceId> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | credit-checkout <cartId> <customerId> | credit-switch <orderId> <userId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\AutomationTrigger;
@@ -44,8 +44,10 @@ use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\Companies\CompanyInvitationService;
 use App\Services\Customers\Companies\CompanyMemberService;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Import\HostResolver;
 use App\Services\Integrations\Api\ApiStockWriter;
 use App\Services\Integrations\Api\ApiWriteBudget;
+use App\Services\Integrations\Exchange\ExchangeRunner;
 use App\Services\Loyalty\LoyaltyAdjustments;
 use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Marketing\MarketingDispatcher;
@@ -67,11 +69,15 @@ use App\Services\Warehouse\StocktakePoster;
 use App\Services\Warehouse\StocktakeService;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
+use Tests\Support\FakeHostResolver;
 
 require __DIR__.'/../../vendor/autoload.php';
 require_once __DIR__.'/sales.php';
@@ -195,6 +201,27 @@ try {
         'points-return-cancel' => app(ReturnService::class)->cancel((int) $id, 'Ошибка', (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
         // api-stock <tokenId> <sku> <stock>: one API stock write (API-07).
         'api-stock' => app(ApiStockWriter::class)->write(ApiToken::query()->findOrFail((int) $id), [(object) ['sku' => $extra[0], 'stock' => (int) $extra[1]]], new ApiWriteBudget),
+        // api-put <token> <idempotencyKey> <sku> <stock>: a whole PUT /api/v1/stock request (API-10, NF-180); prints the
+        // status and the body.
+        'api-put' => (function () use ($id, $extra): void {
+            $response = app(HttpKernel::class)->handle(Request::create('/api/v1/stock', 'PUT', server: [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$id, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json',
+                'HTTP_IDEMPOTENCY_KEY' => $extra[0], 'REMOTE_ADDR' => '203.0.113.7',
+            ], content: (string) json_encode(['items' => [['sku' => $extra[1], 'stock' => (int) $extra[2]]]])));
+            echo $response->getStatusCode().' '.$response->getContent().' ';
+        })(),
+        // exchange-check <sourceId>: one look at a source (IX-06, NF-180); tells a request for the file. Shares the file
+        // cache of the parent (SECURITY_CACHE_DIR), where the lock of the source is.
+        'exchange-check' => (function () use ($id): void {
+            app()->instance(HostResolver::class, new FakeHostResolver);
+            Http::preventStrayRequests();
+            Http::fake(function () {
+                echo 'FETCHED ';
+
+                return Http::response('', 304);
+            });
+            app(ExchangeRunner::class)->check((int) $id);
+        })(),
         // points-loyalty 0: one run of the points step of `shop:loyalty` (LP-25).
         'points-loyalty' => app(LoyaltyMaintenance::class)->run(),
         // points-anonymize <customerId>: the anonymization against a points operation of the same customer (NF-154).

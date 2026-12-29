@@ -111,18 +111,19 @@ final class ApiTokens
     {
         $this->authorize($actor);
 
-        if ($token->revoked_at !== null) {
-            $this->fail('name', 'token_revoked');
-        }
+        return DB::transaction(function () use ($actor, $token, $data): ApiToken {
+            // The row of now: what another employee changed since the form was opened is not written back (NF-178).
+            $token->setRawAttributes(ApiToken::query()->whereKey($token->id)->lockForUpdate()->firstOrFail()->getAttributes(), true);
 
-        $values = [
-            'name' => $this->name($data['name'] ?? $token->name),
-            'abilities' => $this->abilities($actor, $data['abilities'] ?? $token->abilities, $token->abilities),
-            'allowed_ips' => $this->allowedIps(array_key_exists('allowed_ips', $data) ? $data['allowed_ips'] : $token->allowed_ips),
-        ];
+            if ($token->revoked_at !== null) {
+                $this->fail('name', 'token_revoked');
+            }
 
-        return DB::transaction(function () use ($actor, $token, $values): ApiToken {
-            $token->forceFill($values)->save();
+            $token->forceFill([
+                'name' => $this->name($data['name'] ?? $token->name),
+                'abilities' => $this->abilities($actor, $data['abilities'] ?? $token->abilities, $token->abilities),
+                'allowed_ips' => $this->allowedIps(array_key_exists('allowed_ips', $data) ? $data['allowed_ips'] : $token->allowed_ips),
+            ])->save();
             $this->audit->record(AuditAction::ApiTokenUpdated, $actor, $token, ['name' => $token->name, 'abilities' => $token->abilities]);
 
             return $token;
