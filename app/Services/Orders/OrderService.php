@@ -809,7 +809,7 @@ final class OrderService
 
         $attempt = function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
             return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice, &$expansion): Order {
-                $company = $this->actingUnderLock();
+                $company = $this->actingAsPriced();
                 [$locked, $variant, $bundleLine] = $this->lockForReservation($product, $variantId, $expansion, $choice);
                 $unit = $variant ?? $locked;
                 $actions = $this->availability->actionsFor($unit);
@@ -893,6 +893,8 @@ final class OrderService
         }
 
         return DB::transaction(function () use ($product, $data, $phone, $variantId, $choice): Order {
+            // CO-05: the company first, as everywhere; a changed choice stops the request.
+            $this->actingAsPriced();
             [$locked, $variant] = $this->lockSellable($product, $variantId);
 
             if ($choice !== []) {
@@ -1512,6 +1514,24 @@ final class OrderService
         $customer = $this->viewer->customer();
 
         return $customer !== null && $customer->in_companies ? $this->companies->lockActing($customer) : null;
+    }
+
+    /**
+     * CO-05: for a request from the product page: the choice this request was priced with must still hold under the
+     * lock, otherwise it would be stored for one payer at the prices of another.
+     *
+     * @throws SalesException
+     */
+    private function actingAsPriced(): ?Membership
+    {
+        $chosen = $this->companies->acting($this->viewer->customer())?->companyId;
+        $company = $this->actingUnderLock();
+
+        if ($company?->companyId !== $chosen) {
+            throw new SalesException(__('b2b.companies.checkout.changed'));
+        }
+
+        return $company;
     }
 
     /**

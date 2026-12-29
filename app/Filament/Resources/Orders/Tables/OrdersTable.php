@@ -26,6 +26,7 @@ use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Orders\StaffOptions;
+use App\Services\Search\SearchNormalizer;
 use App\Settings\B2bSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
@@ -45,6 +46,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 /**
@@ -306,9 +308,16 @@ final class OrdersTable
                 SelectFilter::make('company')
                     ->label(__('b2b.companies.admin.column'))
                     ->searchable()
-                    ->options(fn (): array => CustomerCompany::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->getSearchResultsUsing(function (string $search): array {
+                        $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
+
+                        return CustomerCompany::query()->whereRaw("name like ? escape '!'", [$like])
+                            ->orderBy('name')->orderBy('id')->limit(50)->pluck('name', 'id')->all();
+                    })
+                    ->getOptionLabelUsing(fn ($value): ?string => CustomerCompany::query()->whereKey((int) $value)->value('name'))
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) ? $query->where('orders.customer_company_id', (int) $data['value']) : $query)
-                    ->visible(fn (): bool => app(B2bSettings::class)->companies_seen),
+                    // Company names are for `companies.view` (the policy also asks that companies were switched on).
+                    ->visible(fn (): bool => app(B2bSettings::class)->companies_seen && Gate::allows('viewAny', CustomerCompany::class)),
                 Filter::make('credit')
                     ->label(__('b2b.credit.filter'))
                     ->toggle()
