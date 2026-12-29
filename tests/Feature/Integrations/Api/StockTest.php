@@ -3,17 +3,25 @@
 declare(strict_types=1);
 
 use App\Enums\ApiAbility;
+use App\Enums\StatusChangeSource;
 use App\Enums\StockDocumentType;
 use App\Enums\StockMovementReason;
+use App\Filament\Resources\StockMovements\Pages\ListStockMovements;
 use App\Models\IndexNowUrl;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
+use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Integrations\Api\ApiWriteBudget;
+use App\Services\Stock\StockContext;
+use App\Services\Stock\StockService;
 use App\Settings\MarketingSettings;
+use App\Settings\WarehouseSettings;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 
 beforeEach(function (): void {
     apiOn();
@@ -44,6 +52,22 @@ it('writes absolute values through StockService with a journal line «API: …»
 
     apiCall($this, 'GET', 'stock?sku=A-1', $this->token)->assertJsonPath('items.0.stock', 2)
         ->assertJsonPath('items.0.reserved', 3)->assertJsonPath('items.0.available', 0)->assertJsonPath('items.0.tracked', true);
+});
+
+it('shows «API: token name» in the stock journal for several rows (API-08)', function (): void {
+    Product::factory()->create(['sku' => 'A-1', 'stock_qty' => 5]);
+    Product::factory()->create(['sku' => 'A-2', 'stock_qty' => 5]);
+    putStock([['sku' => 'A-1', 'stock' => 2], ['sku' => 'A-2', 'stock' => 3]])->assertOk();
+
+    $this->actingAs(User::factory()->admin()->create());
+    $warehouse = app(WarehouseSettings::class);
+    $warehouse->journal_enabled = true;
+    $warehouse->save();
+
+    Livewire::test(ListStockMovements::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords(StockMovement::query()->where('source_type', StockDocumentType::Api)->get())
+        ->assertSee('API: Склад');
 });
 
 it('answers each row on its own (API-07)', function (): void {
@@ -95,6 +119,40 @@ it('accepts one write request of a token at a time (API-07)', function (): void 
     putStock([['sku' => 'A', 'stock' => 1]])->assertStatus(429)->assertJsonPath('error.code', 'write_in_progress')->assertHeader('Retry-After');
     $lock->release();
     putStock([['sku' => 'A', 'stock' => 1]])->assertOk();
+});
+
+it('costs per row what setStock() costs plus the lock of the pre-checks, over a fixed cost (NF-176, API-07)', function (): void {
+    $this->travelTo('2027-02-01 10:00:00');
+    Product::factory()->count(10)->sequence(fn ($sequence): array => ['sku' => 'Q-'.$sequence->index, 'stock_qty' => 50])->create();
+    $count = function (Closure $work): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $work();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $value = 40;
+    $write = function (int $rows) use (&$value, $count): int {
+        $value--;
+        $items = array_map(fn (int $i): array => ['sku' => 'Q-'.$i, 'stock' => $value], range(0, $rows - 1));
+
+        return $count(fn () => putStock($items, ['Idempotency-Key' => 'n-'.$value])->assertOk()->assertJsonPath('items.0.result', 'ok'));
+    };
+    // The first request also marks the token as used and loads what is read once.
+    $write(1);
+
+    $context = new StockContext(reason: StockMovementReason::Api, actor: StatusChangeSource::Api, documentType: StockDocumentType::Api,
+        documentId: $this->apiToken->id, documentNumber: $this->apiToken->name);
+    $unit = Product::query()->where('sku', 'Q-9')->sole();
+    $alone = $count(fn () => app(StockService::class)->setStock($unit, 7, $context));
+
+    [$one, $five, $ten] = [$write(1), $write(5), $write(10)];
+    $perRow = $alone + 1;
+    $fixed = $one - $perRow;
+
+    expect($five)->toBe($fixed + 5 * $perRow)
+        ->and($ten)->toBe($fixed + 10 * $perRow);
 });
 
 it('stops after the time budget and says the rest was not processed (API-10)', function (): void {
