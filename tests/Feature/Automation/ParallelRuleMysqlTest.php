@@ -45,20 +45,7 @@ it('gives two orders processed at once different managers, «по очереди
     DB::commit();
     $this->committedFixtures = true;
 
-    DB::beginTransaction();
-    app(RuleRunner::class)->run($rule->id, AutomationTrigger::OrderCreated, 'order', $one->id, 'created');
-
-    $child = startRuleWorker($rule->id, $two);
-    usleep(1_500_000);
-    // The child waits for the rule row held by this transaction.
-    expect($child->isRunning())->toBeTrue();
-
-    DB::commit();
-    $child->wait();
-
-    expect($child->getErrorOutput())->toBe('')
-        ->and(Order::query()->find($one->id)->manager_id)->toBe($first->id)
-        ->and(Order::query()->find($two->id)->manager_id)->toBe($second->id);
+    assertRoundRobinUnderLock($rule, $one, $two, $first, $second);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 it('runs the actions once when the same job runs twice at once (AR-05, NF-180)', function (): void {

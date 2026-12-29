@@ -11,6 +11,8 @@ use App\Models\OrderItemComponent;
 use App\Models\Tag;
 use App\Settings\IntegrationSettings;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The one representation of a request for the outside (D-398, WH-04, API-06): webhooks, the API and the exchange build
@@ -25,7 +27,7 @@ use DateTimeInterface;
  * Money is a string with two decimals ("1234.50"), quantities are integers, dates ISO 8601 with the offset. New fields
  * may be added without a new version of the format; removing or changing one needs a new version.
  *
- * To build many requests without a query per request, eager load {@see relations()}.
+ * To build many requests without a query per request, use {@see buildMany()}.
  */
 final class OrderPayload
 {
@@ -47,19 +49,101 @@ final class OrderPayload
     }
 
     /**
+     * A page of requests in the same number of queries whatever its size: the tags of the requests and of their customers
+     * come with one query, so a page with contacts costs no more than one without (NF-176).
+     *
+     * @param  Collection<int, Order>  $orders
+     * @return list<array<string, mixed>>
+     */
+    public function buildMany(Collection $orders, bool $withContacts = false): array
+    {
+        if (! $this->withCustomerTags($withContacts)) {
+            $orders->loadMissing($this->relations($withContacts));
+
+            return array_values($orders->map(fn (Order $order): array => $this->build($order, $withContacts))->all());
+        }
+
+        $orders->loadMissing('items.components');
+        [$own, $customers] = $this->tagNames($orders);
+
+        return array_values($orders->map(fn (Order $order): array => $order->trashed()
+            ? $this->tombstone($order)
+            : $this->compose($order, $withContacts, null, $own[$order->id] ?? [], $customers[(int) $order->customer_id] ?? []))->all());
+    }
+
+    /**
      * @param  bool  $withContacts  the separate permission of the receiver
      * @param  int|null  $maxItems  send at most this many lines and mark `items_truncated` (WH-04)
      * @return array<string, mixed>
      */
     public function build(Order $order, bool $withContacts = false, ?int $maxItems = null): array
     {
-        // API-06: a deleted request is a tombstone, so the receiver learns about the deletion.
         if ($order->trashed()) {
-            return ['number' => $order->number, 'uuid' => $order->uuid, 'deleted' => true, 'deleted_at' => $this->date($order->deleted_at)];
+            return $this->tombstone($order);
         }
 
         $order->loadMissing($this->relations($withContacts));
 
+        return $this->compose(
+            $order,
+            $withContacts,
+            $maxItems,
+            $this->settings->tags_enabled ? array_values($order->tags->map(fn (Tag $tag): string => $tag->name)->all()) : [],
+            $this->withCustomerTags($withContacts) && $order->customer !== null
+                ? array_values($order->customer->tags->map(fn (Tag $tag): string => $tag->name)->all())
+                : [],
+        );
+    }
+
+    /**
+     * API-06: a deleted request is a tombstone, so the receiver learns about the deletion.
+     *
+     * @return array<string, mixed>
+     */
+    private function tombstone(Order $order): array
+    {
+        return ['number' => $order->number, 'uuid' => $order->uuid, 'deleted' => true, 'deleted_at' => $this->date($order->deleted_at)];
+    }
+
+    private function withCustomerTags(bool $withContacts): bool
+    {
+        return $withContacts && $this->settings->tags_enabled && $this->settings->integrations_policy_ack;
+    }
+
+    /**
+     * The tag names of the requests (by request id) and of their customers (by customer id), in one query.
+     *
+     * @param  Collection<int, Order>  $orders
+     * @return array{0: array<int, list<string>>, 1: array<int, list<string>>}
+     */
+    private function tagNames(Collection $orders): array
+    {
+        $query = fn (string $pivot, string $column, array $ids, int $customer) => DB::table($pivot)
+            ->join('tags', 'tags.id', '=', $pivot.'.tag_id')
+            ->whereIn($pivot.'.'.$column, $ids)
+            ->select([$pivot.'.'.$column.' as owner', 'tags.id', 'tags.name', 'tags.position'])
+            ->selectRaw($customer.' as of_customer');
+
+        $rows = $query('order_tag', 'order_id', $orders->modelKeys(), 0)
+            ->unionAll($query('customer_tag', 'customer_id', $orders->pluck('customer_id')->filter()->unique()->values()->all(), 1))
+            ->get()
+            ->sortBy([['position', 'asc'], ['id', 'asc']]);
+        $names = [[], []];
+
+        foreach ($rows as $row) {
+            $names[(int) $row->of_customer][(int) $row->owner][] = (string) $row->name;
+        }
+
+        return [$names[0], $names[1]];
+    }
+
+    /**
+     * @param  list<string>  $tags
+     * @param  list<string>  $customerTags
+     * @return array<string, mixed>
+     */
+    private function compose(Order $order, bool $withContacts, ?int $maxItems, array $tags, array $customerTags): array
+    {
         $items = $order->items;
         $truncated = $maxItems !== null && $items->count() > $maxItems;
 
@@ -106,7 +190,7 @@ final class OrderPayload
         }
 
         if ($this->settings->tags_enabled) {
-            $payload['tags'] = array_values($order->tags->map(fn (Tag $tag): string => $tag->name)->all());
+            $payload['tags'] = $tags;
         }
 
         if ($withContacts && $this->settings->integrations_policy_ack) {
@@ -120,7 +204,7 @@ final class OrderPayload
             ];
 
             if ($this->settings->tags_enabled) {
-                $payload['customer']['tags'] = $order->customer === null ? [] : array_values($order->customer->tags->map(fn (Tag $tag): string => $tag->name)->all());
+                $payload['customer']['tags'] = $customerTags;
             }
         }
 
