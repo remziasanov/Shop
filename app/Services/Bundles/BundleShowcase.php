@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Bundles;
 
+use App\Enums\PriceSource;
 use App\Enums\StorefrontSection;
 use App\Models\Product;
 use App\Models\ProductImage;
@@ -123,7 +124,9 @@ final class BundleShowcase
 
         $amount = fn (int $kopecks): string => $varies ? __('bundles.choice.from', ['sum' => Money::format($kopecks)]) : Money::format($kopecks);
 
-        $benefit = $sum !== null && $price !== null && $sum > $price && $access->allowsSection(StorefrontSection::Promotions) ? $sum - $price : null;
+        // CP-04: a bundle sold at a contract price shows no struck sum and no benefit.
+        $contract = $price !== null && $this->prices->for($bundle, $this->viewer->group(), $book)->source === PriceSource::Contract;
+        $benefit = $sum !== null && $price !== null && ! $contract && $sum > $price && $access->allowsSection(StorefrontSection::Promotions) ? $sum - $price : null;
 
         return [
             'rows' => $rows,

@@ -97,6 +97,7 @@ return [
         'payment' => 'Оплата',
         'customer_kind' => 'Покупатели',
         'return_reason' => 'Причина возврата',
+        'price_source' => 'Источник цены: по договору',
     ],
 
     'consent_source' => [

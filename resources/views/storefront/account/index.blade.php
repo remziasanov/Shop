@@ -41,12 +41,28 @@
                         <span class="block text-sm text-ink-mid">{{ __('account.index.profile_hint') }}</span>
                     </a>
                 </li>
+<?php if ($quickOrderLink ?? false): ?>
+                    <li>
+                        <a href="{{ route('quick-order') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-quick-order-link>
+                            <span class="block font-semibold">{{ __('b2b.quick.title') }}</span>
+                            <span class="block text-sm text-ink-mid">{{ __('b2b.quick.menu_hint') }}</span>
+                        </a>
+                    </li>
+<?php endif; ?>
                 <li>
                     <a href="{{ route('customer.orders') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                         <span class="block font-semibold">{{ __('account.orders.title') }}</span>
                         <span class="block text-sm text-ink-mid">{{ __('account.index.orders_hint') }}</span>
                     </a>
                 </li>
+<?php if ($contractList !== null): ?>
+                    <li>
+                        <a href="{{ route('customer.contract-prices') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-contract-prices-link>
+                            <span class="block font-semibold">{{ __('b2b.cabinet.title') }}</span>
+                            <span class="block text-sm text-ink-mid">{{ $contractList->valid_until === null ? __('b2b.cabinet.no_term') : __('b2b.cabinet.until', ['date' => $contractList->valid_until->format('d.m.Y')]) }}</span>
+                        </a>
+                    </li>
+<?php endif; ?>
 <?php if (($points ?? null) !== null): ?>
                 <li>
                     <a href="{{ route('customer.bonuses') }}" class="block rounded-card border border-line p-4 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" data-bonuses-link>

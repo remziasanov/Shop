@@ -133,6 +133,9 @@
                     <span class="rounded-btn bg-danger-wash-2 px-1.5 py-0.5 text-xs font-semibold text-danger" x-cloak x-show="current && current.d" x-text="current && current.d ? @js(__('storefront.product.discount', ['percent' => ':p'])).replace(':p', current.d) : ''">@if ($view->discount) {{ __('storefront.product.discount', ['percent' => $view->discount]) }} @endif</span>
                     <s class="text-sm text-muted" data-retail-price x-cloak x-show="current && current.r"><span class="sr-only">{{ __('group_prices.retail_price') }}:</span> <span x-text="current ? current.r : ''"></span></s>
                 </p>
+<?php if (collect($picker->variants)->contains(fn ($v) => ! empty($v['cp']))): ?>
+                    <p class="text-xs font-semibold text-primary" data-contract-price x-show="current && current.cp" @unless ($view->contract) x-cloak @endunless>{{ __('b2b.storefront.contract_price') }}</p>
+<?php endif; ?>
             @else
                 @include('storefront.partials.price', ['view' => $view, 'class' => 'mt-4', 'size' => 'text-3xl'])
             @endif

@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Enums\CategorySheetField;
 use App\Enums\ImportField;
+use App\Services\Pricing\ContractPrices;
 
 /**
  * Header => field mapping (IM-03, TZ appendix A).
@@ -24,6 +25,9 @@ final class ColumnMapper
 
     /** Matches «Цена: opt», «Цена: opt от 10», «price: opt from 10» (GP-15): the group code and the optional quantity. */
     private const GROUP_PRICE_PATTERN = '/^\s*(?:цена|price)\s*:\s*([a-z0-9][a-z0-9-]*)(?:\s+(?:от|from)\s+(\d{1,9}))?\s*$/iu';
+
+    /** Matches «Цена: прайс wholesale-1», «Цена: прайс wholesale-1 от 10» (CP-11): the price list code and the quantity. */
+    private const PRICE_LIST_PATTERN = '/^\s*(?:цена|price)\s*:\s*(?:прайс|price-list)\s+([a-z0-9][a-z0-9_-]{0,63})(?:\s+(?:от|from)\s+(\d{1,9}))?\s*$/iu';
 
     /** @var array<string, string>|null normalized synonym => ImportField key */
     private ?array $productLookup = null;
@@ -134,10 +138,11 @@ final class ColumnMapper
             }
 
             $cell = $row[(int) $index] ?? null;
-            $groupPrice = ImportField::groupPriceTarget($target);
+            $groupPrice = ImportField::priceColumnTarget($target);
 
             if ($groupPrice !== null) {
-                $groupPrices[] = ['key' => $target, 'code' => $groupPrice['code'], 'qty' => $groupPrice['qty'], 'value' => $cell === null || trim($cell) === '' ? null : trim($cell)];
+                $groupPrices[] = ['key' => $target, 'code' => $groupPrice['code'], 'qty' => $groupPrice['qty'], 'value' => $cell === null || trim($cell) === '' ? null : trim($cell)]
+                    + ($groupPrice['list'] ? ['list' => true] : []);
 
                 continue;
             }
@@ -248,14 +253,35 @@ final class ColumnMapper
     }
 
     /**
+     * Mapping value of a price list header («Цена: прайс opt-1 от 10» => "pl:opt-1:10"), null when it is not one or contract
+     * prices are off (CP-11).
+     */
+    public static function priceListKeyFromHeader(string $header): ?string
+    {
+        if (preg_match(self::PRICE_LIST_PATTERN, $header, $m) !== 1 || ! app(ContractPrices::class)->enabled()) {
+            return null;
+        }
+
+        return ImportField::priceListKey($m[1], isset($m[2]) ? (int) $m[2] : null);
+    }
+
+    /** «Цена: прайс opt-1», «Цена: прайс opt-1 от 10». */
+    public static function priceListHeader(string $code, ?int $qty = null): string
+    {
+        return $qty === null || $qty <= 1
+            ? __('b2b.price_lists.import.column', ['code' => $code])
+            : __('b2b.price_lists.import.column_tier', ['code' => $code, 'qty' => $qty]);
+    }
+
+    /**
      * Human-readable label of a mapping target for messages.
      */
     public static function fieldLabel(string $target): string
     {
-        $groupPrice = ImportField::groupPriceTarget($target);
+        $groupPrice = ImportField::priceColumnTarget($target);
 
         if ($groupPrice !== null) {
-            return self::groupPriceHeader($groupPrice['code'], $groupPrice['qty']);
+            return $groupPrice['list'] ? self::priceListHeader($groupPrice['code'], $groupPrice['qty']) : self::groupPriceHeader($groupPrice['code'], $groupPrice['qty']);
         }
 
         $option = ImportField::optionName($target);
@@ -281,7 +307,7 @@ final class ColumnMapper
             return ImportField::optionKey($option);
         }
 
-        $groupPrice = self::groupPriceKeyFromHeader($header);
+        $groupPrice = self::groupPriceKeyFromHeader($header) ?? self::priceListKeyFromHeader($header);
 
         if ($groupPrice !== null) {
             return $groupPrice;

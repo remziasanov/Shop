@@ -65,4 +65,36 @@ final class VariantLabel
 
         return $labels;
     }
+
+    /**
+     * {@see forMany()} with one query instead of two, for a page with a query budget (QO-02).
+     *
+     * @param  iterable<ProductVariant>  $variants
+     * @return array<int, string> by variant id
+     */
+    public function forManyJoined(iterable $variants): array
+    {
+        $ids = collect($variants)->pluck('id')->all();
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = DB::table('product_variant_values as pvv')
+            ->join('option_types as ot', 'ot.id', '=', 'pvv.option_type_id')
+            ->join('option_values as ov', 'ov.id', '=', 'pvv.option_value_id')
+            ->join('product_variants as pv', 'pv.id', '=', 'pvv.variant_id')
+            ->leftJoin('product_options as po', function ($join): void {
+                $join->on('po.product_id', '=', 'pv.product_id')->on('po.option_type_id', '=', 'pvv.option_type_id');
+            })
+            ->whereIn('pvv.variant_id', $ids)
+            ->get(['pvv.variant_id', 'pvv.option_type_id', 'ot.name as type_name', 'ov.value as value_text', 'po.sort_order']);
+
+        return $rows->groupBy('variant_id')->map(
+            fn (Collection $own): string => $own
+                ->sortBy(fn (object $row): array => [$row->sort_order === null ? PHP_INT_MAX : (int) $row->sort_order, (int) $row->option_type_id])
+                ->map(fn (object $row): string => __('variants.label.pair', ['option' => $row->type_name, 'value' => $row->value_text]))
+                ->implode(__('variants.label.separator')),
+        )->all();
+    }
 }

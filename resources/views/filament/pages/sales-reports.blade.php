@@ -273,7 +273,7 @@
         </x-filament::section>
     @endif
 
-    @if (in_array($activeTab, ['channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers'], true))
+    @if (in_array($activeTab, ['channels', 'sources', 'groups', 'promo', 'managers', 'payments', 'customers', 'price_sources'], true))
         <x-filament::section>
             <div class="rp-scroll">
                 <table class="rp-table">

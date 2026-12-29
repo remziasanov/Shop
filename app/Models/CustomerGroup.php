@@ -11,6 +11,7 @@ use App\Enums\StorefrontSection;
 use App\Observers\CustomerGroupObserver;
 use App\Services\Access\CatalogAccess;
 use App\Services\Access\CustomerGroupService;
+use App\Services\Pricing\ContractList;
 use Database\Factories\CustomerGroupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -160,6 +161,11 @@ class CustomerGroup extends Model
     {
         return in_array($section->value, $this->visible_sections, true);
     }
+
+    /**
+     * CP-05: the contract price list of the buyer this instance stands for ({@see ContractPrices::apply()}); never saved.
+     */
+    public ?ContractList $contractList = null;
 
     /**
      * The «Гость» group; when the row is missing (never in a migrated database) a default one with the v1.0

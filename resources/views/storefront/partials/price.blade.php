@@ -17,5 +17,9 @@
                 <s class="text-sm text-muted" data-retail-price><span class="sr-only">{{ __('group_prices.retail_price') }}:</span> {{ $view->retailPrice }}</s>
             @endif
         </p>
+<?php if ($view->contract): ?>
+            {{-- CP-09: the price comes from the viewer's contract price list. --}}
+            <p class="text-xs font-semibold text-primary" data-contract-price>{{ __('b2b.storefront.contract_price') }}</p>
+<?php endif; ?>
     @endif
 </div>

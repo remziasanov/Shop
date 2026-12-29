@@ -134,7 +134,9 @@ final class SeoBuilder
     public function product(Product $product, ProductView $view, array $breadcrumbs, ?VariantPickerData $variants = null): SeoMeta
     {
         $category = $product->relationLoaded('category') ? $product->category->name : '';
-        $price = $product->price_on_request || $view->priceHidden ? '' : Money::format($this->viewerPrice($product, $view, $variants));
+        // CP-05: a contract price never reaches the meta tags or the structured data.
+        $contract = $view->contract || ($variants !== null && array_filter($variants->variants, fn (array $record): bool => ! empty($record['cp'])) !== []);
+        $price = $product->price_on_request || $view->priceHidden || $contract ? '' : Money::format($this->viewerPrice($product, $view, $variants));
         $values = [
             'name' => $product->name,
             'category' => $category,
@@ -389,8 +391,8 @@ final class SeoBuilder
 
         $offer = ['@type' => 'Offer', 'url' => $url];
 
-        // CG-06: no price in the structured data for a group that sees no prices.
-        if (! $product->price_on_request && ! $view->priceHidden) {
+        // CG-06: no price in the structured data for a group that sees no prices; CP-05: nor a contract one.
+        if (! $product->price_on_request && ! $view->priceHidden && ! $view->contract) {
             $offer['price'] = Money::toRubles($view->unitKopecks ?? Money::fromRubles($product->final_price));
             $offer['priceCurrency'] = 'RUB';
         }
@@ -425,7 +427,8 @@ final class SeoBuilder
      */
     private function variantProductJsonLd(Product $product, ProductView $view, string $url, string $description, array $images, VariantPickerData $variants): array
     {
-        $hidePrice = $product->price_on_request || $view->priceHidden;
+        $hidePrice = $product->price_on_request || $view->priceHidden || $view->contract
+            || array_filter($variants->variants, fn (array $record): bool => ! empty($record['cp'])) !== [];
         $schema = fn (array $offer): string => 'https://schema.org/'.match (true) {
             ! $offer['available'] => 'OutOfStock',
             $offer['backorder'] => 'PreOrder',

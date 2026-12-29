@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Export;
 
 use App\Enums\ReportDimension;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Reports\ReportFormat;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\SalesReportQuery;
@@ -72,6 +73,10 @@ final class SalesReportExporter
 
             if (app(OrderDeskSettings::class)->payments_enabled) {
                 $this->breakdown($book, 'payments', $this->report->rows(ReportDimension::Payment, $period), $totals['revenue'], $margin);
+            }
+
+            if (app(ContractPrices::class)->enabled()) {
+                $this->breakdown($book, 'price_sources', $this->report->rows(ReportDimension::PriceSource, $period), $totals['revenue'], $margin);
             }
 
             if ($this->returnsUsed()) {

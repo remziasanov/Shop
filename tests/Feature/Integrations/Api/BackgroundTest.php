@@ -8,6 +8,7 @@ use App\Models\ApiIdempotencyKey;
 use App\Models\ApiRequest;
 use App\Models\ApiToken;
 use App\Services\System\Cleanup;
+use App\Settings\B2bSettings;
 use App\Settings\IntegrationSettings;
 use App\Settings\NotificationSettings;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,8 @@ it('tells the shop once, 14 days before a token expires (API-02, NF-175)', funct
 
 it('asks nothing while the API was never on, in the command and in the cleanup (NF-175)', function (): void {
     app(IntegrationSettings::class)->api_seen;
+    // NF-173: the step of price lists only reads its settings, warm on a running shop.
+    app(B2bSettings::class)->contract_prices_enabled;
     $sql = [];
     DB::listen(function ($query) use (&$sql): void {
         $sql[] = $query->sql;

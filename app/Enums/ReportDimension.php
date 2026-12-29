@@ -18,6 +18,8 @@ enum ReportDimension: string
     case Manager = 'manager';
     case Payment = 'payment';
     case CustomerKind = 'customer_kind';
+    /** CP-10: the lines sold at contract prices, by the name of the price list (sales only). */
+    case PriceSource = 'price_source';
     /** RT-15: returns only, by the reason of the return. */
     case ReturnReason = 'return_reason';
 

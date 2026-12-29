@@ -20,6 +20,7 @@ use App\Services\Home\HomeImages;
 use App\Services\Home\HomeLink;
 use App\Services\Home\HomePageRenderer;
 use App\Services\Media\ImageProcessor;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\GroupPriceSql;
 use App\Services\Themes\ActiveTheme;
 use App\Settings\AppearanceSettings;
@@ -71,7 +72,8 @@ final class BlockRenderer
         if ($fresh || app(ActiveTheme::class)->isPreview()) {
             $cached = $this->build($place, $blocks, $first);
         } else {
-            $key = implode(':', ['blocks', $place->value, $ownerId, $this->viewer->access()->cacheKey(), CatalogVersion::current(), app(ActiveTheme::class)->cacheKey()]);
+            $key = implode(':', ['blocks', $place->value, $ownerId, $this->viewer->access()->cacheKey(), CatalogVersion::current(), app(ActiveTheme::class)->cacheKey()])
+                .app(ContractPrices::class)->cacheSuffix($this->viewer->group());
             $cached = Cache::get($key);
 
             if (! is_array($cached) || ! is_string($cached['html'] ?? null) || ! is_array($cached['preload'] ?? null) || ! is_array($cached['faq'] ?? null)) {

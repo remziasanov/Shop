@@ -49,6 +49,7 @@ use App\Services\Discounts\DiscountLine;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Discounts\PromoCombiner;
 use App\Services\Loyalty\LoyaltyPayments;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Pricing\ResolvedPrice;
@@ -228,7 +229,7 @@ final class OrderEditor
         }
 
         $variant?->setRelation('product', $product);
-        $group = ($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest();
+        $group = app(ContractPrices::class)->applyForCustomerId(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id);
 
         return $this->resolver->resolve($variant ?? $product, $group, max(1, $qty))->unitPrice;
     }
@@ -1153,7 +1154,8 @@ final class OrderEditor
             }
         }
 
-        $group = ($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest();
+        // CP-05: the order's buyer is priced with their price list.
+        $group = app(ContractPrices::class)->applyForCustomerId(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id);
         $units = [];
 
         foreach ($requests as $key => $request) {
@@ -1406,7 +1408,7 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.price_required', ['name' => $label]));
             }
 
-            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label, $variantLabel);
+            return new PlannedLine(null, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, 0, null, $name, $label, $variantLabel, $resolved->priceListId, $resolved->priceListName);
         }
 
         $oldPrice = $item->price === null ? 0 : Money::fromRubles($item->price);
@@ -1419,7 +1421,7 @@ final class OrderEditor
                 throw new SalesException(__('order_edit.errors.product_missing'));
             }
 
-            return new PlannedLine($item, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, $item->qty, $oldPrice, $name, $label);
+            return new PlannedLine($item, $product, $variant, $qty, $resolved->unitPrice, $resolved->source, $resolved->tierMinQty, $resolved->retailPrice, $item->qty, $oldPrice, $name, $label, null, $resolved->priceListId, $resolved->priceListName);
         }
 
         if ($request['price'] !== null && $request['price'] !== $oldPrice) {
@@ -1429,7 +1431,7 @@ final class OrderEditor
         }
 
         // OE-03: a changed quantity keeps the stored price.
-        return new PlannedLine($item, $product, $variant, $qty, $oldPrice, $item->price_source, $item->tier_min_qty, $retail, $item->qty, $oldPrice, $name, $label);
+        return new PlannedLine($item, $product, $variant, $qty, $oldPrice, $item->price_source, $item->tier_min_qty, $retail, $item->qty, $oldPrice, $name, $label, null, $item->price_list_id, $item->price_list_name);
     }
 
     private function snapshotName(?Product $product, ?ProductVariant $variant, ?string &$variantLabel = null): string
@@ -1728,6 +1730,11 @@ final class OrderEditor
             return null;
         }
 
+        // CP-04: a line sold at a contract price is discounted, whatever its list says now.
+        if ($line->source === PriceSource::Contract) {
+            return $line->price;
+        }
+
         if ($line->bundle !== null) {
             return $this->bundles->oldPrice($line->bundle, $line->price);
         }
@@ -1735,7 +1742,8 @@ final class OrderEditor
         $unit = $line->variant ?? $line->product;
         $resolved = $this->resolver->resolve($unit, $group, $line->qty);
 
-        return $this->isListPrice($line, $resolved) ? PromoLine::oldPriceOf($resolved) : null;
+        // A line sold at an ordinary price is not turned into a contract one by a price list that matches it.
+        return $this->isListPrice($line, $resolved) && ! $resolved->isContract() ? PromoLine::oldPriceOf($resolved) : null;
     }
 
     private function isListPrice(PlannedLine $line, ResolvedPrice $resolved): bool
@@ -2000,6 +2008,7 @@ final class OrderEditor
                 'price' => Money::toRubles($line->price),
                 'total' => Money::toRubles($line->total()),
                 'price_source' => $line->source,
+                ...($line->priceListId === null && $item->price_list_name === null ? [] : ['price_list_id' => $line->priceListId, 'price_list_name' => $line->priceListName]),
                 'tier_min_qty' => $line->tierMinQty,
                 'retail_price' => $line->retailPrice === null ? null : Money::toRubles($line->retailPrice),
                 'auto_discount' => Money::toRubles($line->autoDiscount),

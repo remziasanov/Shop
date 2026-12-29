@@ -47,7 +47,7 @@ final class ProductDiscountHints
 
             if (! $rule->showHint || ! $rule->isLiveAt($now) || ! $rule->hasChannel($channel) || ! in_array($groupId, $rule->groupIds, true)
                 || ! $rule->hasTargets() || ! $rule->inScope((int) $product->id, $product->category_id, $product->brand)
-                || ($view->oldPrice !== null && ! $rule->appliesToDiscounted)) {
+                || (($view->oldPrice !== null || $view->contract) && ! $rule->appliesToDiscounted)) {
                 continue;
             }
 

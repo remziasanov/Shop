@@ -53,5 +53,7 @@ final readonly class ProductView
         public ?string $tierCaption = null,
         public ?int $unitKopecks = null,
         public array $tiers = [],
+        /** CP-09: the shown price is a price of the viewer's contract price list («Цена по договору»). */
+        public bool $contract = false,
     ) {}
 }

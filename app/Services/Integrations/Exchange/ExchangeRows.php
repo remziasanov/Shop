@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Integrations\Exchange;
 
+use App\Models\PriceList;
+use App\Models\PriceListItem;
 use App\Models\Product;
 use App\Models\ProductPriceTier;
 use App\Models\ProductVariant;
@@ -12,6 +14,7 @@ use App\Services\Import\RowIssue;
 use App\Services\Import\RowValidationResult;
 use App\Settings\IntegrationSettings;
 use App\Support\Money;
+use Illuminate\Support\Facades\DB;
 
 /**
  * IX-06: what the analysis does differently for an automatic import, batch by batch: an article of a variant is matched
@@ -118,7 +121,7 @@ final class ExchangeRows
         }
 
         foreach ((array) ($result->values['group_prices'] ?? []) as $cell) {
-            $current = $this->groupPrices[$sku.'|'.mb_strtolower((string) ($cell['code'] ?? ''), 'UTF-8')] ?? null;
+            $current = $this->groupPrices[$sku.'|'.(($cell['list'] ?? false) === true ? 'pl:' : '').mb_strtolower((string) ($cell['code'] ?? ''), 'UTF-8')] ?? null;
 
             if ($current !== null && ($cell['op'] ?? '') === 'set' && (int) ($cell['qty'] ?? 1) === 1 && $tooFar($current, (int) $cell['price'])) {
                 return true;
@@ -138,9 +141,22 @@ final class ExchangeRows
             return;
         }
 
+        // CP-11: the current prices of the price lists the file names, for the jump check.
+        $lists = [];
+
+        foreach ($rows[0]->groupPrices as $cell) {
+            if (($cell['list'] ?? false) === true) {
+                $lists[] = $cell['code'];
+            }
+        }
+
         foreach (['variant_id' => $ids['variant'], 'product_id' => $ids['product']] as $column => $names) {
             if ($names === []) {
                 continue;
+            }
+
+            if ($lists !== []) {
+                $this->loadListPrices($lists, $column, $names);
             }
 
             $query = ProductPriceTier::query()->with('group:id,code')->where('min_qty', 1)->whereIn($column, array_keys($names));
@@ -153,6 +169,26 @@ final class ExchangeRows
                 $sku = $names[(int) $tier->getAttribute($column)];
                 $this->groupPrices[$sku.'|'.mb_strtolower($tier->group->code, 'UTF-8')] = Money::fromRubles((string) $tier->price);
             }
+        }
+    }
+
+    /**
+     * @param  list<string>  $codes  lower-cased price list codes
+     * @param  'product_id'|'variant_id'  $column
+     * @param  array<int, string>  $names  id => lower-cased article
+     */
+    private function loadListPrices(array $codes, string $column, array $names): void
+    {
+        $query = PriceListItem::query()->with('priceList:id,code')->where('min_qty', 1)->whereIn($column, array_keys($names))
+            ->whereIn('price_list_id', PriceList::query()->whereIn(DB::raw('lower(code)'), array_unique($codes))->select('id'));
+
+        if ($column === 'product_id') {
+            $query->whereNull('variant_id');
+        }
+
+        foreach ($query->get() as $row) {
+            $sku = $names[(int) $row->getAttribute($column)];
+            $this->groupPrices[$sku.'|pl:'.mb_strtolower((string) $row->priceList?->code, 'UTF-8')] = Money::fromRubles((string) $row->price);
         }
     }
 }

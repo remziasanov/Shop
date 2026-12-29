@@ -33,6 +33,8 @@ enum ExportType: string
     case CertificateBatchXlsx = 'certificate_batch_xlsx';
     /** IX-08 (stage 36): the order export in CommerceML. */
     case OrdersCommerceMl = 'orders_commerceml';
+    /** CP-08 (stage 36): the rows of a contract price list. */
+    case ContractPriceList = 'contract_price_list';
 
     /**
      * Exports a customer makes from the cabinet (CX-01).

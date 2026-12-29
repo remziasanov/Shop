@@ -200,6 +200,8 @@ final class CustomerAnonymizer
                 'blocked_reason' => null,
                 'consent_ip' => null,
                 'deletion_requested_at' => null,
+                // NF-178: the contract of a person ends with the account.
+                'price_list_id' => null,
                 'anonymized_at' => now(),
             ])->save();
             $locked->increment('auth_version');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\B2b\PriceLists\PriceListExpiry;
 use App\Services\Integrations\Api\ApiTokenExpiry;
 use Illuminate\Console\Command;
 
@@ -15,12 +16,12 @@ class B2bCommand extends Command
 {
     protected $signature = 'shop:b2b';
 
-    protected $description = 'Daily notices: expiring API tokens (TZ section 8, NF-175)';
+    protected $description = 'Daily notices: expiring API tokens and price lists (TZ section 8, NF-175)';
 
     public function handle(): int
     {
         foreach ($this->steps() as $key => $step) {
-            $this->line(__('api.command.'.$key, ['count' => $step()]));
+            $this->line(__($key === 'tokens' ? 'api.command.tokens' : 'b2b.command.'.$key, ['count' => $step()]));
         }
 
         return self::SUCCESS;
@@ -33,6 +34,7 @@ class B2bCommand extends Command
     {
         return [
             'tokens' => fn (): int => app(ApiTokenExpiry::class)->notify(),
+            'price_lists' => fn (): int => app(PriceListExpiry::class)->notify(),
         ];
     }
 }

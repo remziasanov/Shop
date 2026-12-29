@@ -7,6 +7,7 @@ namespace App\View\Composers;
 use App\Enums\StorefrontSection;
 use App\Models\MenuItem;
 use App\Services\Access\ViewerContext;
+use App\Services\Cart\QuickOrderAccess;
 use App\Services\Catalog\CategoryNode;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Consent\ConsentState;
@@ -38,6 +39,7 @@ class StorefrontComposer
         private readonly CustomerNotificationService $notifications,
         private readonly ActiveTheme $activeTheme,
         private readonly WishlistService $wishlist,
+        private readonly QuickOrderAccess $quickOrder,
     ) {}
 
     /** @var array<string, mixed>|null Data built once per request (the composer runs for every storefront view and partial). */
@@ -89,7 +91,12 @@ class StorefrontComposer
         $customer = $this->viewer->customer();
         $wishlist = $this->wishlist->enabled();
 
+        $quickOrder = $this->quickOrder->allowed();
+
         return $this->cardData() + [
+            // QO-01: the link of the cart and the cabinet; in the header only with the separate setting.
+            'quickOrderLink' => $quickOrder,
+            'quickOrderHeader' => $quickOrder && $this->quickOrder->inHeader(),
             // WL-01, WL-05: the heart buttons and `<html data-wl>`; the mode is never part of a cached fragment.
             'wishlistMode' => $wishlist ? ($customer !== null ? 'customer' : 'guest') : null,
             // Tells the script whose list its sessionStorage copy is; a marker, not a secret.

@@ -703,7 +703,8 @@ final class RowValidator
 
         foreach ($row->groupPrices as $cell) {
             $label = ColumnMapper::fieldLabel($cell['key']);
-            $entry = ['code' => $cell['code'], 'qty' => $cell['qty']];
+            $list = ($cell['list'] ?? false) === true;
+            $entry = ['code' => $cell['code'], 'qty' => $cell['qty']] + ($list ? ['list' => true] : []);
 
             if ($cell['value'] === null) {
                 $cells[] = $entry + ['op' => 'keep'];
@@ -732,7 +733,10 @@ final class RowValidator
             }
 
             $cells[] = $entry + ['op' => 'set', 'price' => $price];
-            $sets[$cell['code']][$cell['qty']] = ['price' => $price, 'key' => $cell['key'], 'raw' => $cell['value']];
+            // GP-14 is a rule of group tiers; the rows of a price list are what the contract says (CP-02).
+            if (! $list) {
+                $sets[$cell['code']][$cell['qty']] = ['price' => $price, 'key' => $cell['key'], 'raw' => $cell['value']];
+            }
         }
 
         foreach ($sets as $byQty) {

@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Users\PermissionService;
 use App\Services\Users\StaffTwoFactor;
 use App\Settings\CustomerSettings;
@@ -242,7 +243,8 @@ final class ViewerContext
             $group = CustomerGroup::query()->withPriceData()->find($customer->customer_group_id);
 
             // CG-16: a deactivated group sends its customers to «Розница».
-            return $group !== null && $group->is_active ? $group : CustomerGroup::retail();
+            // CP-05: with the buyer's contract price list, so that every price of this viewer follows it.
+            return app(ContractPrices::class)->apply($group !== null && $group->is_active ? $group : CustomerGroup::retail(), $customer);
         }
 
         return $this->catalog->guestGroup();

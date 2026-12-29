@@ -29,6 +29,7 @@ use App\Mail\OrderStatusChangedCustomerMail;
 use App\Mail\OrderTrackingCustomerMail;
 use App\Mail\PhoneVerificationAlertMail;
 use App\Mail\PointsExpiringMail;
+use App\Mail\PriceListExpiringMail;
 use App\Mail\ReviewAuthorMail;
 use App\Mail\ReviewRequestMail;
 use App\Mail\ShipmentStatusMail;
@@ -64,6 +65,8 @@ final class MailTemplateCatalog
         WebhookDisabledMail::class,
         ExchangeAlertMail::class,
         ApiTokenExpiringMail::class,
+        // CP-07: a service notice with a fixed text.
+        PriceListExpiringMail::class,
         // AR-04: the text of a rule notice is built by the rule.
         AutomationNoticeMail::class,
         // Stage 35: service messages about the staff account have fixed texts.

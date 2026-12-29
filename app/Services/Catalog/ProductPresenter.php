@@ -6,6 +6,7 @@ namespace App\Services\Catalog;
 
 use App\Enums\CartLineKind;
 use App\Enums\PriceDisplayMode;
+use App\Enums\PriceSource;
 use App\Enums\StockDisplay;
 use App\Enums\StorefrontSection;
 use App\Models\Product;
@@ -67,7 +68,7 @@ final class ProductPresenter
                 }
             }
 
-            $ranges = $this->prices->variantRanges($cards, $group);
+            $ranges = $this->prices->variantRanges($cards, $group, $book);
         }
 
         $views = [];
@@ -120,12 +121,14 @@ final class ProductPresenter
 
             // A group with price data: the range of its variant prices (one query for the page); otherwise the card's own retail range.
             if ($listOfVariants && $book !== null) {
-                $range = ($ranges ?? $this->prices->variantRanges([$product->id], $group))[$product->id] ?? null;
+                $range = ($ranges ?? $this->prices->variantRanges([$product->id], $group, $book))[$product->id] ?? null;
             }
         }
 
         $final = $range['min'] ?? ($viewerPrice !== null ? $viewerPrice->unit : 0);
         $old = $viewerPrice?->oldPrice;
+        // CP-09: whether the shown price is a contract one; such a price has nothing struck through (CP-04).
+        $contract = $range !== null ? ($range['contract'] ?? false) : $viewerPrice?->source === PriceSource::Contract;
 
         // BN-20: the struck price of a bundle is what its parts cost. The sum cached on the card is the retail one of all
         // parts, so a list shows it only to a viewer without own prices and, since it cannot tell which parts are closed
@@ -133,7 +136,7 @@ final class ProductPresenter
         if ($viewerPrice !== null && $product->isBundle()) {
             $cached = $product->bundle_parts_price === null || $product->bundle_issue !== null
                 || $access->restrictsCategories() || $this->prices->hasData($group) ? null : Money::fromRubles($product->bundle_parts_price);
-            $old = $partsSum ?? $cached;
+            $old = $contract ? null : ($partsSum ?? $cached);
         }
 
         $discount = $viewerPrice === null || ! $access->allowsSection(StorefrontSection::Promotions) ? null : $this->discount($final, $old);
@@ -181,6 +184,7 @@ final class ProductPresenter
             tierCaption: $tiers !== [] ? __('group_prices.tier_caption', ['qty' => $tiers[0]['min'], 'price' => $tiers[0]['price']]) : null,
             unitKopecks: $viewerPrice?->unit,
             tiers: $tiers,
+            contract: $contract,
         );
     }
 
@@ -225,7 +229,7 @@ final class ProductPresenter
      * `kop`, `tiers` and `retail` are the viewer group's own price data (GP-10): the unit price at quantity 1 in kopecks,
      * the tiers `[min_qty, kopecks]` and the struck-through retail price; none of them exists for a group without prices.
      *
-     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null, notify: bool, promo: bool}
+     * @return array{price: string, old: string|null, discount: int|null, kop: int|null, tiers: list<array{int, int}>, retail: string|null, contract: bool, stock: array{text: string, state: string}|null, can: array{cart: bool, reserve: bool, inquire: bool, out: bool}, cartLabel: string, backorder: bool, reserveRow: bool, max: int|null, notify: bool, promo: bool}
      */
     public function variantState(Product $product, ProductVariant $variant, ?PriceBook $book = null): array
     {
@@ -254,7 +258,8 @@ final class ProductPresenter
             'discount' => $discount,
             'kop' => $viewerPrice?->unit,
             // PM-05: whether the discount engine treats the variant as on promotion, whatever the page may show.
-            'promo' => $viewerPrice !== null && $viewerPrice->oldPrice !== null && $viewerPrice->oldPrice > $viewerPrice->unit,
+            'promo' => $viewerPrice !== null && ($viewerPrice->source === PriceSource::Contract || ($viewerPrice->oldPrice !== null && $viewerPrice->oldPrice > $viewerPrice->unit)),
+            'contract' => $viewerPrice?->source === PriceSource::Contract,
             'tiers' => $viewerPrice !== null ? array_map(fn (array $tier): array => [$tier['min'], $tier['price']], $viewerPrice->tiers) : [],
             'retail' => $viewerPrice !== null && $viewerPrice->retailStrike !== null ? Money::format($viewerPrice->retailStrike) : null,
             'stock' => $this->availability($variant, $access),
@@ -339,7 +344,7 @@ final class ProductPresenter
      *
      * @return array{text: string, state: string}|null
      */
-    private function availability(Stockable $unit, AccessSet $access): ?array
+    public function availability(Stockable $unit, AccessSet $access): ?array
     {
         // CG-27: the display mode of the group; «inherit» follows the sales settings.
         $display = $access->stockDisplay->resolve($this->sales->stock_display);

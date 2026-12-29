@@ -310,9 +310,10 @@ final class ImportWizard
      * @param  list<string>  $headers
      * @param  array<int, string>  $mapping
      * @param  list<string>  $groupCodes  customer groups offered even without a «Цена: код» column (IX-07)
+     * @param  list<string>  $priceListCodes  price lists offered the same way (CP-11)
      * @return array<string, string>
      */
-    public function targetOptions(array $headers, array $mapping = [], array $groupCodes = []): array
+    public function targetOptions(array $headers, array $mapping = [], array $groupCodes = [], array $priceListCodes = []): array
     {
         $options = ['' => __('import_ui.mapping.ignore')];
 
@@ -329,8 +330,12 @@ final class ImportWizard
             $groupPrices[ImportField::groupPriceKey($code, null)] = true;
         }
 
+        foreach ($priceListCodes as $code) {
+            $groupPrices[ImportField::priceListKey($code, null)] = true;
+        }
+
         foreach ($headers as $header) {
-            $groupKey = ColumnMapper::groupPriceKeyFromHeader($header);
+            $groupKey = ColumnMapper::groupPriceKeyFromHeader($header) ?? ColumnMapper::priceListKeyFromHeader($header);
 
             if ($groupKey !== null) {
                 $groupPrices[$groupKey] = true;
@@ -362,7 +367,7 @@ final class ImportWizard
                 $variantOptions[$target] = true;
             }
 
-            if (ImportField::groupPriceTarget($target) !== null) {
+            if (ImportField::priceColumnTarget($target) !== null) {
                 $groupPrices[$target] = true;
             }
         }
@@ -410,7 +415,7 @@ final class ImportWizard
             $valid = ImportField::tryFrom($target) !== null
                 || (ImportField::attributeName($target) !== null && mb_strlen($target) <= 255)
                 || (ImportField::optionName($target) !== null && mb_strlen($target) <= 255)
-                || ImportField::groupPriceTarget($target) !== null;
+                || ImportField::priceColumnTarget($target) !== null;
 
             if (! $valid) {
                 throw ValidationException::withMessages([

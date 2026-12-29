@@ -22,9 +22,11 @@ final class ExchangeFileInspector
     private const SAMPLE = 65536;
 
     /**
+     * @param  int|null  $maxUnpackedBytes  null: the limit of the exchange settings (QO-03 passes its own)
+     *
      * @throws ExchangeFileException
      */
-    public function assert(string $path, ExchangeFormat $format): void
+    public function assert(string $path, ExchangeFormat $format, ?int $maxUnpackedBytes = null): void
     {
         $handle = fopen($path, 'rb');
         $sample = $handle === false ? '' : (string) fread($handle, self::SAMPLE);
@@ -36,7 +38,7 @@ final class ExchangeFileInspector
         $isZip = str_starts_with($sample, "PK\x03\x04") || str_starts_with($sample, "PK\x05\x06");
 
         match ($format) {
-            ExchangeFormat::Xlsx => $isZip ? $this->assertArchive($path) : throw new ExchangeFileException('wrong_format'),
+            ExchangeFormat::Xlsx => $isZip ? $this->assertArchive($path, $maxUnpackedBytes) : throw new ExchangeFileException('wrong_format'),
             ExchangeFormat::Csv => $this->assertText($sample, $isZip),
             ExchangeFormat::CommerceMl => str_starts_with($this->trimmed($sample), '<') ? null : throw new ExchangeFileException('wrong_format'),
         };
@@ -56,7 +58,7 @@ final class ExchangeFileInspector
         return ltrim(str_starts_with($sample, "\xEF\xBB\xBF") ? substr($sample, 3) : $sample);
     }
 
-    private function assertArchive(string $path): void
+    private function assertArchive(string $path, ?int $maxUnpackedBytes): void
     {
         $zip = new ZipArchive;
 
@@ -69,7 +71,7 @@ final class ExchangeFileInspector
                 throw new ExchangeFileException('not_a_table');
             }
 
-            $max = app(IntegrationSettings::class)->exchange_max_unpacked_mb * 1024 * 1024;
+            $max = $maxUnpackedBytes ?? app(IntegrationSettings::class)->exchange_max_unpacked_mb * 1024 * 1024;
             $total = 0;
             $workbook = false;
 

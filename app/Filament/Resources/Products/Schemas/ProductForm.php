@@ -24,6 +24,7 @@ use App\Providers\AppServiceProvider;
 use App\Rules\RublesAmount;
 use App\Services\Age\AgeHint;
 use App\Services\Age\AgeRestrictionResolver;
+use App\Services\B2b\PriceLists\ContractPriceExplanation;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Bundles\BundleGuard;
 use App\Services\Catalog\AttributeService;
@@ -218,6 +219,19 @@ final class ProductForm
                                 Text::make(fn (Get $get, ?Model $record): string => self::finalPriceSummary($get, $record))->weight('bold'),
                                 Text::make(fn (Get $get, ?Model $record): string => self::oldPriceSummary($get, $record)),
                                 Text::make(fn (Get $get, ?Model $record): HtmlString => self::explanationLines($get, $record))->color('gray'),
+                                // CP-08: «для покупателя»: the first step is the price of their contract price list.
+                                Select::make('contract_preview_customer')
+                                    ->label(__('b2b.price_lists.fields.preview_customer'))
+                                    ->searchable()
+                                    ->getSearchResultsUsing(fn (string $search): array => app(ContractPriceExplanation::class)->customers($search))
+                                    ->getOptionLabelUsing(fn (mixed $value): ?string => app(ContractPriceExplanation::class)->customerLabel((int) $value))
+                                    ->dehydrated(false)
+                                    ->live()
+                                    ->visible(fn (?Model $record): bool => $record instanceof Product && app(ContractPriceExplanation::class)->available()),
+                                Text::make(fn (Get $get, ?Model $record): HtmlString => new HtmlString(implode('<br>', array_map('e', $record instanceof Product && filled($get('contract_preview_customer'))
+                                    ? app(ContractPriceExplanation::class)->lines($record, (int) $get('contract_preview_customer'))
+                                    : []))))
+                                    ->visible(fn (?Model $record): bool => $record instanceof Product && app(ContractPriceExplanation::class)->available()),
                             ]),
                         Section::make(__('admin_pricing.history.heading'))
                             ->collapsible()

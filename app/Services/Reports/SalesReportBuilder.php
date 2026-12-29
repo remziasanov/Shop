@@ -7,6 +7,7 @@ namespace App\Services\Reports;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\PriceSource;
 use App\Enums\ReportDimension;
 use App\Enums\ReportSaleMode;
 use App\Enums\ReturnDisposition;
@@ -186,7 +187,7 @@ final class SalesReportBuilder
         $items = DB::table('order_items')
             ->whereIn('order_id', $orders->pluck('id')->all())
             ->orderBy('id')
-            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'auto_discount', 'promo_discount', 'points_discount', 'cost_price']);
+            ->get(['id', 'order_id', 'product_id', 'variant_id', 'qty', 'total', 'auto_discount', 'promo_discount', 'points_discount', 'cost_price', 'price_source', 'price_list_name']);
 
         $unknown = $items->pluck('product_id')->filter()->unique()
             ->reject(fn (mixed $id): bool => isset($this->categories[(int) $id]))->values()->all();
@@ -354,6 +355,8 @@ final class SalesReportBuilder
         $costed = 0;
         $cost = 0;
         $seen = [];
+        /** @var array<string, array<string, int>> $contracts */
+        $contracts = [];
 
         foreach ($items as $item) {
             $line = $bases[(int) $item->id] - $shares[(int) $item->id];
@@ -382,6 +385,24 @@ final class SalesReportBuilder
             }
 
             $this->products[$key] = $row;
+
+            // CP-10: the cut «по договору» adds up the contract lines of the order by the name of their price list.
+            if (($item->price_source ?? null) === PriceSource::Contract->value && $item->price_list_name !== null) {
+                $name = (string) $item->price_list_name;
+                $contracts[$name] ??= array_replace(array_fill_keys(self::METRICS, 0), ['orders_count' => 1]);
+                $contracts[$name]['items_qty'] += $count;
+                $contracts[$name]['goods_total'] += $line;
+                $contracts[$name]['revenue'] += $line;
+
+                if ($item->cost_price !== null) {
+                    $contracts[$name]['costed_goods_total'] += $line;
+                    $contracts[$name]['cost_total'] += Money::fromRubles($item->cost_price) * $count;
+                }
+            }
+        }
+
+        foreach ($contracts as $name => $metrics) {
+            $this->add(ReportDimension::PriceSource, $this->part($name), $this->part($name), $metrics);
         }
 
         $values = [
