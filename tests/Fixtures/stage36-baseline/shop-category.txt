@@ -1,0 +1,127 @@
+a href=#content
+Перейти к содержимому
+a href=#cookie-banner
+Перейти к выбору cookie
+button type=button
+a href=
+Магазин
+form action=/search
+Поиск по магазину
+input type=search name=q
+button type=submit
+a
+button type=submit
+Все результаты
+a href=/account/login
+Войти
+a href=/favorites
+Избранное, товаров в избранном:
+a href=/cart
+2
+a href=/catalog/obuv
+Обувь
+a href=/catalog/obuv
+Обувь
+a href=
+Главная
+/
+a href=/catalog
+Каталог
+/
+Обувь
+Обувь
+button type=button
+Фильтры (0)
+button type=button
+Сортировка
+form action=/catalog/obuv
+Фильтры
+button type=button
+Сортировка
+select name=sort
+По умолчанию
+Сначала дешевле
+Сначала дороже
+По названию
+Новинки
+Цена, ₽
+От
+input type=text name=price_from
+–
+До
+input type=text name=price_to
+input type=checkbox name=in_stock
+Только в наличии
+Метки
+input type=checkbox name=flags[]
+Хит
+input type=checkbox name=flags[]
+Новинка
+input type=checkbox name=flags[]
+Скидка
+button type=submit
+Показать 2 товара
+Применить
+Список товаров
+2 товара
+a href=/product/kedy
+button type=button
+a href=/product/kedy
+Кеды
+300 ₽
+В наличии
+form action=/cart/add
+input type=hidden name=_token
+input type=hidden name=product_id
+button type=submit
+В корзину
+: Кеды
+a href=/product/botinki
+button type=button
+a href=/product/botinki
+Ботинки
+500 ₽
+В наличии
+form action=/cart/add
+input type=hidden name=_token
+input type=hidden name=product_id
+button type=submit
+В корзину
+: Ботинки
+Сортировать
+button type=button
+a href=/catalog/obuv?
+По умолчанию
+a href=/catalog/obuv?sort=price_asc
+Сначала дешевле
+a href=/catalog/obuv?sort=price_desc
+Сначала дороже
+a href=/catalog/obuv?sort=name
+По названию
+a href=/catalog/obuv?sort=new
+Новинки
+Магазин
+Контакты
+Реквизиты продавца
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика обработки персональных данных
+a href=/page/soglasie-na-obrabotku-personalnyh-dannyh
+Согласие на обработку персональных данных
+© 2027 Магазин
+a href=/catalog
+Каталог
+a href=/search
+Поиск
+a href=/cart
+Корзина
+2
+a href=/account/login
+Войти
+a href=/cart
+Перейти в корзину
+button type=button
+Мы используем файлы cookie для работы корзины и, с вашего согласия, для статистики посещений.
+a href=/page/politika-obrabotki-personalnyh-dannyh
+Политика конфиденциальности
+button type=button
+Принять

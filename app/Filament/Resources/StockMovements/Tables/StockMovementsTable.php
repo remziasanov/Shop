@@ -159,6 +159,8 @@ final class StockMovementsTable
 
         [$route, $permission, $allowed] = match ($movement->source_type) {
             StockDocumentType::Order => ['filament.admin.resources.orders.view', 'orders.view', true],
+            // API-07: the document is the request of a token, there is no page of it.
+            StockDocumentType::Api => ['', '', false],
             StockDocumentType::Import => ['filament.admin.resources.imports.view', 'imports.view', true],
             StockDocumentType::Receipt => ['filament.admin.resources.stock-receipts.view', 'stock_receipts.view', app(WarehouseSettings::class)->receiving_enabled],
             StockDocumentType::Stocktake => ['filament.admin.resources.stocktakes.view', 'stocktakes.view', app(WarehouseSettings::class)->stocktaking_enabled],

@@ -22,6 +22,7 @@ use App\Jobs\SendReviewNotification;
 use App\Jobs\SendReviewRequest;
 use App\Jobs\SendShipmentMail;
 use App\Jobs\SendStaffSecurityNotice;
+use App\Jobs\SendWebhookAlert;
 use App\Jobs\SendWholesaleApplicationNotification;
 use App\Mail\BackInStockMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -152,6 +153,7 @@ $sends = array_map(
     'staff security notice job' => [function (): void {
         dispatch(new SendStaffSecurityNotice(User::factory()->create(['email' => SECRET_EMAIL])->id, StaffSecurityNotice::Enabled, ['at' => '01.01.2027']));
     }],
+    'webhook alert job' => [fn () => dispatch(new SendWebhookAlert(SendWebhookAlert::MAIL, SECRET_EMAIL, ['name' => 'x', 'host' => 'hooks.example.com', 'reason' => 'x', 'error' => 'x']))],
     'staff password reset notification' => [function (): void {
         $notification = new ResetPassword('token');
         $notification->url = 'https://shop.test/reset';
@@ -193,6 +195,7 @@ it('has a hand-listed case for every queued class of the application that sends 
         SendReviewNotification::class,
         SendShipmentMail::class,
         SendStaffSecurityNotice::class,
+        SendWebhookAlert::class,
         SendWholesaleApplicationNotification::class,
     ]);
 });

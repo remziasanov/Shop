@@ -75,6 +75,7 @@ class AdminPanelProvider extends PanelProvider
                 __('shop.navigation.prices'),
                 __('promo_admin.navigation.group'),
                 __('shop.navigation.content'),
+                __('integrations.navigation.group'),
                 __('shop.navigation.settings'),
                 __('shop.navigation.system'),
             ])

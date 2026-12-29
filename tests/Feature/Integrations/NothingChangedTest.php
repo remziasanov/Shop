@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__.'/../../Support/stage36_outline.php';
+
+it('looks, costs and prices as on main while everything is off (NF-173, NF-176)', function (): void {
+    $directory = base_path('tests/Fixtures/stage36-baseline');
+    $snapshot = stage36Snapshot($this);
+
+    if (getenv('UPDATE_SNAPSHOTS') === '1') {
+        @mkdir($directory, 0755, true);
+
+        foreach ($snapshot as $name => $content) {
+            file_put_contents($directory.'/'.$name.'.txt', $content);
+        }
+    }
+
+    foreach ($snapshot as $name => $content) {
+        $expected = (string) file_get_contents($directory.'/'.$name.'.txt');
+
+        // The one known difference: the two settings pages the functions are switched on at (WH-01 hides the sections
+        // of the functions until they were switched on once, but not their settings).
+        if ($name === 'admin-menu') {
+            $added = array_values(array_diff(explode("\n", $content), explode("\n", $expected)));
+            expect($added)->toBe(['a href=/admin/manage-b2b-settings', 'a href=/admin/manage-integration-settings']);
+            $content = implode("\n", array_values(array_diff(explode("\n", $content), $added)));
+        }
+
+        expect($content)->toBe($expected, $name);
+    }
+});

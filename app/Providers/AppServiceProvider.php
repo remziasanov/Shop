@@ -14,6 +14,7 @@ use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
 use App\Listeners\ApplyShopNameToMail;
 use App\Listeners\MarkReportDayDirty;
+use App\Listeners\PublishOrderWebhooks;
 use App\Listeners\TrackStaffSignIn;
 use App\Models\Category;
 use App\Models\DiscountRule;
@@ -48,6 +49,7 @@ use App\Services\Pricing\PriceChangeContext;
 use App\Services\Pricing\PriceRuleRepository;
 use App\Services\Sales\CartAvailability;
 use App\Services\Segments\SegmentReferences;
+use App\Services\Settings\Stage36Functions;
 use App\Services\Stock\StockJournal;
 use App\Services\Telegram\MiniApp\MiniAppConfig;
 use App\Services\Themes\ActiveTheme;
@@ -146,6 +148,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(ActiveTheme::class);
         $this->app->singleton(ThemeComposer::class);
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
+        // Stage 36: one list of the functions that can be switched on per application (tests override it).
+        $this->app->singleton(Stage36Functions::class);
         // PB-03: page blocks get articles and collections through these two interfaces.
         $this->app->bind(BlogPostsContract::class, BlogPosts::class);
         $this->app->bind(CollectionScope::class, CollectionScopeService::class);
@@ -219,6 +223,8 @@ class AppServiceProvider extends ServiceProvider
         // RP-07: a change of a request marks its day of the sales reports.
         foreach ([OrderChangedForReports::class, OrderCreated::class, OrderStatusChanged::class, OrderItemsChanged::class] as $event) {
             Event::listen($event, [MarkReportDayDirty::class, 'onOrderChange']);
+            // WH-03: webhook messages; nothing while webhooks are off.
+            Event::listen($event, [PublishOrderWebhooks::class, 'onOrderChange']);
         }
         // NF-15, D-226: an error of this send is masked by the exact recipient.
         Event::listen(MessageSending::class, function (MessageSending $event): void {

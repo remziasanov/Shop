@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\CompanyMember;
 use App\Models\CustomerCompany;
+use App\Services\Customers\CustomerCompanyService;
 
 /**
  * CA-10 (TZ 17.3): company requisites with INN / KPP / OGRN checks; one set per customer.
@@ -88,4 +90,16 @@ it('deletes the requisites', function (): void {
     $this->post(route('customer.company.destroy'))->assertRedirect(route('customer.company'));
 
     expect(CustomerCompany::query()->count())->toBe(0);
+});
+
+it('keeps one company per customer on a repeated save, under the lock of the customer (CA-10)', function (): void {
+    $service = app(CustomerCompanyService::class);
+    $data = ['name' => 'ООО «Первая»', 'inn' => '7707083893', 'legal_address' => 'Москва'];
+
+    $first = $service->save($this->customer, $data);
+    $second = $service->save($this->customer, ['name' => 'ООО «Вторая»'] + $data);
+
+    expect($second->id)->toBe($first->id)
+        ->and(CustomerCompany::query()->sole()->name)->toBe('ООО «Вторая»')
+        ->and(CompanyMember::query()->count())->toBe(1);
 });

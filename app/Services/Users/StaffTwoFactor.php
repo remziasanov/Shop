@@ -74,7 +74,7 @@ final class StaffTwoFactor
     }
 
     /**
-     * TF-06: the Administrator role or a role with a right of a sensitive section.
+     * TF-06: the Administrator role or a role with a right of a sensitive section, or one that sends data outside.
      */
     public function isAdminLevel(User $user): bool
     {
@@ -97,7 +97,10 @@ final class StaffTwoFactor
             || str_starts_with($permission, 'roles.')
             || str_starts_with($permission, 'system.')
             || (str_starts_with($permission, 'settings.') && str_ends_with($permission, '.update'))
-            || $permission === 'staff_sign_ins.manage';
+            || $permission === 'staff_sign_ins.manage'
+            // Stage 36 (NF-174): these two open an export of shop data to the outside.
+            || $permission === 'api_tokens.manage'
+            || $permission === 'webhooks.manage';
     }
 
     public function isRequiredFor(User $user): bool

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -50,6 +51,9 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $created_at
  * @property CarbonInterface|null $updated_at
  * @property string|null $referral_code LP-38
+ * @property int|null $price_list_id CP-02: the personal contract price list
+ * @property int|null $active_company_id CO-05: «buying as»
+ * @property bool $in_companies NF-176: has a membership other than the own single company
  * @property bool $loyalty_notices LP-26
  */
 #[Fillable(['name', 'phone'])]
@@ -66,6 +70,12 @@ class Customer extends Authenticatable
                 $customer->uuid = (string) Str::uuid();
             }
         });
+
+        // NF-179: the company no longer cascades with its creator in the database. Until the companies part of stage 36
+        // (CO-10) a company has this one account only, so it goes with it, as before.
+        static::deleting(function (Customer $customer): void {
+            CustomerCompany::query()->where('customer_id', $customer->id)->delete();
+        });
     }
 
     /**
@@ -75,6 +85,9 @@ class Customer extends Authenticatable
     {
         return [
             'loyalty_notices' => 'boolean',
+            'price_list_id' => 'integer',
+            'active_company_id' => 'integer',
+            'in_companies' => 'boolean',
             'customer_group_id' => 'integer',
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
@@ -281,5 +294,45 @@ class Customer extends Authenticatable
     public function giftCertificates(): HasMany
     {
         return $this->hasMany(GiftCertificate::class);
+    }
+
+    /**
+     * CO-02: the memberships in companies.
+     *
+     * @return HasMany<CompanyMember, $this>
+     */
+    public function companyMemberships(): HasMany
+    {
+        return $this->hasMany(CompanyMember::class);
+    }
+
+    /**
+     * CP-02.
+     *
+     * @return BelongsTo<PriceList, $this>
+     */
+    public function priceList(): BelongsTo
+    {
+        return $this->belongsTo(PriceList::class);
+    }
+
+    /**
+     * CO-05.
+     *
+     * @return BelongsTo<CustomerCompany, $this>
+     */
+    public function activeCompany(): BelongsTo
+    {
+        return $this->belongsTo(CustomerCompany::class, 'active_company_id');
+    }
+
+    /**
+     * AR-02: never shown to the customer.
+     *
+     * @return BelongsToMany<Tag, $this, CustomerTag, 'pivot'>
+     */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'customer_tag')->using(CustomerTag::class)->orderBy('tags.position')->orderBy('tags.id');
     }
 }

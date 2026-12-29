@@ -37,6 +37,7 @@ return [
         'bulk' => 'Массовое действие',
         'receiving' => 'Приёмка',
         'bundle' => 'Комплект',
+        'api' => 'API',
     ],
 
     'rounding_directions' => [
@@ -70,6 +71,7 @@ return [
         'group_discount' => 'Скидка группы',
         'retail' => 'Розничная цена',
         'manual' => 'Цена вручную',
+        'contract' => 'Цена по договору',
     ],
 
     // Validation of tiers and exact group prices (GP-14). :price is a formatted amount.

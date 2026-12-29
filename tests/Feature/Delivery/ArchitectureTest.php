@@ -44,11 +44,12 @@ it('writes order_deliveries from OrderDeliveryRecorder only (DL-12)', function (
 });
 
 it('reaches delivery services only from the namespace of the drivers, over all of app/ (DL-02)', function (): void {
-    // Who else talks HTTP, and to whom: Telegram, IndexNow, the SMS provider, the photos of an import.
+    // Who else talks HTTP, and to whom: Telegram, IndexNow, the SMS provider, the photos of an import, webhooks.
     $known = [
         'Services/Delivery/Carriers/CarrierClient.php',
         'Services/Delivery/Hints/DadataClient.php',
         'Services/Import/ImageFetcher.php',
+        'Services/Integrations/Webhooks/WebhookSender.php',
         'Services/PhoneVerification/SmsAeroGateway.php',
         'Services/Seo/IndexNowClient.php',
         'Services/Telegram/TelegramClient.php',

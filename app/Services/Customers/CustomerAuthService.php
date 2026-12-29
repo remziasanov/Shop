@@ -13,6 +13,7 @@ use App\Mail\CustomerAccountExistsMail;
 use App\Mail\CustomerEmailChangedMail;
 use App\Models\Cart;
 use App\Models\Customer;
+use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\CustomerVerificationCode;
 use App\Services\Cart\CartMerger;
@@ -653,7 +654,10 @@ final class CustomerAuthService
 
         DB::transaction(function () use ($customer, $newEmail, $ip): void {
             // An unconfirmed account that only holds the address is dropped; it cannot own requests (CA-24).
-            Customer::query()->where('email', $newEmail)->whereNull('email_verified_at')->where('id', '!=', $customer->id)->delete();
+            $holders = fn () => Customer::query()->where('email', $newEmail)->whereNull('email_verified_at')->where('id', '!=', $customer->id);
+            // NF-179: the company does not cascade with the account any more.
+            CustomerCompany::query()->whereIn('customer_id', $holders()->select('id'))->delete();
+            $holders()->delete();
 
             // Any other row the database sees as the same address (even a non-canonical one) blocks the change.
             if (Customer::query()->where('email', $newEmail)->where('id', '!=', $customer->id)->exists()) {

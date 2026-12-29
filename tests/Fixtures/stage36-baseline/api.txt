@@ -1,0 +1,6 @@
+GET /api/v1/orders: 404 {
+    "message": "The route {path} could not be found."
+}
+POST /api/v1/stock: 404 {
+    "message": "The route {path} could not be found."
+}
