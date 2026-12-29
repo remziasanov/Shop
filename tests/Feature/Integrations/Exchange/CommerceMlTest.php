@@ -10,6 +10,7 @@ use App\Models\ExchangeRun;
 use App\Models\Import;
 use App\Models\ProductPriceTier;
 use App\Models\User;
+use App\Services\Cart\QuickOrderFile;
 use App\Services\Integrations\Exchange\CommerceMlConverter;
 use App\Services\Integrations\Exchange\ExchangeSources;
 use App\Support\Money;
@@ -136,4 +137,15 @@ it('keeps the sample order export of examples/exchange consistent (IX-08, NF-182
 
 it('reads the sample table of examples/exchange with the usual columns (NF-182)', function (): void {
     expect(xlsxRows(base_path('examples/exchange/stock-and-prices.xlsx'))[0])->toBe(['Артикул', 'Остаток', 'Цена']);
+});
+
+it('reads the sample quick order of examples/exchange with the parser of the upload (NF-182, QO-03)', function (): void {
+    $path = base_path('examples/exchange/quick-order.xlsx');
+    $file = app(QuickOrderFile::class);
+    $file->assertSafe($path);
+
+    $rows = array_map(fn (array $row): array => [$row['sku'], $row['qty'], $row['bad']], iterator_to_array($file->rows($path), false));
+
+    expect(xlsxRows($path)[0])->toBe([__('b2b.quick.columns.sku'), __('b2b.quick.columns.qty')])
+        ->and($rows)->toBe([['DEMO-0002', 2, false], ['DEMO-0003', 10, false], ['DEMO-0004', 1, false]]);
 });

@@ -102,7 +102,8 @@ it('never lets a switch to deferred payment and a new order exceed the limit tog
 /*
  * The two cases above would pass even without the lock of the account: the locking read of the debt also waits for an
  * order the first request has already written. Here the first request holds only the account and writes its order after
- * the second one has started, so a check that does not lock the account first counts no debt and passes.
+ * the second one has started. Without the lock of the account in the check these cases fail, either on the expected
+ * refusal and debt or on a MySQL deadlock (1213) at the order the first request inserts.
  */
 it('counts the debt only after the lock of the account, at the checkout and in the editor (CR-04, CR-08, NF-180)', function (string $path): void {
     creditOn();
