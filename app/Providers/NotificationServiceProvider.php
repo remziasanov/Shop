@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Enums\OrderStatus;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusChanged;
+use App\Jobs\SendCompanyOrderNotices;
 use App\Jobs\SendOrderNotifications;
 use App\Mail\OrderStatusChangedCustomerMail;
 use Illuminate\Support\Facades\Blade;
@@ -28,6 +29,11 @@ class NotificationServiceProvider extends ServiceProvider
 
         Event::listen(OrderCreated::class, function (OrderCreated $event): void {
             self::safely(fn () => SendOrderNotifications::dispatch($event->order->id, SendOrderNotifications::EVENT_CREATED)->afterCommit());
+
+            // CO-11: nothing is queued for an order that is not a company's.
+            if ($event->order->customer_company_id !== null) {
+                self::safely(fn () => SendCompanyOrderNotices::dispatch($event->order->id)->afterCommit());
+            }
         });
 
         Event::listen(OrderStatusChanged::class, function (OrderStatusChanged $event): void {

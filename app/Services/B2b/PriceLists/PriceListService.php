@@ -7,11 +7,14 @@ namespace App\Services\B2b\PriceLists;
 use App\Enums\AuditAction;
 use App\Enums\PriceChangeSource;
 use App\Models\Customer;
+use App\Models\CustomerCompany;
 use App\Models\PriceList;
 use App\Models\PriceListItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -92,7 +95,7 @@ final class PriceListService
         $this->authorize($actor, 'price_lists.manage');
 
         DB::transaction(function () use ($actor, $list): void {
-            $this->audit->record(AuditAction::PriceListDeleted, $actor, $list, ['name' => $list->name, 'customers' => $list->customers()->count()]);
+            $this->audit->record(AuditAction::PriceListDeleted, $actor, $list, ['name' => $list->name, 'customers' => $list->customers()->count(), 'companies' => $list->companies()->count()]);
             $list->delete();
         });
     }
@@ -175,6 +178,28 @@ final class PriceListService
         });
 
         return $changed;
+    }
+
+    /**
+     * CP-02, CO-09: assigns the list (null takes it away) to a company; only while companies and contract prices are on.
+     */
+    public function assignCompany(User $actor, int $companyId, ?int $priceListId): void
+    {
+        $this->authorize($actor, 'price_lists.assign');
+        abort_unless(app(ContractPrices::class)->enabled() && app(CompanyAccess::class)->enabled(), 404);
+        $list = $priceListId === null ? null : (PriceList::query()->find($priceListId) ?? $this->fail('price_list_id', __('b2b.price_lists.errors.gone')));
+
+        DB::transaction(function () use ($actor, $companyId, $list): void {
+            $company = CustomerCompany::query()->whereKey($companyId)->lockForUpdate()->firstOrFail();
+
+            if ($company->price_list_id === $list?->id) {
+                return;
+            }
+
+            $company->forceFill(['price_list_id' => $list?->id])->save();
+            app(CompanyAccess::class)->refreshCompany($company->id);
+            $this->audit->record(AuditAction::PriceListAssigned, $actor, $list, ['name' => $list?->name, 'company_id' => $company->id]);
+        });
     }
 
     /**

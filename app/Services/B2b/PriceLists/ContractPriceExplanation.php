@@ -70,7 +70,7 @@ final class ContractPriceExplanation
             return [];
         }
 
-        $group = $this->contracts->apply($customer->effectiveGroup(), $customer);
+        $group = $this->contracts->applyPersonal($customer->effectiveGroup(), $customer);
         $units = $product->has_variants ? $product->variants()->where('is_active', true)->get()->each->setRelation('product', $product) : collect([$product]);
         $book = $this->resolver->preload($units, $group);
         $labels = $product->has_variants ? $this->labels->forMany($units) : [];

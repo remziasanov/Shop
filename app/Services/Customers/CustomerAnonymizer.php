@@ -10,7 +10,6 @@ use App\Models\Cart;
 use App\Models\CookieConsent;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
-use App\Models\CustomerCompany;
 use App\Models\CustomerNotification;
 use App\Models\CustomerVerificationCode;
 use App\Models\Order;
@@ -23,6 +22,7 @@ use App\Models\TelegramLinkToken;
 use App\Models\User;
 use App\Models\WishlistItem;
 use App\Services\Certificates\CertificatePersonalData;
+use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Delivery\OrderDeliveryRecorder;
 use App\Services\Delivery\Shipments\ShipmentService;
 use App\Services\Export\CustomerExportService;
@@ -71,6 +71,7 @@ final class CustomerAnonymizer
         private readonly OrderLinker $linker,
         private readonly OrderDeliveryRecorder $deliveries,
         private readonly ShipmentService $shipments,
+        private readonly CompanyAccountErasure $companies,
     ) {}
 
     /**
@@ -98,6 +99,13 @@ final class CustomerAnonymizer
             // Before anything is wiped: listeners read the customer's data they have to erase.
             CustomerAnonymizing::dispatch($locked);
 
+            // CO-10: companies are handed over, closed or removed first; the payer of the orders of a company that stays is
+            // kept for its documents.
+            $surviving = $this->companies->erase($locked->id, $oldEmail);
+            Order::withTrashed()->where('customer_id', $locked->id)
+                ->where(fn ($query) => $query->whereNull('customer_company_id')->orWhereNotIn('customer_company_id', $surviving))
+                ->update(['payer_snapshot' => null]);
+
             Order::withTrashed()->where('customer_id', $locked->id)->update([
                 'customer_name' => self::DELETED_NAME,
                 'customer_phone' => '',
@@ -109,7 +117,6 @@ final class CustomerAnonymizer
                 'customer_comment' => null,
                 'user_agent' => null,
                 'consent_ip' => self::NO_IP,
-                'payer_snapshot' => null,
                 // NF-78: the technical fields of the source go; the labels are not personal data and stay.
                 'referrer_host' => null,
                 'landing_path' => null,
@@ -148,7 +155,6 @@ final class CustomerAnonymizer
             }
 
             CustomerAddress::query()->where('customer_id', $locked->id)->delete();
-            CustomerCompany::query()->where('customer_id', $locked->id)->delete();
             CustomerNotification::query()->where('customer_id', $locked->id)->delete();
             // RV-29: reviews (deleted or left without a name, by the setting) and refusals of review reminders.
             app(ReviewAccountErasure::class)->erase($locked, $oldEmail, $locked->phone);

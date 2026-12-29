@@ -24,6 +24,7 @@ use App\Services\Bundles\BundlePricer;
 use App\Services\Bundles\BundleQuote;
 use App\Services\Bundles\CartDemand;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Delivery\DeliveryPricing;
 use App\Services\Pricing\Priceable;
 use App\Services\Pricing\PriceBook;
@@ -620,6 +621,7 @@ final class CartService
         try {
             $cart = new Cart(['token' => (string) Str::uuid()]);
             $cart->customer_id = $customer->id;
+            $cart->customer_company_id = $customer->in_companies ? app(CompanyAccess::class)->acting($customer)?->companyId : null;
             $cart->save();
 
             return $cart;

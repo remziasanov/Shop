@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Users\PermissionService;
 use App\Services\Users\StaffTwoFactor;
@@ -66,6 +67,7 @@ final class ViewerContext
         $this->private = false;
         $this->customer = null;
         $this->customerLoaded = false;
+        app(CompanyAccess::class)->flush();
     }
 
     /**
@@ -240,7 +242,10 @@ final class ViewerContext
         $customer = $this->customer();
 
         if ($customer !== null) {
-            $group = CustomerGroup::query()->withPriceData()->find($customer->customer_group_id);
+            // CO-06: while buying for a company the group is that of the company (NF-176: nothing for others).
+            $company = $customer->in_companies ? app(CompanyAccess::class)->acting($customer) : null;
+            $groupId = $company === null ? $customer->customer_group_id : app(CompanyAccess::class)->groupIdFor($customer, $company);
+            $group = $groupId === null ? null : CustomerGroup::query()->withPriceData()->find($groupId);
 
             // CG-16: a deactivated group sends its customers to «Розница».
             // CP-05: with the buyer's contract price list, so that every price of this viewer follows it.

@@ -9,6 +9,8 @@ use App\Mail\ApiTokenExpiringMail;
 use App\Mail\AutomationNoticeMail;
 use App\Mail\BackInStockMail;
 use App\Mail\CertificateExpiringMail;
+use App\Mail\CompanyInvitationMail;
+use App\Mail\CompanyOrderMail;
 use App\Mail\CustomerAccountExistsMail;
 use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
@@ -67,6 +69,9 @@ final class MailTemplateCatalog
         ApiTokenExpiringMail::class,
         // CP-07: a service notice with a fixed text.
         PriceListExpiringMail::class,
+        // CO-07, CO-11: service letters with a fixed text.
+        CompanyInvitationMail::class,
+        CompanyOrderMail::class,
         // AR-04: the text of a rule notice is built by the rule.
         AutomationNoticeMail::class,
         // Stage 35: service messages about the staff account have fixed texts.
