@@ -7,6 +7,7 @@ namespace App\Services\Automation;
 use App\Enums\AutomationTrigger;
 use App\Models\AutomationRule;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The active rules, cached so that an event without a rule costs no query (NF-176). Forgotten on every change of a rule.
@@ -17,9 +18,13 @@ final class AutomationRuleIndex
 
     private const TTL_SECONDS = 3600;
 
+    /**
+     * After the commit of the open transaction (at once without one): forgotten earlier, another process could cache the
+     * old rows again before they are replaced, and the change would be missed for the whole life of the entry.
+     */
     public static function forget(): void
     {
-        Cache::forget(self::KEY);
+        DB::afterCommit(static fn () => Cache::forget(self::KEY));
     }
 
     /**

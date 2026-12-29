@@ -42,7 +42,6 @@ final class ApiOrderReader
         $contacts = in_array(ApiAbility::OrdersContacts->value, $token->abilities, true);
 
         $orders = Order::withTrashed()
-            ->with($this->payload->relations($contacts))
             ->where('type', $type->value)
             ->where('updated_at', '<=', now()->subSeconds(self::LAG_SECONDS))
             ->when($status !== null, fn ($query) => $query->where('status', $status->value))
@@ -61,7 +60,7 @@ final class ApiOrderReader
         $last = $orders->last();
 
         return [
-            'items' => array_values($orders->map(fn (Order $order): array => $this->payload->build($order, $contacts))->all()),
+            'items' => $this->payload->buildMany($orders, $contacts),
             'next_cursor' => $more && $last !== null ? ApiCursor::encode([$last->updated_at?->format('Y-m-d H:i:s') ?? '', $last->id]) : null,
         ];
     }

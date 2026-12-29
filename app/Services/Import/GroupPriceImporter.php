@@ -6,6 +6,7 @@ namespace App\Services\Import;
 
 use App\Exceptions\ImportRowException;
 use App\Models\CustomerGroup;
+use App\Models\Import;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Pricing\PriceTierService;
@@ -25,6 +26,14 @@ final class GroupPriceImporter
     private array $groups = [];
 
     public function __construct(private readonly PriceTierService $tiers, private readonly PriceListImportCells $lists) {}
+
+    /** The import whose rows are applied, for the right to write price lists (CP-11). */
+    public function forImport(Import $import): self
+    {
+        $this->lists->forImport($import);
+
+        return $this;
+    }
 
     /**
      * @param  list<array<string, mixed>>  $cells  `values['group_prices']` of the staged row

@@ -22,6 +22,7 @@ use App\Services\Notifications\Messages\OrderMessage;
 use App\Services\Notifications\TelegramNotifier;
 use App\Services\Notifications\Templates\TemplateText;
 use App\Services\Telegram\Staff\StaffAccess;
+use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantLabel;
 use App\Settings\NotificationSettings;
 use App\Support\Money;
@@ -334,7 +335,7 @@ final class AutomationNotices
         if ($action['type'] === AutomationAction::NotifyEmail->value) {
             $emails = $to === 'shop'
                 ? array_filter(app(NotificationSettings::class)->notify_emails)
-                : User::query()->whereKey((array) ($action['user_ids'] ?? []))->where('is_active', true)->pluck('email')->all();
+                : $this->staffEmails((array) ($action['user_ids'] ?? []), $aboutOrder);
 
             return [SendAutomationNotice::MAIL, array_values(array_unique($emails)), 'recipient_not_found'];
         }
@@ -350,6 +351,24 @@ final class AutomationNotices
         $user = User::query()->find((int) ($action['user_id'] ?? 0));
 
         return [SendAutomationNotice::STAFF, $user !== null && SendAutomationNotice::account($user, $aboutOrder) !== null ? [$user->id] : [], 'recipient_not_found'];
+    }
+
+    /**
+     * A letter about a request goes only to staff who may see requests, as the personal Telegram message does (TF-13).
+     *
+     * @param  array<array-key, mixed>  $ids
+     * @return list<string>
+     */
+    private function staffEmails(array $ids, bool $aboutOrder): array
+    {
+        $users = User::query()->whereKey($ids)->where('is_active', true)->get();
+
+        if ($aboutOrder) {
+            $permissions = app(PermissionService::class);
+            $users = $users->filter(fn (User $user): bool => $permissions->allows($user, 'orders.view'));
+        }
+
+        return array_values($users->map(fn (User $user): string => (string) $user->email)->all());
     }
 
     /**

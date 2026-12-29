@@ -1733,19 +1733,7 @@ it('scenario 58, MySQL: two orders at once get different managers', function ():
     DB::commit();
     $this->committedFixtures = true;
 
-    DB::beginTransaction();
-    app(RuleRunner::class)->run($rule->id, AutomationTrigger::OrderCreated, 'order', $one->id, 'created');
-    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'automation', (string) $rule->id, (string) $two->id, 'order_created', 'created'], base_path());
-    $child->setTimeout(60);
-    $child->start();
-    usleep(1_500_000);
-    expect($child->isRunning())->toBeTrue();
-    DB::commit();
-    $child->wait();
-
-    expect($child->getErrorOutput())->toBe('')
-        ->and(Order::query()->find($one->id)->manager_id)->toBe($first->id)
-        ->and(Order::query()->find($two->id)->manager_id)->toBe($second->id);
+    assertRoundRobinUnderLock($rule, $one, $two, $first, $second);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 beforeEach(function (): void {

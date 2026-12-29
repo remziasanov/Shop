@@ -127,7 +127,7 @@ trait ImportsBundleRows
 
             try {
                 $this->prepareAttributes($lines, $products, $columns, $issues, $warnings);
-                $this->groupPrices = app(GroupPriceImporter::class);
+                $this->groupPrices = app(GroupPriceImporter::class)->forImport($import);
                 $counts = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'errors' => 0, 'warnings' => $warnings];
 
                 foreach ($lines as $index => $line) {

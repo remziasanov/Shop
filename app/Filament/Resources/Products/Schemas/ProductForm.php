@@ -696,7 +696,7 @@ final class ProductForm
             return ['rows' => [], 'url' => null];
         }
 
-        $rows = PriceHistory::query()
+        $rows = PriceHistoryResource::visibleRows(PriceHistory::query())
             ->with('group:id,name')
             ->where('product_id', $record->id)
             ->orderByDesc('created_at')
