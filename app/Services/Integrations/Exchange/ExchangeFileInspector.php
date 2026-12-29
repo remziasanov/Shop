@@ -44,6 +44,19 @@ final class ExchangeFileInspector
         };
     }
 
+    /**
+     * An uploaded table that may be a .xlsx or a CSV, told apart by its content (QO-03, NF-177).
+     *
+     * @throws ExchangeFileException
+     */
+    public function assertTable(string $path, int $maxUnpackedBytes): void
+    {
+        $magic = (string) file_get_contents($path, false, null, 0, 4);
+        $isZip = str_starts_with($magic, "PK\x03\x04") || str_starts_with($magic, "PK\x05\x06");
+
+        $this->assert($path, $isZip ? ExchangeFormat::Xlsx : ExchangeFormat::Csv, $maxUnpackedBytes);
+    }
+
     private function assertText(string $sample, bool $isZip): void
     {
         $binary = $isZip || str_starts_with($sample, "\xD0\xCF\x11\xE0") || str_contains($sample, "\0");
