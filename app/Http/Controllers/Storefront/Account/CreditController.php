@@ -30,7 +30,7 @@ class CreditController extends Controller
     public function __invoke(Request $request, CreditService $credit, CompanyAccess $companies, OrderPdfRenderer $pdf): View
     {
         $customer = $this->currentCustomer($request);
-        $account = $credit->accountFor($customer);
+        $account = $credit->accountForCabinet($customer);
         abort_if($account === null, 404);
         $figures = $credit->figures($account);
         $limit = Money::fromRubles($account->credit_limit);
@@ -42,7 +42,8 @@ class CreditController extends Controller
             'company' => $account->customer_company_id === null ? null : $companies->acting($customer)?->name,
             'limit' => $limit,
             'figures' => $figures,
-            'available' => $figures->available($limit),
+            'available' => $account->is_active ? $figures->available($limit) : 0,
+            'inactive' => ! $account->is_active,
             'term' => $account->term_days,
             'orders' => $orders,
             'today' => ContractPrices::today(),

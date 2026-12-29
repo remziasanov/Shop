@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Services\B2b\Credit\CreditReminders;
 use App\Services\B2b\Credit\CreditService;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Notifications\MailDeliveryException;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Pricing\ContractPrices;
@@ -58,6 +59,11 @@ class SendCreditReminder implements ShouldQueue
 
         if ($order === null || $customer === null || $customer->anonymized_at !== null || $order->credit_account_id === null
             || $order->status === OrderStatus::Cancelled || $order->payment_due_at === null) {
+            return;
+        }
+
+        // CO-04: a member removed from the company meanwhile is not told about its order.
+        if ($order->customer_company_id !== null && ! app(CompanyAccess::class)->canSeeOrder($customer, $order)) {
             return;
         }
 

@@ -396,6 +396,11 @@ final class OrderService
                         return new CartChangedException($reasons, $shortages);
                     }
 
+                    // CR-04, CR-09: only the order part can be deferred; without one the method is refused.
+                    if ($data->paymentKey === CreditService::KEY && $orderLines === []) {
+                        throw new SalesException(__('sales.errors.payment_invalid'));
+                    }
+
                     // MR-13: the size of one reservation.
                     if (count($reservationLines) > $this->settings->reservation_max_items) {
                         throw new SalesException(__('sales.errors.reservation_max_items', ['max' => $this->settings->reservation_max_items]));

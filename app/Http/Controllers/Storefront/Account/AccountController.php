@@ -44,7 +44,7 @@ class AccountController extends Controller
             'contractList' => $contractList->current($customer),
             'companiesOn' => $companies->participates($customer),
             // CR-07: only for a buyer with terms; nothing is read while deferred payment is off.
-            'hasCredit' => $credit->enabled() && $credit->accountFor($customer) !== null,
+            'hasCredit' => $credit->enabled() && $credit->accountForCabinet($customer) !== null,
         ]);
     }
 }

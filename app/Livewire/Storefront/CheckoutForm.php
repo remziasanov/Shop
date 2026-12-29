@@ -229,13 +229,21 @@ class CheckoutForm extends Component
 
     protected function afterPhoneVerified(): void
     {
-        $this->resetErrorBag('form');
-        $this->normalizeEmailInput();
-        $this->validate();
-        $this->placeRequests();
+        app(CreditService::class)->rememberingAccount(function (): void {
+            $this->resetErrorBag('form');
+            $this->normalizeEmailInput();
+            $this->validate();
+            $this->placeRequests();
+        });
     }
 
     public function submit(CartService $carts): void
+    {
+        // NF-176: the rules and the order service share one look-up of the buyer's terms.
+        app(CreditService::class)->rememberingAccount(fn () => $this->handleSubmit($carts));
+    }
+
+    private function handleSubmit(CartService $carts): void
     {
         // The code step is open: Enter, the sticky bar and the Telegram main button all mean «Подтвердить».
         if ($this->pvActive) {

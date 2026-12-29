@@ -61,3 +61,20 @@ it('shows the company terms to a manager and a buyer by «Покупаю как�
     signInCustomer($this, $viewer->refresh());
     $this->get('/account/credit')->assertNotFound();
 });
+
+it('keeps the page of switched off terms while something is owed (CR-07)', function (): void {
+    $customer = makeCustomer();
+    $account = creditAccount($customer, '5000.00');
+    $order = placeOnCredit($customer, sellable(['base_price' => '700.00']));
+    $account->forceFill(['is_active' => false])->save();
+    signInCustomer($this, $customer->refresh());
+
+    $this->get('/account')->assertOk()->assertSee('data-credit-link', false);
+    $page = $this->get('/account/credit')->assertOk()->assertSee('Отсрочка для новых заказов выключена')->assertSee($order->number);
+    expect((string) preg_replace('/\s+/u', ' ', strip_tags((string) $page->getContent())))->toContain('Доступно 0');
+
+    pay($order, 700);
+    nextRequest();
+    $this->get('/account/credit')->assertNotFound();
+    $this->get('/account')->assertDontSee('data-credit-link', false);
+});
