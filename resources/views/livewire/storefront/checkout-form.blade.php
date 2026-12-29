@@ -133,6 +133,9 @@
                     </span>
                 </label>
             @endforeach
+<?php if (($creditReason ?? null) !== null) { ?>
+            <p class="text-sm text-ink-mid" data-credit-reason>{{ $creditReason }}</p>
+<?php } ?>
             @error('payment')
                 <p class="text-sm text-danger" data-field-error data-announce-change="{{ __('a11y.announce.form') }}">{{ $message }}</p>
             @enderror

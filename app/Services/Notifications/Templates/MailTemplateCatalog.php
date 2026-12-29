@@ -11,6 +11,8 @@ use App\Mail\BackInStockMail;
 use App\Mail\CertificateExpiringMail;
 use App\Mail\CompanyInvitationMail;
 use App\Mail\CompanyOrderMail;
+use App\Mail\CreditDigestMail;
+use App\Mail\CreditReminderMail;
 use App\Mail\CustomerAccountExistsMail;
 use App\Mail\CustomerCodeGuessingMail;
 use App\Mail\CustomerCodeMail;
@@ -69,6 +71,9 @@ final class MailTemplateCatalog
         ApiTokenExpiringMail::class,
         // CP-07: a service notice with a fixed text.
         PriceListExpiringMail::class,
+        // CR-06: service messages about a debt with a fixed text.
+        CreditReminderMail::class,
+        CreditDigestMail::class,
         // CO-07, CO-11: service letters with a fixed text.
         CompanyInvitationMail::class,
         CompanyOrderMail::class,

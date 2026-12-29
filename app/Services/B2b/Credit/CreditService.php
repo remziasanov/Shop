@@ -1,0 +1,378 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\B2b\Credit;
+
+use App\Enums\AuditAction;
+use App\Enums\CreditDueFrom;
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
+use App\Exceptions\SalesException;
+use App\Models\CreditAccount;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Orders\PaymentSummary;
+use App\Services\Sales\PaymentOption;
+use App\Services\Users\AuditLogger;
+use App\Services\Users\PermissionService;
+use App\Settings\B2bSettings;
+use App\Settings\GeneralSettings;
+use App\Settings\OrderDeskSettings;
+use App\Support\Money;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * CR-01…CR-05: the deferred payment of orders. The method is not a configured one: it has its own code and exists only
+ * for a buyer with active terms. Every limit check runs under a lock of the `credit_accounts` row, the last lock of the
+ * checkout and of the editor (NF-180). Any doubt refuses (NF-177).
+ */
+final class CreditService
+{
+    /** The code of the method; configured codes are slugs, so it cannot collide with one. */
+    public const KEY = '@credit';
+
+    public function __construct(private readonly CreditDebt $debt) {}
+
+    /**
+     * CR-01. The first question is answered by the general settings every storefront page loads anyway (NF-176).
+     */
+    public function enabled(): bool
+    {
+        return app(GeneralSettings::class)->credit_storefront
+            && app(B2bSettings::class)->credit_enabled
+            && app(OrderDeskSettings::class)->payments_enabled;
+    }
+
+    /**
+     * The active terms the customer buys with now: the company's while buying for one (CR-02), else the own.
+     */
+    public function accountFor(Customer $customer): ?CreditAccount
+    {
+        $companies = app(CompanyAccess::class);
+        $company = $customer->in_companies ? $companies->acting($customer) : null;
+
+        return CreditAccount::query()
+            ->when($company !== null, fn ($q) => $q->where('customer_company_id', $company->companyId), fn ($q) => $q->where('customer_id', $customer->id))
+            ->where('is_active', true)
+            ->first();
+    }
+
+    /**
+     * The terms of the buyer of an order: an order of a company only counts against the company, and only while
+     * companies are on.
+     */
+    public function accountForOrder(Order $order): ?CreditAccount
+    {
+        if ($order->customer_company_id !== null) {
+            if (! app(CompanyAccess::class)->enabled()) {
+                return null;
+            }
+
+            return CreditAccount::query()->where('customer_company_id', $order->customer_company_id)->where('is_active', true)->first();
+        }
+
+        return $order->customer_id === null ? null : $this->personalAccount($order->customer_id);
+    }
+
+    /** The active own terms of a customer. */
+    public function personalAccount(int $customerId): ?CreditAccount
+    {
+        return CreditAccount::query()->where('customer_id', $customerId)->where('is_active', true)->first();
+    }
+
+    public function figures(CreditAccount $account): CreditFigures
+    {
+        return $this->debt->figures($account->id);
+    }
+
+    public static function methodName(int $termDays): string
+    {
+        return trans_choice('b2b.credit.method', $termDays, ['days' => $termDays]);
+    }
+
+    public static function option(CreditAccount $account): PaymentOption
+    {
+        return new PaymentOption(self::KEY, self::methodName($account->term_days), __('b2b.credit.method_hint'));
+    }
+
+    /**
+     * CR-04: what the payment step shows. `$due` is what would be owed: the total less the certificate, in kopecks.
+     */
+    public function offer(Customer $customer, int $due): CreditOffer
+    {
+        if ($due <= 0 || ! $this->enabled()) {
+            return new CreditOffer;
+        }
+
+        try {
+            $account = $this->accountFor($customer);
+
+            if ($account === null) {
+                return new CreditOffer;
+            }
+
+            $figures = $this->figures($account);
+
+            if (app(B2bSettings::class)->credit_block_overdue && $figures->overdue > 0) {
+                return new CreditOffer(reason: __('b2b.credit.reasons.overdue'));
+            }
+
+            $available = $figures->available(Money::fromRubles($account->credit_limit));
+
+            return $due > $available
+                ? new CreditOffer(reason: __('b2b.credit.reasons.available', ['amount' => Money::format($available)]))
+                : new CreditOffer(self::option($account));
+        } catch (Throwable $e) {
+            report($e);
+
+            return new CreditOffer;
+        }
+    }
+
+    /**
+     * CR-04: the check of the order just written by the checkout, after the certificate and the points; the account row
+     * is the last lock. Call inside the checkout transaction.
+     *
+     * @throws SalesException
+     */
+    public function applyAtCheckout(Order $order, Customer $customer): void
+    {
+        $account = $this->enabled() ? $this->accountFor($customer) : null;
+        $account = $account === null ? null : $this->lock($account->id);
+
+        if ($account === null || ! $account->is_active) {
+            throw new SalesException(__('sales.errors.payment_invalid'));
+        }
+
+        $due = PaymentSummary::of($order)->remaining();
+
+        // Paid in full by the certificate or the points: there is nothing to defer.
+        if ($due <= 0) {
+            return;
+        }
+
+        $figures = $this->debt->figures($account->id, $order->id, locking: true);
+
+        if (app(B2bSettings::class)->credit_block_overdue && $figures->overdue > 0) {
+            throw new SalesException(__('b2b.credit.reasons.overdue'));
+        }
+
+        $limit = Money::fromRubles($account->credit_limit);
+
+        if ($figures->debt + $due > $limit) {
+            throw new SalesException(__('b2b.credit.reasons.available', ['amount' => Money::format($figures->available($limit))]));
+        }
+
+        $this->attach($order, $account);
+        $order->save();
+    }
+
+    /**
+     * CR-08: an order switched to the method, or a manual order with it. A sum above the limit (and, while the block is
+     * on, an overdue debt) needs `credit.override` and a reason. Call inside the transaction that holds the order.
+     *
+     * @throws SalesException
+     */
+    public function switchOn(Order $order, User $actor, ?string $reason): void
+    {
+        $found = $this->enabled() ? $this->accountForOrder($order) : null;
+        $account = $found === null ? null : $this->lock($found->id);
+
+        if ($account === null || ! $account->is_active) {
+            throw new SalesException(__('b2b.credit.errors.no_account'));
+        }
+
+        $due = PaymentSummary::of($order)->remaining();
+        $figures = $this->debt->figures($account->id, $order->id, locking: true);
+        $over = $figures->debt + $due > Money::fromRubles($account->credit_limit);
+        $overdue = app(B2bSettings::class)->credit_block_overdue && $figures->overdue > 0;
+
+        if ($due > 0 && ($over || $overdue)) {
+            $this->override($order, $account, $actor, $reason, $figures->debt + $due);
+        }
+
+        $this->attach($order, $account);
+        $order->save();
+    }
+
+    /** Takes the order out of the debt: another method was chosen. */
+    public function switchOff(Order $order): void
+    {
+        $order->forceFill([
+            'credit_account_id' => null,
+            'credit_term_days' => null,
+            'payment_due_at' => null,
+            'credit_reminded_at' => null,
+            'credit_overdue_notified_at' => null,
+        ])->save();
+    }
+
+    /**
+     * CR-08: an edit that grows the debt of an order of the method above the limit needs the right and a reason.
+     * `$dueBefore` is «к оплате» before the edit.
+     *
+     * @throws SalesException
+     */
+    public function assertMayGrow(Order $order, int $dueBefore, User $actor, ?string $reason): void
+    {
+        if (! $this->enabled() || $order->credit_account_id === null) {
+            return;
+        }
+
+        $due = PaymentSummary::of($order)->remaining();
+
+        if ($due <= $dueBefore) {
+            return;
+        }
+
+        $account = $this->lock($order->credit_account_id);
+
+        if ($account === null) {
+            return;
+        }
+
+        $figures = $this->debt->figures($account->id, $order->id, locking: true);
+        $limit = $account->is_active ? Money::fromRubles($account->credit_limit) : 0;
+
+        if ($figures->debt + $due > $limit) {
+            $this->override($order, $account, $actor, $reason, $figures->debt + $due);
+        }
+    }
+
+    /**
+     * What a save would exceed, for the preview of the editor and of a manual order; null when nothing.
+     */
+    public function exceeds(CreditAccount $account, ?int $orderId, int $due): ?string
+    {
+        $figures = $this->debt->figures($account->id, $orderId);
+        $limit = $account->is_active ? Money::fromRubles($account->credit_limit) : 0;
+
+        if ($figures->debt + $due <= $limit) {
+            return null;
+        }
+
+        return __('b2b.credit.editor_over', ['amount' => Money::format($figures->debt + $due - $limit)]);
+    }
+
+    /**
+     * CR-05: the due date of an order that was just completed; nothing for other orders.
+     */
+    public static function onCompleted(Order $order): void
+    {
+        if ($order->credit_account_id !== null && $order->credit_term_days !== null && $order->payment_due_at === null) {
+            $order->payment_due_at = CarbonImmutable::now()->startOfDay()->addDays($order->credit_term_days);
+        }
+    }
+
+    /**
+     * CR-05: a staff member moves the due date of one order, with a reason. The reminders start over.
+     *
+     * @throws SalesException
+     * @throws AuthorizationException
+     */
+    public function moveDueDate(int $orderId, CarbonInterface $date, string $reason, User $actor): void
+    {
+        if (! $this->enabled() || ! app(PermissionService::class)->allows($actor, 'credit.manage')) {
+            throw new AuthorizationException;
+        }
+
+        $reason = trim($reason);
+
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new SalesException(__('b2b.credit.errors.reason'));
+        }
+
+        DB::transaction(function () use ($orderId, $date, $reason, $actor): void {
+            $order = Order::query()->whereKey($orderId)->lockForUpdate()->first();
+
+            if ($order === null || $order->credit_account_id === null || $order->status === OrderStatus::Cancelled) {
+                throw new SalesException(__('b2b.credit.errors.not_credit'));
+            }
+
+            $old = $order->payment_due_at?->toDateString();
+            $order->forceFill([
+                'payment_due_at' => $date->toDateString(),
+                'credit_reminded_at' => null,
+                'credit_overdue_notified_at' => null,
+            ])->save();
+
+            app(AuditLogger::class)->record(AuditAction::CreditDueMoved, $actor, $order, [
+                'number' => $order->number, 'changes' => ['payment_due_at' => [$old, $date->toDateString()]], 'reason' => $reason,
+            ]);
+        });
+    }
+
+    /**
+     * «К оплате» an order would have after an edit planned with this total.
+     */
+    public static function dueAfter(Order $order, int $newTotal): int
+    {
+        $summary = PaymentSummary::of($order);
+
+        return max(0, $newTotal - $summary->returned - $summary->certificate - $summary->paid);
+    }
+
+    public static function isCreditType(Order $order): bool
+    {
+        return $order->type === OrderType::Order;
+    }
+
+    private function lock(int $accountId): ?CreditAccount
+    {
+        return CreditAccount::query()->whereKey($accountId)->lockForUpdate()->first();
+    }
+
+    /**
+     * The snapshot of the term and of the method on the order (CR-02, CR-05).
+     */
+    private function attach(Order $order, CreditAccount $account): void
+    {
+        $due = app(B2bSettings::class)->credit_due_from === CreditDueFrom::Created
+            ? CarbonImmutable::parse($order->created_at ?? now())->startOfDay()->addDays($account->term_days)
+            : null;
+
+        if ($due === null && $order->status === OrderStatus::Completed) {
+            $due = CarbonImmutable::parse($order->completed_at ?? now())->startOfDay()->addDays($account->term_days);
+        }
+
+        $order->forceFill([
+            'credit_account_id' => $account->id,
+            'credit_term_days' => $account->term_days,
+            'payment_due_at' => $due?->toDateString(),
+            'credit_reminded_at' => null,
+            'credit_overdue_notified_at' => null,
+        ]);
+
+        // GC-13: under a certificate the chosen method is kept aside and shown together with it.
+        if ($order->certificate_payment_method !== null) {
+            $order->forceFill(['certificate_payment_method' => self::methodName($account->term_days)]);
+        } elseif (Money::fromRubles($order->certificate_amount ?? '0') === 0) {
+            $order->forceFill(['payment_method' => self::methodName($account->term_days)]);
+        }
+    }
+
+    private function override(Order $order, CreditAccount $account, User $actor, ?string $reason, int $debtAfter): void
+    {
+        $reason = trim((string) $reason);
+
+        if (! app(PermissionService::class)->allows($actor, 'credit.override')) {
+            throw new SalesException(__('b2b.credit.errors.over_forbidden'));
+        }
+
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new SalesException(__('b2b.credit.errors.over_reason'));
+        }
+
+        app(AuditLogger::class)->record(AuditAction::CreditLimitOverridden, $actor, $account, [
+            'order_id' => $order->id, 'number' => $order->number, 'limit' => $account->credit_limit,
+            'debt_after' => Money::toRubles($debtAfter), 'reason' => $reason,
+        ]);
+    }
+}

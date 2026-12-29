@@ -43,6 +43,7 @@ use App\Models\User;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleAllocator;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleCartLine;
@@ -87,6 +88,7 @@ use App\Services\Returns\ReturnService;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\DeliveryOption;
+use App\Services\Sales\PaymentOption;
 use App\Services\Stock\Stockable;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockService;
@@ -157,6 +159,7 @@ final class OrderService
         private readonly PaymentLedger $payments,
         private readonly BundleChoice $bundleChoice,
         private readonly CompanyAccess $companies,
+        private readonly CreditService $credit,
     ) {}
 
     /**
@@ -198,7 +201,9 @@ final class OrderService
             throw new SalesException(__('sales.errors.delivery_invalid'));
         }
 
-        if ($data->paymentKey !== '' && $this->methods->payment($data->paymentKey) === null) {
+        // CR-04: deferred payment is not a configured method; it is checked again under lock below.
+        if ($data->paymentKey === CreditService::KEY ? $this->viewer->customer() === null || ! $this->credit->enabled()
+            : $data->paymentKey !== '' && $this->methods->payment($data->paymentKey) === null) {
             throw new SalesException(__('sales.errors.payment_invalid'));
         }
 
@@ -454,6 +459,11 @@ final class OrderService
                     // Nothing is read without either. Mail and events go after commit with these figures.
                     if ($order !== null) {
                         $this->payOrderPart($order, $lockedCart, $data);
+
+                        // CR-04, NF-180: the credit account is the last lock of the checkout.
+                        if ($data->paymentKey === CreditService::KEY && ($buyer = $this->viewer->customer()) !== null) {
+                            $this->credit->applyAtCheckout($order, $buyer);
+                        }
                     }
 
                     CartItem::query()->where('cart_id', $cart->id)->delete();
@@ -525,7 +535,7 @@ final class OrderService
     {
         $delivery = $this->methods->delivery($data->deliveryKey)
             ?? throw new SalesException(__('sales.errors.delivery_invalid'));
-        $payment = $this->methods->payment($data->paymentKey)
+        $payment = ($data->paymentKey === CreditService::KEY ? $this->creditOption() : $this->methods->payment($data->paymentKey))
             ?? throw new SalesException(__('sales.errors.payment_invalid'));
         $address = $this->blankToNull($data->address);
 
@@ -687,6 +697,15 @@ final class OrderService
         $this->stock->deductForOrder($order, StockContext::customer());
 
         return $this->finishCreate($order);
+    }
+
+    /** CR-04: the method of the buyer's terms, named on the order; the limit is checked at the end. */
+    private function creditOption(): ?PaymentOption
+    {
+        $buyer = $this->viewer->customer();
+        $account = $buyer === null || ! $this->credit->enabled() ? null : $this->credit->accountFor($buyer);
+
+        return $account === null ? null : CreditService::option($account);
     }
 
     /**
@@ -1444,6 +1463,12 @@ final class OrderService
             }
 
             $fresh->status = $to;
+
+            // CR-05: the term of a deferred payment runs from the completion.
+            if ($to === OrderStatus::Completed) {
+                CreditService::onCompleted($fresh);
+            }
+
             // RV-26: an invisible record written whatever the switches say (NF-89); cleared on leaving the status.
             $fresh->completed_at = $to === OrderStatus::Completed ? now() : null;
             // OE-08: a status change moves the version, so a form opened before it cannot overwrite it.

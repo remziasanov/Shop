@@ -227,6 +227,7 @@ final class DemoCatalogSeeder
                 app(DemoSecuritySeeder::class)->run();
                 app(DemoAutomationSeeder::class)->run();
                 app(DemoContractSeeder::class)->run();
+                app(DemoCreditSeeder::class)->run();
                 // After the contract seeder: the companies belong to its wholesale customer.
                 app(DemoCompanySeeder::class)->run();
             } catch (Throwable $e) {
@@ -259,6 +260,7 @@ final class DemoCatalogSeeder
         app(DemoDeliverySeeder::class)->fresh();
         app(DemoSecuritySeeder::class)->fresh();
         app(DemoAutomationSeeder::class)->fresh();
+        app(DemoCreditSeeder::class)->fresh();
         // Before the contract seeder: it removes the owner of the demo companies.
         app(DemoCompanySeeder::class)->fresh();
         app(DemoContractSeeder::class)->fresh();

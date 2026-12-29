@@ -37,6 +37,9 @@ class GeneralSettings extends Settings
     // QO-01: a copy of B2bSettings::$quick_order_enabled, kept by AppServiceProvider (NF-176).
     public bool $quick_order_storefront;
 
+    /** CR-01, NF-176: a copy of `b2b.credit_enabled` for the storefront. */
+    public bool $credit_storefront;
+
     public bool $shop_open;
 
     public ?string $closed_message;

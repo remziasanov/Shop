@@ -71,14 +71,15 @@ it('creates the 18 tables and the new columns of NF-179', function (): void {
 it('refuses the rollback of the stage before anything is dropped while a company has no customer (NF-179)', function (): void {
     CustomerCompany::factory()->create(['customer_id' => null]);
 
-    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 16, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
+    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 17, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
 
     expect(Schema::hasColumn('orders', 'customer_company_id'))->toBeTrue()
         ->and(Schema::hasTable('company_members'))->toBeTrue()
         ->and(Schema::hasTable('credit_accounts'))->toBeTrue()
-        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(16)
+        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(17)
         ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'exchange_orders_cursor')->exists())->toBeTrue()
-        ->and(DB::table('settings')->where('group', 'general')->where('name', 'quick_order_storefront')->exists())->toBeTrue();
+        ->and(DB::table('settings')->where('group', 'general')->where('name', 'quick_order_storefront')->exists())->toBeTrue()
+        ->and(DB::table('settings')->where('group', 'general')->where('name', 'credit_storefront')->exists())->toBeTrue();
 })->skip(fn (): bool => Schema::getConnection()->getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL; checked there by migrate:rollback.');
 
 it('has a working factory for every new model', function (string $model): void {

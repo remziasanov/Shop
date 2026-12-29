@@ -12,11 +12,13 @@ use App\Exceptions\SalesException;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Filament\Resources\Orders\Concerns\ShipmentActions;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Filament\Support\CreditControls;
 use App\Filament\Support\TagControls;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Delivery\DeliveryFeatures;
@@ -41,11 +43,13 @@ use App\Settings\SalesSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Hidden;
@@ -93,6 +97,7 @@ class ViewOrder extends ViewRecord
             $this->createOrderFromInquiryAction(),
             $this->changeStatusAction(),
             $this->extendAction(),
+            $this->moveDueAction(),
             $this->managerAction(),
             $this->managerCommentAction(),
             TagControls::cardAction(TagKind::Order),
@@ -299,6 +304,37 @@ class ViewOrder extends ViewRecord
                 Notification::make()->success()
                     ->title(__('admin_orders.actions.extended', ['date' => $this->record->reserved_until?->format('d.m.Y H:i')]))
                     ->send();
+            });
+    }
+
+    /**
+     * CR-05: «Перенести срок оплаты» with a reason; the service checks `credit.manage` again.
+     */
+    private function moveDueAction(): Action
+    {
+        return Action::make('move_due')
+            ->label(__('b2b.credit.move_due'))
+            ->icon(Heroicon::OutlinedCalendarDays)
+            ->visible(fn (): bool => $this->record->credit_account_id !== null && $this->record->status !== OrderStatus::Cancelled
+                && CreditControls::mayManage())
+            ->fillForm(fn (): array => ['date' => $this->record->payment_due_at?->toDateString()])
+            ->schema([
+                DatePicker::make('date')->label(__('b2b.credit.due'))->required(),
+                Textarea::make('reason')->label(__('b2b.credit.reason'))->required()->maxLength(500),
+            ])
+            ->action(function (array $data): void {
+                try {
+                    $actor = $this->actor();
+                    abort_unless($actor !== null, 403);
+                    app(CreditService::class)->moveDueDate($this->record->id, CarbonImmutable::parse((string) $data['date']), (string) $data['reason'], $actor);
+                } catch (SalesException $e) {
+                    Notification::make()->danger()->title($e->getMessage())->send();
+
+                    return;
+                }
+
+                $this->afterChange();
+                Notification::make()->success()->title(__('b2b.credit.moved'))->send();
             });
     }
 

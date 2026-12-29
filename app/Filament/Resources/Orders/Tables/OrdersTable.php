@@ -14,11 +14,13 @@ use App\Enums\ShipmentProblem;
 use App\Enums\TagKind;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\TagControls;
+use App\Models\CreditAccount;
 use App\Models\CustomerCompany;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Analytics\SourceOptions;
 use App\Services\Analytics\TrafficSource;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Services\Orders\OrderService;
@@ -170,6 +172,14 @@ final class OrdersTable
                     ->label(__('admin_orders.table.items'))
                     ->counts('items')
                     ->alignCenter(),
+                // CR-08: only while deferred payment is on.
+                TextColumn::make('payment_due_at')
+                    ->label(__('b2b.credit.due'))
+                    ->date('d.m.Y')
+                    ->placeholder('—')
+                    ->sortable()
+                    ->toggleable()
+                    ->visible(fn (): bool => app(CreditService::class)->enabled()),
                 TextColumn::make('created_at')
                     ->label(__('admin_orders.table.created_at'))
                     ->dateTime('d.m.Y H:i')
@@ -308,6 +318,23 @@ final class OrdersTable
                     ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null) ? $query->where('orders.customer_company_id', (int) $data['value']) : $query)
                     // Company names are for `companies.view` (the policy also asks that companies were switched on).
                     ->visible(fn (): bool => app(B2bSettings::class)->companies_seen && Gate::allows('viewAny', CustomerCompany::class)),
+                Filter::make('credit')
+                    ->label(__('b2b.credit.filter'))
+                    ->toggle()
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['credit' => (bool) ($data['isActive'] ?? false)]))
+                    ->visible(fn (): bool => app(CreditService::class)->enabled()),
+                Filter::make('credit_overdue')
+                    ->label(__('b2b.credit.filter_overdue'))
+                    ->toggle()
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['credit_overdue' => (bool) ($data['isActive'] ?? false)]))
+                    ->visible(fn (): bool => app(CreditService::class)->enabled()),
+                // CR-08: the link «Заказы» of the list «Задолженность».
+                SelectFilter::make('credit_account')
+                    ->label(__('b2b.credit.filter_account'))
+                    ->options(fn (): array => CreditAccount::query()->with(['customer:id,name', 'company:id,name'])->get()
+                        ->mapWithKeys(fn (CreditAccount $account): array => [$account->id => $account->company->name ?? $account->customer->name ?? '#'.$account->id])->all())
+                    ->query(fn (Builder $query, array $data): Builder => OrderQuery::apply($query, ['credit_account_id' => $data['value'] ?? null]))
+                    ->visible(fn (): bool => app(CreditService::class)->enabled()),
                 SelectFilter::make('delivery_method')
                     ->label(__('admin_orders.filters.delivery'))
                     ->options(fn (): array => Order::query()

@@ -32,7 +32,9 @@ use App\Enums\WebhookFailure;
 use App\Exceptions\CompanyException;
 use App\Exceptions\ImportBusyException;
 use App\Exceptions\SalesException;
+use App\Filament\Pages\Debts;
 use App\Filament\Pages\Settings\ManageB2bSettings;
+use App\Filament\Pages\Settings\ManageOrderDeskSettings;
 use App\Filament\Resources\Automation\AutomationRules\Pages\CreateAutomationRule;
 use App\Filament\Resources\Automation\AutomationRules\Pages\ListAutomationRules;
 use App\Filament\Resources\Automation\AutomationRuns\AutomationRunResource;
@@ -53,6 +55,8 @@ use App\Jobs\CollectStockWebhooks;
 use App\Jobs\DeliverWebhook;
 use App\Jobs\ProcessQuickOrderFile;
 use App\Jobs\RunAutomationRule;
+use App\Jobs\SendCreditDigest;
+use App\Jobs\SendCreditReminder;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
 use App\Livewire\Storefront\CheckoutForm;
@@ -101,6 +105,9 @@ use App\Services\Automation\AutomationDispatcher;
 use App\Services\Automation\AutomationRuleIndex;
 use App\Services\Automation\AutomationRules;
 use App\Services\Automation\RuleRunner;
+use App\Services\B2b\Credit\CreditAccounts;
+use App\Services\B2b\Credit\CreditService;
+use App\Services\B2b\Credit\DebtsExport;
 use App\Services\B2b\PriceLists\PriceListImporter;
 use App\Services\B2b\PriceLists\PriceListService;
 use App\Services\Cart\CartPricing;
@@ -126,9 +133,11 @@ use App\Services\Integrations\IntegrationSettingsWriter;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Orders\PaymentSummary;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Reports\ReportDirtyDays;
+use App\Services\Sales\CheckoutMethods;
 use App\Services\Stock\StockService;
 use App\Services\Tags\Tags;
 use App\Settings\B2bSettings;
@@ -162,6 +171,7 @@ use Tests\Support\ImportHarness;
 
 require_once __DIR__.'/../../Support/order_edit.php';
 require_once __DIR__.'/../../Support/payments.php';
+require_once __DIR__.'/../../Support/returns.php';
 require_once __DIR__.'/../../Support/telegram_staff.php';
 require_once __DIR__.'/../../Support/feeds.php';
 require_once __DIR__.'/../../Support/variant_storefront.php';
@@ -1773,3 +1783,124 @@ it('scenario 56, MySQL: a checkout at the same time as an API write loses neithe
         ->and(StockMovement::query()->orderBy('id')->get()->map(fn (StockMovement $m): array => [$m->stock_before, $m->stock_after])->all())
         ->toBe([[5, 3], [3, 10]]);
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+/**
+ * Acceptance scenario 61 (TZ 14): deferred payment — the limit, the order, the payments and the overdue. The two orders
+ * of 60 000 ₽ at once are the MySQL test of tests/Feature/B2b/Credit/ParallelMysqlTest.php.
+ */
+it('runs scenario 61: deferred payment from the limit to the overdue', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    Http::preventStrayRequests();
+    $this->withoutVite();
+    resetFormGuard();
+    sales(['min_order_amount' => 0]);
+    notif();
+    returnsOn();
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+
+    $pay = fn () => app(CheckoutMethods::class)->payments();
+    $owner = makeCustomer(['name' => 'Руководитель Ромашки']);
+    $buyer = makeCustomer(['email' => 'zakup@example.test', 'name' => 'Закупщик']);
+    $methods = count($pay());
+
+    // Off: the methods are as before, and without the payment marks the switch is refused.
+    livewireWithCart(CheckoutForm::class, cartWith(sellable()))->assertDontSee('отсрочк');
+    Livewire::test(ManageB2bSettings::class)->fillForm(['credit_enabled' => true])->call('save')->assertHasFormErrors(['credit_enabled']);
+
+    // The marks and the deferred payment on; «ООО Ромашка» gets 150 000 ₽ for 14 days.
+    payments();
+    Livewire::test(ManageB2bSettings::class)->fillForm(['credit_enabled' => true])->call('save')->assertHasNoFormErrors();
+    companiesOn();
+    $company = companyOf($owner, ['name' => 'ООО «Ромашка»']);
+    addMember($company, $buyer);
+    Livewire::test(ViewCompany::class, ['record' => $company->getRouteKey()])
+        ->callAction('credit_terms', ['credit_limit' => '150000', 'term_days' => 14, 'is_active' => true])->assertHasNoActionErrors();
+    $account = CreditAccounts::find($company);
+    $buyer->forceFill(['active_company_id' => $company->id])->save();
+
+    $unit = sellable(['sku' => 'CR-1', 'base_price' => '1000.00', 'stock_qty' => 1000]);
+    $first = placeOnCredit($buyer->refresh(), $unit, 80);
+    expect($first->credit_term_days)->toBe(14)->and($first->credit_account_id)->toBe($account->id)
+        ->and(creditFigures($account)->available(15_000_000))->toBe(7_000_000);
+
+    // 90 000 ₽ is not offered, the other methods stay.
+    $page = livewireWithCart(CheckoutForm::class, companyCart($buyer->refresh(), sellable(['base_price' => '90000.00'])));
+    $page->assertDontSee('Оплата с отсрочкой (14 дней)')->assertSee('Доступно по отсрочке: 70')->assertSee($pay()[0]->name);
+    expect($pay())->toHaveCount($methods);
+
+    // 100 000 ₽ of which 40 000 ₽ by a certificate: 60 000 ₽ fit into 70 000 ₽.
+    actingCustomer($buyer->refresh());
+    expect(app(CreditService::class)->offer($buyer->refresh(), 6_000_000)->option)->not->toBeNull()
+        ->and(app(CreditService::class)->offer($buyer->refresh(), 10_000_000)->option)->toBeNull();
+
+    // The first order: confirmed and completed, the due date runs from the completion.
+    $this->actingAs($admin);
+    app(OrderService::class)->changeStatus($first->refresh(), OrderStatus::Confirmed, $admin);
+    app(OrderService::class)->changeStatus($first, OrderStatus::Ready, $admin);
+    app(OrderService::class)->changeStatus($first, OrderStatus::Completed, $admin);
+    expect($first->refresh()->payment_due_at->toDateString())->toBe('2027-03-15');
+    app(CreditAccounts::class)->save($admin, $company, ['credit_limit' => '150000', 'term_days' => 30]);
+    expect($first->refresh()->payment_due_at->toDateString())->toBe('2027-03-15')->and($first->credit_term_days)->toBe(14);
+
+    // A return of 20 000 ₽ lowers the debt of the first order to 60 000 ₽; an overpayment of another does not.
+    returned($first->refresh(), [20]);
+    expect(PaymentSummary::of($first->refresh())->remaining())->toBe(6_000_000)->and(creditFigures($account)->debt)->toBe(6_000_000);
+    $second = placeOnCredit($buyer->refresh(), sellable(['base_price' => '10000.00']));
+    pay($second, 15000, overpay: true);
+    expect(creditFigures($account)->debt)->toBe(6_000_000);
+
+    // The accountant marks the payment: the limit is free; the marks cannot be switched off.
+    pay($first, 20000);
+    expect(creditFigures($account)->available(15_000_000))->toBe(11_000_000);
+    $this->actingAs($admin);
+    Livewire::test(ManageOrderDeskSettings::class)->fillForm(['payments_enabled' => false])->call('save')->assertHasFormErrors(['payments_enabled']);
+
+    // The editor: into deferred payment above the limit only with the right, within it freely, and back.
+    $personal = creditAccount($owner, '5000.00');
+    $plain = editableOrder([[sellable(['base_price' => '6000.00']), 1]], attributes: ['customer_id' => $owner->id, 'payment_method' => 'Наличными при получении']);
+    $manager = staffWith(['orders.view', 'orders.update', 'orders.edit_items']);
+    expect(fn () => saveEdit($plain, editData($plain, ['paymentMethod' => CreditService::KEY]), $manager))->toThrow(SalesException::class);
+    $personal->forceFill(['credit_limit' => '10000.00'])->save();
+    saveEdit($plain, editData($plain, ['paymentMethod' => CreditService::KEY]), $manager);
+    expect($plain->refresh()->credit_account_id)->toBe($personal->id)->and(creditFigures($personal)->debt)->toBe(600_000);
+    saveEdit($plain, editData($plain, ['paymentMethod' => 'nalicnymi-pri-polucenii']), $manager);
+    expect($plain->refresh()->credit_account_id)->toBeNull()->and(creditFigures($personal)->debt)->toBe(0);
+
+    // Past the due date of an unpaid order: overdue, no new deferred payment, one reminder, a digest without names.
+    creditOn(['credit_reminders' => true, 'credit_staff_digest' => true]);
+    $this->travelTo('2027-03-16 05:20:00');
+    expect(creditFigures($account)->overdue)->toBe(4_000_000);
+    actingCustomer($buyer->refresh());
+    expect(app(CreditService::class)->offer($buyer->refresh(), 100)->reason)->toContain('просроченная');
+    Queue::fake();
+    $this->artisan('shop:b2b')->assertSuccessful();
+    $this->artisan('shop:b2b')->assertSuccessful();
+    // The author and the manager of the company, once each.
+    Queue::assertPushed(SendCreditReminder::class, 2);
+    Queue::assertPushed(SendCreditDigest::class, fn (SendCreditDigest $job): bool => $job->params['count'] === '1'
+        && preg_replace('/\s+/u', ' ', $job->params['amount']) === '40 000 ₽' && array_keys($job->params) === ['count', 'amount']);
+
+    // «Задолженность» escapes what looks like a formula.
+    $company->forceFill(['name' => '=HYPERLINK("x")'])->save();
+    $path = (string) tempnam(sys_get_temp_dir(), 'debts');
+    app(DebtsExport::class)->export(Debts::debtors(), $path);
+    $reader = new Reader;
+    $reader->open($path);
+    $names = [];
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $row) {
+            $names[] = $row->toArray()[0];
+        }
+    }
+    $reader->close();
+    expect($names)->toContain('\'=HYPERLINK("x")');
+
+    // Companies off: the company terms are not offered nor shown, the own terms of the buyer work.
+    companiesOn(['companies_enabled' => false]);
+    $this->actingAs($admin);
+    Livewire::test(ViewCompany::class, ['record' => $company->getRouteKey()])->assertActionHidden('credit_terms')->assertDontSee(__('b2b.credit.title'));
+    $own = creditAccount($buyer, '1000.00');
+    actingCustomer($buyer->refresh());
+    expect(app(CreditService::class)->accountFor($buyer->refresh())?->id)->toBe($own->id);
+});

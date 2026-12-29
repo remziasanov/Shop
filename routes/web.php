@@ -25,6 +25,7 @@ use App\Http\Controllers\Storefront\Account\CompaniesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
 use App\Http\Controllers\Storefront\Account\CompanyInvitationController;
 use App\Http\Controllers\Storefront\Account\ContractPricesController;
+use App\Http\Controllers\Storefront\Account\CreditController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
 use App\Http\Controllers\Storefront\Account\LoginController;
@@ -83,6 +84,7 @@ use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
 use App\Http\Middleware\EnsureCompanies;
+use App\Http\Middleware\EnsureCredit;
 use App\Http\Middleware\EnsureQuickOrder;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureStaffSecurity;
@@ -277,6 +279,9 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         // LP-28: the points of the customer.
         Route::get('/bonuses', [BonusesController::class, 'show'])->name('customer.bonuses');
         Route::post('/bonuses/notices', [BonusesController::class, 'notices'])->name('customer.bonuses.notices');
+
+        // CR-07: «Отсрочка платежа», only while it is on.
+        Route::get('/credit', CreditController::class)->middleware(EnsureCredit::class)->name('customer.credit');
 
         // CA-10: company requisites.
         Route::get('/company', [CompanyController::class, 'show'])->name('customer.company');

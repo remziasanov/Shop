@@ -64,6 +64,12 @@
             <td>{{ $order->payment_method }}</td>
         </tr>
     @endif
+<?php if (($creditDue ?? null) !== null) { ?>
+    <tr>
+        <td class="muted">{{ __('b2b.credit.due') }}</td>
+        <td>{{ $creditDue }}</td>
+    </tr>
+<?php } ?>
 </table>
 
 <table class="grid" style="margin-top: 10pt;">

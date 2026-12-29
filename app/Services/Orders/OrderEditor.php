@@ -39,6 +39,7 @@ use App\Services\Access\CatalogAccess;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
 use App\Services\Automation\AutomationDispatcher;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\CustomerAnonymizer;
@@ -58,6 +59,7 @@ use App\Services\Promo\PromoRedemptionService;
 use App\Services\Promo\PromoResult;
 use App\Services\Promo\PromoService;
 use App\Services\Promo\PromoViewer;
+use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\SalesModeResolver;
 use App\Services\Stock\StockChange;
 use App\Services\Stock\StockContext;
@@ -176,6 +178,7 @@ final class OrderEditor
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan);
         $this->planCertificate($order, $data, $plan, $actor, warn: true);
+        $this->warnCredit($order, $plan);
 
         if ($plan->points !== $plan->oldPoints) {
             $plan->warnings[] = __('loyalty.order.editor_change', ['old' => $plan->oldPoints, 'new' => $plan->points]).($plan->points < $plan->oldPoints
@@ -183,6 +186,80 @@ final class OrderEditor
         }
 
         return $plan;
+    }
+
+    /**
+     * CR-08: the credit account is the last lock of the edit: switching the method and a growing debt are checked
+     * against the limit in the same transaction.
+     *
+     * @throws SalesException
+     */
+    private function applyCredit(Order $order, EditPlan $plan, int $dueBefore, User $actor, ?string $reason): void
+    {
+        $credit = app(CreditService::class);
+
+        match ($plan->creditSwitch) {
+            true => $credit->switchOn($order, $actor, $reason),
+            false => $credit->switchOff($order),
+            null => $credit->assertMayGrow($order, $dueBefore, $actor, $reason),
+        };
+    }
+
+    /** OE-10: the save would exceed the credit limit. */
+    private function warnCredit(Order $order, EditPlan $plan): void
+    {
+        $credit = app(CreditService::class);
+
+        if ($plan->creditSwitch === false || ($plan->creditSwitch === null && $order->credit_account_id === null) || ! $credit->enabled()) {
+            return;
+        }
+
+        $account = $plan->creditSwitch === true ? $credit->accountForOrder($order) : $order->creditAccount;
+        $due = CreditService::dueAfter($order, $plan->newTotal);
+
+        if ($account !== null && ($plan->creditSwitch === true || $due > PaymentSummary::of($order)->remaining())
+            && ($over = $credit->exceeds($account, $order->id, $due)) !== null) {
+            $plan->warnings[] = $over;
+        }
+    }
+
+    /**
+     * CR-08: «Оплата с отсрочкой» is chosen or left in the editor; other changes of the method are not offered.
+     *
+     * @throws SalesException
+     */
+    private function planPayment(Order $order, EditData $data, EditPlan $plan, bool $creating): void
+    {
+        $key = $data->paymentMethod;
+
+        if ($creating || $key === null || $key === '' || ! CreditService::isCreditType($order)
+            || ($key === CreditService::KEY) === ($order->credit_account_id !== null)) {
+            return;
+        }
+
+        $credit = app(CreditService::class);
+
+        if (! $credit->enabled()) {
+            throw new SalesException(__('sales.errors.payment_invalid'));
+        }
+
+        if ($key === CreditService::KEY) {
+            $account = $credit->accountForOrder($order) ?? throw new SalesException(__('b2b.credit.errors.no_account'));
+            $name = CreditService::methodName($account->term_days);
+        } else {
+            $name = null;
+
+            foreach (app(CheckoutMethods::class)->allPayments() as $option) {
+                $name = $option->key === $key ? $option->name : $name;
+            }
+
+            $name ?? throw new SalesException(__('sales.errors.payment_invalid'));
+        }
+
+        $plan->creditSwitch = $key === CreditService::KEY;
+        // GC-13: under a certificate the chosen method is kept aside.
+        $plan->orderFields[$order->certificate_payment_method !== null ? 'certificate_payment_method' : 'payment_method'] = $name;
+        $plan->changes[] = new PlannedChange(OrderChangeKind::Field, 'payment_method', null, null, $order->payment_method, $name);
     }
 
     /**
@@ -300,6 +377,7 @@ final class OrderEditor
 
             $this->assertVersion($order, $expectedVersion);
             $this->assertMayEdit($order, $actor);
+            $dueBefore = PaymentSummary::of($order)->remaining();
 
             $plan = $this->build($order, $data, $actor, false);
             $this->planCertificate($order, $data, $plan, $actor);
@@ -328,6 +406,7 @@ final class OrderEditor
             // RP-12: the first staff member who saves an edit becomes responsible; persist() writes the order.
             $order->manager_id ??= $actor->id;
             $this->persist($order, $plan);
+            $this->applyCredit($order, $plan, $dueBefore, $actor, $data->creditReason);
 
             $batch = (string) Str::uuid();
             $this->writeLog($order, $plan, $batch, $actor);
@@ -514,7 +593,14 @@ final class OrderEditor
         $this->assertManualLines($plan, $data, $actor);
         $this->previewPoints($data, $order, $plan, $actor);
         $certificate = $this->previewCertificate($data, $order, $plan, $actor);
-        $this->manualPayment($data, $plan, $actor, $certificate);
+        $received = $this->manualPayment($data, $plan, $actor, $certificate);
+
+        if ($context->payment?->key === CreditService::KEY && $context->customer !== null
+            && ($account = app(CreditService::class)->personalAccount($context->customer->id)) !== null
+            && ($over = app(CreditService::class)->exceeds($account, null, max(0, $plan->newTotal - $certificate - ($received ?? 0)))) !== null) {
+            $plan->warnings[] = $over;
+        }
+
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan, $this->mayEditPrices($actor));
         $plan->warnings = [...$plan->warnings, ...$this->manualWarnings($plan, $context)];
@@ -649,6 +735,11 @@ final class OrderEditor
 
         if ($received !== null) {
             app(PaymentLedger::class)->recordPayment($order->id, 1, new PaymentData($received, method: $order->payment_method), $actor);
+        }
+
+        // CR-08: the last lock; a sum above the limit needs the right and a reason.
+        if ($context->payment?->key === CreditService::KEY) {
+            app(CreditService::class)->switchOn($order->refresh(), $actor, $data->creditReason);
         }
 
         // DO-10: the ordinary transition of the status; one notification about the created order is enough.
@@ -1219,6 +1310,7 @@ final class OrderEditor
         $this->planStock($plan);
         $this->planTotals($order, $data, $plan, $group, $canPrices, $actor, $pricing);
         $this->planFields($order, $data, $plan, $canPrices, $creating);
+        $this->planPayment($order, $data, $plan, $creating);
         $this->deliveryEditor->plan($order, $data, $plan, $creating);
 
         if (! $creating) {
