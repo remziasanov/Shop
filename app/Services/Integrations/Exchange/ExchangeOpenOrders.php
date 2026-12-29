@@ -137,14 +137,20 @@ final class ExchangeOpenOrders
     private function unknown(Builder $query, Import $import, bool $byExport, string $takenAt): Builder
     {
         $query->whereNull('orders.deleted_at');
+        $since = CarbonImmutable::parse((string) ($import->analysis['exchange']['file_time'] ?? $import->created_at))
+            ->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
 
-        if ($byExport) {
-            return $query->whereNull('orders.exchange_exported_at')->whereIn('orders.type', app(IntegrationSettings::class)->exchange_orders_types);
+        if (! $byExport) {
+            return $query->where($takenAt, '>', $since);
         }
 
-        $since = CarbonImmutable::parse((string) ($import->analysis['exchange']['file_time'] ?? $import->created_at));
+        $types = app(IntegrationSettings::class)->exchange_orders_types;
 
-        return $query->where($takenAt, '>', $since->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s'));
+        // The kinds the export carries are known once exported. The kinds it leaves out never reach the accounting
+        // program through it, so for them the file time counts, as with the export off.
+        return $query->where(fn (Builder $unknown) => $unknown
+            ->where(fn (Builder $exported) => $exported->whereIn('orders.type', $types)->whereNull('orders.exchange_exported_at'))
+            ->orWhere(fn (Builder $other) => $other->whereNotIn('orders.type', $types)->where($takenAt, '>', $since)));
     }
 
     /**
