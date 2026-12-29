@@ -75,7 +75,9 @@ with two decimals, quantities are integers, dates are ISO 8601.
   must be on and the address active). `data` has one of two shapes:
   - a rule about a request (new request, status, sum): `rule` (the name of the rule) plus the fields of the order above
     as they are at that moment, with the same limits; `customer` only for an address with «Передавать контакты
-    покупателей» switched on and the privacy policy flag set. No `previous_status`;
+    покупателей» switched on and the privacy policy flag set. No `previous_status`. An order deleted while the rule was
+    running is sent as the tombstone of `order.updated` with `rule`: `{"rule", "number", "uuid", "deleted": true,
+    "deleted_at"}`;
   - the «low stock» rule: `{"rule": "…", "item": {"sku", "stock", "reserved", "available", "tracked"}}` — one message per
     unit.
 
