@@ -118,8 +118,11 @@ it('keeps every switch of an unmerged part disabled with an explanation; the mer
     }
 
     $b2b = Livewire::test(ManageB2bSettings::class)->assertSee('Пока недоступно');
+    // Stage 36 part 5a opens the quick order.
+    $open = ['quick_order_enabled'];
+
     foreach (B2bSettingsWriter::SWITCHES as $switch) {
-        $b2b->assertFormFieldIsDisabled($switch);
+        in_array($switch, $open, true) ? $b2b->assertFormFieldIsEnabled($switch) : $b2b->assertFormFieldIsDisabled($switch);
     }
 });
 
