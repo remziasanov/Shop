@@ -338,7 +338,7 @@ class AutomationRuleResource extends Resource
         return [
             Select::make('type')
                 ->label(__('automation.fields.type'))
-                ->options(fn (Get $get): array => self::actionOptions(self::trigger($get('../../trigger'))))
+                ->options(fn (Get $get, ?AutomationRule $record): array => self::actionOptions(self::trigger($get('../../trigger')), $record))
                 ->live()
                 ->required(),
             Select::make('to')
@@ -390,15 +390,19 @@ class AutomationRuleResource extends Resource
     }
 
     /**
+     * A rule that already tags keeps the action while tags are off, so that it can still be edited (AR-04).
+     *
      * @return array<string, string>
      */
-    private static function actionOptions(?AutomationTrigger $trigger): array
+    private static function actionOptions(?AutomationTrigger $trigger, ?AutomationRule $record): array
     {
         $options = [];
+        $tagging = app(TagFeatures::class)->enabled()
+            || in_array(AutomationAction::AddTag->value, array_column($record->actions ?? [], 'type'), true);
 
         foreach (AutomationAction::cases() as $action) {
             $available = match ($action) {
-                AutomationAction::AddTag => $trigger !== AutomationTrigger::LowStock && app(TagFeatures::class)->enabled(),
+                AutomationAction::AddTag => $trigger !== AutomationTrigger::LowStock && $tagging,
                 AutomationAction::AssignManager => ! in_array($trigger, [AutomationTrigger::LowStock, AutomationTrigger::WholesaleCustomer], true),
                 AutomationAction::SendWebhook => $trigger !== AutomationTrigger::WholesaleCustomer,
                 default => true,

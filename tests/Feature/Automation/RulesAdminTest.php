@@ -130,6 +130,17 @@ it('creates and edits a rule in the admin form (AR-03)', function (): void {
     Livewire::test(ListAutomationRuns::class)->assertSee('метка поставлена');
 });
 
+it('keeps a tagging rule editable while tags are off (AR-04)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $tag = orderTag();
+    $rule = automationRule(AutomationTrigger::OrderCreated, [['type' => 'add_tag', 'tag_id' => $tag->id]]);
+    automationOn(['tags_enabled' => false]);
+
+    Livewire::test(EditAutomationRule::class, ['record' => $rule->id])->fillForm(['name' => 'Переименовано'])->call('save')->assertHasNoFormErrors();
+
+    expect($rule->refresh()->name)->toBe('Переименовано')->and($rule->actions)->toBe([['type' => 'add_tag', 'tag_id' => $tag->id]]);
+});
+
 it('offers five ready-made rules, switched off, with their tags (AR-09)', function (): void {
     warehouse(['low_stock_enabled' => true]);
     $this->actingAs(User::factory()->admin()->create());
