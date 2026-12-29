@@ -11,7 +11,7 @@ namespace App\Services\Settings;
 final class Stage36Functions
 {
     /** @var list<string> */
-    private const AVAILABLE = ['webhooks_enabled', 'api_enabled', 'exchange_enabled', 'exchange_import_enabled', 'exchange_orders_enabled', 'tags_enabled', 'automation_enabled'];
+    private const AVAILABLE = ['webhooks_enabled', 'api_enabled', 'exchange_enabled', 'exchange_import_enabled', 'exchange_orders_enabled', 'tags_enabled', 'automation_enabled', 'contract_prices_enabled'];
 
     /** @var list<string>|null */
     private ?array $overridden = null;

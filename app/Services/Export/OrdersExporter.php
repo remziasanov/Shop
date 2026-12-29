@@ -16,6 +16,7 @@ use App\Services\Discounts\AutoDiscounts;
 use App\Services\Integrations\Exchange\ExchangeOrdersAmounts;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Orders\OrderQuery;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Tags\TagFeatures;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
@@ -72,7 +73,10 @@ final class OrdersExporter
         $rows = 0;
 
         try {
-            $flags = $this->flags(fn (): bool => $this->query($params)->where('orders.auto_discount', '>', 0)->exists());
+            $flags = $this->flags(
+                fn (): bool => $this->query($params)->where('orders.auto_discount', '>', 0)->exists(),
+                fn (): bool => OrderItem::query()->whereNotNull('price_list_name')->whereIn('order_id', $this->query($params)->select('orders.id'))->exists(),
+            );
             $this->head($book, $flags);
             $this->query($params)
                 ->with($this->relations($flags))
@@ -98,7 +102,7 @@ final class OrdersExporter
      */
     public function exchangeRelations(): array
     {
-        return [...$this->relations($this->flags(fn (): bool => true)), 'items.components'];
+        return [...$this->relations($this->flags(fn (): bool => true, fn (): bool => true)), 'items.components'];
     }
 
     /**
@@ -115,7 +119,10 @@ final class OrdersExporter
         $this->textMoney = true;
 
         try {
-            $flags = $this->flags(fn (): bool => Order::query()->where('auto_discount', '>', 0)->exists());
+            $flags = $this->flags(
+                fn (): bool => Order::query()->where('auto_discount', '>', 0)->exists(),
+                fn (): bool => OrderItem::query()->whereNotNull('price_list_name')->exists(),
+            );
             $width = $this->head($book, $flags);
 
             foreach ($chunks as $orders) {
@@ -136,9 +143,10 @@ final class OrdersExporter
 
     /**
      * @param  Closure(): bool  $hasDiscounts
+     * @param  Closure(): bool  $hasContract
      * @return array<string, bool>
      */
-    private function flags(Closure $hasDiscounts): array
+    private function flags(Closure $hasDiscounts, Closure $hasContract): array
     {
         // NF-81, DO-12: «Создал» and «Откуда заказ» are appended only while manual orders are on.
         $desk = app(OrderDeskSettings::class);
@@ -165,6 +173,8 @@ final class OrdersExporter
             'points' => app(LoyaltyFeatures::class)->enabled(),
             // AR-02: «Метки» only while tags are on.
             'tags' => app(TagFeatures::class)->enabled(),
+            // CP-10: «Источник цены» while contract prices are on, or when the export holds a contract line.
+            'price_sources' => app(ContractPrices::class)->enabled() || $hasContract(),
         ];
     }
 
@@ -188,7 +198,8 @@ final class OrdersExporter
                 ...($flags['bundles'] ? ['bundle_parts'] : []),
                 ...($flags['certificates'] ? ['certificate_amount', 'to_pay'] : []),
                 ...($flags['points'] ? ['points_paid', 'points_accrued'] : []),
-                ...($flags['tags'] ? ['tags'] : [])],
+                ...($flags['tags'] ? ['tags'] : []),
+                ...($flags['price_sources'] ? ['price_source'] : [])],
         );
         $book->header($columns);
 
@@ -220,6 +231,7 @@ final class OrdersExporter
                 ...($flags['certificates'] ? $this->certificateCells($order) : []),
                 ...($flags['points'] ? $this->pointsCells($order) : []),
                 ...($flags['tags'] ? [CustomerOrdersExporter::safeText($order->tags->pluck('name')->implode(', '))] : []),
+                ...($flags['price_sources'] ? [$item === null ? null : CustomerOrdersExporter::safeText((string) $item->priceSourceName())] : []),
             ];
         }
 

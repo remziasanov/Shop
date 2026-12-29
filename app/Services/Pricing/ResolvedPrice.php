@@ -23,6 +23,9 @@ final readonly class ResolvedPrice
         public ?int $oldPrice,
         public int $retailPrice,
         public ?NextTier $nextTier,
+        /** CP-10: the contract price list the price is taken from, with its name as the line keeps it. */
+        public ?int $priceListId = null,
+        public ?string $priceListName = null,
     ) {}
 
     /**
@@ -31,7 +34,13 @@ final readonly class ResolvedPrice
      */
     public function retailStrikePrice(CustomerGroup $group): ?int
     {
-        return $group->show_retail_price && $this->unitPrice < $this->retailPrice ? $this->retailPrice : null;
+        // CP-04: a contract price has nothing struck through.
+        return $group->show_retail_price && ! $this->isContract() && $this->unitPrice < $this->retailPrice ? $this->retailPrice : null;
+    }
+
+    public function isContract(): bool
+    {
+        return $this->source === PriceSource::Contract;
     }
 
     public function lineTotal(int $qty): int

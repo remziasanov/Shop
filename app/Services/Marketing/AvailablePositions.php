@@ -14,6 +14,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Sales\AvailabilityService;
 use App\Services\Stock\Stockable;
@@ -233,7 +234,8 @@ final class AvailablePositions
     private function asCustomer(Customer $customer, callable $callback): mixed
     {
         $group = CustomerGroup::query()->withPriceData()->find($customer->customer_group_id);
-        $this->viewer->actingAs($group !== null && $group->is_active ? $group : CustomerGroup::retail());
+        // CP-05: the letter shows the prices the recipient pays.
+        $this->viewer->actingAs(app(ContractPrices::class)->apply($group !== null && $group->is_active ? $group : CustomerGroup::retail(), $customer));
 
         try {
             return $callback();

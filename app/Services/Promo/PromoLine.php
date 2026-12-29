@@ -53,6 +53,12 @@ final readonly class PromoLine
      */
     public static function oldPriceOf(ResolvedPrice $price): ?int
     {
+        // CP-04: a contract position is a discounted one for codes and automatic discounts; it has no price before, so
+        // the unit price stands for it.
+        if ($price->isContract()) {
+            return $price->unitPrice;
+        }
+
         return $price->oldPrice !== null && $price->oldPrice > $price->unitPrice ? $price->oldPrice : null;
     }
 

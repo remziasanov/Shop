@@ -674,9 +674,7 @@ final class OrderInfolist
             return null;
         }
 
-        $label = $item->price_source === PriceSource::Tier && $item->tier_min_qty !== null
-            ? __('admin_group_prices.order.tier', ['qty' => $item->tier_min_qty])
-            : $item->price_source->label();
+        $label = $item->priceSourceName();
 
         $retail = $item->retail_price !== null ? Money::fromRubles($item->retail_price) : null;
         $price = $item->price !== null ? Money::fromRubles($item->price) : null;

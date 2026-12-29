@@ -124,6 +124,7 @@ return [
             'points_paid' => 'Оплачено баллами',
             'points_accrued' => 'Начислено баллов',
             'tags' => 'Метки',
+            'price_source' => 'Источник цены',
             'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',

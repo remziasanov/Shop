@@ -13,6 +13,7 @@ use App\Services\Blocks\FaqItems;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Catalog\ProductPresenter;
+use App\Services\Pricing\ContractPrices;
 use App\Services\Themes\ActiveTheme;
 use App\Services\Themes\BlockExtras;
 use App\Settings\AppearanceSettings;
@@ -84,7 +85,11 @@ final class HomePageRenderer
     public static function cacheKey(): string
     {
         // TH-12: the theme and its overrides are part of the key (variants of the first screen change the markup).
-        return self::CACHE_KEY.':'.app(ViewerContext::class)->access()->cacheKey().':'.CatalogVersion::current().':'.app(ActiveTheme::class)->cacheKey();
+        $viewer = app(ViewerContext::class);
+
+        // CP-05: a viewer with a price list has a fragment of their own.
+        return self::CACHE_KEY.':'.$viewer->access()->cacheKey().':'.CatalogVersion::current().':'.app(ActiveTheme::class)->cacheKey()
+            .app(ContractPrices::class)->cacheSuffix($viewer->group());
     }
 
     /**

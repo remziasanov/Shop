@@ -18,6 +18,7 @@ return [
         'payments' => 'Оплата',
         'customers' => 'Покупатели',
         'returns' => 'Возвраты',
+        'price_sources' => 'Цены по договору',
     ],
 
     'presets' => [
@@ -178,6 +179,7 @@ return [
             'customers' => 'Покупатели',
             'payments' => 'Оплата',
             'returns' => 'Возвраты',
+            'price_sources' => 'По договору',
         ],
     ],
 

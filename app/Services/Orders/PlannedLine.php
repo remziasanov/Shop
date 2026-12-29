@@ -45,6 +45,9 @@ final class PlannedLine
         public readonly string $label,
         /** The variant label of a new position, so the stock journal needs no query for it (SJ-03). */
         public readonly ?string $variantLabel = null,
+        /** CP-10: the price list of a contract price, its name as text. */
+        public readonly ?int $priceListId = null,
+        public readonly ?string $priceListName = null,
     ) {}
 
     public function isNew(): bool

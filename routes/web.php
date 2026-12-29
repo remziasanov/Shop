@@ -21,6 +21,7 @@ use App\Http\Controllers\Storefront\Account\BonusesController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
 use App\Http\Controllers\Storefront\Account\CertificatesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
+use App\Http\Controllers\Storefront\Account\ContractPricesController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
 use App\Http\Controllers\Storefront\Account\LoginController;
@@ -312,6 +313,10 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::get('/security/delete', [SecurityController::class, 'showConfirm'])->name('customer.security.delete');
         Route::post('/security/delete/confirm', [SecurityController::class, 'confirmDeletion'])->name('customer.security.delete.confirm');
         Route::post('/security/delete/resend', [SecurityController::class, 'resendDeletionCode'])->name('customer.security.delete.resend');
+
+        // CP-09: «Ваши цены по договору»; the file at most 10 times per hour.
+        Route::get('/contract-prices', [ContractPricesController::class, 'show'])->name('customer.contract-prices');
+        Route::get('/contract-prices/download', [ContractPricesController::class, 'download'])->middleware('throttle:10,60')->name('customer.contract-prices.download');
 
         // CG-17: the wholesale price list of the customer's group, 10 downloads per hour.
         Route::get('/price-list', [PriceListController::class, 'account'])->middleware('throttle:10,60')->name('customer.price-list');
