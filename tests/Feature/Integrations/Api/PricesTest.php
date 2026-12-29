@@ -5,12 +5,15 @@ declare(strict_types=1);
 use App\Enums\ApiAbility;
 use App\Enums\BundlePriceMode;
 use App\Enums\PriceChangeSource;
+use App\Filament\Resources\PriceHistory\Pages\ListPriceHistory;
 use App\Models\CustomerGroup;
 use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\ProductPriceTier;
 use App\Models\ProductVariant;
+use App\Models\User;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 
 beforeEach(function (): void {
     apiOn();
@@ -111,4 +114,20 @@ it('refuses a base price change beyond the configured percent (API-08)', functio
     expect(priceResults([['sku' => 'A-1', 'price' => '150.01'], ['sku' => 'A-1', 'price' => '49.99']]))->toBe(['too_large', 'too_large'])
         ->and(priceResults([['sku' => 'A-1', 'price' => '150.00']]))->toBe(['ok'])
         ->and($product->fresh()->base_price)->toBe('150.00');
+});
+
+it('shows «API: token name» in the price history without lazy loading (API-08)', function (): void {
+    Product::factory()->create(['sku' => 'H-1', 'base_price' => '100.00']);
+    Product::factory()->create(['sku' => 'H-2', 'base_price' => '100.00']);
+
+    apiCall($this, 'PUT', 'prices', $this->token, ['items' => [['sku' => 'H-1', 'price' => '150.00'], ['sku' => 'H-2', 'price' => '160.00']]])->assertOk();
+    $rows = PriceHistory::query()->where('api_token_id', $this->apiToken->id)->get();
+    expect($rows)->toHaveCount(2);
+
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test(ListPriceHistory::class)
+        ->assertOk()
+        ->assertCanSeeTableRecords($rows)
+        ->assertSee(__('api.source', ['name' => $this->apiToken->name]));
 });
