@@ -22,6 +22,7 @@ use App\Services\Import\ImportAnalyzer;
 use App\Services\Import\ImportOptions;
 use App\Services\Import\ImportRunner;
 use App\Services\Import\ImportWizard;
+use App\Services\Import\PriceListImportAccess;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Integrations\Exchange\ExchangeImports;
 use App\Services\Integrations\Exchange\ExchangeSources;
@@ -237,9 +238,12 @@ class CreateImport extends Page
         $source = $this->renderedImport()?->exchangeSource;
         $groups = $source?->format === ExchangeFormat::CommerceMl ? CustomerGroup::query()->ordered()->pluck('code')->all() : [];
 
-        $lists = $source?->format === ExchangeFormat::CommerceMl && app(ContractPrices::class)->enabled() ? PriceList::query()->orderBy('code')->pluck('code')->all() : [];
+        // CP-11, NF-174: price list targets only for a staff member who may manage price lists.
+        $user = Auth::user();
+        $mayLists = app(ContractPrices::class)->enabled() && app(PriceListImportAccess::class)->allowsUser($user instanceof User ? $user : null);
+        $lists = $source?->format === ExchangeFormat::CommerceMl && $mayLists ? PriceList::query()->orderBy('code')->pluck('code')->all() : [];
 
-        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups, $lists);
+        return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups, $lists, $mayLists);
     }
 
     /**

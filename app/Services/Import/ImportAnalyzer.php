@@ -249,7 +249,7 @@ final class ImportAnalyzer
                         ? $this->mapper->autoMapWithWarnings($headers)
                         : $this->mapper->dedupe($given, $headers);
                     // GP-15: columns of unknown groups are ignored with a warning.
-                    $groupColumns = (new GroupPriceColumns)->filter($result->mapping, $headers);
+                    $groupColumns = (new GroupPriceColumns)->filter($result->mapping, $headers, fn (): bool => app(PriceListImportAccess::class)->allowsImport($import));
                     $mapping = $groupColumns['mapping'];
 
                     // The mapping may be wider than the header row (blank trailing headers): keep indices.

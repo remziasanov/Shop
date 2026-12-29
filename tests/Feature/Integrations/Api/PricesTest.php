@@ -98,7 +98,7 @@ it('sets a group price and tiers through PriceTierService with its checks (API-0
         // A tier above the smaller quantity is refused by the service.
         ->and(priceResults([['sku' => 'A-1', 'price' => '950', 'group' => 'api-opt', 'min_qty' => 20]]))->toBe(['invalid'])
         ->and(priceResults([['sku' => 'A-1', 'price' => '1', 'group' => 'nope']]))->toBe(['unknown_group'])
-        ->and(priceResults([['sku' => 'A-1', 'price' => '1', 'price_list' => 'P1']]))->toBe(['unknown_price_list'])
+        ->and(priceResults([['sku' => 'A-1', 'price' => '1', 'price_list' => 'P1']]))->toBe(['forbidden_price_list'])
         ->and(priceResults([['sku' => 'A-1', 'price' => '1', 'min_qty' => 2]]))->toBe(['invalid']);
 
     expect(ProductPriceTier::query()->where('customer_group_id', $group->id)->orderBy('min_qty')->pluck('price', 'min_qty')->all())

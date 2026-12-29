@@ -145,14 +145,15 @@ final class ApiPriceWriter
                 return 'invalid';
             }
 
+            // Before the lookup: a token without the right must not learn which codes exist.
+            if (! $this->mayWriteLists) {
+                return 'forbidden_price_list';
+            }
+
             $list = $this->priceList($priceList);
 
             if ($list === null) {
                 return 'unknown_price_list';
-            }
-
-            if (! $this->mayWriteLists) {
-                return 'forbidden_price_list';
             }
         }
 

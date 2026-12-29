@@ -8,10 +8,12 @@ use App\Enums\ImportField;
 use App\Models\CustomerGroup;
 use App\Models\PriceList;
 use App\Services\Pricing\ContractPrices;
+use Closure;
 
 /**
  * Checks the group price columns of a mapping against the customer groups (GP-15): the code is compared without regard
- * to case, a column of an unknown code is ignored and reported (one warning per column).
+ * to case, a column of an unknown code is ignored and reported (one warning per column). Price list columns (CP-11) are
+ * dropped altogether without the right to manage price lists, with a warning that says nothing about the code.
  */
 final class GroupPriceColumns
 {
@@ -21,16 +23,31 @@ final class GroupPriceColumns
     /**
      * @param  array<int, string|null>  $mapping
      * @param  list<string|null>  $headers
+     * @param  Closure(): bool  $mayWriteLists  asked only when the mapping has a price list column
      * @return array{mapping: array<int, string|null>, warnings: list<string>}
      */
-    public function filter(array $mapping, array $headers): array
+    public function filter(array $mapping, array $headers, Closure $mayWriteLists): array
     {
         $warnings = [];
+        $lists = null;
 
         foreach ($mapping as $index => $target) {
             $groupPrice = ImportField::priceColumnTarget($target);
 
-            if ($groupPrice === null || isset($this->codes($groupPrice['list'])[$groupPrice['code']])) {
+            if ($groupPrice === null) {
+                continue;
+            }
+
+            if ($groupPrice['list'] && ! ($lists ??= $mayWriteLists())) {
+                $mapping[$index] = null;
+                $warnings[] = __('b2b.price_lists.import.forbidden', [
+                    'header' => (string) ($headers[$index] ?? ColumnMapper::fieldLabel((string) $target)),
+                ]);
+
+                continue;
+            }
+
+            if (isset($this->codes($groupPrice['list'])[$groupPrice['code']])) {
                 continue;
             }
 
