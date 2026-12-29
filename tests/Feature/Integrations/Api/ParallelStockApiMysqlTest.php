@@ -19,7 +19,7 @@ use Symfony\Component\Process\Process;
  * lost: whoever comes second works on the committed result. See ParallelStockMysqlTest for the method.
  */
 
-function apiStockWorker(string $action, int $id, string ...$extra): Process
+function apiStockWorker(string $action, int|string $id, string ...$extra): Process
 {
     $process = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), $action, (string) $id, ...$extra], base_path());
     $process->setTimeout(60);
@@ -37,6 +37,35 @@ afterEach(function (): void {
         Artisan::call('migrate:fresh');
     }
 });
+
+it('writes once for two requests with one Idempotency-Key at once (API-10, NF-180)', function (): void {
+    sales(['stock_tracking' => true]);
+    apiOn();
+    // Already used this minute: neither request moves last_used_at, so only the key row can make the second one wait.
+    [, $plain] = apiToken([ApiAbility::StockWrite], ['last_used_at' => now()]);
+    $product = Product::factory()->create(['sku' => 'PAR-1', 'stock_qty' => 5]);
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    $first = apiCall($this, 'PUT', 'stock', $plain, ['items' => [['sku' => 'PAR-1', 'stock' => 9]]], ['Idempotency-Key' => 'same-key']);
+    $first->assertOk()->assertJsonPath('items.0.result', 'ok');
+
+    // The child has its own cache, so the lock of «one write per token» does not hold it: the database does.
+    $child = apiStockWorker('api-put', $plain, 'same-key', 'PAR-1', '9');
+    usleep(2_000_000);
+    expect($child->isRunning())->toBeTrue();
+
+    DB::commit();
+    $child->wait();
+
+    // The stored answer of the first request («ok»), not a second processing («unchanged»).
+    expect($child->getOutput())->toBe('200 '.$first->getContent().' OK')
+        ->and(Product::query()->find($product->id)->stock_qty)->toBe(9)
+        ->and(StockMovement::query()->count())->toBe(1)
+        ->and(DB::table('api_idempotency_keys')->count())->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 it('makes an API write wait for a checkout and keeps both changes (API-07, NF-180)', function (): void {
     sales(['stock_tracking' => true, 'allow_backorder' => false]);

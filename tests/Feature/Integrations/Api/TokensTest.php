@@ -112,6 +112,20 @@ it('changes and revokes a token with the same checks; a revoked token is gone at
         ->and(AdminAuditEntry::query()->pluck('action')->all())->toContain(AuditAction::ApiTokenUpdated->value, AuditAction::ApiTokenRevoked->value);
 });
 
+it('keeps orders.contacts only when the stored token still holds it, not the copy the form was opened with (NF-178)', function (): void {
+    apiOn(['integrations_policy_ack' => false]);
+    $service = app(ApiTokens::class);
+    [$token] = apiToken([ApiAbility::OrdersRead, ApiAbility::OrdersContacts]);
+    $opened = ApiToken::query()->findOrFail($token->id);
+
+    // Another employee takes the right away while the form is open.
+    $token->forceFill(['abilities' => ['orders.read']])->save();
+
+    expect(fn () => $service->update($this->staff, $opened, ['abilities' => ['orders.read', 'orders.contacts']]))
+        ->toThrow(ValidationException::class, __('api.errors.token_contacts_policy'))
+        ->and(ApiToken::query()->findOrFail($token->id)->abilities)->toBe(['orders.read']);
+});
+
 it('grants orders.contacts only with the policy flag, keeping one already held (NF-178, API-04)', function (): void {
     apiOn(['integrations_policy_ack' => false]);
     $service = app(ApiTokens::class);
