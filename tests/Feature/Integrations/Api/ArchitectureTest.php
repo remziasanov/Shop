@@ -40,10 +40,10 @@ it('registers exactly the addresses of version 1, each with the token check and 
             return [implode('|', array_diff($route->methods(), ['HEAD'])).' '.$route->uri() => substr($checks[0], strlen(AuthenticateApiToken::class) + 1)];
         })->all();
 
-    // Part 3 adds GET api/v1/orders/export.
     expect($routes)->toBe([
         'GET api/v1/ping' => 'any',
         'GET api/v1/orders' => ApiAbility::OrdersRead->value,
+        'GET api/v1/orders/export' => ApiAbility::OrdersRead->value,
         'GET api/v1/orders/{number}' => ApiAbility::OrdersRead->value,
         'GET api/v1/stock' => ApiAbility::StockRead->value,
         'PUT api/v1/stock' => ApiAbility::StockWrite->value,

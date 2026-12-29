@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Spatie\SimpleExcel\SimpleExcelReader;
 use Tests\Support\FakeHostResolver;
 use Tests\Support\ImportFiles;
 
@@ -35,6 +36,11 @@ function exchangeOn(array $values = [], array $dns = []): IntegrationSettings
         public function root(): string
         {
             return exchangeTestRoot();
+        }
+
+        public function out(): string
+        {
+            return exchangeTestRoot().'-out';
         }
     });
 
@@ -122,4 +128,59 @@ function exchangeTestRoot(): string
 function cleanExchangeFolders(): void
 {
     File::deleteDirectory(exchangeTestRoot());
+    File::deleteDirectory(exchangeTestRoot().'-out');
+}
+
+/** The order export switched on, beside the exchange. */
+function ordersOn(array $values = []): IntegrationSettings
+{
+    return exchangeOn(array_merge(['exchange_import_enabled' => false, 'exchange_orders_enabled' => true], $values));
+}
+
+/** @return list<list<string>> the rows of an .xlsx file, the header first */
+function xlsxRows(string $path): array
+{
+    return SimpleExcelReader::create($path, 'xlsx')->noHeaderRow()->getRows()
+        ->map(fn (array $row): array => array_map(fn (mixed $value): string => (string) $value, array_values($row)))->all();
+}
+
+/**
+ * The documents of a CommerceML file as arrays.
+ *
+ * @return list<array{number: string, total: string, lines: list<array{sku: string, total: string, qty: string}>, requisites: array<string, string>, buyer: string}>
+ */
+function commerceMlDocuments(string $xml): array
+{
+    $document = new DOMDocument;
+    expect($document->loadXML($xml))->toBeTrue();
+    $xpath = new DOMXPath($document);
+    // libxml's XPath refuses some Cyrillic attribute names: read the attribute from the DOM.
+    expect($document->documentElement?->getAttribute('ВерсияСхемы'))->toBe('2.08');
+    $text = fn (string $path, DOMNode $node): string => (string) $xpath->evaluate('string('.$path.')', $node);
+    $found = [];
+
+    foreach ($xpath->query('/КоммерческаяИнформация/Документ') as $node) {
+        foreach (['Ид', 'Номер', 'Дата', 'Время', 'ХозОперация', 'Роль', 'Валюта', 'Курс', 'Сумма', 'Контрагенты/Контрагент', 'ЗначенияРеквизитов'] as $element) {
+            expect($xpath->query($element, $node)->length)->toBe(1, $element);
+        }
+
+        $lines = [];
+
+        foreach ($xpath->query('Товары/Товар', $node) as $line) {
+            $lines[] = ['sku' => $text('Артикул', $line), 'total' => $text('Сумма', $line), 'qty' => $text('Количество', $line)];
+        }
+
+        $requisites = [];
+
+        foreach ($xpath->query('ЗначенияРеквизитов/ЗначениеРеквизита', $node) as $requisite) {
+            $requisites[$text('Наименование', $requisite)] = $text('Значение', $requisite);
+        }
+
+        $found[] = [
+            'number' => $text('Номер', $node), 'total' => $text('Сумма', $node), 'lines' => $lines,
+            'requisites' => $requisites, 'buyer' => $text('Контрагенты/Контрагент/Наименование', $node),
+        ];
+    }
+
+    return $found;
 }

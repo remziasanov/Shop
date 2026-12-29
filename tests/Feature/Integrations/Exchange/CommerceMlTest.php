@@ -12,6 +12,7 @@ use App\Models\ProductPriceTier;
 use App\Models\User;
 use App\Services\Integrations\Exchange\CommerceMlConverter;
 use App\Services\Integrations\Exchange\ExchangeSources;
+use App\Support\Money;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 
@@ -114,4 +115,25 @@ it('halts an offers file without offers and keeps the data (IX-06 а)', function
     exchangeCheck($source);
 
     expect(Import::query()->sole()->analysis['exchange']['halt'])->toBe('no_rows');
+});
+
+it('reads the sample offers.xml of examples/exchange: stocks and two price types (IX-13)', function (): void {
+    exchangeOn();
+
+    expect(convertOffers((string) file_get_contents(base_path('examples/exchange/offers.xml'))))->toBe([
+        'Артикул;Остаток;"Тип цены: Розничная";"Тип цены: Опт"',
+        'A-1;5;120.00;90.00',
+        'A-2;6;100.00;80.00',
+    ]);
+});
+
+it('keeps the sample order export of examples/exchange consistent (IX-08, NF-182)', function (): void {
+    $document = commerceMlDocuments((string) file_get_contents(base_path('examples/exchange/orders.xml')))[0];
+    $sum = array_sum(array_map(fn (array $line): int => Money::fromRubles($line['total']), $document['lines']));
+
+    expect($sum)->toBe(Money::fromRubles($document['total']))->and($document['buyer'])->toBe('Розничный покупатель');
+});
+
+it('reads the sample table of examples/exchange with the usual columns (NF-182)', function (): void {
+    expect(xlsxRows(base_path('examples/exchange/stock-and-prices.xlsx'))[0])->toBe(['Артикул', 'Остаток', 'Цена']);
 });
