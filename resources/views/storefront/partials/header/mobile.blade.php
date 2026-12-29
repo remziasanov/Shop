@@ -18,6 +18,12 @@
     </nav>
 @endif
 
+<?php if ($quickOrderHeader ?? false): ?>
+    <div x-cloak x-show="menu" class="border-t border-line px-4 py-2 md:hidden">
+        <a href="{{ route('quick-order') }}" class="inline-flex min-h-11 items-center text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ __('b2b.quick.title') }}</a>
+    </div>
+
+<?php endif; ?>
 {{-- MB-10: phone and messenger buttons in the mobile menu. --}}
 @if ($shopPhones !== [] || $telegramBotUrl || $whatsappUrl)
     <div x-cloak x-show="menu" class="border-t border-line px-4 py-3 md:hidden" data-mobile-contacts>

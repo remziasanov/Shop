@@ -6,6 +6,7 @@ namespace App\Services\Seo;
 
 use App\Enums\StorefrontSection;
 use App\Services\Access\CatalogAccess;
+use App\Settings\GeneralSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SeoSettings;
 
@@ -35,6 +36,11 @@ final class RobotsBuilder
         // RV-04: the signed review pages of orders.
         if (app(ReviewSettings::class)->enabled) {
             $paths[] = '/reviews/';
+        }
+
+        // QO-06: only while the quick order exists.
+        if (app(GeneralSettings::class)->quick_order_storefront) {
+            $paths[] = '/quick-order';
         }
 
         // CG-15: built for the «Гость» group; when it has no catalog section, crawlers are told to stay out of it.

@@ -60,6 +60,7 @@ use App\Http\Controllers\Storefront\PriceListController;
 use App\Http\Controllers\Storefront\ProductCardsController;
 use App\Http\Controllers\Storefront\ProductController;
 use App\Http\Controllers\Storefront\PromoLinkController;
+use App\Http\Controllers\Storefront\QuickOrderController;
 use App\Http\Controllers\Storefront\ReferralLinkController;
 use App\Http\Controllers\Storefront\ReviewController;
 use App\Http\Controllers\Storefront\RobotsController;
@@ -78,6 +79,7 @@ use App\Http\Middleware\EnsureAddressHints;
 use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
+use App\Http\Middleware\EnsureQuickOrder;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureStaffSecurity;
 use App\Http\Middleware\EnsureTelegramStaff;
@@ -343,6 +345,13 @@ Route::post('/theme-preview/exit', [ThemePreviewController::class, 'exit'])->nam
 
 // «Приведи друга» (stage 34, LP-37): the personal link of a customer; the limit is in the controller.
 Route::get('/r/{code}', ReferralLinkController::class)->where('code', '[A-Za-z0-9]{1,12}')->name('referral');
+
+// Quick order (stage 36, QO-01): 404 while it is off and for a viewer without access.
+Route::middleware([EnsureQuickOrder::class, 'account.private'])->prefix('quick-order')->group(function (): void {
+    Route::get('/', [QuickOrderController::class, 'show'])->name('quick-order');
+    Route::post('/file', [QuickOrderController::class, 'upload'])->middleware('throttle:30,1,quick-order-post')->name('quick-order.file');
+    Route::get('/sample', [QuickOrderController::class, 'sample'])->middleware('throttle:30,1,quick-order-sample')->name('quick-order.sample');
+});
 
 // Sales (stage 4): cart, checkout and the "thank you" page addressed by the order UUID (SF-40…47).
 Route::get('/cart', [CartController::class, 'show'])->name('cart');

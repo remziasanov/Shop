@@ -117,10 +117,12 @@ it('keeps every switch of an unmerged part disabled with an explanation; the mer
         $integrations->assertFormFieldIsEnabled($switch);
     }
 
-    // Contract prices are open since stage 36 part 5a; the other B2B switches wait for their parts.
-    $b2b = Livewire::test(ManageB2bSettings::class)->assertSee('Пока недоступно')->assertFormFieldIsEnabled('contract_prices_enabled');
-    foreach (array_diff(B2bSettingsWriter::SWITCHES, ['contract_prices_enabled']) as $switch) {
-        $b2b->assertFormFieldIsDisabled($switch);
+    $b2b = Livewire::test(ManageB2bSettings::class)->assertSee('Пока недоступно');
+    // Stage 36 part 5a opens the contract prices and the quick order; the other B2B switches wait for their parts.
+    $open = ['contract_prices_enabled', 'quick_order_enabled'];
+
+    foreach (B2bSettingsWriter::SWITCHES as $switch) {
+        in_array($switch, $open, true) ? $b2b->assertFormFieldIsEnabled($switch) : $b2b->assertFormFieldIsDisabled($switch);
     }
 });
 
