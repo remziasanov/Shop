@@ -77,13 +77,31 @@ it('cannot tell a closed, hidden or switched off article from an unknown one (QO
     Product::factory()->inCategory($closed)->create(['sku' => 'CLOSED-1']);
     sellable(['sku' => 'OFF-1', 'is_active' => false]);
     Product::factory()->inCategory(Category::factory()->create(['is_active' => false]))->create(['sku' => 'HIDDEN-1']);
+    ['card' => $card] = vsShirt();
+    $card->update(['category_id' => $closed->id]);
+    $variant = $card->variants()->orderBy('id')->firstOrFail()->sku;
     quickCustomer(['customer_group_id' => $group->id]);
+    $skus = ['CLOSED-1', 'OFF-1', 'HIDDEN-1', $card->sku, $variant, 'MISSING-1'];
 
-    $lines = quickPreview("CLOSED-1\nOFF-1\nHIDDEN-1\nMISSING-1")->lines;
+    $lines = quickPreview(implode("\n", $skus))->lines;
     $shape = fn ($line): array => [$line->status, $line->name, $line->url, $line->price, $line->availability, $line->notes, $line->editable];
 
     expect(array_unique(array_map(fn ($line): string => json_encode($shape($line)), $lines)))->toHaveCount(1)
         ->and($lines[0]->status)->toBe(QuickOrderLineStatus::NotFound);
+
+    // The same work is done for each, so timing tells nothing either.
+    quickPreview('MISSING-1');
+    $counts = [];
+
+    foreach ($skus as $sku) {
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        quickPreview($sku);
+        $counts[$sku] = count(DB::getQueryLog());
+        DB::disableQueryLog();
+    }
+
+    expect(array_unique($counts))->toHaveCount(1);
 });
 
 it('finds nothing for a group without the catalog section (QO-04)', function (): void {
@@ -231,6 +249,7 @@ it('resolves 200 lines with a constant number of queries (QO-02, NF-176)', funct
         ->and($preview->lines[2]->price === 500)->toBe($contract);
 })->with([
     'without a price list' => [false, 6],
+    // D-416, deviation «QO-02: бюджет запросов»: the one query of the rows of the price list.
     'with a price list' => [true, 7],
 ]);
 

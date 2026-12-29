@@ -15,13 +15,15 @@ use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartService;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Pricing\ContractPrices;
 use App\Support\Money;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
+    Storage::fake('local');
     $this->withoutVite();
     resetFormGuard();
     sales(['stock_tracking' => false, 'min_order_amount' => 0]);
@@ -53,12 +55,10 @@ it('keeps the guest, the feed and the structured data free of contract prices (C
     $this->get('/product/lampa')->assertOk()->assertDontSee('512,34')->assertDontSee('Цена по договору');
     $this->get('/llms.txt')->assertDontSee('512');
 
-    Artisan::call('shop:feed');
-    $files = glob(storage_path('app/public/*.{xml,yml}'), GLOB_BRACE) ?: [];
-
-    foreach ($files as $file) {
-        expect((string) file_get_contents($file))->not->toContain('512.34');
-    }
+    feedSettings();
+    $offers = feedOffers(builtFeed());
+    expect((string) $offers[$this->product->id]->price)->toBe('1000.00')
+        ->and((string) Storage::disk('local')->get(YmlFeedBuilder::PATH))->not->toContain('512.34');
 });
 
 it('is not shown to a buyer without a list, and does not open a product closed to the group (CP-06)', function (): void {

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 use App\Enums\ApiAbility;
 use App\Enums\ImportMode;
+use App\Enums\ImportStatus;
 use App\Enums\PriceChangeSource;
+use App\Exceptions\ImportRefusedException;
+use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Jobs\ProcessImportChunk;
 use App\Jobs\ProcessImportPhotos;
 use App\Jobs\SendPriceListNotice;
@@ -20,6 +23,8 @@ use App\Services\B2b\PriceLists\ContractPriceExplanation;
 use App\Services\B2b\PriceLists\PriceListService;
 use App\Services\Demo\DemoContractSeeder;
 use App\Services\Import\ColumnMapper;
+use App\Services\Import\ImportRunner;
+use App\Services\Import\ImportWizard;
 use App\Settings\B2bSettings;
 use App\Settings\NotificationSettings;
 use App\Support\Money;
@@ -28,6 +33,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
 
@@ -69,8 +75,10 @@ it('writes price list rows only for a token of a staff member with price_lists.m
     PriceList::factory()->create(['code' => 'acme']);
     $row = ['sku' => 'A-1', 'price' => '80', 'price_list' => 'acme'];
 
-    expect(contractApiPut([$row], $token))->toBe(['forbidden_price_list']);
+    // An existing and a missing code answer the same: codes cannot be probed.
+    expect(contractApiPut([$row, ['price_list' => 'nope'] + $row], $token))->toBe(['forbidden_price_list', 'forbidden_price_list']);
 
+    $apiToken->forceFill(['created_by_user_id' => User::factory()->admin()->create()->id])->save();
     $settings = app(B2bSettings::class);
     $settings->contract_prices_enabled = false;
     $settings->save();
@@ -94,11 +102,82 @@ it('loads «Цена: прайс код» columns of a catalog import, unknown c
         ['Артикул', 'Артикул карточки', 'Цена: прайс Acme_1', 'Цена: прайс Acme_1 от 5', 'Цена: прайс нет'],
         ['A-1', '', '70', '-', '1'],
         ['V-1', $card, '60,50', '', ''],
-    ]), ['mode' => ImportMode::PricesStock]));
+    ]), ['mode' => ImportMode::PricesStock, 'user_id' => User::factory()->admin()->create()->id]));
 
     expect(PriceListItem::query()->orderBy('product_id')->pluck('price')->all())->toBe(['70.00', '60.50'])
         ->and(PriceHistory::query()->where('price_list_id', $list->id)->where('import_id', $import->id)->count())->toBe(3)
         ->and($list->fresh()->version)->toBeGreaterThan(1);
+});
+
+it('loads no price list column for an author without price_lists.manage, whatever the code (CP-11, NF-174)', function (): void {
+    Storage::fake('local');
+    $product = Product::factory()->create(['sku' => 'A-1', 'base_price' => '100.00']);
+    $list = PriceList::factory()->create(['code' => 'acme']);
+    PriceListItem::factory()->create(['price_list_id' => $list->id, 'product_id' => $product->id, 'price' => '50.00']);
+    $manager = staffWith(['imports.view', 'imports.run', 'price_lists.view']);
+
+    Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    $import = ImportHarness::run(ImportHarness::analyzed(ImportFiles::csv([
+        ['Артикул', 'Цена', 'Цена: прайс acme', 'Цена: прайс nope'],
+        ['A-1', '120', '0,01', '-'],
+    ]), ['mode' => ImportMode::PricesStock, 'user_id' => $manager->id]));
+
+    $warnings = $import->analysis['mapping_warnings'];
+    expect(PriceListItem::query()->pluck('price')->all())->toBe(['50.00'])
+        ->and($product->fresh()->base_price)->toBe('120.00')
+        ->and($import->mapping)->toBe([0 => 'sku', 1 => 'price', 2 => null, 3 => null])
+        ->and($warnings)->toBe([
+            __('b2b.price_lists.import.forbidden', ['header' => 'Цена: прайс acme']),
+            __('b2b.price_lists.import.forbidden', ['header' => 'Цена: прайс nope']),
+        ]);
+
+    // The mapping step neither applies nor offers the targets, and a hand-made mapping is not kept.
+    $wizard = app(ImportWizard::class);
+    $columns = $wizard->columns($import->fresh(), null, useSavedMapping: false);
+    expect($columns['mapping'])->not->toContain('pl:acme')
+        ->and(array_keys($wizard->targetOptions($columns['headers'])))->not->toContain('pl:acme', 'pl:nope');
+    $this->actingAs($manager);
+    $pending = ImportHarness::analyzed(ImportFiles::csv([['Артикул', 'Цена: прайс acme'], ['A-1', '1']]), ['mode' => ImportMode::PricesStock, 'user_id' => $manager->id]);
+    $page = Livewire::withQueryParams(['import' => $pending->id])->test(CreateImport::class)->assertOk();
+    expect(array_keys($page->instance()->targetOptions()))->not->toContain('pl:acme')->toContain('price');
+
+    $saved = $wizard->saveMapping($import->fresh(), $manager, null, [0 => 'sku', 1 => 'price', 2 => 'pl:acme'], ['mode' => 'prices_stock', 'category_separator' => '/', 'empty_cell_policy' => 'keep', 'photo_mode' => 'skip']);
+    expect($saved->mapping)->not->toContain('pl:acme');
+});
+
+it('checks the right once more when a row is written (CP-11)', function (): void {
+    Storage::fake('local');
+    Product::factory()->create(['sku' => 'A-1', 'base_price' => '100.00']);
+    PriceList::factory()->create(['code' => 'acme']);
+    Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    $import = ImportHarness::analyzed(ImportFiles::csv([['Артикул', 'Цена: прайс acme'], ['A-1', '70']]), [
+        'mode' => ImportMode::PricesStock, 'user_id' => User::factory()->admin()->create()->id,
+    ]);
+    expect($import->mapping)->toContain('pl:acme');
+
+    $import->update(['user_id' => staffWith(['imports.run'])->id]);
+    ImportHarness::run($import->fresh());
+
+    expect(PriceListItem::query()->count())->toBe(0);
+});
+
+it('lets only staff with price_lists.manage start an import whose mapping has price list columns (CP-11)', function (): void {
+    Storage::fake('local');
+    Product::factory()->create(['sku' => 'A-1', 'base_price' => '100.00']);
+    PriceList::factory()->create(['code' => 'acme']);
+    Queue::fake([ProcessImportChunk::class, ProcessImportPhotos::class]);
+    $import = ImportHarness::analyzed(ImportFiles::csv([['Артикул', 'Цена: прайс acme'], ['A-1', '70']]), [
+        'mode' => ImportMode::PricesStock, 'user_id' => User::factory()->admin()->create()->id,
+    ]);
+
+    // A colleague with the import rights only: the import stays analyzed.
+    expect(fn () => app(ImportRunner::class)->start($import, staffWith(['imports.view', 'imports.run'])))
+        ->toThrow(ImportRefusedException::class, __('b2b.price_lists.import.start_forbidden'))
+        ->and($import->refresh()->status)->toBe(ImportStatus::Analyzed);
+
+    app(ImportRunner::class)->start($import, staffWith(['imports.view', 'imports.run', 'price_lists.manage']));
+
+    expect($import->refresh()->status)->toBe(ImportStatus::Queued);
 });
 
 it('has no price list columns while contract prices are off (CP-01)', function (): void {

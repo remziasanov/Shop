@@ -6,12 +6,14 @@ namespace App\Services\B2b\PriceLists;
 
 use App\Enums\AuditAction;
 use App\Enums\PriceChangeSource;
+use App\Exceptions\ExchangeFileException;
 use App\Jobs\ImportPriceListItems;
 use App\Models\PriceList;
 use App\Models\PriceListItem;
 use App\Models\User;
 use App\Services\Import\ImportReader;
 use App\Services\Integrations\Api\ApiSkuIndex;
+use App\Services\Integrations\Exchange\ExchangeFileInspector;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
@@ -37,6 +39,8 @@ final class PriceListImporter
 
     public const LISTED = 30;
 
+    public const MAX_UNPACKED_BYTES = 20 * 1024 * 1024;
+
     public const MODE_UPSERT = 'upsert';
 
     public const MODE_REPLACE = 'replace';
@@ -48,6 +52,7 @@ final class PriceListImporter
         private readonly PriceChangeContext $context,
         private readonly ImportReader $reader,
         private readonly ApiSkuIndex $index,
+        private readonly ExchangeFileInspector $inspector,
     ) {}
 
     /**
@@ -62,6 +67,15 @@ final class PriceListImporter
         }
 
         $disk = Storage::disk(self::DISK);
+
+        // NF-177: the archive is checked before anything reads it.
+        try {
+            $this->inspector->assertTable($disk->path($path), self::MAX_UNPACKED_BYTES);
+        } catch (ExchangeFileException) {
+            $disk->delete($path);
+            $this->fail('file', __('b2b.price_lists.import.errors.rejected'));
+        }
+
         $columns = $this->columns($this->reader->headers($disk->path($path)));
 
         if (! isset($columns['sku'], $columns['price'])) {

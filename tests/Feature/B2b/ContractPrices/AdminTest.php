@@ -5,11 +5,14 @@ declare(strict_types=1);
 use App\Enums\ExportType;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Resources\PriceHistory\Pages\ListPriceHistory;
+use App\Filament\Resources\PriceHistory\PriceHistoryResource;
 use App\Filament\Resources\PriceLists\Pages\CreatePriceList;
 use App\Filament\Resources\PriceLists\Pages\EditPriceList;
 use App\Filament\Resources\PriceLists\Pages\ListPriceLists;
 use App\Filament\Resources\PriceLists\PriceListResource;
 use App\Filament\Resources\PriceLists\RelationManagers\ItemsRelationManager;
+use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Jobs\ImportPriceListItems;
 use App\Models\AdminAuditEntry;
 use App\Models\OrderItem;
@@ -32,6 +35,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Support\ImportFiles;
+use Tests\Support\ImportHarness;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -190,4 +194,33 @@ it('refuses a file without the columns and writes the export with the import col
     $rows = xlsxRows(Storage::disk('local')->path($export->file_path));
 
     expect($rows[1])->toBe(["'=1+1", '7.25', '5', "'@cmd"]);
+});
+
+it('shows contract price changes in the price history only with price_lists.view (CP-08, NF-174)', function (): void {
+    $product = gpProduct('100.00');
+    $list = PriceList::factory()->create(['name' => 'Секретный договор']);
+    $this->service->setRow($this->admin, $list, $product->id, null, 1, '41');
+    $row = PriceHistory::query()->where('price_list_id', $list->id)->sole();
+
+    Livewire::test(ListPriceHistory::class)->assertCanSeeTableRecords([$row])->assertSee('Секретный договор');
+    expect(PriceHistoryResource::fieldOptions())->toHaveKey(PriceListRows::HISTORY_FIELD);
+    Livewire::test(EditProduct::class, ['record' => $product->id])->assertSee(PriceHistoryResource::fieldLabel(PriceListRows::HISTORY_FIELD));
+
+    $this->actingAs(staffWith(['price_history.view', 'products.view', 'products.update']));
+    Livewire::test(ListPriceHistory::class)->assertCanNotSeeTableRecords([$row])->assertDontSee('Секретный договор');
+    expect(PriceHistoryResource::fieldOptions())->not->toHaveKey(PriceListRows::HISTORY_FIELD);
+    Livewire::test(EditProduct::class, ['record' => $product->id])->assertDontSee(PriceHistoryResource::fieldLabel(PriceListRows::HISTORY_FIELD));
+});
+
+it('refuses a bad archive before reading it (CP-08, NF-177)', function (): void {
+    Storage::fake('local');
+    $list = PriceList::factory()->create();
+    $path = ImportHarness::zip(['readme.txt' => 'not a workbook']);
+    Storage::disk('local')->put('price-lists/bad.xlsx', (string) file_get_contents($path));
+    Queue::fake();
+
+    expect(fn () => app(PriceListImporter::class)->start($this->admin, $list, 'price-lists/bad.xlsx', 'upsert'))
+        ->toThrow(ValidationException::class, __('b2b.price_lists.import.errors.rejected'));
+    expect(Storage::disk('local')->exists('price-lists/bad.xlsx'))->toBeFalse();
+    Queue::assertNothingPushed();
 });
