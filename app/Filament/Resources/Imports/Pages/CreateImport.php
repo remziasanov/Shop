@@ -90,6 +90,9 @@ class CreateImport extends Page
 
     public ?string $columnsError = null;
 
+    /** The last import {@see currentImport()} read in this request (not a part of the component state). */
+    private ?Import $resolved = null;
+
     public function getTitle(): string
     {
         return __('import_ui.wizard.title');
@@ -198,7 +201,15 @@ class CreateImport extends Page
             return null;
         }
 
-        return $import;
+        return $this->resolved = $import;
+    }
+
+    /**
+     * The import already read for this render, so the exchange adds no query to the wizard (NF-173, NF-176).
+     */
+    private function renderedImport(): ?Import
+    {
+        return $this->resolved !== null && $this->resolved->id === $this->importId ? $this->resolved : $this->currentImport();
     }
 
     /**
@@ -221,7 +232,7 @@ class CreateImport extends Page
     public function targetOptions(): array
     {
         // IX-07: the price types of a CommerceML file are assigned to the retail price or to a customer group.
-        $source = $this->currentImport()?->exchangeSource;
+        $source = $this->renderedImport()?->exchangeSource;
         $groups = $source?->format === ExchangeFormat::CommerceMl ? CustomerGroup::query()->ordered()->pluck('code')->all() : [];
 
         return app(ImportWizard::class)->targetOptions($this->headers, $this->mapping, $groups);
@@ -243,7 +254,7 @@ class CreateImport extends Page
 
     public function isSourceSample(): bool
     {
-        return $this->currentImport()?->exchange_source_id !== null;
+        return $this->renderedImport()?->exchange_source_id !== null;
     }
 
     /**
