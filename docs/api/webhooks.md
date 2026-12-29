@@ -70,4 +70,14 @@ with two decimals, quantities are integers, dates are ISO 8601.
     «Передавать контакты покупателей» switched on and the privacy policy flag set.
 - `stock.changed` — `{"items": [{"sku", "stock", "reserved", "available", "tracked"}]}`, at most 200 units, the current
   figures (not the difference).
+- `automation.fired` — the «webhook» action of a rule («Правила»). Sent when the rule runs, after the earlier actions of
+  the rule, to the one address named in the action, whatever events and request types the address has selected (webhooks
+  must be on and the address active). `data` has one of two shapes:
+  - a rule about a request (new request, status, sum): `rule` (the name of the rule) plus the fields of the order above
+    as they are at that moment, with the same limits; `customer` only for an address with «Передавать контакты
+    покупателей» switched on and the privacy policy flag set. No `previous_status`;
+  - the «low stock» rule: `{"rule": "…", "item": {"sku", "stock", "reserved", "available", "tracked"}}` — one message per
+    unit.
+
+  Rules about wholesale applications have no webhook action.
 - `ping` — «Проверить».
