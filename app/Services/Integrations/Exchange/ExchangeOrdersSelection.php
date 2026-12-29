@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Settings\IntegrationSettings;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * IX-08: which requests an order export holds, in keyset order (updated_at, id) after a position. A request of the
@@ -38,11 +39,21 @@ final class ExchangeOrdersSelection
                         ->whereIn('orders.type', $types)->whereIn('orders.status', $statuses));
             })
             ->where('orders.updated_at', '<=', $until->format('Y-m-d H:i:s'))
-            ->when($after !== null, fn (Builder $query) => $query->where(fn (Builder $next) => $next
-                ->where('orders.updated_at', '>', $after[0])
-                ->orWhere(fn (Builder $same) => $same->where('orders.updated_at', $after[0])->where('orders.id', '>', $after[1]))))
+            ->when($after !== null, fn (Builder $query) => $query->where(fn (Builder $next) => self::after($next, $after)))
             ->orderBy('orders.updated_at')
             ->orderBy('orders.id');
+    }
+
+    /**
+     * The keyset condition of the export: requests after the position. {@see ExchangeOpenOrders} asks the same question.
+     *
+     * @param  Builder<Order>|QueryBuilder  $query  a nested `where` of its own
+     * @param  Position  $position
+     */
+    public static function after(Builder|QueryBuilder $query, array $position): void
+    {
+        $query->where('orders.updated_at', '>', $position[0])
+            ->orWhere(fn (Builder|QueryBuilder $same) => $same->where('orders.updated_at', $position[0])->where('orders.id', '>', $position[1]));
     }
 
     public function until(): CarbonInterface

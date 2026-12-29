@@ -443,6 +443,129 @@ it('subtracts the kinds the export leaves out by the file time (IX-11)', functio
     expect($product->refresh()->stock_qty)->toBe(13);
 });
 
+/** A picked up reservation of the product, made and completed now. */
+function pickedUp(Product $product, int $qty): Order
+{
+    $stock = app(StockService::class);
+    $request = openRequest($product, $qty);
+    $stock->holdForReservation($request);
+    $stock->completeReservation($request);
+    // What the pick-up of the shop leaves behind: the final status.
+    $request->refresh()->forceFill(['status' => OrderStatus::Completed])->save();
+
+    return $request;
+}
+
+/** An order of the product in the given status, taken from stock now. */
+function takenOrder(Product $product, int $qty, OrderStatus $status): Order
+{
+    $order = openRequest($product, $qty, OrderType::Order);
+    app(StockService::class)->deductForOrder($order);
+    $order->forceFill(['status' => $status])->save();
+
+    return $order;
+}
+
+/** A source that subtracts, with the export on and its position one day back. */
+function exportedSource(array $settings): array
+{
+    exchangeOn($settings + [
+        'exchange_orders_enabled' => true,
+        'exchange_orders_cursor' => [now()->subDay()->format('Y-m-d H:i:s'), 0],
+        'exchange_max_zero_percent' => 100,
+    ]);
+
+    return [csvSource(['options' => ['stock_minus_open' => true]]), exchangeProduct('A-1', 100)];
+}
+
+it('does not subtract the past pick-ups once reservations are added to the export (IX-11)', function (): void {
+    [$source, $product] = exportedSource(['exchange_orders_types' => ['order', 'reservation']]);
+    $this->travel(-2)->days();
+
+    foreach (range(1, 10) as $unused) {
+        pickedUp($product, 3);
+    }
+
+    $this->travelBack();
+    // After the position, before the file: the export has still to carry it.
+    $this->travel(-1)->hours();
+    pickedUp($product, 4);
+    $this->travelBack();
+    $this->travel(5)->minutes();
+    pickedUp($product, 2);
+    $this->travelBack();
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 50, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe(44);
+});
+
+it('splits the requests at the export position by updated_at and then id (IX-11)', function (int $idOffset, int $expected): void {
+    exchangeOn(['exchange_orders_enabled' => true, 'exchange_orders_types' => ['reservation'], 'exchange_max_zero_percent' => 100]);
+    $source = csvSource(['options' => ['stock_minus_open' => true]]);
+    $product = exchangeProduct('A-1', 20);
+    $this->travel(-2)->days();
+    $request = pickedUp($product, 3);
+    $this->travelBack();
+    exchangeOn([
+        'exchange_orders_enabled' => true,
+        'exchange_orders_types' => ['reservation'],
+        'exchange_orders_cursor' => [$request->updated_at->format('Y-m-d H:i:s'), $request->id + $idOffset],
+        'exchange_max_zero_percent' => 100,
+    ]);
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 10, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe($expected);
+})->with([
+    'at the position: passed by' => [0, 10],
+    'just after it: still to be carried' => [-1, 7],
+]);
+
+it('does not subtract the past orders of a status added to the export (IX-11)', function (): void {
+    [$source, $product] = exportedSource([
+        'exchange_orders_types' => ['order'],
+        'exchange_orders_statuses' => ['completed', 'confirmed'],
+    ]);
+    $this->travel(-2)->days();
+    takenOrder($product, 5, OrderStatus::Confirmed);
+    // A status that is not exported and can still change: the export will carry it then.
+    takenOrder($product, 7, OrderStatus::New);
+    $this->travelBack();
+    $this->travel(5)->minutes();
+    takenOrder($product, 2, OrderStatus::Confirmed);
+    $this->travelBack();
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 50, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe(41);
+});
+
+it('takes the file time for a final status the export leaves out, and nothing for a marked request (IX-11)', function (): void {
+    [$source, $product] = exportedSource([
+        'exchange_orders_types' => ['order'],
+        'exchange_orders_statuses' => ['confirmed'],
+    ]);
+    $this->travel(-1)->hours();
+    // Completed is not exported and never changes again.
+    takenOrder($product, 5, OrderStatus::Completed);
+    // Exported while its kind was in the list: the accounting program has it.
+    pickedUp($product, 6)->forceFill(['exchange_exported_at' => now()])->save();
+    $this->travelBack();
+    $this->travel(5)->minutes();
+    takenOrder($product, 2, OrderStatus::Completed);
+    pickedUp($product, 1)->forceFill(['exchange_exported_at' => now()])->save();
+    $this->travelBack();
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 50, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe(48);
+});
+
 it('applies nothing when the analysis of an automatic import runs over its budget (IX-06, IX-13)', function (): void {
     exchangeOn();
     $source = csvSource();
