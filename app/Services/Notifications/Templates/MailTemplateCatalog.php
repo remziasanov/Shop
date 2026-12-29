@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Notifications\Templates;
 
 use App\Enums\MailTemplateKey;
+use App\Mail\ApiTokenExpiringMail;
 use App\Mail\BackInStockMail;
 use App\Mail\CertificateExpiringMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -59,6 +60,7 @@ final class MailTemplateCatalog
         MarketingTestMail::class,
         // Stage 36 (WH-08): the notice about a switched off webhook address has a fixed text.
         WebhookDisabledMail::class,
+        ApiTokenExpiringMail::class,
         // Stage 35: service messages about the staff account have fixed texts.
         StaffSecurityNoticeMail::class,
     ];

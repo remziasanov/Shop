@@ -1,0 +1,480 @@
+openapi: 3.0.3
+info:
+  title: Shop API
+  version: "1"
+  description: |
+    Version 1 of the token API of the shop (TZ section 46.3). Server-to-server only: there are no CORS headers, no
+    sessions and no cookies. With the API switched off every `/api/*` address answers like an unknown one (404), and
+    with it on every answer carries `Cache-Control: no-store`.
+
+    Authentication: `Authorization: Bearer shp_...` (the token is created in the admin panel and shown once). A token in
+    the address (`?token=`, `?api_key=`) is refused with 400. After 10 failed checks in a minute from one address that
+    address gets 429 for 5 minutes.
+
+    Limits per token and minute: the configured number of read requests (60 by default) and half as many write requests.
+    Money is always a string with two decimals, quantities are integers, dates are ISO 8601 with an offset.
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: shop.example.com
+security:
+  - bearerAuth: []
+paths:
+  /ping:
+    get:
+      summary: Check the connection (any valid token)
+      responses:
+        "200":
+          description: Shop name, server time and the abilities of the token
+          headers: &rate
+            X-RateLimit-Limit:
+              schema: {type: integer}
+              description: Requests of this kind allowed per minute
+            X-RateLimit-Remaining:
+              schema: {type: integer}
+              description: Requests left in the current minute
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shop, time, abilities]
+                properties:
+                  shop: {type: string}
+                  time: {type: string, format: date-time}
+                  abilities:
+                    type: array
+                    items: {$ref: "#/components/schemas/Ability"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /orders:
+    get:
+      summary: List requests (ability orders.read)
+      description: |
+        Keyset pages by (`updated_at`, id). The window ends 60 seconds ago, so the last minute comes with a later call.
+        A request may come again when it changed between two pages: compare `version`. A deleted request is returned
+        as a tombstone. Without the ability `orders.contacts` (and the privacy flag of the shop) there is no `customer` block.
+      parameters:
+        - {name: updated_since, in: query, schema: {type: string, format: date-time}, description: "ISO 8601 date or date and time; inclusive"}
+        - {name: created_since, in: query, schema: {type: string, format: date-time}, description: "ISO 8601 date or date and time; inclusive"}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/OrderStatus"}}
+        - {name: type, in: query, schema: {$ref: "#/components/schemas/OrderType"}, description: "Default: order"}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: cursor, in: query, schema: {type: string}, description: next_cursor of the previous page}
+      responses:
+        "200":
+          description: A page of requests
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      oneOf:
+                        - $ref: "#/components/schemas/Order"
+                        - $ref: "#/components/schemas/Tombstone"
+                  next_cursor: {type: string, nullable: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /orders/{number}:
+    get:
+      summary: One request by its number (ability orders.read)
+      parameters:
+        - {name: number, in: path, required: true, schema: {type: string}, example: Z-00042}
+      responses:
+        "200":
+          description: The request itself (not wrapped), or its tombstone
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Order"
+                  - $ref: "#/components/schemas/Tombstone"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /stock:
+    get:
+      summary: Stock of the units (ability stock.read)
+      description: |
+        A unit is a product without variants or a variant. Bundles and cards with variants are not listed, deleted units
+        neither. Without `sku`: keyset pages, products first, then variants.
+      parameters: &unitParameters
+        - name: sku
+          in: query
+          schema: {type: string}
+          description: Up to 100 SKUs separated by commas; unknown ones are left out; no pages then
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: A page of units
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/StockUnit"}
+                  next_cursor: {type: string, nullable: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+    put:
+      summary: Write stock (ability stock.write)
+      description: |
+        Absolute values only: a row with `delta` is `invalid`. Every row is applied on its own (one transaction, one line
+        in the stock journal); an error of one does not undo the others. The reserve is not changed; a value below the
+        reserve is accepted. Body up to 256 KB and 200 rows. One write request of a token at a time.
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [sku, stock]
+                    properties:
+                      sku: {type: string, maxLength: 100}
+                      stock: {type: integer, minimum: 0, maximum: 999999}
+            example: {items: [{sku: CUP-1, stock: 12}]}
+      responses:
+        "200":
+          description: One result per processed row, in the order of the rows
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [result]
+                      properties:
+                        sku: {type: string, description: "Left out of a replayed answer that was too large to store"}
+                        result:
+                          type: string
+                          enum: [ok, unchanged, not_found, not_tracked, is_bundle, is_card, invalid]
+                  rest:
+                    type: string
+                    enum: [not_processed]
+                    description: Present when the 10 second budget ran out; send the remaining rows in a new request with a new key
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+  /prices:
+    get:
+      summary: Prices of the units (ability prices.read)
+      description: Like GET /stock, but bundles are included.
+      parameters: *unitParameters
+      responses:
+        "200":
+          description: A page of units
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/PriceUnit"}
+                  next_cursor: {type: string, nullable: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+    put:
+      summary: Write prices (ability prices.write)
+      description: |
+        Without `group` the base price of the unit changes, as in an import of prices only, with price history. With
+        `group` (the code of a customer group) the exact group price or, with `min_qty`, a price tier changes. Price
+        lists are not available yet: `price_list` answers `unknown_price_list` (with `group` the row is `invalid`).
+        Prices are JSON strings with at most two decimals from "0.01" to "9999999.99": a JSON number is `invalid`.
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    required: [sku, price]
+                    properties:
+                      sku: {type: string, maxLength: 100}
+                      price: {type: string, pattern: '^\d{1,7}(\.\d{1,2})?$', example: "1234.50"}
+                      compare_at_price:
+                        type: string
+                        nullable: true
+                        pattern: '^\d{1,7}(\.\d{1,2})?$'
+                        description: Absent keeps the old price, null clears it; not allowed with group
+                      group: {type: string, description: Code of a customer group}
+                      min_qty: {type: integer, minimum: 1, maximum: 999999999, description: "Tier of a group; needs group"}
+                      price_list: {type: string, description: Reserved for price lists}
+            example: {items: [{sku: CUP-1, price: "1234.50"}]}
+      responses:
+        "200":
+          description: One result per processed row, in the order of the rows
+          headers: *rate
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [result]
+                      properties:
+                        sku: {type: string, description: "Left out of a replayed answer that was too large to store"}
+                        result:
+                          type: string
+                          enum: [ok, unchanged, not_found, is_card, is_bundle_auto, unknown_group, unknown_price_list, too_large, invalid]
+                  rest: {type: string, enum: [not_processed]}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/PayloadTooLarge"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, maxLength: 64}
+      description: |
+        A repeat with the same key and body returns the stored answer without writing (kept 24 hours). Another body or
+        address: 409 `idempotency_key_reused`. An unfinished first request: 409 `in_progress`; after 10 minutes it counts
+        as broken off and is processed again.
+  responses:
+    BadRequest:
+      description: "`token_in_url`, `invalid_json` or `bad_request`"
+      content: &error
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: "`unauthorized`: one and the same answer for a missing, unknown, revoked, expired token or a foreign address"
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, enum: [Bearer]}
+      content: *error
+    Forbidden:
+      description: "`forbidden`: the token has no such ability"
+      content: *error
+    NotFound:
+      description: "`not_found`"
+      content: *error
+    Conflict:
+      description: "`idempotency_key_reused` or `in_progress`"
+      content: *error
+    PayloadTooLarge:
+      description: "`payload_too_large`: the body is over 256 KB"
+      content: *error
+    ValidationFailed:
+      description: "`validation_failed`, with the invalid fields in `error.fields`"
+      content: *error
+    TooManyRequests:
+      description: "`rate_limited`, `too_many_requests` (failed checks) or `write_in_progress` (a second write at once)"
+      headers:
+        Retry-After:
+          schema: {type: integer}
+          description: Seconds to wait
+      content: *error
+    ServerError:
+      description: "`server_error` (500) or `unavailable` (503); never a trace, SQL or path"
+      content: *error
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [bad_request, token_in_url, unauthorized, forbidden, not_found, method_not_allowed, payload_too_large, rate_limited, too_many_requests, write_in_progress, invalid_json, validation_failed, idempotency_key_reused, in_progress, unavailable, request_failed, server_error]
+            message: {type: string, description: Human readable, in Russian}
+            fields:
+              type: object
+              additionalProperties: {type: string}
+    Ability:
+      type: string
+      enum: [orders.read, orders.contacts, stock.read, stock.write, prices.read, prices.write]
+    OrderStatus:
+      type: string
+      enum: [new, confirmed, ready, shipped, completed, cancelled, reserved, expired, in_progress, closed]
+    OrderType:
+      type: string
+      enum: [order, reservation, inquiry]
+    Money:
+      type: string
+      example: "1234.50"
+    Tombstone:
+      type: object
+      required: [number, uuid, deleted, deleted_at]
+      properties:
+        number: {type: string}
+        uuid: {type: string}
+        deleted: {type: boolean, enum: [true]}
+        deleted_at: {type: string, format: date-time}
+    Order:
+      type: object
+      properties:
+        number: {type: string, example: Z-00042}
+        uuid: {type: string}
+        type: {$ref: "#/components/schemas/OrderType"}
+        status: {$ref: "#/components/schemas/OrderStatus"}
+        payment_status: {type: string, enum: [unpaid, partial, paid, refunded]}
+        version: {type: integer}
+        channel: {type: string, nullable: true, enum: [web, pwa, telegram, manual]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time, nullable: true}
+        paid_at: {type: string, format: date-time, nullable: true}
+        reserved_until: {type: string, format: date-time, nullable: true}
+        desired_date: {type: string, format: date, nullable: true}
+        delivery_method: {type: string, nullable: true}
+        payment_method: {type: string, nullable: true}
+        totals:
+          type: object
+          properties:
+            items: {$ref: "#/components/schemas/Money"}
+            delivery: {$ref: "#/components/schemas/Money"}
+            promo_discount: {$ref: "#/components/schemas/Money"}
+            auto_discount: {$ref: "#/components/schemas/Money"}
+            manual_discount: {$ref: "#/components/schemas/Money"}
+            points_discount: {$ref: "#/components/schemas/Money"}
+            certificate: {$ref: "#/components/schemas/Money"}
+            total: {$ref: "#/components/schemas/Money"}
+            paid: {$ref: "#/components/schemas/Money"}
+            returned: {$ref: "#/components/schemas/Money"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/OrderItem"}
+        customer_id: {type: integer, nullable: true}
+        has_company: {type: boolean}
+        tags:
+          type: array
+          items: {type: string}
+          description: Only when tags are switched on
+        customer:
+          type: object
+          description: Only with orders.contacts and the privacy flag of the shop
+          properties:
+            name: {type: string, nullable: true}
+            phone: {type: string, nullable: true}
+            email: {type: string, nullable: true}
+            delivery_address: {type: string, nullable: true}
+            comment: {type: string, nullable: true}
+            company:
+              type: object
+              nullable: true
+              properties:
+                name: {type: string}
+                inn: {type: string}
+                kpp: {type: string}
+                ogrn: {type: string}
+                legal_address: {type: string}
+    OrderItem:
+      type: object
+      properties:
+        sku: {type: string, nullable: true}
+        name: {type: string}
+        variant: {type: string, nullable: true}
+        unit: {type: string, nullable: true}
+        quantity: {type: integer}
+        returned_quantity: {type: integer}
+        price: {$ref: "#/components/schemas/Money"}
+        promo_discount: {$ref: "#/components/schemas/Money"}
+        auto_discount: {$ref: "#/components/schemas/Money"}
+        points_discount: {$ref: "#/components/schemas/Money"}
+        total: {$ref: "#/components/schemas/Money"}
+        components:
+          type: array
+          description: Only for a bundle
+          items:
+            type: object
+            properties:
+              sku: {type: string, nullable: true}
+              name: {type: string}
+              variant: {type: string, nullable: true}
+              unit: {type: string, nullable: true}
+              quantity: {type: integer}
+              amount: {$ref: "#/components/schemas/Money"}
+    StockUnit:
+      type: object
+      properties:
+        sku: {type: string}
+        stock: {type: integer, nullable: true, description: null when stock is not tracked}
+        reserved: {type: integer}
+        available: {type: integer, nullable: true}
+        tracked: {type: boolean}
+        updated_at: {type: string, format: date-time, nullable: true}
+    PriceUnit:
+      type: object
+      properties:
+        sku: {type: string}
+        price: {$ref: "#/components/schemas/Money"}
+        compare_at_price: {type: string, nullable: true}
+        final_price: {$ref: "#/components/schemas/Money"}
+        updated_at: {type: string, format: date-time, nullable: true}

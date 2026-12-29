@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Middleware\AuthenticateCustomer;
 use App\Http\Middleware\CanonicalHost;
 use App\Http\Middleware\CaptureTrafficSource;
+use App\Http\Middleware\GuardApiSurface;
 use App\Http\Middleware\PrivateAccountPage;
 use App\Http\Middleware\RedirectIfCustomer;
 use App\Http\Middleware\ResolveViewer;
@@ -16,6 +17,7 @@ use App\Http\Middleware\ThrottleByClientNetwork;
 use App\Http\Middleware\ValidateCustomerSession;
 use App\Services\Blog\BlogRedirects;
 use App\Services\Catalog\RedirectService;
+use App\Services\Integrations\Api\ApiResponses;
 use App\Services\Notifications\MailDeliveryException;
 use App\Support\SanitizedQueryException;
 use App\Support\TrustedHosts;
@@ -23,6 +25,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -32,6 +35,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        // API-01: outside the `web` group (no session, cookies or CSRF).
+        api: __DIR__.'/../routes/api.php',
+        apiPrefix: 'api/v1',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
@@ -41,6 +47,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // config/trustedproxy.php; none by default).
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_PROTO);
         $middleware->append(SecurityHeaders::class);
+        // API-01: with the API off every api/* address answers like an unknown one.
+        $middleware->append(GuardApiSurface::class);
+        // API-01: no CORS headers: the API is not called from other sites, and nothing else needs them.
+        $middleware->remove(HandleCors::class);
         // SF-08: the consent cookie is set by JavaScript, so it is not encrypted. AG-06: the age cookie is read by
         // CSS and a tiny script without a server round trip, so it is plain too. WL-03: the guest favorites cookie is read
         // by the script that marks the heart buttons (D-220).
@@ -90,6 +100,9 @@ return Application::configure(basePath: dirname(__DIR__))
                 config('app.debug') ? $e : SanitizedQueryException::sanitize($e),
                 anyAddress: ! config('app.debug') && app()->runningInConsole(),
             ));
+
+        // API-11: the one error format of the API, only while it is on.
+        $exceptions->render(fn (Throwable $e, Request $request) => ApiResponses::render($e, $request));
 
         // SF-80, D-018: a storefront 404 (unknown route or ModelNotFoundException, which Laravel converts
         // to NotFoundHttpException) is checked against the slug-change redirects; only then is a query made.

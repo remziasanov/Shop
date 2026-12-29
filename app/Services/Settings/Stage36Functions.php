@@ -11,7 +11,7 @@ namespace App\Services\Settings;
 final class Stage36Functions
 {
     /** @var list<string> */
-    private const AVAILABLE = ['webhooks_enabled'];
+    private const AVAILABLE = ['webhooks_enabled', 'api_enabled'];
 
     /** @var list<string>|null */
     private ?array $overridden = null;

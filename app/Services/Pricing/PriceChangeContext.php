@@ -19,6 +19,8 @@ final class PriceChangeContext
 
     private ?int $userId = null;
 
+    private ?int $apiTokenId = null;
+
     private bool $userOverridden = false;
 
     public function source(): PriceChangeSource
@@ -29,6 +31,12 @@ final class PriceChangeContext
     public function importId(): ?int
     {
         return $this->importId;
+    }
+
+    /** API-08: the token of an API price write. */
+    public function apiTokenId(): ?int
+    {
+        return $this->apiTokenId;
     }
 
     /**
@@ -54,19 +62,20 @@ final class PriceChangeContext
      * @param  int|null  $userId  null keeps the authenticated user
      * @return T
      */
-    public function run(PriceChangeSource $source, ?int $importId, callable $callback, ?int $userId = null): mixed
+    public function run(PriceChangeSource $source, ?int $importId, callable $callback, ?int $userId = null, ?int $apiTokenId = null): mixed
     {
-        $previous = [$this->source, $this->importId, $this->userId, $this->userOverridden];
+        $previous = [$this->source, $this->importId, $this->userId, $this->userOverridden, $this->apiTokenId];
 
         $this->source = $source;
         $this->importId = $importId;
         $this->userId = $userId;
         $this->userOverridden = $userId !== null;
+        $this->apiTokenId = $apiTokenId;
 
         try {
             return $callback();
         } finally {
-            [$this->source, $this->importId, $this->userId, $this->userOverridden] = $previous;
+            [$this->source, $this->importId, $this->userId, $this->userOverridden, $this->apiTokenId] = $previous;
         }
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Integrations\Api\ApiFeatures;
+
 enum PriceChangeSource: string
 {
     case Manual = 'manual';
@@ -15,12 +17,6 @@ enum PriceChangeSource: string
     case Bundle = 'bundle';
     /** API-08 (stage 36). */
     case Api = 'api';
-
-    /**
-     * Stage 36: values no code writes yet. The part of the stage that starts writing a value removes it here, so the
-     * filters of the admin look as before until then (NF-173).
-     */
-    private const NOT_WRITTEN_YET = [self::Api];
 
     public function label(): string
     {
@@ -35,7 +31,8 @@ enum PriceChangeSource: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            if (! in_array($case, self::NOT_WRITTEN_YET, true)) {
+            // Offered once the API was switched on, so the filters look as before until then (NF-173).
+            if ($case !== self::Api || app(ApiFeatures::class)->seen()) {
                 $options[$case->value] = $case->label();
             }
         }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\CertificateBasis;
@@ -20,6 +20,7 @@ use App\Exceptions\ReturnException;
 use App\Exceptions\StaleDocumentException;
 use App\Filament\Pages\Auth\Login;
 use App\Jobs\PostStocktakeChunk;
+use App\Models\ApiToken;
 use App\Models\Cart;
 use App\Models\Customer;
 use App\Models\GiftCertificate;
@@ -34,6 +35,8 @@ use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Integrations\Api\ApiStockWriter;
+use App\Services\Integrations\Api\ApiWriteBudget;
 use App\Services\Loyalty\LoyaltyAdjustments;
 use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Marketing\MarketingDispatcher;
@@ -151,6 +154,8 @@ try {
         'points-edit' => $edit(),
         // points-return-cancel <returnId> <version> <userId>: «Отменить» a posted return (RT-09, LP-42).
         'points-return-cancel' => app(ReturnService::class)->cancel((int) $id, 'Ошибка', (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
+        // api-stock <tokenId> <sku> <stock>: one API stock write (API-07).
+        'api-stock' => app(ApiStockWriter::class)->write(ApiToken::query()->findOrFail((int) $id), [(object) ['sku' => $extra[0], 'stock' => (int) $extra[1]]], new ApiWriteBudget),
         // points-loyalty 0: one run of the points step of `shop:loyalty` (LP-25).
         'points-loyalty' => app(LoyaltyMaintenance::class)->run(),
         // points-anonymize <customerId>: the anonymization against a points operation of the same customer (NF-154).
