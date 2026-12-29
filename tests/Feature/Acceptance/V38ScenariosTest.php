@@ -7,6 +7,8 @@ use App\Enums\ApiIdempotencyState;
 use App\Enums\AuditAction;
 use App\Enums\AutomationRunResult;
 use App\Enums\AutomationTrigger;
+use App\Enums\CategoryAccessMode;
+use App\Enums\ContractPriceMode;
 use App\Enums\ExchangeRunState;
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
@@ -15,27 +17,40 @@ use App\Enums\ImportStatus;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PriceChangeSource;
+use App\Enums\PriceSource;
+use App\Enums\PromoType;
+use App\Enums\QuickOrderLineStatus;
+use App\Enums\QuickOrderUploadStatus;
+use App\Enums\StockDisplay;
 use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookEvent;
 use App\Enums\WebhookFailure;
 use App\Exceptions\ImportBusyException;
+use App\Filament\Pages\Settings\ManageB2bSettings;
 use App\Filament\Resources\Automation\AutomationRules\Pages\CreateAutomationRule;
 use App\Filament\Resources\Automation\AutomationRules\Pages\ListAutomationRules;
 use App\Filament\Resources\Automation\AutomationRuns\AutomationRunResource;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
+use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Exchange\ExchangeSources\Pages\ListExchangeSources;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\PriceLists\Pages\CreatePriceList;
+use App\Filament\Resources\PriceLists\Pages\EditPriceList;
+use App\Filament\Resources\PriceLists\Pages\ListPriceLists;
 use App\Filament\Resources\Tags\Pages\ManageTags;
 use App\Jobs\AssignOrderManagers;
 use App\Jobs\CollectStockWebhooks;
 use App\Jobs\DeliverWebhook;
+use App\Jobs\ProcessQuickOrderFile;
 use App\Jobs\RunAutomationRule;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
+use App\Livewire\Storefront\CheckoutForm;
+use App\Livewire\Storefront\QuickOrder;
 use App\Mail\ExchangeAlertMail;
 use App\Models\AdminAuditEntry;
 use App\Models\ApiIdempotencyKey;
@@ -43,8 +58,10 @@ use App\Models\ApiRequest;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\AutomationRun;
+use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\ExchangeRun;
 use App\Models\Export;
@@ -56,20 +73,34 @@ use App\Models\OrderItem;
 use App\Models\OrderItemComponent;
 use App\Models\OrderStatusHistory;
 use App\Models\PriceHistory;
+use App\Models\PriceList;
+use App\Models\PriceListItem;
 use App\Models\PriceRule;
 use App\Models\Product;
 use App\Models\ProductPriceTier;
+use App\Models\ProductVariant;
+use App\Models\PromoCode;
+use App\Models\QuickOrderUpload;
 use App\Models\StockMovement;
 use App\Models\Tag;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookStockMark;
+use App\Services\Access\ViewerContext;
 use App\Services\Automation\AutomationDispatcher;
 use App\Services\Automation\AutomationRuleIndex;
 use App\Services\Automation\AutomationRules;
 use App\Services\Automation\RuleRunner;
+use App\Services\B2b\PriceLists\PriceListImporter;
+use App\Services\B2b\PriceLists\PriceListService;
+use App\Services\Cart\CartPricing;
+use App\Services\Cart\CartService;
+use App\Services\Cart\QuickOrderResolver;
+use App\Services\Cart\QuickOrderUploads;
+use App\Services\Catalog\CatalogVersion;
 use App\Services\Customers\WholesaleApplicationService;
+use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Export\ExportManager;
 use App\Services\Import\HostResolver;
 use App\Services\Import\ImportRunner;
@@ -82,9 +113,12 @@ use App\Services\Integrations\IntegrationSettingsWriter;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Pricing\ContractPrices;
+use App\Services\Pricing\PriceResolver;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Stock\StockService;
 use App\Services\Tags\Tags;
+use App\Settings\B2bSettings;
 use App\Settings\IntegrationSettings;
 use App\Settings\NotificationSettings;
 use App\Support\Money;
@@ -93,8 +127,10 @@ use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -103,6 +139,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Process\Process;
@@ -113,6 +150,8 @@ use Tests\Support\ImportHarness;
 require_once __DIR__.'/../../Support/order_edit.php';
 require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/telegram_staff.php';
+require_once __DIR__.'/../../Support/feeds.php';
+require_once __DIR__.'/../../Support/variant_storefront.php';
 
 /**
  * Acceptance scenario 55 (TZ 14): webhooks, off → address → signature → failures and retries → switching off.
@@ -1024,6 +1063,328 @@ it('runs scenario 58: a tag, a rule, once per request and the limits', function 
     $last = $checkout(12);
     expect(array_column(runOf($big, $last->id)->results, 'code'))->toBe(['queued', 'recipient_not_found', 'manager_assigned'])
         ->and(runOf($big, $last->id)->result)->toBe(AutomationRunResult::Partial);
+});
+
+/**
+ * Acceptance scenario 59 (TZ 14), contract prices and the quick order: a buyer's price list, its two modes, the quick order.
+ *
+ * The scenario says «одна количество поднято до кратности»: the shop has no minimum quantity or multiple of a unit, a
+ * quantity is 1…999 and the stock. The closest real behaviour is used: a line over the limit of 999 is brought to 999
+ * with a note (D-416).
+ */
+it('runs scenario 59: contract prices and the quick order', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    Http::preventStrayRequests();
+    Storage::fake('local');
+    $this->withoutVite();
+    resetFormGuard();
+    sales(['min_order_amount' => 0, 'stock_tracking' => true, 'stock_display' => StockDisplay::Exact]);
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+
+    // The catalog: 40 positions of the price list, one more, and Anna of «Опт» (10 % off).
+    $opt = CustomerGroup::factory()->discount(10)->create(['name' => 'Опт']);
+    $category = Category::factory()->create(['slug' => 'dogovor']);
+    /** @var list<Product> $listed */
+    $listed = array_map(fn (int $i): Product => Product::factory()->inCategory($category)->create([
+        'sku' => sprintf('D-%02d', $i), 'name' => "Позиция {$i}", 'slug' => "poziciya-{$i}", 'base_price' => '1000.00', 'stock_qty' => 5000,
+    ]), range(1, 40));
+    $unlisted = Product::factory()->inCategory(Category::factory()->create())->create(['sku' => 'FREE', 'slug' => 'svobodnaya', 'name' => 'Свободная', 'base_price' => '1000.00', 'stock_qty' => 5000]);
+    [$fixed, $equal, $tierOne, $tierTwo, $together] = [$listed[0], $listed[1], $listed[2], $listed[3], $listed[4]];
+    gpTier($fixed, $opt, 1, '850.00');
+    gpTier($equal, $opt, 1, '850.00');
+    $anna = makeCustomer(['customer_group_id' => $opt->id, 'name' => 'Анна', 'email' => 'anna@example.test']);
+    $resolver = app(PriceResolver::class);
+    $viewer = app(ViewerContext::class);
+    $asAnna = function (Product|ProductVariant $unit, int $qty = 1) use ($resolver, $opt, $anna): array {
+        $price = $resolver->resolve($unit, app(ContractPrices::class)->apply($opt, $anna->refresh()), $qty);
+
+        return [$price->unitPrice, $price->source];
+    };
+    $snapshot = function () use ($resolver, $opt, $listed, $unlisted, $anna): array {
+        $prices = [];
+
+        foreach ([CustomerGroup::guest(), CustomerGroup::retail(), $opt] as $group) {
+            foreach ([...$listed, $unlisted] as $product) {
+                foreach ([1, 10] as $qty) {
+                    $price = $resolver->resolve($product, app(ContractPrices::class)->apply($group, $anna->refresh()), $qty);
+                    $prices[] = [$price->unitPrice, $price->source->value];
+                }
+            }
+        }
+
+        return $prices;
+    };
+
+    // Everything off: the prices are those of the shop even with a list assigned by hand; no quick order, no companies.
+    $before = $snapshot();
+    $early = contractList([[$fixed, 1, '1.00']], $anna);
+    expect($snapshot())->toBe($before)->and(app(B2bSettings::class)->companies_enabled)->toBeFalse();
+    signInCustomer($this, $anna);
+    $this->get('/quick-order')->assertNotFound();
+    $early->delete();
+    nextRequest();
+
+    // «Цены по договору» on, «Договор 12» (d12), 40 positions from Excel (two of them also «от 10»), one unknown article.
+    $this->actingAs($admin);
+    Livewire::test(ManageB2bSettings::class)->fillForm(['contract_prices_enabled' => true])->call('save')->assertHasNoFormErrors();
+    Livewire::test(CreatePriceList::class)->fillForm(['name' => 'Договор 12', 'code' => 'd12'])->call('create')->assertHasNoFormErrors();
+    $list = PriceList::query()->sole();
+    $rows = [['Артикул', 'Цена', 'От количества']];
+
+    foreach ($listed as $i => $product) {
+        $rows[] = [$product->sku, match ($i) {
+            0 => '900', 1 => '850', default => '700'
+        }, 1];
+    }
+
+    $rows[] = [$tierOne->sku, '600', 10];
+    $rows[] = [$tierTwo->sku, '650', 10];
+    $rows[] = ['NOPE-1', '1', 1];
+    Storage::disk('local')->put('price-lists/d12.xlsx', (string) file_get_contents(ImportFiles::xlsx(['Прайс' => $rows])));
+    app(PriceListImporter::class)->start($admin, $list, 'price-lists/d12.xlsx', 'upsert');
+
+    expect(PriceListItem::query()->where('price_list_id', $list->id)->count())->toBe(42)
+        ->and($admin->notifications()->latest()->first()?->data['body'])->toContain('NOPE-1');
+
+    Livewire::test(ViewCustomer::class, ['record' => $anna->uuid])->callAction('assign_price_list', ['price_list_id' => $list->id])->assertSee('Договор 12');
+    // Companies are off: the price list is assigned to the buyer only, a company gets none (CP-08).
+    $company = CustomerCompany::factory()->create(['customer_id' => $anna->id]);
+    expect($anna->refresh()->price_list_id)->toBe($list->id)->and($company->refresh()->price_list_id)->toBeNull();
+
+    // Anna: 40 contract positions, the others by the group; the label on the pages.
+    foreach ($listed as $product) {
+        expect($asAnna($product)[1])->toBe(PriceSource::Contract);
+    }
+
+    expect($asAnna($unlisted))->toBe([90_000, PriceSource::GroupDiscount]);
+    signInCustomer($this, $anna);
+    nextRequest();
+    $viewer->beginRequest();
+    $this->get('/product/poziciya-6')->assertOk()->assertSee('Цена по договору')->assertSee('700');
+    $this->get('/product/svobodnaya')->assertOk()->assertDontSee('Цена по договору')->assertSee('900');
+
+    // «fixed»: 900 of the contract wins over 850 of the group; «best»: 850 of the group, a tie is the contract.
+    expect($asAnna($fixed))->toBe([90_000, PriceSource::Contract]);
+    contractsOn(ContractPriceMode::Best);
+    expect($asAnna($fixed))->toBe([85_000, PriceSource::GroupPrice])
+        ->and($asAnna($equal))->toBe([85_000, PriceSource::Contract]);
+    nextRequest();
+    $viewer->beginRequest();
+    $this->post('/cart/add', ['product_id' => $fixed->id, 'qty' => 1])->assertRedirect();
+    $this->get('/cart')->assertOk()->assertSee('850')->assertDontSee('Цена по договору');
+    CartItem::query()->delete();
+    contractsOn();
+
+    // A guest and the product feed see the retail price only.
+    Auth::guard('customer')->logout();
+    $this->flushSession();
+    $viewer->beginRequest();
+    $this->get('/product/poziciya-6')->assertOk()->assertSee(Money::format(100_000))->assertDontSee('Цена по договору');
+    feedSettings();
+    $offers = feedOffers(builtFeed());
+    expect((string) $offers[$listed[5]->id]->price)->toBe('1000.00');
+
+    // 10 pieces take the tier of the list; a variant with rows of its own does not take those of its card.
+    expect($asAnna($tierOne, 10))->toBe([60_000, PriceSource::Contract])
+        ->and($asAnna($tierOne, 9))->toBe([70_000, PriceSource::Contract]);
+    $size = optionWith('Размер', ['S', 'M']);
+    $card = variantCard(['name' => 'Футболка', 'sku' => 'SHIRT', 'slug' => 'futbolka', 'category_id' => $category->id], $size);
+    [$small, $medium] = array_map(fn (int $i): ProductVariant => variantOf($card, [$size->values[$i]], ['sku' => 'SHIRT-'.$i, 'base_price' => '1000.00', 'stock_qty' => 100]), [0, 1]);
+    $this->actingAs($admin);
+    $rowsService = app(PriceListService::class);
+    $rowsService->setRow($admin, $list, $card->id, null, 1, '500');
+    $rowsService->setRow($admin, $list, $card->id, null, 10, '400');
+    $rowsService->setRow($admin, $list, $card->id, $small->id, 1, '600');
+    expect($asAnna($small, 10))->toBe([60_000, PriceSource::Contract])
+        ->and($asAnna($medium, 10))->toBe([40_000, PriceSource::Contract]);
+
+    // A promo code and «Купите вместе» that do not work on discounted positions leave the contract positions alone.
+    Auth::guard('web')->logout();
+    discountsOn();
+    togetherOn();
+    $code = PromoCode::factory()->create(['code' => 'TEN', 'type' => PromoType::Percent, 'value' => '10.00', 'applies_to_discounted' => false, 'stackable_with_promotions' => true]);
+    $code->groups()->sync([$opt->id]);
+    $rule = togetherRule($unlisted, [$together], ['applies_to_discounted' => false]);
+    $rule->groups()->sync([$opt->id]);
+    app(DiscountRuleRepository::class)->bump();
+    promoSignIn($this, $anna);
+    $viewer->beginRequest();
+    $cart = promoCart($unlisted, 1, 'TEN');
+    CartItem::factory()->forProduct($together)->create(['cart_id' => $cart->id]);
+    $pricing = app(CartPricing::class)->for($cart, app(CartService::class)->summary($cart));
+    expect($pricing->promo?->discount)->toBe(9_000)->and($pricing->discounts->total())->toBe(0);
+
+    // Anna's order keeps «По договору: Договор 12».
+    $cart = promoCart($listed[5], 2);
+    app(CartService::class)->acknowledgePrices($cart);
+    $order = promoCheckout($cart);
+    $line = $order->items()->sole();
+    expect($line->price)->toBe('700.00')->and($line->price_source)->toBe(PriceSource::Contract)
+        ->and($line->priceSourceName())->toBe('По договору: Договор 12');
+
+    // PUT /api/v1/prices with price_list d12 changes the row.
+    Auth::guard('customer')->logout();
+    $this->flushSession();
+    apiOn();
+    [$apiToken, $token] = apiToken([ApiAbility::PricesWrite]);
+    $apiToken->forceFill(['created_by_user_id' => $admin->id])->save();
+    apiCall($this, 'PUT', 'prices', $token, ['items' => [['sku' => $listed[5]->sku, 'price' => '690', 'price_list' => 'd12']]])
+        ->assertOk()->assertJsonPath('items.0.result', 'ok');
+    expect(PriceListItem::query()->where('price_list_id', $list->id)->where('product_id', $listed[5]->id)->value('price'))->toBe('690.00')
+        ->and($asAnna($listed[5]))->toBe([69_000, PriceSource::Contract]);
+
+    // The list ends at midnight: ordinary prices from that day, the cart says «Цены изменились».
+    $this->actingAs($admin);
+    Livewire::test(EditPriceList::class, ['record' => $list->getRouteKey()])->fillForm(['valid_until' => '2027-03-01'])->call('save')->assertHasNoFormErrors();
+    signInCustomer($this, $anna);
+    nextRequest();
+    $viewer->beginRequest();
+    CartItem::query()->delete();
+    $this->post('/cart/add', ['product_id' => $listed[5]->id, 'qty' => 1])->assertRedirect();
+    $this->get('/cart')->assertOk()->assertSee('690')->assertSee('Цена по договору')->assertDontSee('Цены изменились');
+    $this->travelTo('2027-03-02 00:00:05');
+    nextRequest();
+    $viewer->beginRequest();
+    $this->get('/cart')->assertOk()->assertSee('900')->assertDontSee('Цена по договору')->assertSee('Цены изменились');
+    expect($asAnna($listed[5]))->toBe([90_000, PriceSource::GroupDiscount]);
+
+    // The deleted list: the order keeps its name, the link is null.
+    $this->actingAs($admin);
+    Livewire::test(ListPriceLists::class)->callTableAction('delete', $list);
+    expect($line->refresh()->price_list_id)->toBeNull()->and($line->priceSourceName())->toBe('По договору: Договор 12')
+        ->and($anna->refresh()->price_list_id)->toBeNull();
+
+    // «Быстрый заказ» on. Anna gets a new list, so that the preview is checked with contract prices too.
+    Livewire::test(ManageB2bSettings::class)->fillForm(['quick_order_enabled' => true])->call('save')->assertHasNoFormErrors();
+    contractList([[$listed[0], 1, '650.00'], [$listed[1], 1, '660.00']], $anna);
+    $hidden = Category::factory()->create();
+    $closed = sellable(['sku' => 'SECRET', 'category_id' => $hidden->id]);
+    $opt->fill(['category_access_mode' => CategoryAccessMode::AllExcept])->save();
+    $opt->categories()->sync([$hidden->id]);
+    CatalogVersion::bump();
+    CartItem::query()->delete();
+    Auth::guard('web')->logout();
+    // The component tests have no session before their first request (see tests/Support/quick_order.php).
+    $this->actingAs($anna->refresh(), 'customer');
+    app()->rebinding('request', fn ($app, $request) => $request->setLaravelSession($app['session.store']));
+    request()->setLaravelSession(app('session.store'));
+    $viewer->beginRequest();
+
+    // 25 lines: 22 ready, one brought to 999 with a note, one «Не найден», one «Выберите модификацию».
+    $lines = array_map(fn (Product $p): string => $p->sku.' 2', array_slice($listed, 0, 22));
+    $lines[] = $listed[22]->sku.' 1500';
+    $lines[] = $closed->sku.' 1';
+    $lines[] = $card->sku.' 1';
+    $component = quickParsed(implode("\n", $lines));
+    $preview = quickPreview(implode("\n", $lines));
+    [$clamped, $notFound, $choose] = array_slice($preview->lines, 22);
+    expect($preview->lines)->toHaveCount(25)
+        ->and($preview->of(QuickOrderLineStatus::Ready))->toHaveCount(23)
+        ->and($clamped->qty)->toBe(999)->and($clamped->notes)->toBe(['Количество изменено до 999'])
+        ->and($notFound->status)->toBe(QuickOrderLineStatus::NotFound)
+        ->and($notFound->notes)->toBe(quickPreview('NO-SUCH-1 1')->lines[0]->notes)
+        ->and($choose->notes)->toBe(['Выберите модификацию на странице товара']);
+    $previewPrices = [];
+
+    foreach ($preview->of(QuickOrderLineStatus::Ready) as $ready) {
+        $previewPrices[$ready->product->id] = $ready->price;
+    }
+
+    expect($previewPrices[$listed[0]->id])->toBe(65_000)->and($previewPrices[$listed[2]->id])->toBe(90_000);
+    quickAdd($component);
+    $cartPrices = [];
+
+    foreach (app(CartService::class)->summary(app(CartService::class)->current(request()))->lines as $cartLine) {
+        $cartPrices[$cartLine->item->product_id] = $cartLine->currentPrice;
+    }
+
+    ksort($cartPrices);
+    ksort($previewPrices);
+    expect($cartPrices)->toBe($previewPrices);
+
+    // «в наличии / нет»: a shortage says «Доступно меньше» without a number.
+    sales(['stock_display' => StockDisplay::Presence]);
+    $short = sellable(['sku' => 'FEW', 'stock_qty' => 3, 'category_id' => $category->id]);
+    $line59 = quickPreview($short->sku.' 10')->lines[0];
+    expect($line59->status)->toBe(QuickOrderLineStatus::Attention)->and($line59->notes)->toBe(['Доступно меньше']);
+    sales(['stock_display' => StockDisplay::Exact]);
+
+    // A file of 400 lines is read in two steps with the progress shown; 260 are found; the cart has 10 rows already.
+    CartItem::query()->delete();
+    $cart = app(CartService::class)->getOrCreate(request());
+    $bulk = Category::factory()->create();
+    $goods = Product::factory()->count(270)->inCategory($bulk)->create(['stock_qty' => 100, 'base_price' => '10.00']);
+
+    foreach ($goods->take(10) as $product) {
+        CartItem::factory()->forProduct($product)->create(['cart_id' => $cart->id]);
+    }
+
+    $file = "Артикул;Количество\n".$goods->skip(10)->map(fn (Product $p): string => $p->sku.';1')->implode("\n")
+        ."\n".implode("\n", array_map(fn (int $i): string => "NONE-{$i};1", range(1, 140)));
+    Queue::fake([ProcessQuickOrderFile::class]);
+    signInCustomer($this, $anna);
+    $this->post('/quick-order/file', ['file' => UploadedFile::fake()->createWithContent('zayavka.csv', $file)])->assertRedirect('/quick-order');
+    $upload = QuickOrderUpload::query()->sole();
+    $component = Livewire::test(QuickOrder::class)->assertSee('data-quick-order-progress', false);
+    $done = [];
+
+    while (app(QuickOrderUploads::class)->process($upload->id)) {
+        $done[] = $upload->refresh()->rows_done;
+    }
+
+    $done[] = $upload->refresh()->rows_done;
+    expect($done)->toBe([200, 400])->and($upload->status)->toBe(QuickOrderUploadStatus::Done);
+    $component->call('checkUpload')->assertSet('uploadId', null);
+    expect($component->get('rows'))->toHaveCount(400);
+    $component->call('add')->assertSet('toAdd', 190);
+    $component->call('addStep')->assertSet('added', 50);
+    $component->call('addStep')->call('addStep')->call('addStep')->assertSet('added', 190)->assertSet('adding', false);
+
+    expect(CartItem::query()->count())->toBe(200);
+    $left = app(QuickOrderResolver::class)->resolve($component->get('rows'), request());
+    expect($left->of(QuickOrderLineStatus::Attention))->toHaveCount(70)
+        ->and($left->of(QuickOrderLineStatus::NotFound))->toHaveCount(140)
+        ->and($left->of(QuickOrderLineStatus::Attention)[0]->notes[0])->toContain('В корзине уже 200 позиций');
+
+    // The cart of 200 rows is checked out within the time of a web request (timed; the MySQL run is the real measure).
+    resetFormGuard();
+    // The 10 earlier rows were priced before: the buyer sees the new prices first (CA-12).
+    app(CartService::class)->acknowledgePrices(app(CartService::class)->current(request()));
+    $form = fillCheckout(Livewire::test(CheckoutForm::class));
+    $this->travel(5)->seconds();
+    $started = microtime(true);
+    $form->call('submit')->assertHasNoErrors();
+    $seconds = microtime(true) - $started;
+    expect(Order::query()->latest('id')->firstOrFail()->items()->count())->toBe(200)->and($seconds)->toBeLessThan(20.0);
+
+    // An archive bomb is refused.
+    $bomb = (string) tempnam(sys_get_temp_dir(), 'zip');
+    $zip = new ZipArchive;
+    $zip->open($bomb, ZipArchive::OVERWRITE);
+    $zip->addFromString('xl/workbook.xml', '<a/>');
+    $zip->addFromString('xl/worksheets/sheet1.xml', str_repeat('0', 5_000_000));
+    $zip->close();
+    signInCustomer($this, $anna);
+    $this->post('/quick-order/file', ['file' => new UploadedFile($bomb, 'a.xlsx', null, null, true)])->assertSessionHasErrors('file');
+    expect(QuickOrderUpload::query()->count())->toBe(1);
+
+    // «Скачать не найденное» with =cmd opens without a formula.
+    $download = quickParsed('=cmd 1')->call('downloadNotFound')->effects['download'];
+    $path = (string) tempnam(sys_get_temp_dir(), 'nf');
+    file_put_contents($path, base64_decode($download['content']));
+    $reader = new Reader;
+    $reader->open($path);
+    $cells = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $sheetRow) {
+            $cells[] = (string) $sheetRow->getCells()[0]->getValue();
+        }
+    }
+
+    $reader->close();
+    expect($cells)->toBe(['Артикул', "'=cmd"]);
 });
 
 it('scenario 58, MySQL: two orders at once get different managers', function (): void {
