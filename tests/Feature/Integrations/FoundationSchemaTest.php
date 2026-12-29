@@ -76,7 +76,8 @@ it('refuses the rollback of the stage before anything is dropped while a company
     expect(Schema::hasColumn('orders', 'customer_company_id'))->toBeTrue()
         ->and(Schema::hasTable('company_members'))->toBeTrue()
         ->and(Schema::hasTable('credit_accounts'))->toBeTrue()
-        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(13);
+        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(14)
+        ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'exchange_orders_cursor')->exists())->toBeTrue();
 })->skip(fn (): bool => Schema::getConnection()->getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL; checked there by migrate:rollback.');
 
 it('has a working factory for every new model', function (string $model): void {

@@ -13,7 +13,7 @@ use Throwable;
 
 /**
  * IX-09: one service notice to the shop (mail and the work chat, if they are on) about an import stopped by a safeguard,
- * a source that is unreachable or a source that was paused. It names the source, never its address or its secret.
+ * a source that is unreachable, unreadable or paused. It names the source, never its address or its secret.
  */
 final class ExchangeNotifier
 {
@@ -22,6 +22,8 @@ final class ExchangeNotifier
     public const UNREACHABLE = 'unreachable';
 
     public const PAUSED = 'paused';
+
+    public const UNREADABLE = 'unreadable';
 
     public function notify(string $event, string $name, string $detail): void
     {
