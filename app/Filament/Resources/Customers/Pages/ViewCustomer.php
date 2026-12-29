@@ -13,6 +13,7 @@ use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
 use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Resources\Reviews\Actions\ReviewsLink;
+use App\Filament\Support\CreditControls;
 use App\Filament\Support\TagControls;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
@@ -72,6 +73,7 @@ class ViewCustomer extends ViewRecord
             $this->changeGroupAction(),
             TagControls::cardAction(TagKind::Customer),
             PriceListAssignment::cardAction(fn (): Customer => $this->record),
+            CreditControls::action(fn (): Customer => $this->record),
             $this->blockAction(),
             $this->unblockAction(),
             $this->resendCodeAction(),

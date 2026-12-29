@@ -38,6 +38,8 @@ use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
 use App\Models\ShipmentEvent;
 use App\Services\Analytics\TrafficSource;
+use App\Services\B2b\Credit\CreditDebt;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DeliveryTerm;
@@ -273,6 +275,7 @@ final class OrderInfolist
                 self::shipmentSection(),
 
                 self::paymentSection(),
+                self::creditSection(),
 
                 self::certificateSection(),
 
@@ -471,6 +474,21 @@ final class OrderInfolist
                     ->color('warning')
                     ->state(__('certificates.order.voided'))
                     ->visible(fn (Order $record): bool => OrderTenderLines::certificate($record)?->status === GiftCertificateStatus::Voided),
+            ]);
+    }
+
+    /**
+     * CR-05, CR-08: the term of an order with deferred payment, only while the function is on.
+     */
+    private static function creditSection(): Section
+    {
+        return Section::make(__('b2b.credit.title'))
+            ->columns(['default' => 1, 'md' => 3])
+            ->visible(fn (Order $record): bool => $record->credit_account_id !== null && app(CreditService::class)->enabled())
+            ->schema([
+                TextEntry::make('credit_term_days')->label(__('b2b.credit.term'))->placeholder('—'),
+                TextEntry::make('payment_due_at')->label(__('b2b.credit.due'))->date('d.m.Y')->placeholder(__('b2b.credit.due_after_completion'))
+                    ->color(fn (Order $record): ?string => CreditDebt::overdue(Order::query()->whereKey($record->id))->exists() ? 'danger' : null),
             ]);
     }
 

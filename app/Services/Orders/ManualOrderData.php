@@ -57,6 +57,8 @@ final readonly class ManualOrderData
         public ?int $certificateId = null,
         /** LP-17: «Списать баллы покупателя», whole points. */
         public int $points = 0,
+        /** CR-08: why a sum above the credit limit is allowed (`credit.override`). */
+        public ?string $creditReason = null,
     ) {}
 
     /**

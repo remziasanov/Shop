@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Companies\Pages;
 
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\PriceLists\PriceListAssignment;
+use App\Filament\Support\CreditControls;
 use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\PriceList;
@@ -78,6 +79,7 @@ class ViewCompany extends ViewRecord
                 ])
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => app(PriceListService::class)
                     ->assignCompany($actor, $this->record->id, filled($data['price_list_id'] ?? null) ? (int) $data['price_list_id'] : null))),
+            CreditControls::action(fn (): CustomerCompany => $this->record),
             Action::make('block')
                 ->label(__('b2b.companies.admin.block'))
                 ->icon(Heroicon::OutlinedLockClosed)

@@ -9,6 +9,7 @@ use App\Enums\OrderType;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Order;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Cart\CartService;
 use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\CustomerAnonymizer;
@@ -112,6 +113,9 @@ class OrderHistoryController extends Controller
             // RT-20: posted returns only, without the reason, the comment or the author; the money state with PS-08.
             'returns' => CustomerOrdersExporter::showsReturns() ? $history->returns($order) : collect(),
             'showRefundState' => CustomerOrdersExporter::showsPayment(),
+            // CR-07: «Оплатить до» of an order with deferred payment.
+            'creditDue' => $order->credit_account_id !== null && $order->payment_due_at !== null && $order->status !== OrderStatus::Cancelled
+                && app(CreditService::class)->enabled() && PaymentSummary::of($order)->remaining() > 0 ? $order->payment_due_at : null,
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.
             'canDownloadBlank' => app(CompanyAccess::class)->blankAllowed($customer, $order) && $order->total !== null && app(OrderPdfRenderer::class)->unavailableReason($order) === null,

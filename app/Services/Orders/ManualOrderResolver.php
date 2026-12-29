@@ -9,6 +9,7 @@ use App\Exceptions\SalesException;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Sales\CheckoutMethods;
@@ -84,7 +85,12 @@ final class ManualOrderResolver
 
         $payment = null;
 
-        if ($data->paymentMethod !== null && $data->paymentMethod !== '') {
+        if ($data->paymentMethod === CreditService::KEY) {
+            // CR-08: deferred payment for a buyer with active terms; the limit is checked when the order is written.
+            $credit = app(CreditService::class);
+            $account = $customer !== null && $credit->enabled() ? $credit->personalAccount($customer->id) : null;
+            $payment = $account === null ? throw new SalesException(__('b2b.credit.errors.no_account')) : CreditService::option($account);
+        } elseif ($data->paymentMethod !== null && $data->paymentMethod !== '') {
             foreach ($this->methods->allPayments() as $option) {
                 if ($option->key === $data->paymentMethod) {
                     $payment = $option;

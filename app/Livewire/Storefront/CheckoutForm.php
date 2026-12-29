@@ -20,6 +20,7 @@ use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Services\Access\ViewerContext;
 use App\Services\Age\AgeGate;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Cart\CartService;
 use App\Services\Cart\CartSummary;
 use App\Services\Certificates\CertificateFeatures;
@@ -162,12 +163,21 @@ class CheckoutForm extends Component
         $needsOrder = $summary === null || $summary->hasOrder;
         $requiresAddress = $needsOrder && ($methods->delivery($this->delivery)->requiresAddress ?? false);
 
+        $paymentKeys = array_map(fn ($o) => $o->key, $methods->payments());
+        $customer = app(ViewerContext::class)->customer();
+        $credit = app(CreditService::class);
+
+        // CR-04: deferred payment is accepted by the form while the buyer has terms; OrderService checks the rest.
+        if ($customer !== null && $credit->enabled() && $credit->accountFor($customer) !== null) {
+            $paymentKeys[] = CreditService::KEY;
+        }
+
         return $this->contactRules() + $this->ageRules() + [
             'choice' => ['required', Rule::in(array_map(fn (CheckoutChoice $c): string => $c->value, CheckoutChoice::cases()))],
             'desiredDate' => ['nullable', 'date_format:Y-m-d'],
             'delivery' => [$needsOrder ? 'required' : 'nullable', Rule::in(array_map(fn ($o) => $o->key, $methods->deliveries()))],
             'address' => [$requiresAddress ? 'required' : 'nullable', 'string', 'max:500'],
-            'payment' => [$needsOrder ? 'required' : 'nullable', Rule::in(array_map(fn ($o) => $o->key, $methods->payments()))],
+            'payment' => [$needsOrder ? 'required' : 'nullable', Rule::in($paymentKeys)],
         ];
     }
 
@@ -416,10 +426,14 @@ class CheckoutForm extends Component
             $this->shownTargets[self::SHOWN_CERTIFICATE] = (string) $certificate['amount'];
         }
 
+        // CR-04: deferred payment joins the list, or says below it why it does not.
+        $creditOffer = $customer !== null && $hasOrder ? app(CreditService::class)->offer($customer, $total - ($certificate['amount'] ?? 0)) : null;
+
         return view('livewire.storefront.checkout-form', [
             'summary' => $summary,
             'deliveries' => $summary !== null ? $summary->deliveryOptions : [],
-            'payments' => $methods->payments(),
+            'payments' => [...$methods->payments(), ...($creditOffer?->option === null ? [] : [$creditOffer->option])],
+            'creditReason' => $creditOffer?->reason,
             'selectedDelivery' => $selected,
             'deliveryPrice' => $deliveryPrice,
             'promo' => $promo,

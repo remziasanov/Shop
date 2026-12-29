@@ -267,6 +267,8 @@ final class CompanyAccess
 
         return $only->role === CompanyRole::Owner && $only->primaryManagerId === $customerId && $only->usable()
             && $only->priceListId === null && $only->pinnedGroupId === null
+            // CR-02: the terms of a company work only for a purchase «as the company».
+            && ! DB::table('credit_accounts')->where('customer_company_id', $only->companyId)->exists()
             && ! CompanyMember::query()->where('customer_company_id', $only->companyId)->where('id', '!=', $only->memberId)
                 ->where('status', '!=', CompanyMemberStatus::Invited->value)->exists()
             && ! DB::table('orders')->where('customer_company_id', $only->companyId)

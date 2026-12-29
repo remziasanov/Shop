@@ -7,7 +7,9 @@ namespace App\Services\Export;
 use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Orders\PayerSnapshot;
+use App\Services\Orders\PaymentSummary;
 use App\Settings\GeneralSettings;
 use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
@@ -134,6 +136,9 @@ final class OrderPdfRenderer
             'company' => PayerSnapshot::companyFor($order),
             'money' => $this->moneyFormatter(),
             'discountLines' => OrderDiscountLines::for($order),
+            // CR-07: «Оплатить до» of an order with deferred payment.
+            'creditDue' => $order->credit_account_id !== null && $order->payment_due_at !== null && app(CreditService::class)->enabled()
+                && PaymentSummary::of($order)->remaining() > 0 ? $order->payment_due_at->format('d.m.Y') : null,
             'totalInWords' => $total === null ? null : (new NumberToWordsRu)->rubles($total),
         ])->render();
 

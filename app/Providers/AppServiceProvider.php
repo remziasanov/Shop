@@ -298,8 +298,11 @@ class AppServiceProvider extends ServiceProvider
 
             $general = app(GeneralSettings::class);
 
-            if ($general->quick_order_storefront !== $event->settings->quick_order_enabled) {
+            if ($general->quick_order_storefront !== $event->settings->quick_order_enabled
+                || $general->credit_storefront !== $event->settings->credit_enabled) {
                 $general->quick_order_storefront = $event->settings->quick_order_enabled;
+                // CR-01, NF-176: the same for the deferred payment.
+                $general->credit_storefront = $event->settings->credit_enabled;
                 $general->save();
             }
         });

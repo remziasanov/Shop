@@ -13,6 +13,7 @@ use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Export\OrdersExporter;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderQuery;
@@ -175,6 +176,11 @@ class ListOrders extends ListRecords
             'return_state' => OrdersTable::returnState($this->getTableFilterState('return_state')['value'] ?? null),
             'quick' => OrdersTable::quick($this->getTableFilterState('quick')['value'] ?? null),
             'tag_ids' => OrdersTable::tagIds($this->getTableFilterState('tags')['values'] ?? null),
+            ...(app(CreditService::class)->enabled() ? [
+                'credit' => ($this->getTableFilterState('credit')['isActive'] ?? false) ? true : null,
+                'credit_overdue' => ($this->getTableFilterState('credit_overdue')['isActive'] ?? false) ? true : null,
+                'credit_account_id' => $this->getTableFilterState('credit_account')['value'] ?? null,
+            ] : []),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));
     }

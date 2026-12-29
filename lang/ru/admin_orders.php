@@ -125,6 +125,8 @@ return [
             'points_accrued' => 'Начислено баллов',
             'tags' => 'Метки',
             'price_source' => 'Источник цены',
+            'credit' => 'Отсрочка',
+            'payment_due_at' => 'Оплатить до',
             'bundle_parts' => 'Состав комплекта',
             'number' => 'Номер',
             'type' => 'Тип',

@@ -121,6 +121,21 @@ class CustomerTelegramNotifier
         );
     }
 
+    /**
+     * CR-06: the reminder about a deferred payment, under the «оплата» event. `$manager` is a company manager who did
+     * not place the order: the message goes to their own Telegram.
+     */
+    public function creditReminder(Order $order, ?Customer $manager, string $text, string $dedupeKey): ?TelegramMessage
+    {
+        return $this->send(
+            CustomerTelegramEvent::PaymentChanged,
+            $manager === null ? $order : null,
+            $manager,
+            $dedupeKey,
+            fn (): array => [htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE), $this->builder->markup($manager === null ? $order : null)],
+        );
+    }
+
     /** RT-19: one message per return. */
     public function orderReturned(Order $order, OrderReturn $return): ?TelegramMessage
     {

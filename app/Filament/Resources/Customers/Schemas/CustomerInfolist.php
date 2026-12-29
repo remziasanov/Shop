@@ -11,6 +11,7 @@ use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Resources\Referrals\ReferralResource;
+use App\Filament\Support\CreditControls;
 use App\Filament\Support\TagControls;
 use App\Models\CompanyMember;
 use App\Models\Customer;
@@ -68,6 +69,8 @@ final class CustomerInfolist
                         TagControls::entry()->columnSpanFull(),
                         TextEntry::make('uuid')->label(__('customers.view.uuid'))->copyable()->columnSpanFull(),
                     ]),
+
+                CreditControls::section(),
 
                 Section::make(__('customers.view.section_status'))
                     ->columns(['default' => 1, 'md' => 3])

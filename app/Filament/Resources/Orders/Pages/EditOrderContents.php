@@ -17,6 +17,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleAvailability;
 use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
@@ -36,6 +37,7 @@ use App\Services\Orders\OrderItemSearch;
 use App\Services\Orders\OrderService;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\DeliveryOption;
+use App\Services\Sales\PaymentOption;
 use App\Services\Users\PermissionService;
 use App\Settings\NotificationSettings;
 use App\Settings\SalesSettings;
@@ -372,6 +374,17 @@ class EditOrderContents extends Page
                         Toggle::make('redeem_certificate')
                             ->label(fn (): string => __('certificates.order.top_up', ['amount' => Money::format(Money::fromRubles($this->order()->giftCertificate->balance ?? '0'))]))
                             ->visible(fn (): bool => $this->mayTopUpCertificate()),
+                        // CR-08: into or out of deferred payment, only while the function is on.
+                        Select::make('payment_method')
+                            ->label(__('admin_orders.view.payment_method'))
+                            ->placeholder(fn (): string => (string) ($this->order()->payment_method ?? '—'))
+                            ->options(fn (): array => $this->creditMethodOptions())
+                            ->native(false)
+                            ->visible(fn (): bool => $this->creditMethodOptions() !== []),
+                        TextInput::make('credit_reason')
+                            ->label(__('b2b.credit.override_reason'))
+                            ->maxLength(500)
+                            ->visible(fn (): bool => app(PermissionService::class)->allowsCurrent('credit.override') && $this->creditMethodOptions() !== []),
                         // LP-17: «Списать баллы покупателя»; a smaller number gives points back.
                         TextInput::make('points')
                             ->label(__('loyalty.order.staff_field'))
@@ -393,6 +406,37 @@ class EditOrderContents extends Page
                             ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.page.notify_no_email')),
                     ]),
             ]);
+    }
+
+    /** @var array<array-key, string>|null */
+    private ?array $creditOptions = null;
+
+    /**
+     * CR-08: the methods the editor may switch to: deferred payment for a buyer with terms, or back from it. Empty when
+     * there is nothing to switch.
+     *
+     * @return array<array-key, string>
+     */
+    private function creditMethodOptions(): array
+    {
+        if ($this->creditOptions !== null) {
+            return $this->creditOptions;
+        }
+
+        $order = $this->order();
+        $credit = app(CreditService::class);
+
+        if ($this->isInquiry() || ! CreditService::isCreditType($order) || ! $credit->enabled()) {
+            return $this->creditOptions = [];
+        }
+
+        if ($order->credit_account_id !== null) {
+            return $this->creditOptions = collect(app(CheckoutMethods::class)->allPayments())->mapWithKeys(fn (PaymentOption $option): array => [$option->key => $option->name])->all();
+        }
+
+        $account = $credit->accountForOrder($order);
+
+        return $this->creditOptions = $account === null ? [] : [CreditService::KEY => CreditService::methodName($account->term_days)];
     }
 
     private function maySpendPoints(): bool
@@ -860,6 +904,8 @@ class EditOrderContents extends Page
                 pickupPointId: ! $reservation && is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
                 redeemCertificate: (bool) ($state['redeem_certificate'] ?? false),
                 // An untouched field leaves the points to the limit (LP-17).
+                paymentMethod: filled($state['payment_method'] ?? null) ? (string) $state['payment_method'] : null,
+                creditReason: filled($state['credit_reason'] ?? null) ? (string) $state['credit_reason'] : null,
                 points: $this->maySpendPoints() && is_numeric($state['points'] ?? null) && (int) $state['points'] !== LoyaltyPayments::points($order) ? (int) $state['points'] : null,
             );
         } catch (InvalidArgumentException) {

@@ -42,6 +42,10 @@ final readonly class EditData
         public bool $redeemCertificate = false,
         /** LP-17: «Списать баллы покупателя», whole points; null = leave as the limit leaves them. */
         public ?int $points = null,
+        /** CR-08: `CreditService::KEY` to defer the payment, a method code to leave deferred payment; null = unchanged. */
+        public ?string $paymentMethod = null,
+        /** CR-08: why a sum above the credit limit is allowed (`credit.override`). */
+        public ?string $creditReason = null,
     ) {}
 
     /**
@@ -89,6 +93,8 @@ final readonly class EditData
             'pickupPointId' => $this->pickupPointId,
             'redeemCertificate' => $this->redeemCertificate,
             'points' => $this->points,
+            'paymentMethod' => $this->paymentMethod,
+            'creditReason' => $this->creditReason,
         ], $changes));
     }
 }

@@ -11,6 +11,7 @@ use App\Enums\OrderType;
 use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
 use App\Models\Order;
+use App\Services\B2b\Credit\CreditDebt;
 use App\Services\Returns\ReturnQuery;
 use App\Services\Tags\TagFeatures;
 use App\Settings\OrderDeskSettings;
@@ -28,7 +29,7 @@ use Throwable;
  * `campaign` (`utm_campaign`, exact), AN-18, `return_state`, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
  * (a user id; «Мои» is resolved by the caller, RP-12) `quick` ({@see OrderQuickFilter}, RP-19) and `phone_verified`.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null, return_state?: mixed, tag_ids?: mixed}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null, return_state?: mixed, tag_ids?: mixed, credit?: bool|null, credit_overdue?: bool|null, credit_account_id?: mixed}
  */
 final class OrderQuery
 {
@@ -112,6 +113,19 @@ final class OrderQuery
         if (is_array($params['tag_ids'] ?? null) && $params['tag_ids'] !== [] && app(TagFeatures::class)->enabled()) {
             $tagIds = array_map(intval(...), $params['tag_ids']);
             $query->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($tagIds));
+        }
+
+        // CR-08: the orders with deferred payment, the overdue ones and those of one account.
+        if (($params['credit'] ?? false) === true) {
+            $query->whereNotNull('orders.credit_account_id');
+        }
+
+        if (($params['credit_overdue'] ?? false) === true) {
+            CreditDebt::overdue($query);
+        }
+
+        if (ctype_digit((string) ($params['credit_account_id'] ?? ''))) {
+            $query->where('orders.credit_account_id', (int) $params['credit_account_id']);
         }
 
         // RP-12: only a real id; anything else is ignored.

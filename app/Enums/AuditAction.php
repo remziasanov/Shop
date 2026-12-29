@@ -162,6 +162,9 @@ enum AuditAction: string
     case PriceListImported = 'price_list.imported';
     case PriceListAssigned = 'price_list.assigned';
     /** CO-09: changes of companies and their members by staff. */
+    case CreditAccountChanged = 'credit.account_changed';
+    case CreditDueMoved = 'credit.due_moved';
+    case CreditLimitOverridden = 'credit.limit_overridden';
     case CompanyUpdated = 'company.updated';
     case CompanyBlocked = 'company.blocked';
     case CompanyUnblocked = 'company.unblocked';

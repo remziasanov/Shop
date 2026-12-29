@@ -45,6 +45,10 @@
                 <dt class="text-muted">{{ __('account.orders.payment') }}</dt>
                 <dd class="font-medium">{{ $order->payment_method }}</dd>
             @endif
+<?php if (($creditDue ?? null) !== null) { ?>
+            <dt class="text-muted">{{ __('b2b.credit.due') }}</dt>
+            <dd class="font-medium" data-credit-due>{{ $creditDue->format('d.m.Y') }}@if ($creditDue->toDateString() < \App\Services\Pricing\ContractPrices::today()) <span class="text-danger">{{ __('b2b.credit.overdue_mark') }}</span>@endif</dd>
+<?php } ?>
         </dl>
 
         @if ($payment !== null)
