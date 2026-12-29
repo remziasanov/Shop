@@ -96,6 +96,10 @@ Schedule::command('shop:loyalty')->hourlyAt(51)->withoutOverlapping(10);
 // integration was ever switched on.
 Schedule::command('shop:integrations')->cron('9-59/10 * * * *')->withoutOverlapping(10);
 
+// NF-175: daily notices of stage 36 (API token expiry; later: deferred payment). Only queues work; no query while the
+// functions were never switched on.
+Schedule::command('shop:b2b')->dailyAt('05:20')->withoutOverlapping(10);
+
 // Failed queue jobs are kept for a week (TZ section 8).
 // schedule:run executes due tasks one after another within a minute, so the heavy daily tasks are staggered
 // (03:10, 03:40, 04:15, 04:20, 04:30, 04:40, 04:50), each within ~50 s (D-059).

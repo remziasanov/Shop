@@ -272,6 +272,7 @@ final class PriceTierService
             'source' => $this->context->source()->value,
             'user_id' => $this->context->userId(),
             'import_id' => $this->context->importId(),
+            'api_token_id' => $this->context->apiTokenId(),
             'created_at' => now(),
         ];
     }

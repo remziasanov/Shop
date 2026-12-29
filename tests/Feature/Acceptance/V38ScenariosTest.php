@@ -2,29 +2,50 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApiAbility;
+use App\Enums\ApiIdempotencyState;
 use App\Enums\AuditAction;
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
+use App\Enums\PriceChangeSource;
 use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookEvent;
 use App\Enums\WebhookFailure;
+use App\Jobs\AssignOrderManagers;
 use App\Jobs\DeliverWebhook;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
 use App\Models\AdminAuditEntry;
+use App\Models\ApiIdempotencyKey;
+use App\Models\ApiRequest;
+use App\Models\ApiToken;
+use App\Models\CustomerGroup;
 use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
+use App\Models\PriceHistory;
+use App\Models\PriceRule;
 use App\Models\Product;
+use App\Models\ProductPriceTier;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookStockMark;
 use App\Services\Import\HostResolver;
+use App\Services\Integrations\Api\ApiOrderReader;
+use App\Services\Integrations\Api\ApiTokens;
 use App\Services\Integrations\IntegrationSettingsWriter;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
+use App\Services\Reports\ReportDirtyDays;
 use App\Services\Stock\StockService;
+use App\Settings\IntegrationSettings;
 use App\Settings\NotificationSettings;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -32,6 +53,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeHostResolver;
 
 require_once __DIR__.'/../../Support/order_edit.php';
@@ -247,3 +269,220 @@ it('runs scenario 55: webhooks from switched off to a broken receiver', function
     Artisan::call('shop:cleanup');
     expect(WebhookDelivery::query()->count())->toBe(0)->and(Order::query()->count())->toBeGreaterThan(0);
 });
+
+/**
+ * Acceptance scenario 56 (TZ 14): API, token → rights → stock and price writes → revocation.
+ */
+it('runs scenario 56: the API from switched off to a revoked token', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    config(['app.debug' => false]);
+    sales(['stock_tracking' => true]);
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    $queries = function (Closure $work): array {
+        $sql = [];
+        DB::listen(function ($query) use (&$sql): void {
+            $sql[] = $query->sql;
+        });
+        $work();
+        DB::getEventDispatcher()->forget(QueryExecuted::class);
+
+        return $sql;
+    };
+
+    // Off: the ping answers like an address that did not exist before, whatever the header, with no query.
+    app(IntegrationSettings::class)->api_enabled;
+    $unknown = str_replace('no-such-route', '{p}', (string) apiCall($this, 'GET', 'no-such-route')->assertNotFound()->getContent());
+
+    foreach ([null, 'shp_'.str_repeat('z', 40)] as $header) {
+        $off = null;
+        expect($queries(function () use ($header, &$off): void {
+            $off = apiCall($this, 'GET', 'ping', $header);
+        }))->toBe([])
+            ->and($off->getStatusCode())->toBe(404)
+            ->and(str_replace('ping', '{p}', (string) $off->getContent()))->toBe($unknown);
+    }
+
+    // Switched on, a token «1С: заказы» with orders.read for 365 days: the value once, the hash in the database.
+    app(IntegrationSettingsWriter::class)->save($admin, ['api_enabled' => true]);
+    $tokens = app(ApiTokens::class);
+    [$ordersToken, $ordersValue] = $tokens->create($admin, ['name' => '1С: заказы', 'abilities' => ['orders.read'], 'days' => 365]);
+    expect($ordersToken->expires_at->toDateString())->toBe('2028-02-29')
+        ->and($ordersToken->token_hash)->toBe(hash('sha256', $ordersValue))
+        ->and((string) json_encode(DB::table('api_tokens')->get()))->not->toContain($ordersValue);
+    $clerk = staffWith(['api_tokens.manage', 'orders.view']);
+    expect(fn () => $tokens->create($clerk, ['name' => 'x', 'abilities' => ['orders.read', 'orders.contacts']]))->toThrow(AuthorizationException::class);
+
+    // No header, unknown, revoked and expired: one and the same 401; a token in the address: 400; the 11th failure: 429.
+    [$revoked, $revokedValue] = $tokens->create($admin, ['name' => 'old', 'abilities' => ['orders.read']]);
+    $tokens->revoke($admin, $revoked);
+    [, $expiredValue] = apiToken([ApiAbility::OrdersRead], ['expires_at' => now()->subDay()]);
+    $bodies = [];
+
+    foreach ([null, 'shp_'.str_repeat('q', 40), $revokedValue, $expiredValue] as $value) {
+        $bodies[] = apiCall($this, 'GET', 'orders', $value, null, [], '192.0.2.1')->assertStatus(401)->getContent();
+    }
+
+    expect(array_unique($bodies))->toHaveCount(1);
+    apiCall($this, 'GET', 'orders?token='.$ordersValue, null, null, [], '192.0.2.2')->assertStatus(400);
+
+    foreach (range(1, 10) as $attempt) {
+        apiCall($this, 'GET', 'orders', 'shp_'.str_repeat('w', 40), null, [], '192.0.2.3')->assertStatus(401);
+    }
+
+    apiCall($this, 'GET', 'orders', 'shp_'.str_repeat('w', 40), null, [], '192.0.2.3')->assertStatus(429);
+
+    // Orders: no contacts, 50 a page, a cursor without gaps; the last minute comes later; a tombstone; the manager job.
+    $place = function (string $updatedAt): Order {
+        $order = Order::factory()->create(['customer_name' => 'Ирина Уникальная', 'customer_phone' => '+79990002233', 'customer_email' => 'unique56@example.test']);
+        OrderItem::factory()->forProduct(Product::factory()->create(), 1)->create(['order_id' => $order->id]);
+        DB::table('orders')->where('id', $order->id)->update(['updated_at' => $updatedAt, 'created_at' => $updatedAt]);
+
+        return $order->refresh();
+    };
+    $numbers = collect(range(1, 53))->map(fn (int $i): string => $place('2027-03-01 10:'.str_pad((string) intdiv($i, 2), 2, '0', STR_PAD_LEFT).':00')->number);
+    $recent = $place('2027-03-01 11:59:30');
+    $deleted = $place('2027-03-01 11:00:00');
+    $deleted->delete();
+    DB::table('orders')->where('id', $deleted->id)->update(['updated_at' => '2027-03-01 11:00:00']);
+    $unassigned = $place('2027-01-01 10:00:00');
+    OrderStatusHistory::query()->create(['order_id' => $unassigned->id, 'to_status' => OrderStatus::New, 'user_id' => $admin->id, 'source' => 'admin', 'created_at' => '2027-01-01 10:00:00']);
+
+    $since = 'orders?updated_since=2027-03-01T00:00:00Z';
+    $first = null;
+    $sql = $queries(function () use ($since, $ordersValue, &$first): void {
+        $first = apiCall($this, 'GET', $since, $ordersValue);
+    });
+    $first->assertOk()->assertJsonCount(50, 'items');
+    $second = apiCall($this, 'GET', $since.'&cursor='.$first->json('next_cursor'), $ordersValue)->assertOk();
+    $seen = [...array_column($first->json('items'), 'number'), ...array_column($second->json('items'), 'number')];
+    expect(count(array_filter($sql, fn (string $q): bool => ! str_contains($q, 'api_tokens'))))->toBeLessThanOrEqual(4)
+        ->and($second->json('next_cursor'))->toBeNull()
+        ->and(array_values(array_diff($numbers->all(), $seen)))->toBe([])
+        ->and($seen)->toContain($deleted->number)->not->toContain($recent->number)->not->toContain($unassigned->number)
+        ->and(collect($second->json('items'))->firstWhere('number', $deleted->number))->toMatchArray(['deleted' => true])
+        ->and($first->getContent().$second->getContent())->not->toContain('Уникальная')->not->toContain('+79990002233')->not->toContain('unique56@example.test');
+
+    (new AssignOrderManagers)->handle(app(ReportDirtyDays::class));
+    $this->travel(2)->minutes();
+    $later = [];
+    $cursor = null;
+
+    do {
+        $page = apiCall($this, 'GET', $since.($cursor === null ? '' : '&cursor='.$cursor), $ordersValue)->assertOk();
+        array_push($later, ...array_column($page->json('items'), 'number'));
+        $cursor = $page->json('next_cursor');
+    } while ($cursor !== null);
+
+    expect($unassigned->refresh()->manager_id)->toBe($admin->id)->and($later)->toContain($recent->number)->toContain($unassigned->number);
+    apiCall($this, 'PUT', 'stock', $ordersValue, ['items' => [['sku' => 'X', 'stock' => 1]]])->assertForbidden();
+
+    // «Склад»: 40 SKUs through StockService, 40 journal lines; other rows get their own codes.
+    [$stockToken, $stockValue] = $tokens->create($admin, ['name' => 'Склад', 'abilities' => ['stock.read', 'stock.write']]);
+    $items = collect(range(1, 40))->map(function (int $i): array {
+        Product::factory()->create(['sku' => 'SKU-'.$i, 'stock_qty' => 100]);
+
+        return ['sku' => 'SKU-'.$i, 'stock' => $i];
+    })->all();
+    Product::factory()->bundle()->create(['sku' => 'SKU-SET']);
+    Product::factory()->create(['sku' => 'SKU-FREE', 'stock_qty' => null]);
+    StockMovement::query()->delete();
+    $rows = [...$items, ['sku' => 'SKU-NONE', 'stock' => 1], ['sku' => 'SKU-SET', 'stock' => 1], ['sku' => 'SKU-FREE', 'stock' => 1]];
+    $put = fn (array $rows, array $headers = []) => apiCall($this, 'PUT', 'stock', $stockValue, ['items' => $rows], $headers);
+    $first = $put($rows, ['Idempotency-Key' => 'receipt-1'])->assertOk();
+    expect(array_count_values(array_column($first->json('items'), 'result')))->toBe(['ok' => 40, 'not_found' => 1, 'is_bundle' => 1, 'not_tracked' => 1])
+        ->and(StockMovement::query()->where('comment', 'API: Склад')->count())->toBe(40)
+        ->and(Product::query()->where('sku', 'SKU-7')->value('stock_qty'))->toBe(7);
+
+    // The same key: the stored answer and no new lines, also after a cache flush; another body 409; a write at once 429;
+    // a broken off request 409 in_progress; delta is refused.
+    app(StockService::class)->setStock(Product::query()->where('sku', 'SKU-7')->firstOrFail(), 50);
+    $lines = StockMovement::query()->count();
+    Cache::flush();
+    expect($put($rows, ['Idempotency-Key' => 'receipt-1'])->assertOk()->getContent())->toBe($first->getContent())
+        ->and(StockMovement::query()->count())->toBe($lines);
+    $put([['sku' => 'SKU-7', 'stock' => 1]], ['Idempotency-Key' => 'receipt-1'])->assertStatus(409)->assertJsonPath('error.code', 'idempotency_key_reused');
+    $lock = Cache::lock('api-write:'.$stockToken->id, 60);
+    $lock->get();
+    $put([['sku' => 'SKU-7', 'stock' => 1]])->assertStatus(429)->assertJsonPath('error.code', 'write_in_progress');
+    $lock->release();
+    ApiIdempotencyKey::query()->update(['state' => ApiIdempotencyState::Processing->value, 'response' => null, 'status' => null]);
+    $put($rows, ['Idempotency-Key' => 'receipt-1'])->assertStatus(409)->assertJsonPath('error.code', 'in_progress');
+    $put([['sku' => 'SKU-7', 'delta' => 1]])->assertOk()->assertJsonPath('items.0.result', 'invalid');
+
+    // prices.write: the final price follows the price rules, history says «API»; a group price; strings only.
+    PriceRule::factory()->markupPercent(10)->create();
+    $group = CustomerGroup::factory()->create(['code' => 'api-opt']);
+    Product::factory()->create(['sku' => 'PRICE-1', 'base_price' => '100.00']);
+    [, $priceValue] = $tokens->create($admin, ['name' => 'Цены', 'abilities' => ['prices.read', 'prices.write']]);
+    $results = apiCall($this, 'PUT', 'prices', $priceValue, ['items' => [
+        ['sku' => 'PRICE-1', 'price' => '200.00'],
+        ['sku' => 'PRICE-1', 'price' => '150', 'group' => 'api-opt'],
+        ['sku' => 'PRICE-1', 'price' => '200.001'],
+        ['sku' => 'PRICE-1', 'price' => 200],
+    ]])->assertOk();
+    $product = Product::query()->where('sku', 'PRICE-1')->firstOrFail();
+    expect(array_column($results->json('items'), 'result'))->toBe(['ok', 'ok', 'invalid', 'invalid'])
+        ->and($product->base_price)->toBe('200.00')->and($product->final_price)->toBe('220.00')
+        ->and(PriceHistory::query()->where('field', 'base_price')->where('product_id', $product->id)->latest('id')->firstOrFail()->source)->toBe(PriceChangeSource::Api)
+        ->and(ProductPriceTier::query()->where('customer_group_id', $group->id)->value('price'))->toBe('150.00');
+
+    // The 61st read of a minute: 429 with Retry-After; a server error shows nothing even with debug on.
+    $this->travel(2)->minutes();
+
+    foreach (range(1, 60) as $read) {
+        apiCall($this, 'GET', 'ping', $priceValue)->assertOk();
+    }
+
+    apiCall($this, 'GET', 'ping', $priceValue)->assertStatus(429)->assertHeader('Retry-After');
+    config(['app.debug' => true]);
+    app()->bind(ApiOrderReader::class, fn () => throw new RuntimeException('SELECT secret FROM '.base_path()));
+    $this->travel(2)->minutes();
+    $broken = apiCall($this, 'GET', 'orders', $ordersValue)->assertStatus(500)->getContent();
+    expect($broken)->not->toContain('RuntimeException')->not->toContain('SELECT')->not->toContain('trace');
+
+    // Revoked: the next request is 401; the journals hold no token value, bodies or SKUs.
+    $tokens->revoke($admin, ApiToken::query()->findOrFail($ordersToken->id));
+    apiCall($this, 'GET', 'orders', $ordersValue)->assertStatus(401);
+    $audit = AdminAuditEntry::query()->whereIn('action', [AuditAction::ApiTokenCreated->value, AuditAction::ApiTokenRevoked->value])->get();
+    expect($audit->pluck('action')->unique()->values()->all())->toContain(AuditAction::ApiTokenCreated->value, AuditAction::ApiTokenRevoked->value)
+        ->and((string) json_encode($audit->toArray()))->not->toContain($ordersValue)->not->toContain($stockValue)
+        ->and(ApiRequest::query()->count())->toBeGreaterThan(0)
+        ->and((string) json_encode(ApiRequest::query()->get()->toArray()))->not->toContain('SKU-')->not->toContain($ordersValue)->not->toContain('200.00');
+});
+
+beforeEach(function (): void {
+    $this->committedFixtures = false;
+});
+
+afterEach(function (): void {
+    if (DB::getDriverName() === 'mysql' && $this->committedFixtures) {
+        Artisan::call('migrate:fresh');
+    }
+});
+
+it('scenario 56, MySQL: a checkout at the same time as an API write loses neither change', function (): void {
+    sales(['stock_tracking' => true, 'allow_backorder' => false]);
+    apiOn();
+    [$token] = apiToken([ApiAbility::StockWrite]);
+    $product = Product::factory()->create(['sku' => 'SC56', 'stock_qty' => 5]);
+    $order = variantOrder(OrderType::Order, $product, null, 2);
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    app(StockService::class)->deductForOrder($order);
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'api-stock', (string) $token->id, 'SC56', '10'], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+    expect($child->isRunning())->toBeTrue();
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toBe('OK')
+        ->and(Product::query()->find($product->id)->stock_qty)->toBe(10)
+        ->and(StockMovement::query()->orderBy('id')->get()->map(fn (StockMovement $m): array => [$m->stock_before, $m->stock_after])->all())
+        ->toBe([[5, 3], [3, 10]]);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
