@@ -15,8 +15,11 @@ use App\Models\Import;
 use App\Models\User;
 use App\Services\Integrations\Exchange\ExchangeSources;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -165,3 +168,42 @@ it('does not delete a source while its import runs (IX-06)', function (ImportSta
 
     expect(ExchangeSource::query()->count())->toBe(0);
 })->with([ImportStatus::Queued, ImportStatus::Processing]);
+
+it('deletes a source whose import is stuck and cancels that import (IX-06)', function (ImportStatus $status, bool $active): void {
+    exchangeOn();
+    $this->actingAs($admin = User::factory()->admin()->create());
+    $source = csvSource();
+    $idle = now()->subMinutes(Import::STUCK_AFTER_MINUTES + 1);
+    $stuck = Import::factory()->create(['exchange_source_id' => $source->id, 'user_id' => null, 'status' => $status]);
+    // With a heartbeat it counts, else the last change does.
+    DB::table('imports')->where('id', $stuck->id)->update($active ? ['last_activity_at' => $idle, 'updated_at' => now()] : ['last_activity_at' => null, 'updated_at' => $idle]);
+
+    Livewire::test(EditExchangeSource::class, ['record' => $source->id])->assertActionEnabled('delete');
+    app(ExchangeSources::class)->delete($admin, $source);
+
+    expect(ExchangeSource::query()->count())->toBe(0)
+        ->and($stuck->refresh()->status)->toBe(ImportStatus::Cancelled)
+        ->and($stuck->finished_at)->not->toBeNull();
+})->with([ImportStatus::Queued, ImportStatus::Processing])->with(['old heartbeat' => true, 'no heartbeat' => false]);
+
+it('says busy instead of failing while the import slot is taken (IX-06)', function (): void {
+    exchangeOn();
+    $this->actingAs($admin = User::factory()->admin()->create());
+    $source = csvSource();
+    Sleep::fake(syncWithCarbon: true);
+    $lock = Cache::lock('import:slot', 30);
+    expect($lock->get())->toBeTrue();
+
+    expect(fn () => app(ExchangeSources::class)->delete($admin, $source))->toThrow(ValidationException::class, 'Идёт другой импорт');
+
+    Sleep::fake(syncWithCarbon: true);
+    Carbon::setTestNow();
+    $lock->forceRelease();
+    $lock = Cache::lock('import:slot', 30);
+    $lock->get();
+    Livewire::test(EditExchangeSource::class, ['record' => $source->id])->callAction('delete')
+        ->assertNotified('Идёт другой импорт: дождитесь его окончания.');
+    $lock->release();
+
+    expect(ExchangeSource::query()->whereKey($source->id)->exists())->toBeTrue();
+});

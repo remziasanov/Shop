@@ -11,6 +11,7 @@ use App\Services\Integrations\Exchange\ExchangeSources;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 
 class EditExchangeSource extends EditRecord
 {
@@ -56,10 +57,17 @@ class EditExchangeSource extends EditRecord
             DeleteAction::make()
                 ->disabled(fn (ExchangeSource $record): bool => app(ExchangeSources::class)->isImporting($record))
                 ->tooltip(fn (ExchangeSource $record): ?string => app(ExchangeSources::class)->isImporting($record) ? __('integrations.exchange.errors.delete_running') : null)
-                ->using(function (ExchangeSource $record): bool {
+                ->using(function (ExchangeSource $record, DeleteAction $action): bool {
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
-                    app(ExchangeSources::class)->delete($actor, $record);
+
+                    try {
+                        app(ExchangeSources::class)->delete($actor, $record);
+                    } catch (ValidationException $e) {
+                        $action->failureNotificationTitle(collect($e->errors())->flatten()->first());
+
+                        return false;
+                    }
 
                     return true;
                 }),
