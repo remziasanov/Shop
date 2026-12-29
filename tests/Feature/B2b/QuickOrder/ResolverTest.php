@@ -13,6 +13,7 @@ use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\CustomerGroup;
 use App\Models\Product;
+use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartService;
 use App\Services\Cart\QuickOrderParser;
 use App\Services\Cart\QuickOrderResolver;
@@ -196,13 +197,19 @@ it('keeps the cart to the set number of rows (QO-05)', function (): void {
         ->and($lines[2]->notes)->toBe(['В корзине уже 2 позиций — оформите заказ и добавьте остальное следующим']);
 });
 
-it('resolves 200 lines with at most 6 queries (QO-02, NF-176)', function (): void {
+it('resolves 200 lines with a constant number of queries (QO-02, NF-176)', function (bool $contract, int $limit): void {
     $group = CustomerGroup::factory()->create();
     $category = Category::factory()->create();
     $products = Product::factory()->count(150)->inCategory($category)->create(['stock_qty' => 50]);
     gpTier($products[0], $group, 1, '10.00');
     ['card' => $card] = vsShirt();
-    quickCustomer(['customer_group_id' => $group->id]);
+    $customer = quickCustomer(['customer_group_id' => $group->id]);
+
+    if ($contract) {
+        contractsOn();
+        contractList([[$products[2], 1, '5.00'], [$products[3], 5, '4.00']], $customer);
+        app(ViewerContext::class)->beginRequest();
+    }
     $carts = app(CartService::class);
     $carts->add($carts->getOrCreate(request()), $products[1]);
 
@@ -220,8 +227,12 @@ it('resolves 200 lines with at most 6 queries (QO-02, NF-176)', function (): voi
     $queries = count(DB::getQueryLog());
     DB::disableQueryLog();
 
-    expect($preview->lines)->toHaveCount(count($rows))->and($queries)->toBeLessThanOrEqual(6);
-});
+    expect($preview->lines)->toHaveCount(count($rows))->and($queries)->toBeLessThanOrEqual($limit)
+        ->and($preview->lines[2]->price === 500)->toBe($contract);
+})->with([
+    'without a price list' => [false, 6],
+    'with a price list' => [true, 7],
+]);
 
 it('suggests articles by the search with the access rules; variants are listed one by one (QO-02)', function (): void {
     $closed = Category::factory()->create();
