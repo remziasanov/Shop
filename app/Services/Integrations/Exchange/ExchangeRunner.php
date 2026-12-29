@@ -303,16 +303,19 @@ final class ExchangeRunner
     private function processed(ExchangeSource $source, ExchangeFile $file): void
     {
         if ($file->folderName !== null) {
-            $this->folder->done($source, $file->folderName);
+            $this->folder->done($source, $file);
         }
     }
 
     private function failed(ExchangeSource $source, CarbonInterface $started, string $messageKey, ?ExchangeFile $file): void
     {
         $failures = $source->failures_in_row + 1;
-        $pause = $failures >= self::PAUSE_AFTER;
+        // NF-177: trying again cannot make the address readable, so it pauses at once.
+        $unreadable = $messageKey === 'integrations.exchange.errors.secret';
+        $pause = $unreadable || $failures >= self::PAUSE_AFTER;
+        $reason = $unreadable ? ExchangePauseReason::Unreadable : ExchangePauseReason::Failures;
 
-        $source->forceFill(['failures_in_row' => $failures] + ($pause ? ['paused_at' => now(), 'pause_reason' => ExchangePauseReason::Failures] : []))->save();
+        $source->forceFill(['failures_in_row' => $failures] + ($pause ? ['paused_at' => now(), 'pause_reason' => $reason] : []))->save();
         $this->journal->add($source, ExchangeRunState::Failed, $started, $messageKey, null, $file?->bytes);
 
         if ($file !== null) {
@@ -320,7 +323,9 @@ final class ExchangeRunner
             $this->processed($source, $file);
         }
 
-        if ($pause) {
+        if ($unreadable) {
+            $this->notifier->notify(ExchangeNotifier::UNREADABLE, $source->name, __($messageKey));
+        } elseif ($pause) {
             $this->notifier->notify(ExchangeNotifier::PAUSED, $source->name, __($messageKey));
         } elseif ($failures === app(IntegrationSettings::class)->exchange_notify_after) {
             $this->notifier->notify(ExchangeNotifier::UNREACHABLE, $source->name, __($messageKey));

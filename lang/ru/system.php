@@ -17,7 +17,7 @@ return [
         'error' => 'Ошибка',
     ],
     'values' => [
-        'exchange_sources' => 'приостановлено источников: :paused; импортов ждут решения: :waiting',
+        'exchange_sources' => 'приостановлено источников: :paused; импортов ждут решения: :waiting; нечитаемых: :unreadable',
         'no_https' => 'cURL без поддержки HTTPS',
         'certificates_ok' => 'в порядке, обязательства :money',
         'loyalty_broken' => 'Расхождения: :numbers',

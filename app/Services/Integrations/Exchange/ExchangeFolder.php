@@ -103,28 +103,40 @@ final class ExchangeFolder
             throw new ExchangeFileException('folder');
         }
 
-        return new ExchangeFile($copy, $bytes, $time, folderName: $name);
+        return new ExchangeFile($copy, $bytes, $time, folderName: $name, sha256: (string) hash_file('sha256', $copy));
     }
 
     /**
-     * Move the processed file and every older one of its kind to `done/`.
+     * Move the processed file and every older one of its kind to `done/`. A file that was written again since it was
+     * copied stays where it is, unread as it is, for the next look.
      */
-    public function done(ExchangeSource $source, string $name): void
+    public function done(ExchangeSource $source, ExchangeFile $processed): void
     {
+        $name = (string) $processed->folderName;
         $directory = $this->paths->folder($source);
         $done = $this->paths->ensure($directory.'/'.ExchangePaths::DONE);
-        $limit = is_file($directory.'/'.$name) ? (int) filemtime($directory.'/'.$name) : PHP_INT_MAX;
+        $limit = $processed->time->getTimestamp();
 
         foreach ($this->files($source, $directory) as $file) {
-            if ($file !== $name && (int) filemtime($directory.'/'.$file) > $limit) {
+            $path = $directory.'/'.$file;
+            clearstatcache(true, $path);
+
+            if ($file === $name ? $this->changed($path, $processed) : (int) filemtime($path) > $limit) {
                 continue;
             }
 
-            @rename($directory.'/'.$file, $done.'/'.now()->format('Ymd-His').'-'.$file);
+            @rename($path, $done.'/'.now()->format('Ymd-His').'-'.$file);
         }
 
         $this->forget($source);
         $this->prune($source);
+    }
+
+    private function changed(string $path, ExchangeFile $processed): bool
+    {
+        return (int) filesize($path) !== $processed->bytes
+            || (int) filemtime($path) !== $processed->time->getTimestamp()
+            || hash_file('sha256', $path) !== $processed->sha256;
     }
 
     public function prune(ExchangeSource $source): int

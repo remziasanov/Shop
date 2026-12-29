@@ -2,18 +2,26 @@
 
 declare(strict_types=1);
 
+use App\Enums\ExchangeDirection;
+use App\Enums\ExchangePauseReason;
 use App\Enums\ExchangeRunState;
 use App\Enums\ImportStatus;
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\StatusChangeSource;
 use App\Exceptions\ImportBusyException;
 use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Filament\Resources\PriceHistory\Pages\ListPriceHistory;
+use App\Jobs\AnalyzeImport;
+use App\Jobs\CheckExchangeImport;
 use App\Jobs\FetchExchangeFile;
 use App\Mail\ExchangeAlertMail;
+use App\Models\CustomerGroup;
 use App\Models\ExchangeRun;
 use App\Models\Import;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PriceHistory;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockMovement;
@@ -21,11 +29,14 @@ use App\Models\User;
 use App\Services\Import\ImportRunner;
 use App\Services\Integrations\Exchange\ExchangeImports;
 use App\Services\Integrations\Exchange\ExchangeSafeguards;
+use App\Services\Stock\StockService;
+use App\Services\System\EnvironmentChecker;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Support\ImportFiles;
 use Tests\Support\ImportHarness;
@@ -152,6 +163,7 @@ it('stops before the first write on each safeguard, notifies once and waits (IX-
     $source = csvSource($sourceAttributes);
     $products = collect(range(1, 10))->map(fn (int $n): Product => exchangeProduct('A-'.$n, 5));
     Http::fake(fn () => Http::response($body));
+    $history = PriceHistory::query()->count();
 
     exchangeCheck($source);
 
@@ -159,6 +171,8 @@ it('stops before the first write on each safeguard, notifies once and waits (IX-
     expect($import->status)->toBe(ImportStatus::AwaitingDecision)
         ->and($import->analysis['exchange']['halt'])->toBe($code)
         ->and($products->map(fn (Product $product): ?int => $product->refresh()->stock_qty)->unique()->all())->toBe([5])
+        ->and($products->map(fn (Product $product): string => (string) $product->base_price)->unique()->all())->toBe(['100.00'])
+        ->and(PriceHistory::query()->count())->toBe($history)
         ->and(StockMovement::query()->where('source_type', 'import')->count())->toBe(0)
         ->and(ExchangeRun::query()->sole()->state)->toBe(ExchangeRunState::Halted);
 
@@ -170,11 +184,11 @@ it('stops before the first write on each safeguard, notifies once and waits (IX-
     Mail::assertSent(ExchangeAlertMail::class, 1);
 })->with([
     'no rows' => [fn () => csvBody([]), 'no_rows', []],
-    'a column is gone' => [fn () => csvBody([['A-1', '1.00']], ['Артикул', 'Цена']), 'columns_changed', []],
-    'the article column is gone' => [fn () => csvBody([['1', '1.00']], ['Остаток', 'Цена']), 'columns_changed', []],
-    'too many errors' => [fn () => csvBody([...array_map(fn (int $n): array => ['A-'.$n, 1, '100'], range(1, 7)), ['A-8', 'x', '100'], ['A-9', 'x', '100'], ['A-10', 'x', '100']]), 'too_many_errors', []],
-    'too many zeros' => [fn () => csvBody(array_map(fn (int $n): array => ['A-'.$n, $n <= 8 ? 0 : 5, '100'], range(1, 10))), 'too_many_zeros', []],
-    'too few units with zeroing' => [fn () => csvBody(array_map(fn (int $n): array => ['A-'.$n, 5, '100'], range(1, 4))), 'too_many_zeros', ['missing_units' => 'zero']],
+    'a column is gone' => [fn () => csvBody([['A-1', '120.00']], ['Артикул', 'Цена']), 'columns_changed', []],
+    'the article column is gone' => [fn () => csvBody([['1', '120.00']], ['Остаток', 'Цена']), 'columns_changed', []],
+    'too many errors' => [fn () => csvBody([...array_map(fn (int $n): array => ['A-'.$n, 1, '120'], range(1, 7)), ['A-8', 'x', '120'], ['A-9', 'x', '120'], ['A-10', 'x', '120']]), 'too_many_errors', []],
+    'too many zeros' => [fn () => csvBody(array_map(fn (int $n): array => ['A-'.$n, $n <= 8 ? 0 : 5, '120'], range(1, 10))), 'too_many_zeros', []],
+    'too few units with zeroing' => [fn () => csvBody(array_map(fn (int $n): array => ['A-'.$n, 5, '120'], range(1, 4))), 'too_many_zeros', ['missing_units' => 'zero']],
 ]);
 
 it('stops when a zeroing source gets a file with fewer than half of the units (IX-06 д)', function (): void {
@@ -338,4 +352,158 @@ it('purges the journal by its terms (IX-10)', function (): void {
 
 it('keeps the safeguards free of a float share (NF-180)', function (): void {
     expect(file_get_contents((new ReflectionClass(ExchangeSafeguards::class))->getFileName()))->not->toContain('float');
+});
+
+/** A request of the given type with one line of the product. */
+function openRequest(Product $product, int $qty, OrderType $type = OrderType::Reservation, array $attributes = []): Order
+{
+    $order = Order::factory()->create(['type' => $type, 'status' => OrderStatus::New] + $attributes);
+    OrderItem::factory()->for($order)->create(['product_id' => $product->id, 'variant_id' => $attributes['variant_id'] ?? null, 'sku' => $product->sku, 'qty' => $qty, 'stock_applied_qty' => 0]);
+
+    return $order;
+}
+
+it('subtracts picked up reservations and leaves held ones to the reserve (IX-11)', function (): void {
+    exchangeOn(['exchange_orders_enabled' => false, 'exchange_max_zero_percent' => 100]);
+    $source = csvSource(['options' => ['stock_minus_open' => true]]);
+    $product = exchangeProduct('A-1', 20);
+    $stock = app(StockService::class);
+
+    $early = openRequest($product, 4);
+    $stock->holdForReservation($early);
+    $stock->completeReservation($early);
+
+    $this->travel(5)->minutes();
+    $held = openRequest($product, 2);
+    $stock->holdForReservation($held);
+    $picked = openRequest($product, 3);
+    $stock->holdForReservation($picked);
+    $stock->completeReservation($picked);
+    $order = openRequest($product, 1, OrderType::Order);
+    $stock->deductForOrder($order);
+    $this->travelBack();
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 16, '100']])));
+    exchangeCheck($source);
+
+    // 16 less the order (1) and the pick-up after the file (3); the earlier pick-up is in the file already.
+    expect($product->refresh()->stock_qty)->toBe(12)->and($product->reserved_qty)->toBe(2);
+});
+
+it('subtracts by the export marks only once an export has succeeded (IX-11)', function (bool $exportedOnce, int $expected): void {
+    exchangeOn(['exchange_orders_enabled' => true, 'exchange_orders_types' => ['order', 'reservation'], 'exchange_max_zero_percent' => 100]);
+    $source = csvSource(['options' => ['stock_minus_open' => true]]);
+    $product = exchangeProduct('A-1', 20);
+    $stock = app(StockService::class);
+
+    // History from before the export was switched on.
+    $this->travel(-2)->days();
+    $old = openRequest($product, 5, OrderType::Order);
+    $stock->deductForOrder($old);
+    $pickedUp = openRequest($product, 2);
+    $stock->holdForReservation($pickedUp);
+    $stock->completeReservation($pickedUp);
+    $known = openRequest($product, 3, OrderType::Order, ['exchange_exported_at' => now()]);
+    $stock->deductForOrder($known);
+    $this->travelBack();
+
+    if ($exportedOnce) {
+        ExchangeRun::factory()->create(['exchange_source_id' => null, 'direction' => ExchangeDirection::Out, 'state' => ExchangeRunState::Done]);
+    }
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 15, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe($expected);
+})->with([
+    'no export yet' => [false, 15],
+    'after an export' => [true, 8],
+]);
+
+it('applies nothing when the analysis of an automatic import runs over its budget (IX-06, IX-13)', function (): void {
+    exchangeOn();
+    $source = csvSource();
+    $product = exchangeProduct('A-1', 5);
+    Http::fake(fn () => Http::response(csvBody([['A-1', 4, '120']])));
+    Queue::fake();
+
+    exchangeCheck($source);
+    $import = Import::query()->sole();
+    (new AnalyzeImport($import->id))->failed(null);
+
+    expect($import->refresh()->status)->toBe(ImportStatus::Failed)
+        ->and(ExchangeRun::query()->sole()->state)->toBe(ExchangeRunState::Failed)
+        ->and($product->refresh()->stock_qty)->toBe(5)
+        ->and((string) $product->base_price)->toBe('100.00');
+    Queue::assertNotPushed(CheckExchangeImport::class);
+});
+
+it('pauses a source with an unreadable address at once and says so once (IX-09, NF-177)', function (): void {
+    exchangeOn();
+    $source = csvSource();
+    DB::table('exchange_sources')->where('id', $source->id)->update(['url' => 'broken']);
+    Http::fake();
+
+    exchangeCheck($source);
+    exchangeCheck($source);
+
+    expect($source->refresh()->pause_reason)->toBe(ExchangePauseReason::Unreadable)
+        ->and($source->failures_in_row)->toBe(1);
+    Http::assertNothingSent();
+    Mail::assertSent(ExchangeAlertMail::class, 1);
+    Mail::assertSent(ExchangeAlertMail::class, fn (ExchangeAlertMail $mail): bool => str_contains($mail->render(), 'Источник приостановлен'));
+
+    $row = collect(app(EnvironmentChecker::class)->run())->firstWhere('key', 'exchange_sources');
+    expect($row->value)->toContain('нечитаемых: 1');
+});
+
+/** An import that waits at the mapping step, with the given number of columns. */
+function uploadedImport(int $columns): Import
+{
+    $headers = array_map(fn (int $n): string => 'Колонка '.$n, range(1, $columns));
+    $import = Import::factory()->create(['status' => ImportStatus::Uploaded, 'file_path' => 'pending']);
+    $path = 'imports/'.$import->id.'/source.csv';
+    Storage::disk('local')->put($path, (string) file_get_contents(ImportFiles::csv([$headers, array_fill(0, $columns, '1')])));
+    $import->update(['file_path' => $path]);
+
+    return $import;
+}
+
+it('adds no query to the mapping step while the exchange was never on (NF-173, NF-176)', function (): void {
+    exchangeOn(['exchange_enabled' => false, 'exchange_import_enabled' => false, 'exchange_seen' => false]);
+    $this->actingAs(User::factory()->admin()->create());
+
+    $render = function (int $columns): array {
+        $import = uploadedImport($columns);
+        $page = Livewire::withQueryParams(['import' => $import->id])->test(CreateImport::class)->assertSee('Колонка '.$columns);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $page->call('$refresh');
+        DB::disableQueryLog();
+
+        return array_column(DB::getQueryLog(), 'query');
+    };
+
+    $few = $render(3);
+    $many = $render(30);
+    $imports = fn (array $queries): int => count(array_filter($queries, fn (string $query): bool => preg_match('/from .imports./', $query) === 1));
+
+    // As before the exchange: the step and the view read the import once each.
+    expect($imports($many))->toBe(2)
+        ->and(count($many))->toBe(count($few))
+        ->and(array_filter($many, fn (string $query): bool => str_contains($query, 'exchange') || str_contains($query, 'customer_groups')))->toBe([]);
+});
+
+it('reads the customer groups once for the mapping of a CommerceML sample (IX-07)', function (): void {
+    exchangeOn();
+    $this->actingAs(User::factory()->admin()->create());
+    CustomerGroup::factory()->create();
+    $source = csvSource(['format' => 'commerceml']);
+    $import = uploadedImport(10);
+    $import->forceFill(['exchange_source_id' => $source->id])->save();
+    $page = Livewire::withQueryParams(['import' => $import->id])->test(CreateImport::class);
+    DB::enableQueryLog();
+    $page->call('$refresh');
+
+    expect(collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains($query['query'], 'customer_groups')))->toHaveCount(1);
 });
