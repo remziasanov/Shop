@@ -38,6 +38,7 @@ use App\Models\User;
 use App\Services\Access\CatalogAccess;
 use App\Services\Age\AgeGate;
 use App\Services\Analytics\TrafficSource;
+use App\Services\Automation\AutomationDispatcher;
 use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\CustomerAnonymizer;
@@ -481,6 +482,8 @@ final class OrderEditor
             DB::afterCommit(function () use ($order, $notify): void {
                 app(NewRequestsCounter::class)->forget();
                 OrderChangedForReports::dispatch($order);
+                // AR-03: «новое обращение»; `OrderCreated` is not dispatched for these (D-239).
+                app(AutomationDispatcher::class)->orderCreated($order);
 
                 if ($notify) {
                     // Only the customer is told: the shop made this order itself.
@@ -656,6 +659,7 @@ final class OrderEditor
 
             try {
                 OrderChangedForReports::dispatch($order);
+                app(AutomationDispatcher::class)->orderCreated($order);
                 app(ManualOrderNotifier::class)->announce($order, $notify);
             } catch (Throwable $e) {
                 report($e);

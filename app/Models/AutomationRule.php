@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\AutomationDisableReason;
 use App\Enums\AutomationTrigger;
+use App\Services\Automation\AutomationRuleIndex;
 use Carbon\CarbonInterface;
 use Database\Factories\AutomationRuleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -37,6 +38,13 @@ class AutomationRule extends Model
 {
     /** @use HasFactory<AutomationRuleFactory> */
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        // AR-05: the cached index of the active rules follows every change.
+        static::saved(fn () => AutomationRuleIndex::forget());
+        static::deleted(fn () => AutomationRuleIndex::forget());
+    }
 
     protected $attributes = ['is_active' => false, 'position' => 0, 'fired_count' => 0, 'failures_in_row' => 0];
 

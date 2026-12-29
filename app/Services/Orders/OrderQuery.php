@@ -12,6 +12,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
 use App\Models\Order;
 use App\Services\Returns\ReturnQuery;
+use App\Services\Tags\TagFeatures;
 use App\Settings\OrderDeskSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,7 +28,7 @@ use Throwable;
  * `campaign` (`utm_campaign`, exact), AN-18, `return_state`, `payment_status` (list, PS-06), `has_tracking` (yes|no, TR-07), `manager_id`
  * (a user id; «Мои» is resolved by the caller, RP-12) `quick` ({@see OrderQuickFilter}, RP-19) and `phone_verified`.
  *
- * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null, return_state?: mixed}
+ * @phpstan-type Params array{tab?: string|null, type?: string|null, status?: string|null, created_from?: string|null, created_until?: string|null, delivery_method?: string|null, search?: string|null, reserved_via_cart?: bool|null, channel?: string|null, source?: string|null, campaign?: string|null, payment_status?: array<mixed>|null, has_tracking?: mixed, manager_id?: mixed, quick?: mixed, phone_verified?: bool|int|string|null, return_state?: mixed, tag_ids?: mixed}
  */
 final class OrderQuery
 {
@@ -38,8 +39,8 @@ final class OrderQuery
      */
     public static function apply(Builder $query, array $params): Builder
     {
-        // Filter state comes from a client: every parameter but the list of statuses is a scalar or nothing.
-        $params = array_filter($params, fn (mixed $value, string $key): bool => $key === 'payment_status' || is_scalar($value), ARRAY_FILTER_USE_BOTH);
+        // Filter state comes from a client: every parameter but the two lists is a scalar or nothing.
+        $params = array_filter($params, fn (mixed $value, string $key): bool => in_array($key, ['payment_status', 'tag_ids'], true) || is_scalar($value), ARRAY_FILTER_USE_BOTH);
 
         foreach (['tab', 'type'] as $key) {
             $type = filled($params[$key] ?? null) ? OrderType::tryFrom((string) $params[$key]) : null;
@@ -106,6 +107,12 @@ final class OrderQuery
             'no' => $query->whereNull('orders.tracking_number'),
             default => null,
         };
+
+        // AR-02: the «Метки» filter, any of the chosen tags.
+        if (is_array($params['tag_ids'] ?? null) && $params['tag_ids'] !== [] && app(TagFeatures::class)->enabled()) {
+            $tagIds = array_map(intval(...), $params['tag_ids']);
+            $query->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($tagIds));
+        }
 
         // RP-12: only a real id; anything else is ignored.
         $manager = $params['manager_id'] ?? null;

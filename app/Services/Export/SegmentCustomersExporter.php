@@ -6,6 +6,7 @@ namespace App\Services\Export;
 
 use App\Models\Customer;
 use App\Services\Segments\SegmentMembers;
+use App\Services\Tags\TagFeatures;
 
 /**
  * SG-09: the customers of a segment's current build as .xlsx, in chunks of 1000. Text cells that start like a formula get
@@ -34,10 +35,12 @@ final class SegmentCustomersExporter
         $rows = 0;
 
         try {
+            // AR-02: «Метки» only while tags are on.
+            $tags = app(TagFeatures::class)->enabled();
             $book->sheet(__('segments.export.sheet'), [1 => 28, 2 => 32, 3 => 18, 4 => 18, 5 => 14, 6 => 10, 7 => 14, 8 => 14]);
             $book->header(array_map(
                 fn (string $key): string => __('segments.export.columns.'.$key),
-                ['name', 'email', 'phone', 'group', 'registered', 'orders', 'total', 'last_order', 'consent_email', 'consent_email_at', 'consent_telegram', 'consent_telegram_at'],
+                ['name', 'email', 'phone', 'group', 'registered', 'orders', 'total', 'last_order', 'consent_email', 'consent_email_at', 'consent_telegram', 'consent_telegram_at', ...($tags ? ['tags'] : [])],
             ));
 
             $this->members->query((int) ($params['segment_id'] ?? 0))
@@ -48,9 +51,10 @@ final class SegmentCustomersExporter
                     'customers.marketing_email_at', 'customers.marketing_telegram_at', 'customer_groups.name as group_name',
                     'customer_stats.orders_count as stat_count', 'customer_stats.orders_total as stat_total', 'customer_stats.last_order_at as stat_last',
                 ])
-                ->chunkById(self::CHUNK, function ($customers) use ($book, &$rows): void {
+                ->when($tags, fn ($query) => $query->with('tags'))
+                ->chunkById(self::CHUNK, function ($customers) use ($book, &$rows, $tags): void {
                     foreach ($customers as $customer) {
-                        $book->row($this->row($customer, $book));
+                        $book->row([...$this->row($customer, $book), ...($tags ? [CustomerOrdersExporter::safeText($customer->tags->pluck('name')->implode(', '))] : [])]);
                         $rows++;
                     }
                 }, 'customers.id', 'id');

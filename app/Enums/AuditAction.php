@@ -163,6 +163,12 @@ enum AuditAction: string
     case ExchangeSourceCreated = 'exchange_source.created';
     case ExchangeSourceUpdated = 'exchange_source.updated';
     case ExchangeSourceDeleted = 'exchange_source.deleted';
+    case TagCreated = 'tag.created';
+    case TagUpdated = 'tag.updated';
+    case TagDeleted = 'tag.deleted';
+    case AutomationRuleCreated = 'automation_rule.created';
+    case AutomationRuleUpdated = 'automation_rule.updated';
+    case AutomationRuleDeleted = 'automation_rule.deleted';
     case WebhookCreated = 'webhook.created';
     case WebhookUpdated = 'webhook.updated';
     case WebhookDeleted = 'webhook.deleted';

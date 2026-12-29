@@ -8,6 +8,7 @@ use App\Enums\StatusChangeSource;
 use App\Enums\StockMovementReason;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Automation\AutomationDispatcher;
 use App\Services\Integrations\Webhooks\StockWebhooks;
 use App\Services\Variants\VariantLabel;
 use Closure;
@@ -138,6 +139,8 @@ final class StockJournal
 
         // WH-10: nothing while webhooks are off or no address takes stock changes.
         app(StockWebhooks::class)->touch(array_column($changed, 'unit'));
+        // AR-05: nothing while the rules are off or none listens to «low stock».
+        app(AutomationDispatcher::class)->stockChanged($watch);
     }
 
     /**

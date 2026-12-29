@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Customers\Tables;
 
 use App\Enums\OrderStatus;
+use App\Enums\TagKind;
 use App\Exceptions\CustomerAccountException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
+use App\Filament\Support\TagControls;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
@@ -48,6 +50,7 @@ final class CustomersTable
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->with(app(LoyaltyFeatures::class)->enabled() ? ['group', 'loyaltyAccount'] : ['group'])
+                ->when(TagControls::enabled(), fn (Builder $query) => $query->with('tags'))
                 ->withCount('orders')
                 ->withSum(['orders as purchased_total' => fn (Builder $orders) => $orders->where('status', OrderStatus::Completed->value)], 'total'))
             ->columns([
@@ -109,6 +112,8 @@ final class CustomersTable
                     ->state(fn (Customer $record): int => $record->loyaltyAccount->balance ?? 0)
                     ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('loyalty.view'))
                     ->toggleable(isToggledHiddenByDefault: true),
+                // AR-02: only while tags are on.
+                TagControls::column(),
                 IconColumn::make('is_blocked')
                     ->label(__('customers.table.blocked'))
                     ->boolean()
@@ -178,6 +183,10 @@ final class CustomersTable
                     ->visible(fn (): bool => app(LoyaltyFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('loyalty.view'))
                     ->query(fn (Builder $query): Builder => $query->whereHas('loyaltyAccount', fn (Builder $account): Builder => $account->where('balance', '>', 0)->orWhere('pending', '>', 0)))
                     ->toggle(),
+                TagControls::filter(TagKind::Customer)
+                    ->query(fn (Builder $query, array $data): Builder => ($ids = array_filter(array_map(intval(...), array_filter((array) ($data['values'] ?? []), 'is_scalar')))) === [] || ! TagControls::enabled()
+                        ? $query
+                        : $query->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($ids))),
                 Filter::make('registered')
                     ->label(__('customers.filters.registered'))
                     ->schema([
@@ -208,6 +217,7 @@ final class CustomersTable
             ->toolbarActions([
                 BulkActionGroup::make([
                     self::changeGroupBulkAction(),
+                    TagControls::bulkAction(TagKind::Customer),
                 ]),
             ])
             ->defaultSort('created_at', 'desc')

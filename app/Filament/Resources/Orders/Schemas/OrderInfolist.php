@@ -26,6 +26,7 @@ use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
 use App\Filament\Resources\PromoLinks\PromoLinkResource;
+use App\Filament\Support\TagControls;
 use App\Models\Order;
 use App\Models\OrderDelivery;
 use App\Models\OrderDiscount;
@@ -92,6 +93,7 @@ final class OrderInfolist
                             ->color(fn (OrderStatus|string $state): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->color())
                             ->formatStateUsing(fn (OrderStatus|string $state, Order $record): string => ($state instanceof OrderStatus ? $state : OrderStatus::from($state))->label($record->type)),
                         TextEntry::make('created_at')->label(__('admin_orders.view.created_at'))->dateTime('d.m.Y H:i'),
+                        TagControls::entry(),
                         // RT-07: its own axis next to the status.
                         TextEntry::make('return_state')
                             ->label(__('returns.fields.return_state'))

@@ -29,6 +29,7 @@ return [
     'mailing_links' => 'Выключено ссылок старых рассылок: :count',
     'sign_ins' => 'Удалено записей журнала входов: :count',
     'cookie_consents' => 'Удалено записей журнала согласий на cookie: :count',
+    'automation_runs' => 'Удалено записей журнала правил: :count',
     'webhook_deliveries' => 'Удалено записей журнала вебхуков: :count',
     'api_requests' => 'Удалено записей журнала запросов API: :count',
     'api_idempotency_keys' => 'Удалено сохранённых ключей повтора API: :count',
