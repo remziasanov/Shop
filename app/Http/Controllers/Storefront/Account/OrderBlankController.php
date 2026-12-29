@@ -43,8 +43,11 @@ class OrderBlankController extends Controller
 
         $name = 'order-'.(preg_replace('/[^A-Za-z0-9._-]+/', '_', $order->number) ?? 'order').'.pdf';
 
-        return response()->streamDownload(function () use ($exports, $order): void {
-            echo $exports->orderDocument($order);
+        // CO-10: the invoice of another member's order carries none of their contacts.
+        $own = $order->customer_id === $customer->id;
+
+        return response()->streamDownload(function () use ($exports, $order, $own): void {
+            echo $exports->orderDocument($order, contacts: $own);
         }, $name, ['Content-Type' => 'application/pdf']);
     }
 }

@@ -478,10 +478,11 @@ final class CustomerExportService
 
     /**
      * «Бланк заказа / счёт» of one order as PDF bytes (CX-10), for the cabinet and the admin.
+     * `$contacts` is false when the reader is another member of the company (CO-10).
      */
-    public function orderDocument(Order $order): string
+    public function orderDocument(Order $order, bool $contacts = true): string
     {
-        return $this->pdf->document($order);
+        return $this->pdf->document($order, $contacts);
     }
 
     /**

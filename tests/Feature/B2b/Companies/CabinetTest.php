@@ -6,8 +6,10 @@ use App\Enums\CompanyRole;
 use App\Models\CompanyMember;
 use App\Models\CustomerCompany;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\Customers\Companies\CompanyAccess;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View;
 
 /*
  * CO-03, CO-04, CO-05, CO-10: the pages «Компании», the matrix of the three roles and what each member sees.
@@ -215,4 +217,53 @@ it('reads nothing of the members for a customer without any, once per request fo
     };
 
     expect($count($this->stranger))->toBe(0)->and($count($this->buyer))->toBe(1);
+});
+
+it('prints no contacts of the orderer on the invoice another member downloads (CO-10, NF-178)', function (): void {
+    $this->buyer->forceFill(['email' => 'boris@example.test'])->save();
+    $order = companyOrders($this)['buyers'];
+    $order->forceFill(['customer_phone' => '+7 900 555-11-22', 'customer_email' => 'boris@example.test', 'total' => '100.00', 'items_total' => '100.00', 'delivery_method' => 'Доставка'])->save();
+    $html = '';
+    View::composer('pdf.document', function ($view) use (&$html): void {
+        static $rendering = false;
+
+        if (! $rendering) {
+            $rendering = true;
+            $html = view('pdf.document', $view->getData())->render();
+            $rendering = false;
+        }
+    });
+    $download = function (object $who) use ($order, &$html): string {
+        $html = '';
+        signInCustomer($this, $who);
+        nextRequest();
+        expect($this->get('/account/orders/'.$order->uuid.'/blank')->assertOk()->streamedContent())->toStartWith('%PDF-');
+
+        return $html;
+    };
+    $this->owner->effectiveGroup()->forceFill(['allow_order_blank' => true])->save();
+
+    foreach ([$this->owner, $this->viewer, $this->buyer] as $who) {
+        expect($download($who))->toContain('ООО «Ромашка»', 'ул. Складская, 7')
+            ->not->toContain('555-11-22')->not->toContain('boris@example.test');
+    }
+
+    // An order without the payer snapshot prints the orderer and the phone: for the orderer only.
+    $order->forceFill(['payer_snapshot' => null])->save();
+    companyOf($this->buyer, ['name' => 'ИП Борисов личный']);
+
+    expect($download($this->owner))->toContain($order->customer_name)
+        ->not->toContain('555-11-22')->not->toContain('ИП Борисов личный')
+        ->and($download($this->buyer))->toContain('ИП Борисов личный');
+
+    CustomerCompany::query()->where('name', 'ИП Борисов личный')->delete();
+    refreshCompany($this->company);
+
+    expect($download($this->buyer))->toContain('555-11-22')
+        ->and($download($this->owner))->not->toContain('555-11-22');
+
+    // Staff get the full document.
+    $html = '';
+    $this->actingAs(User::factory()->admin()->create())->get(route('admin.orders.pdf', $order))->assertOk();
+    expect($html)->toContain('555-11-22');
 });
