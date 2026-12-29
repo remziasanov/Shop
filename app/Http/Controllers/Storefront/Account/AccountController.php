@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Services\Access\ViewerContext;
 use App\Services\B2b\PriceLists\CustomerPriceList;
 use App\Services\Certificates\CertificateCabinet;
+use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Loyalty\LoyaltyCabinet;
 use App\Services\Loyalty\ReferralCabinet;
@@ -25,7 +26,7 @@ class AccountController extends Controller
 {
     use RendersAccountPages;
 
-    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty, ReferralCabinet $referrals, CustomerPriceList $contractList): View
+    public function index(Request $request, ViewerContext $viewer, CustomerNotificationService $notifications, PhoneVerificationGate $gate, CertificateCabinet $certificates, LoyaltyCabinet $loyalty, ReferralCabinet $referrals, CustomerPriceList $contractList, CompanyAccess $companies): View
     {
         $customer = $request->user('customer');
         abort_unless($customer instanceof Customer, 403);
@@ -40,6 +41,7 @@ class AccountController extends Controller
             'points' => $loyalty->summary($customer, $viewer->group()),
             'referral' => $referrals->visible($customer, $viewer->group()),
             'contractList' => $contractList->current($customer),
+            'companiesOn' => $companies->participates($customer),
         ]);
     }
 }

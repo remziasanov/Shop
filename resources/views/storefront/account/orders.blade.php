@@ -132,6 +132,9 @@
                     <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4 max-md:rounded-card max-md:border max-md:border-line" data-order data-order-card>
                         <div class="min-w-0">
                             <a href="{{ route('customer.orders.show', $order->uuid) }}" class="font-semibold text-primary underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{{ $order->type->label() }} {{ $order->number }}</a>
+<?php if (($companyName = $order->companyName()) !== null) { ?>
+                            <span class="block break-words text-xs text-muted" data-order-company>{{ $companyName }}</span>
+<?php } ?>
                             <p class="text-sm text-ink-mid">{{ $order->created_at?->format('d.m.Y H:i') }} · {{ __('account.orders.items_count', ['count' => $order->items_count]) }}</p>
                         </div>
                         <div class="text-right">

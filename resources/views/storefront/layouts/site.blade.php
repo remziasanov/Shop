@@ -72,6 +72,9 @@
         @if (session('promo_link_notice'))
             <p role="status" class="mb-4 rounded-card border border-warn-line bg-warn-wash p-3 text-warn-ink" data-promo-link-notice>{{ session('promo_link_notice') }}</p>
         @endif
+<?php if (($buyingAs ?? null) !== null && request()->routeIs('account', 'customer.*', 'checkout')) { ?>
+@include('storefront.partials.buying-as')
+<?php } ?>
         @yield('content')
     </main>
 

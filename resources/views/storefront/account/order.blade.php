@@ -21,6 +21,14 @@
                 <dt class="text-muted">{{ __('account.orders.group') }}</dt>
                 <dd class="font-medium" data-order-group>{{ $order->customer_group_name }}</dd>
             @endif
+<?php if ($company !== null) { ?>
+            <dt class="text-muted">{{ __('b2b.companies.order.company') }}</dt>
+            <dd class="break-words font-medium" data-order-company>{{ $company }}</dd>
+<?php } ?>
+<?php if ($author !== null) { ?>
+            <dt class="text-muted">{{ __('b2b.companies.order.author') }}</dt>
+            <dd class="font-medium" data-order-author>{{ $author }}</dd>
+<?php } ?>
             @if ($order->type === \App\Enums\OrderType::Reservation && $order->reserved_until)
                 <dt class="text-muted">{{ __('account.orders.reserved_until') }}</dt>
                 <dd class="font-medium" data-reserved-until>{{ $order->reserved_until->format('d.m.Y H:i') }}</dd>
@@ -47,9 +55,9 @@
                     <p class="mt-2 text-sm">{{ __('payments.not_required') }}</p>
                 @else
                     <p class="mt-2"><x-account.payment-badge :status="$payment->status" /></p>
-<?php if ($payment->certificate === 0 || $payment->total > 0): ?>
+<?php if ($payment->certificate === 0 || $payment->total > 0) { ?>
                     <p class="mt-2 text-sm">{{ __('payments.paid_of', ['paid' => \App\Support\Money::format($payment->paid), 'total' => \App\Support\Money::format($payment->total)]) }}</p>
-<?php endif; ?>
+<?php } ?>
                     @if ($payment->remaining() > 0)
                         <p class="text-sm text-ink-mid">{{ __('payments.remaining', ['amount' => \App\Support\Money::format($payment->remaining())]) }}</p>
                     @endif
@@ -71,9 +79,9 @@
                                 @endforeach
                             </ul>
                             <p class="mt-1">{{ __('returns.cabinet.amount', ['amount' => \App\Services\Returns\ReturnPresenter::money($return->refund_amount)]) }}</p>
-<?php foreach (\App\Services\Returns\ReturnPresenter::tenderLines($order, $return) as $splitLine): ?>
+<?php foreach (\App\Services\Returns\ReturnPresenter::tenderLines($order, $return) as $splitLine) { ?>
                             <p class="text-ink-mid" data-return-split>{{ $splitLine }}</p>
-<?php endforeach; ?>
+<?php } ?>
                             @if ($showRefundState && $return->activeRefund() !== null)
                                 <p class="text-ink-mid" data-return-refunded>{{ __('returns.cabinet.refunded') }}</p>
                             @endif
@@ -106,9 +114,9 @@
             </section>
         @endif
 
-<?php if ($history !== null): ?>
+<?php if ($history !== null) { ?>
 @include('storefront.partials.shipment-history')
-<?php endif; ?>
+<?php } ?>
         <section class="mt-6" aria-labelledby="order-items">
             <h2 id="order-items" class="mb-2 text-lg font-semibold">{{ __('account.orders.items') }}</h2>
             <ul class="divide-y divide-line rounded-card border border-line">
@@ -142,12 +150,12 @@
                     <dt>{{ __('account.orders.total') }}</dt>
                     <dd data-total>{{ $order->total !== null ? \App\Support\Money::format(\App\Support\Money::fromRubles($order->total)) : __('account.orders.price_on_request') }}</dd>
                 </div>
-<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine): ?>
+<?php foreach (\App\Support\OrderTenderLines::for($order) as $tenderLine) { ?>
                 <div class="flex justify-between gap-3" data-tender-line><dt>{{ $tenderLine['label'] }}</dt><dd>{{ $tenderLine['value'] }}</dd></div>
-<?php endforeach; ?>
-<?php if (($accruedLine ?? null) !== null): ?>
+<?php } ?>
+<?php if (($accruedLine ?? null) !== null) { ?>
                 <div class="text-sm text-ink-mid" data-accrued>{{ $accruedLine }}</div>
-<?php endif; ?>
+<?php } ?>
             </dl>
         </section>
 

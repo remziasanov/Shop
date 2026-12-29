@@ -18,9 +18,12 @@ use App\Http\Controllers\Admin\ShipmentLabelController;
 use App\Http\Controllers\Storefront\Account\AccountController;
 use App\Http\Controllers\Storefront\Account\AddressController;
 use App\Http\Controllers\Storefront\Account\BonusesController;
+use App\Http\Controllers\Storefront\Account\BuyingAsController;
 use App\Http\Controllers\Storefront\Account\CancelStockSubscriptionController;
 use App\Http\Controllers\Storefront\Account\CertificatesController;
+use App\Http\Controllers\Storefront\Account\CompaniesController;
 use App\Http\Controllers\Storefront\Account\CompanyController;
+use App\Http\Controllers\Storefront\Account\CompanyInvitationController;
 use App\Http\Controllers\Storefront\Account\ContractPricesController;
 use App\Http\Controllers\Storefront\Account\EmailConfirmationController;
 use App\Http\Controllers\Storefront\Account\ExportController;
@@ -79,6 +82,7 @@ use App\Http\Middleware\EnsureAddressHints;
 use App\Http\Middleware\EnsureBlogEnabled;
 use App\Http\Middleware\EnsureCertificatePage;
 use App\Http\Middleware\EnsureCollectionsEnabled;
+use App\Http\Middleware\EnsureCompanies;
 use App\Http\Middleware\EnsureQuickOrder;
 use App\Http\Middleware\EnsureReviewsEnabled;
 use App\Http\Middleware\EnsureStaffSecurity;
@@ -279,6 +283,24 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
         Route::post('/company', [CompanyController::class, 'save'])->name('customer.company.save');
         Route::post('/company/delete', [CompanyController::class, 'destroy'])->name('customer.company.destroy');
 
+        // CO-03…CO-05: several companies and members, only while switched on.
+        Route::middleware(EnsureCompanies::class)->group(function (): void {
+            Route::post('/buying-as', BuyingAsController::class)->name('customer.buying-as');
+            Route::post('/companies', [CompaniesController::class, 'store'])->name('customer.companies.store');
+            Route::prefix('companies/{company}')->whereNumber(['company', 'member'])->group(function (): void {
+                Route::get('/', [CompaniesController::class, 'show'])->name('customer.companies.show');
+                Route::post('/', [CompaniesController::class, 'update'])->name('customer.companies.update');
+                Route::post('/archive', [CompaniesController::class, 'archive'])->name('customer.companies.archive');
+                Route::post('/delete', [CompaniesController::class, 'destroy'])->name('customer.companies.destroy');
+                Route::post('/invite', [CompaniesController::class, 'invite'])->middleware('throttle:20,1')->name('customer.companies.invite');
+                Route::post('/notify', [CompaniesController::class, 'notify'])->name('customer.companies.notify');
+                Route::post('/leave', [CompaniesController::class, 'leave'])->name('customer.companies.leave');
+                Route::post('/members/{member}', [CompaniesController::class, 'member'])->name('customer.companies.member');
+                Route::post('/members/{member}/remove', [CompaniesController::class, 'remove'])->name('customer.companies.remove');
+                Route::post('/members/{member}/transfer', [CompaniesController::class, 'transfer'])->name('customer.companies.transfer');
+            });
+        });
+
         // CA-11, CA-13, CA-28: order history, detail by UUID, repeat order.
         Route::get('/orders', [OrderHistoryController::class, 'index'])->name('customer.orders');
         // TC-04: the target of the «повторите заказ» link (one system link serves every customer).
@@ -325,6 +347,12 @@ Route::prefix('account')->middleware('account.private')->group(function (): void
 
         // CG-20: wholesale access application (stage 9, part B).
         Route::post('/wholesale', [WholesaleApplicationController::class, 'store'])->name('customer.wholesale.store');
+    });
+
+    // CO-07: the link of an invitation, also for a guest.
+    Route::middleware([EnsureCompanies::class, 'throttle:30,1'])->prefix('company-invitations/{token}')->group(function (): void {
+        Route::get('/', [CompanyInvitationController::class, 'show'])->name('customer.company.invitation');
+        Route::post('/', [CompanyInvitationController::class, 'accept'])->name('customer.company.invitation.accept');
     });
 
     // CG-20: a guest sees an invitation to register, a signed-in customer the application form or its status.
