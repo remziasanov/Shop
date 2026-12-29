@@ -75,7 +75,7 @@ class PriceHistoryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name']))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name']))
             ->columns([
                 TextColumn::make('created_at')
                     ->label(__('admin_pricing.history.columns.created_at'))
