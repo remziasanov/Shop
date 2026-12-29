@@ -76,7 +76,9 @@ class ExchangeSourceResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return app(ExchangeFeatures::class)->importEnabled() ? null : __('integrations.exchange.off_badge');
+        $features = app(ExchangeFeatures::class);
+
+        return $features->importEnabled() || $features->ordersEnabled() ? null : __('integrations.exchange.off_badge');
     }
 
     public static function getNavigationLabel(): string

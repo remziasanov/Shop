@@ -21,6 +21,12 @@ class ExchangePaths
         return storage_path('app/exchange/in');
     }
 
+    /** IX-09: where the scheduled order export puts its files. */
+    public function out(): string
+    {
+        return storage_path('app/exchange/out');
+    }
+
     public function folder(ExchangeSource $source): string
     {
         if (preg_match('/^[a-z0-9-]{1,32}$/', $source->code) !== 1) {

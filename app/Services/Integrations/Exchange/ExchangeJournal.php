@@ -9,6 +9,7 @@ use App\Enums\ExchangeRunState;
 use App\Enums\ImportStatus;
 use App\Models\ExchangeRun;
 use App\Models\ExchangeSource;
+use App\Models\Export;
 use App\Models\Import;
 use Carbon\CarbonInterface;
 
@@ -35,6 +36,30 @@ final class ExchangeJournal
             'started_at' => $startedAt,
             // A fetched file is finished when its import is.
             'finished_at' => $state === ExchangeRunState::Fetched ? null : now(),
+        ]);
+    }
+
+    /**
+     * An order export (IX-10): no source; `rows` is the number of orders.
+     */
+    public function outbound(
+        ExchangeRunState $state,
+        CarbonInterface $startedAt,
+        string $messageKey,
+        ?Export $export = null,
+        ?int $bytes = null,
+        ?int $orders = null,
+    ): ExchangeRun {
+        return ExchangeRun::query()->create([
+            'exchange_source_id' => null,
+            'direction' => ExchangeDirection::Out,
+            'state' => $state,
+            'export_id' => $export?->id,
+            'bytes' => $bytes,
+            'rows' => $orders,
+            'message_key' => $messageKey,
+            'started_at' => $startedAt,
+            'finished_at' => now(),
         ]);
     }
 

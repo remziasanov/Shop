@@ -9,6 +9,7 @@ use App\Enums\ExchangeRunState;
 use App\Filament\Resources\Exchange\ExchangeRuns\Pages\ListExchangeRuns;
 use App\Filament\Resources\Imports\ImportResource;
 use App\Models\ExchangeRun;
+use App\Services\Export\ExportManager;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Users\PermissionService;
 use Filament\Actions\Action;
@@ -18,6 +19,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * IX-10: the journal of exchange runs (both directions), with a link to the report of the import.
@@ -50,7 +52,7 @@ class ExchangeRunResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with('source:id,name');
+        return parent::getEloquentQuery()->with(['source:id,name', 'export']);
     }
 
     public static function table(Table $table): Table
@@ -86,6 +88,11 @@ class ExchangeRunResource extends Resource
                 SelectFilter::make('direction')->label(__('integrations.exchange.journal.direction'))->options(self::options('directions', ExchangeDirection::cases())),
             ])
             ->recordActions([
+                Action::make('file')
+                    ->label(__('integrations.exchange.journal.file'))
+                    ->icon(Heroicon::OutlinedArrowDownTray)
+                    ->visible(fn (ExchangeRun $record): bool => $record->export !== null && app(ExportManager::class)->fileExists($record->export) && Gate::allows('download', $record->export))
+                    ->url(fn (ExchangeRun $record): ?string => $record->export === null ? null : route('admin.exports.download', $record->export)),
                 Action::make('import')
                     ->label(__('integrations.exchange.journal.report'))
                     ->icon(Heroicon::OutlinedEye)

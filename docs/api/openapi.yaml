@@ -86,6 +86,35 @@ paths:
         "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/TooManyRequests"}
         "500": {$ref: "#/components/responses/ServerError"}
+  /orders/export:
+    get:
+      summary: The exchange file of the order export (ability orders.read)
+      description: |
+        A file, not JSON: CommerceML 2.08 or an Excel table, by `format` (the setting of the shop when absent). Up to
+        200 requests; the rest is read with `since` = `X-Next-Since`. Answers 404 while the order export is off. The
+        requests of the file are marked as exported. Contacts only with the ability orders.contacts and the setting of
+        the shop. Errors use the JSON format of the API.
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [xlsx, commerceml]}}
+        - {name: since, in: query, schema: {type: string}, description: "X-Next-Since of an earlier answer or an ISO 8601 date"}
+      responses:
+        "200":
+          description: The file
+          headers:
+            X-Next-Since: {schema: {type: string}}
+            X-Has-More: {schema: {type: string, enum: ["0", "1"]}}
+          content:
+            application/xml:
+              schema: {type: string}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/ServerError"}
   /orders/{number}:
     get:
       summary: One request by its number (ability orders.read)

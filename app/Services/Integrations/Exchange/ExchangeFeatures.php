@@ -28,4 +28,11 @@ final class ExchangeFeatures
 
         return $settings->exchange_enabled && $settings->exchange_import_enabled;
     }
+
+    public function ordersEnabled(): bool
+    {
+        $settings = app(IntegrationSettings::class);
+
+        return $settings->exchange_enabled && $settings->exchange_orders_enabled;
+    }
 }

@@ -14,8 +14,8 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * NF-175: the exchange step of `shop:integrations` (the sources that are due) and of `shop:cleanup` (the journal and the
- * processed files).
+ * NF-175: the exchange step of `shop:integrations` (the sources that are due) and of `shop:cleanup` (the journal, the
+ * processed files and the files of the order export).
  */
 final class ExchangeMaintenance
 {
@@ -31,6 +31,7 @@ final class ExchangeMaintenance
         private readonly ExchangeFeatures $features,
         private readonly ExchangeFolder $folder,
         private readonly ExchangePaths $paths,
+        private readonly ExchangeOutbox $outbox,
     ) {}
 
     /**
@@ -97,6 +98,11 @@ final class ExchangeMaintenance
             if (microtime(true) < $deadline) {
                 $this->folder->prune($source);
             }
+        }
+
+        // IX-09: the files of the order export over the limit.
+        if ($this->outbox->prunable()) {
+            $this->outbox->prune();
         }
 
         foreach (glob($this->paths->root().'/.tmp/*') ?: [] as $file) {

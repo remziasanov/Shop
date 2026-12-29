@@ -8,17 +8,21 @@ use App\Enums\OrderType;
 use App\Enums\ShipmentState;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Certificates\CertificateFeatures;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Discounts\AutoDiscounts;
+use App\Services\Integrations\Exchange\ExchangeOrdersAmounts;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Orders\OrderQuery;
 use App\Settings\OrderDeskSettings;
 use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use App\Support\OrderTenderLines;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Request export to .xlsx (EX-02): one row per item, with the order data repeated on every row.
@@ -30,6 +34,9 @@ use Illuminate\Database\Eloquent\Builder;
 final class OrdersExporter
 {
     public const CHUNK = 200;
+
+    /** True while the exchange file is written. */
+    private bool $textMoney = false;
 
     /**
      * @param  Params  $params
@@ -64,61 +71,14 @@ final class OrdersExporter
         $rows = 0;
 
         try {
-            $book->sheet(__('admin_orders.export.sheet'), [1 => 12, 2 => 10, 3 => 22, 4 => 17, 5 => 26, 6 => 18, 7 => 26, 8 => 24, 9 => 36, 10 => 22, 11 => 16, 12 => 44, 17 => 44]);
-            // NF-81, DO-12: «Создал» and «Откуда заказ» are appended only while manual orders are on.
-            $desk = app(OrderDeskSettings::class);
-            $manual = $desk->manual_order_enabled;
-            // PS-10, TR-07: the columns of a feature only while it is on.
-            $payments = $desk->payments_enabled;
-            $tracking = $desk->tracking_enabled;
-            // RP-12: «Менеджер» only with the responsible manager interface.
-            $managers = $desk->manager_field_enabled;
-            // DS-22: the automatic discount columns while the feature is on, or when the export holds such an order.
-            $discounts = app(AutoDiscounts::class)->enabled() || $this->query($params)->where('orders.auto_discount', '>', 0)->exists();
-            // SH-10: the figures of the shipment, only while shipments or tracking are on.
-            $features = app(DeliveryFeatures::class);
-            $shipments = $features->shipments() || $features->tracking();
-            // RT-23: only while returns are on.
-            $returns = app(WarehouseSettings::class)->returns_enabled;
-            // BN-45: «Состав комплекта» only while bundles are on.
-            $bundles = app(BundleFeatures::class)->enabled();
-            // GC-34: «Оплачено сертификатом» and «К оплате» only while certificates are on.
-            $certificates = app(CertificateFeatures::class)->enabled();
-            // LP-33: the points columns only while points are on.
-            $points = app(LoyaltyFeatures::class)->enabled();
-            $book->header(array_map(
-                fn (string $key): string => __('admin_orders.export.columns.'.$key),
-                ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
-                    ...($manual ? ['created_by', 'manual_source'] : []),
-                    ...($payments ? ['payment_status', 'paid_amount', 'paid_at'] : []),
-                    ...($tracking ? ['shipping_carrier', 'tracking_number'] : []),
-                    ...($managers ? ['manager'] : []),
-                    ...($discounts ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : []),
-                    ...($returns ? ['returned_qty', 'returned_amount', 'return_state'] : []),
-                    ...($shipments ? ['carrier_cost', 'delivery_state'] : []),
-                    ...($bundles ? ['bundle_parts'] : []),
-                    ...($certificates ? ['certificate_amount', 'to_pay'] : []),
-                    ...($points ? ['points_paid', 'points_accrued'] : [])],
-            ));
-
+            $flags = $this->flags(fn (): bool => $this->query($params)->where('orders.auto_discount', '>', 0)->exists());
+            $this->head($book, $flags);
             $this->query($params)
-                ->with(['items', ...($bundles ? ['items.components'] : []), ...($manual ? ['createdBy'] : []), ...($managers ? ['manager'] : []), ...($discounts ? ['discounts'] : []), ...($shipments ? ['shipments'] : [])])
-                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments, $bundles, $certificates, $points): void {
+                ->with($this->relations($flags))
+                ->chunkById(self::CHUNK, function ($orders) use ($book, &$rows, $flags): void {
                     foreach ($orders as $order) {
-                        if ($order->items->isEmpty()) {
-                            $book->row([...$this->row($order, null, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments), ...($bundles ? [null] : []), ...($certificates ? self::certificateCells($order) : []), ...($points ? self::pointsCells($order) : [])]);
-                            $rows++;
-
-                            continue;
-                        }
-
-                        foreach ($order->items as $item) {
-                            $book->row([
-                                ...$this->row($order, $item, $manual, $payments, $tracking, $managers, $discounts, $returns, $shipments),
-                                ...($bundles ? [$item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
-                                ...($certificates ? self::certificateCells($order) : []),
-                                ...($points ? self::pointsCells($order) : []),
-                            ]);
+                        foreach ($this->orderRows($order, $flags) as $cells) {
+                            $book->row($cells);
                             $rows++;
                         }
                     }
@@ -128,6 +88,191 @@ final class OrdersExporter
         }
 
         return $rows;
+    }
+
+    /**
+     * The relations {@see writeExchange()} reads.
+     *
+     * @return list<string>
+     */
+    public function exchangeRelations(): array
+    {
+        return [...$this->relations($this->flags(fn (): bool => true)), 'items.components'];
+    }
+
+    /**
+     * IX-08: the same table for the exchange with the accounting program. Money is text with two decimals, text that
+     * looks like a formula gets an apostrophe (NF-177), the data of the buyer stay empty unless allowed (NF-178), a
+     * deleted request is one row marked «Удалён», a bundle may be given as its components.
+     *
+     * @param  iterable<iterable<Order>>  $chunks  with {@see exchangeRelations()}
+     */
+    public function writeExchange(iterable $chunks, string $path, bool $contacts, bool $bundleParts): int
+    {
+        $book = new XlsxBook($path);
+        $rows = 0;
+        $this->textMoney = true;
+
+        try {
+            $flags = $this->flags(fn (): bool => Order::query()->where('auto_discount', '>', 0)->exists());
+            $width = $this->head($book, $flags);
+
+            foreach ($chunks as $orders) {
+                foreach ($orders as $order) {
+                    foreach ($order->trashed() ? [$this->deletedRow($order, $width)] : $this->orderRows($this->forExchange($order, $contacts, $bundleParts), $flags) as $cells) {
+                        $book->row(array_map(fn (mixed $value): mixed => is_string($value) ? CustomerOrdersExporter::safeText($value) : $value, $cells));
+                        $rows++;
+                    }
+                }
+            }
+        } finally {
+            $this->textMoney = false;
+            $book->close();
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  Closure(): bool  $hasDiscounts
+     * @return array<string, bool>
+     */
+    private function flags(Closure $hasDiscounts): array
+    {
+        // NF-81, DO-12: «Создал» and «Откуда заказ» are appended only while manual orders are on.
+        $desk = app(OrderDeskSettings::class);
+        // SH-10: the figures of the shipment, only while shipments or tracking are on.
+        $features = app(DeliveryFeatures::class);
+
+        return [
+            'manual' => $desk->manual_order_enabled,
+            // PS-10, TR-07: the columns of a feature only while it is on.
+            'payments' => $desk->payments_enabled,
+            'tracking' => $desk->tracking_enabled,
+            // RP-12: «Менеджер» only with the responsible manager interface.
+            'managers' => $desk->manager_field_enabled,
+            // DS-22: the automatic discount columns while the feature is on, or when the export holds such an order.
+            'discounts' => app(AutoDiscounts::class)->enabled() || $hasDiscounts(),
+            'shipments' => $features->shipments() || $features->tracking(),
+            // RT-23: only while returns are on.
+            'returns' => app(WarehouseSettings::class)->returns_enabled,
+            // BN-45: «Состав комплекта» only while bundles are on.
+            'bundles' => app(BundleFeatures::class)->enabled(),
+            // GC-34: «Оплачено сертификатом» and «К оплате» only while certificates are on.
+            'certificates' => app(CertificateFeatures::class)->enabled(),
+            // LP-33: the points columns only while points are on.
+            'points' => app(LoyaltyFeatures::class)->enabled(),
+        ];
+    }
+
+    /**
+     * @param  array<string, bool>  $flags
+     * @return int number of columns
+     */
+    private function head(XlsxBook $book, array $flags): int
+    {
+        $book->sheet(__('admin_orders.export.sheet'), [1 => 12, 2 => 10, 3 => 22, 4 => 17, 5 => 26, 6 => 18, 7 => 26, 8 => 24, 9 => 36, 10 => 22, 11 => 16, 12 => 44, 17 => 44]);
+        $columns = array_map(
+            fn (string $key): string => __('admin_orders.export.columns.'.$key),
+            ['number', 'type', 'status', 'created_at', 'customer_name', 'phone', 'email', 'delivery', 'address', 'payment', 'sku', 'item_name', 'price', 'qty', 'line_total', 'order_total', 'comment', 'channel', 'customer_id', 'source', 'medium', 'campaign',
+                ...($flags['manual'] ? ['created_by', 'manual_source'] : []),
+                ...($flags['payments'] ? ['payment_status', 'paid_amount', 'paid_at'] : []),
+                ...($flags['tracking'] ? ['shipping_carrier', 'tracking_number'] : []),
+                ...($flags['managers'] ? ['manager'] : []),
+                ...($flags['discounts'] ? ['auto_discount_order', 'auto_discount_item', 'discount_rules'] : []),
+                ...($flags['returns'] ? ['returned_qty', 'returned_amount', 'return_state'] : []),
+                ...($flags['shipments'] ? ['carrier_cost', 'delivery_state'] : []),
+                ...($flags['bundles'] ? ['bundle_parts'] : []),
+                ...($flags['certificates'] ? ['certificate_amount', 'to_pay'] : []),
+                ...($flags['points'] ? ['points_paid', 'points_accrued'] : [])],
+        );
+        $book->header($columns);
+
+        return count($columns);
+    }
+
+    /**
+     * @param  array<string, bool>  $flags
+     * @return list<string>
+     */
+    private function relations(array $flags): array
+    {
+        return ['items', ...($flags['bundles'] ? ['items.components'] : []), ...($flags['manual'] ? ['createdBy'] : []), ...($flags['managers'] ? ['manager'] : []),
+            ...($flags['discounts'] ? ['discounts'] : []), ...($flags['shipments'] ? ['shipments'] : [])];
+    }
+
+    /**
+     * @param  array<string, bool>  $flags
+     * @return list<list<mixed>>
+     */
+    private function orderRows(Order $order, array $flags): array
+    {
+        $rows = [];
+
+        foreach ($order->items->isEmpty() ? [null] : $order->items as $item) {
+            $rows[] = [
+                ...$this->row($order, $item, $flags['manual'], $flags['payments'], $flags['tracking'], $flags['managers'], $flags['discounts'], $flags['returns'], $flags['shipments']),
+                ...($flags['bundles'] ? [$item !== null && $item->is_bundle ? CustomerOrdersExporter::safeText(implode('; ', $order->partLines($item))) : null] : []),
+                ...($flags['certificates'] ? $this->certificateCells($order) : []),
+                ...($flags['points'] ? $this->pointsCells($order) : []),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** @return list<mixed> */
+    private function deletedRow(Order $order, int $width): array
+    {
+        return array_pad([$order->number, $order->type->label(), __('integrations.exchange.orders.deleted'), $order->created_at?->format('d.m.Y H:i')], $width, null);
+    }
+
+    /**
+     * The request as the exchange may see it. The model is changed in memory and never saved.
+     */
+    private function forExchange(Order $order, bool $contacts, bool $bundleParts): Order
+    {
+        // A tracking number never leaves the shop (D-398).
+        $order->tracking_number = null;
+
+        if (! $contacts) {
+            $order->forceFill(['customer_name' => '', 'customer_phone' => '', 'customer_email' => null, 'delivery_address' => null, 'customer_comment' => null, 'manual_source' => null]);
+        }
+
+        if (! $bundleParts) {
+            return $order;
+        }
+
+        $items = new Collection;
+
+        foreach ($order->items as $item) {
+            if (! $item->is_bundle || $item->components->isEmpty()) {
+                $items->push($item);
+
+                continue;
+            }
+
+            $components = array_values($item->components->all());
+            $discounts = app(ExchangeOrdersAmounts::class)->split(Money::fromRubles($item->auto_discount), array_map(fn (OrderItemComponent $part): int => Money::fromRubles($part->amount), $components));
+
+            foreach ($components as $i => $part) {
+                $quantity = max(1, $part->qty);
+                $amount = Money::fromRubles($part->amount);
+                $items->push((new OrderItem)->forceFill([
+                    'id' => $item->id,
+                    'sku' => $part->sku,
+                    'name' => $part->displayName(),
+                    'qty' => $part->qty,
+                    'price' => Money::toRubles(intdiv(2 * $amount + $quantity, 2 * $quantity)),
+                    'total' => $part->amount,
+                    'auto_discount' => Money::toRubles($discounts[$i]),
+                    'returned_qty' => $part->returned_qty,
+                    'is_bundle' => false,
+                ]));
+            }
+        }
+
+        return $order->setRelation('items', $items);
     }
 
     /**
@@ -150,10 +295,10 @@ final class OrdersExporter
             $order->payment_method,
             $item?->sku,
             $item?->name,
-            self::number($item?->price),
+            $this->number($item?->price),
             $item?->qty,
-            self::number($item?->total),
-            self::number($order->total),
+            $this->number($item?->total),
+            $this->number($order->total),
             $order->customer_comment,
             // TM-14: where the request came from.
             $order->channel->label(),
@@ -165,41 +310,46 @@ final class OrdersExporter
             $order->utm_campaign,
             // DO-12: who entered a manual order and where it came from, empty for the storefront.
             ...($manual ? [$order->createdBy?->name, $order->manual_source] : []),
-            ...($payments ? ($marked ? [$order->payment_status->label(), self::number($order->paid_amount), $order->paid_at?->format('d.m.Y H:i')] : [null, null, null]) : []),
+            ...($payments ? ($marked ? [$order->payment_status->label(), $this->number($order->paid_amount), $order->paid_at?->format('d.m.Y H:i')] : [null, null, null]) : []),
             ...($tracking ? [$order->shipping_carrier_name, $order->tracking_number] : []),
             ...($managers ? [$order->manager?->name] : []),
             ...($discounts ? [
-                self::number($order->auto_discount),
-                self::number($item?->auto_discount),
+                $this->number($order->auto_discount),
+                $this->number($item?->auto_discount),
                 $order->discounts->where('amount', '>', 0)->pluck('name')->implode(', '),
             ] : []),
-            ...($returns ? [$item?->returned_qty, self::number($order->returned_amount), $order->return_state->label()] : []),
-            ...($shipments ? self::shipmentCells($order) : []),
+            ...($returns ? [$item?->returned_qty, $this->number($order->returned_amount), $order->return_state->label()] : []),
+            ...($shipments ? $this->shipmentCells($order) : []),
         ];
     }
 
-    /** @return array{0: float|null, 1: int} */
-    private static function pointsCells(Order $order): array
+    /** @return array{0: float|string|null, 1: int} */
+    private function pointsCells(Order $order): array
     {
-        return [self::number($order->points_discount), (int) $order->points_accrued];
+        return [$this->number($order->points_discount), (int) $order->points_accrued];
     }
 
-    /** @return array{0: float|null, 1: float|null} */
-    private static function certificateCells(Order $order): array
+    /** @return array{0: float|string|null, 1: float|string|null} */
+    private function certificateCells(Order $order): array
     {
-        return [self::number($order->certificate_amount), self::number(Money::toRubles(OrderTenderLines::due($order)))];
+        return [$this->number($order->certificate_amount), $this->number(Money::toRubles(OrderTenderLines::due($order)))];
     }
 
-    /** @return array{0: float|null, 1: string|null} */
-    private static function shipmentCells(Order $order): array
+    /** @return array{0: float|string|null, 1: string|null} */
+    private function shipmentCells(Order $order): array
     {
         $shipment = $order->shipments->where('state', '!=', ShipmentState::Cancelled)->sortByDesc('id')->first();
 
-        return [self::number($shipment?->carrier_cost), $shipment?->delivery_state?->label()];
+        return [$this->number($shipment?->carrier_cost), $shipment?->delivery_state?->label()];
     }
 
-    private static function number(?string $value): ?float
+    /** A number cell; in the exchange file a string with two decimals (NF-180). */
+    private function number(?string $value): float|string|null
     {
-        return $value === null || $value === '' ? null : (float) $value;
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return $this->textMoney ? Money::toRubles(Money::fromRubles($value)) : (float) $value;
     }
 }

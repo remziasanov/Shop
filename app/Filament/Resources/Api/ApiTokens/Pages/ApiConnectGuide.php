@@ -67,6 +67,7 @@ class ApiConnectGuide extends Page
         return [
             ['title' => __('integrations.api.guide.routes.ping'), 'curl' => $read('/ping')],
             ['title' => __('integrations.api.guide.routes.orders'), 'curl' => $read('/orders?updated_since=2027-03-01T00:00:00Z&limit=50')],
+            ['title' => __('integrations.api.guide.routes.orders_export'), 'curl' => 'curl '.$auth." -D headers.txt -o orders.xml \\\n  \"".$base.'/orders/export?format=commerceml&since=2027-03-01T00:00:00Z"'],
             ['title' => __('integrations.api.guide.routes.order'), 'curl' => $read('/orders/Z-00042')],
             ['title' => __('integrations.api.guide.routes.stock_read'), 'curl' => $read('/stock?sku=CUP-1,CUP-2')],
             ['title' => __('integrations.api.guide.routes.stock_write'), 'curl' => $write('/stock', '{"items":[{"sku":"CUP-1","stock":12}]}')],
