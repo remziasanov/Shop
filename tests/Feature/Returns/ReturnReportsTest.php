@@ -92,7 +92,8 @@ it('adds up to the day in every cut, the reason cut included (RT-14, RT-15)', fu
     $period = ReportPeriod::make('custom', '2026-03-12', '2026-03-12');
     $totals = $query->totals($period);
 
-    foreach (ReportDimension::cases() as $dimension) {
+    // CP-10: the cut of contract prices holds only the contract lines of the sales.
+    foreach (array_filter(ReportDimension::cases(), fn (ReportDimension $d): bool => $d !== ReportDimension::PriceSource) as $dimension) {
         $rows = $query->rows($dimension, $period);
 
         foreach (['returns', 'return_qty', 'return_goods', 'return_delivery'] as $metric) {
