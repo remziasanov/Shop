@@ -25,6 +25,7 @@ use App\Services\Integrations\OutboundUrlGuard;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -106,7 +107,7 @@ final class ExchangeSources
         $this->authorize($actor);
 
         // Under the import slot: no import of the source is created while it goes away.
-        app(ExchangeImports::class)->exclusively(fn () => DB::transaction(function () use ($actor, $source): void {
+        $delete = fn () => DB::transaction(function () use ($actor, $source): void {
             // What waits for a decision is not applied without its source.
             Import::query()->where('exchange_source_id', $source->id)
                 ->whereIn('status', [ImportStatus::AwaitingDecision->value, ImportStatus::Analyzing->value, ImportStatus::Analyzed->value])
@@ -117,16 +118,35 @@ final class ExchangeSources
                 $this->fail('delete', __('integrations.exchange.errors.delete_running'));
             }
 
+            // A stuck one does not hold the source, and must not go on after it.
+            Import::query()->where('exchange_source_id', $source->id)
+                ->whereIn('status', [ImportStatus::Queued->value, ImportStatus::Processing->value])
+                ->update(['status' => ImportStatus::Cancelled->value, 'finished_at' => now()]);
+
             $this->record(AuditAction::ExchangeSourceDeleted, $actor, $source);
             $source->delete();
-        }));
+        });
+
+        try {
+            app(ExchangeImports::class)->exclusively($delete);
+        } catch (LockTimeoutException) {
+            $this->fail('delete', __('integrations.exchange.errors.busy'));
+        }
     }
 
-    /** An import of the source was started and has not finished. */
+    /**
+     * An import of the source was started, has not finished and is not stuck
+     * ({@see Import::STUCK_AFTER_MINUTES}).
+     */
     public function isImporting(ExchangeSource $source): bool
     {
+        $since = now()->subMinutes(Import::STUCK_AFTER_MINUTES);
+
         return Import::query()->where('exchange_source_id', $source->id)
             ->whereIn('status', [ImportStatus::Queued->value, ImportStatus::Processing->value])
+            ->where(fn ($query) => $query
+                ->where('last_activity_at', '>=', $since)
+                ->orWhere(fn ($inner) => $inner->whereNull('last_activity_at')->where('updated_at', '>=', $since)))
             ->exists();
     }
 
