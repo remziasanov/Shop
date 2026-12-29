@@ -207,8 +207,9 @@ final class RuleActions
             return self::outcome($type, self::SKIPPED, 'queue_full');
         }
 
+        // A fresh copy: the earlier actions of the run changed the request (version, updated_at, manager, tags).
         $data = $subject instanceof Order
-            ? ['rule' => $rule->name] + app(OrderWebhooks::class)->data($subject, $endpoint->with_contacts)
+            ? ['rule' => $rule->name] + app(OrderWebhooks::class)->data($subject->fresh() ?? $subject, $endpoint->with_contacts)
             : ['rule' => $rule->name, 'item' => StockWebhooks::item((string) $subject->sku, $subject->stock_qty, (int) $subject->reserved_qty)];
 
         $outbox->add($endpoint->id, WebhookEvent::AutomationFired, $data, $subject instanceof Order ? $subject->id : null);
