@@ -7,6 +7,10 @@ use App\Enums\ApiIdempotencyState;
 use App\Models\ApiIdempotencyKey;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\Integrations\Api\ApiWriteResult;
+use App\Services\Integrations\Api\ApiWrites;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 
@@ -30,6 +34,24 @@ it('replays the stored answer without writing, also after a cache flush (API-10)
     expect(idempotent('k1', 9)->assertOk()->getContent())->toBe($first)
         ->and($this->product->fresh()->stock_qty)->toBe(1)
         ->and(StockMovement::query()->count())->toBe(1);
+});
+
+it('keeps «rest» in the shortened stored answer of a long one (API-10)', function (): void {
+    $items = array_fill(0, 200, ['sku' => str_repeat('😀', 100), 'result' => 'not_found']);
+    $run = function (Closure $process): JsonResponse {
+        $request = Request::create('/api/v1/stock', 'PUT', content: '{"items":[{"sku":"A-1","stock":1}]}');
+        $request->headers->set('Idempotency-Key', 'long');
+
+        return app(ApiWrites::class)->run($request, $this->apiToken, $process);
+    };
+
+    $first = $run(fn (): ApiWriteResult => new ApiWriteResult($items, 0, false));
+    expect(strlen((string) $first->getContent()))->toBeGreaterThan(65535);
+
+    $replay = $run(fn () => throw new LogicException('A replay must not process.'))->getData(true);
+    expect($replay['rest'])->toBe('not_processed')
+        ->and($replay['items'])->toHaveCount(200)
+        ->and($replay['items'][0])->toBe(['result' => 'not_found']);
 });
 
 it('refuses the key with another body or route (API-10)', function (): void {

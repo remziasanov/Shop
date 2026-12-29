@@ -63,7 +63,9 @@ final class ApiWrites
                 $stored = (string) $response->getContent();
 
                 if (strlen($stored) > self::MAX_STORED_BYTES) {
-                    $stored = (string) json_encode(['items' => array_map(fn (array $item): array => ['result' => $item['result']], $result->items)]);
+                    // Only the SKUs are dropped: `rest` and any other field of the answer are replayed too.
+                    $short = ['items' => array_map(fn (array $item): array => ['result' => $item['result']], $result->items)] + $result->body();
+                    $stored = (string) ApiResponses::json($short)->getContent();
                 }
 
                 $this->idempotency->complete($record['id'], $stored, 200);
