@@ -11,6 +11,7 @@ use App\Enums\ExchangeSchedule;
 use App\Enums\ExchangeSourceKind;
 use Carbon\CarbonInterface;
 use Database\Factories\ExchangeSourceFactory;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -77,6 +78,30 @@ class ExchangeSource extends Model
             'paused_at' => 'datetime',
             'pause_reason' => ExchangePauseReason::class,
         ];
+    }
+
+    /**
+     * The address and the value of the authorization header of a URL source.
+     *
+     * @return array{0: string, 1: string|null}
+     *
+     * @throws DecryptException when the APP_KEY changed
+     */
+    public function credentials(): array
+    {
+        return [(string) $this->url, $this->auth_header_name === null ? null : $this->auth_header_value];
+    }
+
+    /** False when the address or the header cannot be decrypted (NF-177). */
+    public function isReadable(): bool
+    {
+        try {
+            $this->credentials();
+
+            return true;
+        } catch (DecryptException) {
+            return false;
+        }
     }
 
     /**

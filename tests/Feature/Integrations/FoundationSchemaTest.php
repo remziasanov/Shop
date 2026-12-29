@@ -71,12 +71,13 @@ it('creates the 18 tables and the new columns of NF-179', function (): void {
 it('refuses the rollback of the stage before anything is dropped while a company has no customer (NF-179)', function (): void {
     CustomerCompany::factory()->create(['customer_id' => null]);
 
-    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 13, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
+    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 14, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
 
     expect(Schema::hasColumn('orders', 'customer_company_id'))->toBeTrue()
         ->and(Schema::hasTable('company_members'))->toBeTrue()
         ->and(Schema::hasTable('credit_accounts'))->toBeTrue()
-        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(13);
+        ->and(DB::table('migrations')->where('migration', 'like', '2027_01_10_%')->count())->toBe(14)
+        ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'exchange_orders_cursor')->exists())->toBeTrue();
 })->skip(fn (): bool => Schema::getConnection()->getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL; checked there by migrate:rollback.');
 
 it('has a working factory for every new model', function (string $model): void {
@@ -177,7 +178,6 @@ it('does not offer the values no code writes yet in the admin filters (NF-173)',
         ->and(PriceChangeSource::options())->not->toHaveKey('api')
         ->and(StatusChangeSource::options())->not->toHaveKeys(['api', 'exchange', 'automation'])
         ->and(StockDocumentType::options())->not->toHaveKey('api')
-        ->and(ExportType::options())->not->toHaveKey('orders_commerceml')
         ->and(ExportType::OrdersCommerceMl->extension())->toBe('xml')
         ->and(PriceSource::Contract->label())->toBe('Цена по договору');
 

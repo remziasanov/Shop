@@ -22,6 +22,7 @@ use App\Services\Export\ExportManager;
 use App\Services\Feeds\YmlFeedBuilder;
 use App\Services\Import\ImportWizard;
 use App\Services\Integrations\ApiMaintenance;
+use App\Services\Integrations\Exchange\ExchangeMaintenance;
 use App\Services\Integrations\Webhooks\WebhookMaintenance;
 use App\Services\Marketing\Mailings\MailingMaintenance;
 use App\Services\Marketing\MarketingRetention;
@@ -65,11 +66,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, sign_ins: int, cookie_consents: int, webhook_deliveries: int, api_requests: int, api_idempotency_keys: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, sign_ins: int, cookie_consents: int, webhook_deliveries: int, api_requests: int, api_idempotency_keys: int, exchange_runs: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'sign_ins' => 0, 'cookie_consents' => 0, 'webhook_deliveries' => 0, 'api_requests' => 0, 'api_idempotency_keys' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'sign_ins' => 0, 'cookie_consents' => 0, 'webhook_deliveries' => 0, 'api_requests' => 0, 'api_idempotency_keys' => 0, 'exchange_runs' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -119,6 +120,8 @@ final class Cleanup
             'sign_ins' => fn (): int => $this->purgeSignIns($deadline),
             // CK-15: the cookie consent journal past its term and the texts nothing refers to; no query while never on.
             'cookie_consents' => fn (): int => $this->purgeCookieConsents($deadline),
+            // IX-10: the exchange journal and the processed files; no query while the exchange was never on.
+            'exchange_runs' => fn (): int => app(ExchangeMaintenance::class)->purge($deadline),
             // WH-12: the webhook journal; no query while webhooks were never on.
             'webhook_deliveries' => fn (): int => app(WebhookMaintenance::class)->purge($deadline),
             // API-12: the request journal; no query while the API was never on.
@@ -283,7 +286,8 @@ final class Cleanup
         Import::query()
             ->whereNull('files_purged_at')
             ->where('created_at', '<', now()->subDays($days))
-            ->whereNotIn('status', $running)
+            // IX-06: a file that waits for a decision is still needed.
+            ->whereNotIn('status', [...$running, ImportStatus::AwaitingDecision->value])
             ->eachById(function (Import $import) use ($disk, &$purged, $deadline): bool {
                 if (microtime(true) >= $deadline) {
                     return false;

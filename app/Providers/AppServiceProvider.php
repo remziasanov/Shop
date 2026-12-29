@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Enums\PromoTargetType;
+use App\Events\ImportFinished;
 use App\Events\OrderChangedForReports;
 use App\Events\OrderCreated;
 use App\Events\OrderItemsChanged;
@@ -35,6 +36,8 @@ use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Import\DnsHostResolver;
 use App\Services\Import\HostResolver;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangeJournal;
 use App\Services\Marketing\Composers\CartReminderComposer;
 use App\Services\Marketing\Composers\ChainComposer;
 use App\Services\Marketing\Composers\MailingComposer;
@@ -220,6 +223,13 @@ class AppServiceProvider extends ServiceProvider
         // RB-04: the per-request permission memo never outlives a request.
         Event::listen(RequestHandled::class, fn () => $this->app->make(PermissionService::class)->flush());
         Event::listen(MessageSending::class, ApplyShopNameToMail::class);
+
+        // IX-10: the journal of the exchange follows its imports; no query for any other one.
+        Event::listen(ImportFinished::class, function (ImportFinished $event): void {
+            if (ExchangeImports::isAutomatic($event->import)) {
+                $this->app->make(ExchangeJournal::class)->finished($event->import);
+            }
+        });
         // RP-07: a change of a request marks its day of the sales reports.
         foreach ([OrderChangedForReports::class, OrderCreated::class, OrderStatusChanged::class, OrderItemsChanged::class] as $event) {
             Event::listen($event, [MarkReportDayDirty::class, 'onOrderChange']);

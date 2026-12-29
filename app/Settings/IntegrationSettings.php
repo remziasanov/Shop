@@ -119,6 +119,14 @@ class IntegrationSettings extends Settings
     // IX-10.
     public int $exchange_journal_days;
 
+    /**
+     * IX-08: where the next order export of the shop (button and schedule) starts, [updated_at, id]; null: from the
+     * beginning. Written by the export only.
+     *
+     * @phpstan-var array{0: string, 1: int}|null
+     */
+    public ?array $exchange_orders_cursor;
+
     // NF-178: without it customer contacts never leave the shop.
     public bool $integrations_policy_ack;
 

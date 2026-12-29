@@ -9,6 +9,10 @@
     <div class="imp-stack">
         @include('filament.resources.imports.partials.steps', ['current' => $step])
 
+        @if ($autoNote = $this->autoImportNote())
+            <div class="imp-note imp-note-warning" wire:poll.10s>{{ $autoNote }}</div>
+        @endif
+
         {{-- Step 1: file --}}
         @if ($step === 'file')
             <x-filament::section :heading="__('import_ui.file.heading')">
@@ -59,6 +63,11 @@
                                 <div class="imp-note imp-note-warning">{{ $warning }}</div>
                             @endforeach
 
+                            {{-- The same list for every column: built once. --}}
+                            @php
+                                $targets = $this->targetOptions();
+                            @endphp
+
                             <div class="imp-scroll">
                                 <table class="imp-table">
                                     <thead>
@@ -75,7 +84,7 @@
                                                 <td>
                                                     <x-filament::input.wrapper>
                                                         <x-filament::input.select wire:model.live="mapping.{{ $index }}">
-                                                            @foreach ($this->targetOptions() as $value => $label)
+                                                            @foreach ($targets as $value => $label)
                                                                 <option value="{{ $value }}">{{ $label }}</option>
                                                             @endforeach
                                                         </x-filament::input.select>
@@ -95,7 +104,7 @@
                     @endif
                 </x-filament::section>
 
-                @if (! $this->columnsError)
+                @if (! $this->columnsError && ! $this->isSourceSample())
                     <x-filament::section :heading="__('import_ui.mapping.options_heading')">
                         <div class="imp-grid">
                             <div>

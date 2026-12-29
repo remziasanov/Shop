@@ -13,7 +13,7 @@
         $hasProgress = $import->rows_total > 0 || $import->chunks_total > 0;
         $badgeColor = match ($status) {
             \App\Enums\ImportStatus::Completed => 'success',
-            \App\Enums\ImportStatus::CompletedWithErrors => 'warning',
+            \App\Enums\ImportStatus::CompletedWithErrors, \App\Enums\ImportStatus::AwaitingDecision => 'warning',
             \App\Enums\ImportStatus::Failed => 'danger',
             \App\Enums\ImportStatus::Queued, \App\Enums\ImportStatus::Processing, \App\Enums\ImportStatus::Analyzing => 'info',
             default => 'gray',
@@ -153,6 +153,19 @@
                             </div>
                         </div>
                     @endif
+                </div>
+            </x-filament::section>
+        @endif
+
+        {{-- IX-06: the file of an automatic import waits for a decision --}}
+        @if ($status === \App\Enums\ImportStatus::AwaitingDecision)
+            <x-filament::section :heading="__('import.statuses.awaiting_decision')">
+                <div class="imp-stack">
+                    <div class="imp-note imp-note-warning">{{ $import->failure_message }}</div>
+                    <div>{{ __('integrations.exchange.awaiting_help') }}</div>
+                    @isset($import->analysis['summary'])
+                        <div class="imp-muted">{{ __('integrations.exchange.awaiting_summary', ['rows' => $import->rows_total, 'update' => $import->analysis['summary']['update'] ?? 0, 'skip' => $import->analysis['summary']['skip'] ?? 0, 'errors' => $import->analysis['summary']['errors'] ?? 0]) }}</div>
+                    @endisset
                 </div>
             </x-filament::section>
         @endif

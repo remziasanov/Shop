@@ -32,9 +32,11 @@ final class ExportDownloadController
         }
 
         $extension = $export->type->extension();
-        $contentType = $extension === 'pdf'
-            ? 'application/pdf'
-            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        $contentType = match ($extension) {
+            'pdf' => 'application/pdf',
+            'xml' => 'application/xml',
+            default => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        };
         // A customer export is stored under its identifier: the download gets a neutral name with the right extension.
         $name = $export->customer_id !== null ? 'customer-orders-'.$export->id.'.'.$extension : basename($path);
 

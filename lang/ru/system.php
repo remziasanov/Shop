@@ -17,6 +17,7 @@ return [
         'error' => 'Ошибка',
     ],
     'values' => [
+        'exchange_sources' => 'приостановлено источников: :paused; импортов ждут решения: :waiting; нечитаемых: :unreadable',
         'no_https' => 'cURL без поддержки HTTPS',
         'certificates_ok' => 'в порядке, обязательства :money',
         'loyalty_broken' => 'Расхождения: :numbers',
@@ -94,6 +95,7 @@ return [
         'feed_parts_dir' => 'Запись в storage/app/private/feeds/tmp (части фида)',
         'exchange_in_dir' => 'Запись в storage/app/exchange/in (обмен)',
         'exchange_out_dir' => 'Запись в storage/app/exchange/out (обмен)',
+        'exchange_sources' => 'Обмен: источники и импорты',
         'webhooks' => 'Вебхуки',
         'feed_build' => 'Товарный фид: последняя сборка',
         'indexnow_queue' => 'IndexNow: адресов в очереди',
@@ -164,6 +166,7 @@ return [
         'failed' => 'Кэш не прогрет (:reason): страницы заполнят его при первом открытии.',
     ],
     'hints' => [
+        'exchange_sources' => 'Откройте «Интеграции → Обмен»: проверьте приостановленные источники и примите решение по остановленным импортам.',
         'certificates' => 'Проверьте все сертификаты: `php artisan shop:loyalty --audit`.',
         'certificates_key' => 'Коды зашифрованы ключом APP_KEY: верните прежний ключ.',
         'certificates_guessing' => 'Возможен перебор кодов сертификатов.',

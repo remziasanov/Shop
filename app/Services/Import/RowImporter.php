@@ -37,6 +37,8 @@ use App\Services\Catalog\AttributeValueParser;
 use App\Services\Catalog\CatalogVersion;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Content\HtmlSanitizer;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangeOpenOrders;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockJournal;
@@ -125,6 +127,7 @@ final class RowImporter
         private readonly CategoryTree $tree,
         private readonly StockService $stock,
         private readonly StockJournal $journal,
+        private readonly ExchangeOpenOrders $openOrders,
     ) {}
 
     /**
@@ -151,10 +154,18 @@ final class RowImporter
             $journal = new StockContext(
                 reason: StockMovementReason::Import,
                 userId: $import->user_id,
-                actor: $import->user_id === null ? StatusChangeSource::System : StatusChangeSource::Admin,
+                actor: match (true) {
+                    $import->user_id !== null => StatusChangeSource::Admin,
+                    $import->exchange_source_id !== null => StatusChangeSource::Exchange,
+                    default => StatusChangeSource::System,
+                },
                 documentType: StockDocumentType::Import,
                 documentId: $import->id,
                 documentNumber: (string) $import->id,
+                // IX-10: the journal names the source of an automatic import.
+                comment: ExchangeImports::isAutomatic($import)
+                    ? __('integrations.exchange.journal_source', ['name' => (string) $import->exchangeSource?->name])
+                    : null,
             );
 
             $result = $this->context->run(
@@ -234,6 +245,10 @@ final class RowImporter
         $this->variantService = app(VariantService::class);
         $this->groupPrices = app(GroupPriceImporter::class);
         $this->rememberVariantLabels($lines);
+        // IX-11: what open orders of the shop already took is subtracted from the stock of the file.
+        $open = ExchangeImports::isAutomatic($import)
+            ? $this->openOrders->quantities($import, array_values(array_filter(array_map(fn (array $line): string => (string) ($line['values']['sku'] ?? ''), $lines))))
+            : [];
 
         foreach ($lines as $line) {
             $row = (int) ($line['row'] ?? 0);
@@ -260,6 +275,17 @@ final class RowImporter
             /** @var list<array{name: string, value: string}> $fileAttributes */
             $fileAttributes = array_values((array) ($line['attributes'] ?? []));
             $sku = (string) ($values['sku'] ?? '');
+
+            // IX-06: a row the analysis of an automatic import left out (its note is among the warnings).
+            if (! empty($line['skip'])) {
+                $skipped++;
+
+                continue;
+            }
+
+            if ($open !== [] && is_int($values['stock'] ?? null)) {
+                $values['stock'] = max(0, $values['stock'] - ($open[mb_strtolower($sku, 'UTF-8')] ?? 0));
+            }
 
             // VR-16: a row with «Артикул карточки» is a variant.
             if (isset($values['parent_sku'])) {

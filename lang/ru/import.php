@@ -7,6 +7,7 @@ return [
         'uploaded' => 'Загружен',
         'analyzing' => 'Проверка файла',
         'analyzed' => 'Проверен',
+        'awaiting_decision' => 'Ждёт решения',
         'queued' => 'В очереди',
         'processing' => 'Обработка',
         'completed' => 'Завершён',

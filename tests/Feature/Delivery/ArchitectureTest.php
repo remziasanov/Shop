@@ -49,6 +49,7 @@ it('reaches delivery services only from the namespace of the drivers, over all o
         'Services/Delivery/Carriers/CarrierClient.php',
         'Services/Delivery/Hints/DadataClient.php',
         'Services/Import/ImageFetcher.php',
+        'Services/Integrations/Exchange/RemoteFileFetcher.php',
         'Services/Integrations/Webhooks/WebhookSender.php',
         'Services/PhoneVerification/SmsAeroGateway.php',
         'Services/Seo/IndexNowClient.php',

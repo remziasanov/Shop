@@ -35,12 +35,6 @@ enum ExportType: string
     case OrdersCommerceMl = 'orders_commerceml';
 
     /**
-     * Stage 36: values no code writes yet. The part of the stage that starts writing a value removes it here, so the
-     * filters of the admin look as before until then (NF-173).
-     */
-    private const NOT_WRITTEN_YET = [self::OrdersCommerceMl];
-
-    /**
      * Exports a customer makes from the cabinet (CX-01).
      */
     public function isCustomerOrders(): bool
@@ -78,9 +72,7 @@ enum ExportType: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            if (! in_array($case, self::NOT_WRITTEN_YET, true)) {
-                $options[$case->value] = $case->label();
-            }
+            $options[$case->value] = $case->label();
         }
 
         return $options;

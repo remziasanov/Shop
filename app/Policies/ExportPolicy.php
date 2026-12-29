@@ -97,7 +97,7 @@ class ExportPolicy
         }
 
         return $this->allows($user, 'exports.view')
-            || ($export->type === ExportType::Orders && $this->allows($user, 'orders.export'))
+            || (in_array($export->type, [ExportType::Orders, ExportType::OrdersCommerceMl], true) && $this->allows($user, 'orders.export'))
             || ($export->type === ExportType::PromoBatch && $this->allows($user, 'promo_codes.generate'))
             || ($export->type === ExportType::SalesReport && $this->allows($user, 'reports.export'))
             || ($export->type === ExportType::Reviews && $this->allows($user, 'reviews.export'))

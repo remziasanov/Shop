@@ -34,7 +34,7 @@ class LastImportWidget extends Widget
     {
         return match ($status) {
             ImportStatus::Completed => 'success',
-            ImportStatus::CompletedWithErrors => 'warning',
+            ImportStatus::CompletedWithErrors, ImportStatus::AwaitingDecision => 'warning',
             ImportStatus::Failed => 'danger',
             default => 'gray',
         };

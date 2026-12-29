@@ -159,6 +159,10 @@ enum AuditAction: string
     case ApiTokenCreated = 'api_token.created';
     case ApiTokenUpdated = 'api_token.updated';
     case ApiTokenRevoked = 'api_token.revoked';
+    /** IX-02: changes of exchange sources (the address and header are never written). */
+    case ExchangeSourceCreated = 'exchange_source.created';
+    case ExchangeSourceUpdated = 'exchange_source.updated';
+    case ExchangeSourceDeleted = 'exchange_source.deleted';
     /** Stage 36 (WH-12): changes of webhook addresses. */
     case WebhookCreated = 'webhook.created';
     case WebhookUpdated = 'webhook.updated';

@@ -17,6 +17,8 @@ $token = fn (ApiAbility|string $ability): string => AuthenticateApiToken::class.
 
 Route::get('ping', PingController::class)->middleware($token(ApiAuthenticator::ANY))->name('api.ping');
 Route::get('orders', [OrderController::class, 'index'])->middleware($token(ApiAbility::OrdersRead))->name('api.orders.index');
+// IX-09: the exchange file; before `orders/{number}`.
+Route::get('orders/export', [OrderController::class, 'export'])->middleware($token(ApiAbility::OrdersRead))->name('api.orders.export');
 Route::get('orders/{number}', [OrderController::class, 'show'])->middleware($token(ApiAbility::OrdersRead))->name('api.orders.show');
 Route::get('stock', [StockController::class, 'index'])->middleware($token(ApiAbility::StockRead))->name('api.stock.index');
 Route::put('stock', [StockController::class, 'update'])->middleware($token(ApiAbility::StockWrite))->name('api.stock.update');

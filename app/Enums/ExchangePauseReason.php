@@ -11,4 +11,6 @@ enum ExchangePauseReason: string
 {
     case Manual = 'manual';
     case Failures = 'failures';
+    /** NF-177: the address or the header cannot be decrypted (the application key changed). */
+    case Unreadable = 'unreadable';
 }

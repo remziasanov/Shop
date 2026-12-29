@@ -9,15 +9,20 @@ use App\Enums\CarrierCheckResult;
 use App\Enums\CheckStatus;
 use App\Enums\CookieBannerMode;
 use App\Enums\CookieCategory;
+use App\Enums\ExchangePauseReason;
+use App\Enums\ExchangeSourceKind;
 use App\Enums\FeedBuildStatus;
+use App\Enums\ImportStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
 use App\Enums\StocktakeStatus;
 use App\Models\BlogPost;
 use App\Models\Collection;
 use App\Models\DiscountRule;
+use App\Models\ExchangeSource;
 use App\Models\FeedBuild;
 use App\Models\GiftCertificate;
+use App\Models\Import;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -34,6 +39,7 @@ use App\Services\Content\ContentRunner;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\DeliveryFeatures;
+use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Integrations\Webhooks\WebhookHealth;
 use App\Services\Loyalty\LoyaltyAudit;
 use App\Services\Loyalty\LoyaltyFeatures;
@@ -190,6 +196,17 @@ class EnvironmentChecker
             'variant_aggregates' => fn () => $this->variantAggregates(),
             'dompdf' => fn () => $this->dompdf(),
         ];
+
+        // NF-182: paused sources and imports that wait for a decision; only once the exchange was switched on.
+        try {
+            $exchange = app(ExchangeFeatures::class)->seen();
+        } catch (Throwable) {
+            $exchange = false;
+        }
+
+        if ($exchange) {
+            $checks['exchange_sources'] = fn () => $this->exchangeSources();
+        }
 
         // GC-03, GC-11, NF-152: only once a certificate exists. Reading the settings may itself fail on a broken
         // cache store, which the cache_store row reports; the certificate row is then left out.
@@ -922,6 +939,19 @@ class EnvironmentChecker
     }
 
     /** NF-142: the invariants of the bundles and of their snapshots in the orders. */
+    private function exchangeSources(): CheckResult
+    {
+        $paused = ExchangeSource::query()->whereNotNull('paused_at')->where('pause_reason', ExchangePauseReason::Failures->value)->count();
+        $waiting = Import::query()->where('status', ImportStatus::AwaitingDecision->value)->count();
+        $unreadable = ExchangeSource::query()->where('kind', ExchangeSourceKind::Url->value)->get()
+            ->reject(fn (ExchangeSource $source): bool => $source->isReadable())->count();
+        $text = __('system.values.exchange_sources', ['paused' => $paused, 'waiting' => $waiting, 'unreadable' => $unreadable]);
+
+        return $paused + $waiting + $unreadable === 0
+            ? $this->result('exchange_sources', CheckStatus::Ok, $text)
+            : $this->result('exchange_sources', CheckStatus::Warning, $text, __('system.hints.exchange_sources'));
+    }
+
     private function bundles(): CheckResult
     {
         $report = app(BundleDoctor::class)->run();
