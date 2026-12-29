@@ -8,6 +8,8 @@ use App\Enums\AuditAction;
 use App\Enums\AutomationRunResult;
 use App\Enums\AutomationTrigger;
 use App\Enums\CategoryAccessMode;
+use App\Enums\CompanyMemberStatus;
+use App\Enums\CompanyRole;
 use App\Enums\ContractPriceMode;
 use App\Enums\ExchangeRunState;
 use App\Enums\ExportStatus;
@@ -22,15 +24,19 @@ use App\Enums\PromoType;
 use App\Enums\QuickOrderLineStatus;
 use App\Enums\QuickOrderUploadStatus;
 use App\Enums\StockDisplay;
+use App\Enums\VerificationPurpose;
 use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookEvent;
 use App\Enums\WebhookFailure;
+use App\Exceptions\CompanyException;
 use App\Exceptions\ImportBusyException;
+use App\Exceptions\SalesException;
 use App\Filament\Pages\Settings\ManageB2bSettings;
 use App\Filament\Resources\Automation\AutomationRules\Pages\CreateAutomationRule;
 use App\Filament\Resources\Automation\AutomationRules\Pages\ListAutomationRules;
 use App\Filament\Resources\Automation\AutomationRuns\AutomationRunResource;
+use App\Filament\Resources\Companies\Pages\ViewCompany;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Exchange\ExchangeSources\Pages\ListExchangeSources;
@@ -51,6 +57,7 @@ use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
 use App\Livewire\Storefront\CheckoutForm;
 use App\Livewire\Storefront\QuickOrder;
+use App\Mail\CompanyInvitationMail;
 use App\Mail\ExchangeAlertMail;
 use App\Models\AdminAuditEntry;
 use App\Models\ApiIdempotencyKey;
@@ -58,8 +65,10 @@ use App\Models\ApiRequest;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\AutomationRun;
+use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Category;
+use App\Models\CompanyMember;
 use App\Models\Customer;
 use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
@@ -99,6 +108,10 @@ use App\Services\Cart\CartService;
 use App\Services\Cart\QuickOrderResolver;
 use App\Services\Cart\QuickOrderUploads;
 use App\Services\Catalog\CatalogVersion;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\CompanyInvitationService;
+use App\Services\Customers\Companies\CompanyMemberService;
+use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\WholesaleApplicationService;
 use App\Services\Discounts\DiscountRuleRepository;
 use App\Services\Export\ExportManager;
@@ -152,6 +165,7 @@ require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/telegram_staff.php';
 require_once __DIR__.'/../../Support/feeds.php';
 require_once __DIR__.'/../../Support/variant_storefront.php';
+require_once __DIR__.'/../../Support/companies.php';
 
 /**
  * Acceptance scenario 55 (TZ 14): webhooks, off → address → signature → failures and retries → switching off.
@@ -1386,6 +1400,324 @@ it('runs scenario 59: contract prices and the quick order', function (): void {
     $reader->close();
     expect($cells)->toBe(['Артикул', "'=cmd"]);
 });
+
+/**
+ * Acceptance scenario 60 (TZ 14): companies: a second company, a buyer, the roles, the manager leaves.
+ */
+it('runs scenario 60: a second company, a buyer, the roles and the manager who leaves', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    Http::preventStrayRequests();
+    Mail::fake();
+    Cache::flush();
+    $this->withoutVite();
+    resetFormGuard();
+    sales(['min_order_amount' => 0, 'stock_tracking' => false]);
+    $admin = User::factory()->admin()->create();
+
+    // The catalog: 40 positions of the contract and Anna of «Опт» (10 % off), Boris of «Розница».
+    $opt = CustomerGroup::factory()->discount(10)->create(['name' => 'Опт']);
+    $category = Category::factory()->create(['slug' => 'kompanii']);
+    /** @var list<Product> $listed */
+    $listed = array_map(fn (int $i): Product => Product::factory()->inCategory($category)->create([
+        'sku' => sprintf('K-%02d', $i), 'name' => "Позиция {$i}", 'slug' => "kompaniya-{$i}", 'base_price' => '1000.00', 'stock_qty' => 5000,
+    ]), range(1, 40));
+    $lamp = $listed[0];
+    $anna = makeCustomer(['name' => 'Анна', 'email' => 'anna@example.test', 'phone' => '+79990000101', 'customer_group_id' => $opt->id]);
+    $boris = makeCustomer(['name' => 'Борис', 'email' => 'boris@example.test', 'phone' => '+79990000102']);
+    $retail = $boris->customer_group_id;
+
+    // Companies off: the company page and the checkout know nothing of them, a customer without members costs no query.
+    signInCustomer($this, $anna);
+    $this->post('/account/company', ['name' => 'ООО «Ромашка»', 'inn' => '7700000009', 'kpp' => '770001001', 'ogrn' => '', 'legal_address' => 'Москва, ул. Садовая, 1'])->assertSessionDoesntHaveErrors();
+    $romashka = CustomerCompany::query()->sole();
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+    nextRequest();
+    signInCustomer($this, $boris);
+    $this->post('/cart/add', ['product_id' => $lamp->id, 'qty' => 1])->assertRedirect();
+
+    foreach (['/account/company', '/checkout', '/cart', '/product/kompaniya-1'] as $url) {
+        nextRequest();
+        signInCustomer($this, $boris);
+        $this->get($url)->assertOk()->assertDontSee('data-buying-as', false)->assertDontSee('Добавить компанию');
+    }
+
+    expect(collect($queries)->filter(fn (string $sql): bool => str_contains($sql, 'company_members'))->all())->toBe([])
+        ->and($boris->refresh()->in_companies)->toBeFalse();
+    Cart::query()->delete();
+
+    // The administrator switches «Компании» on; Anna adds the second company, an IP.
+    $this->actingAs($admin);
+    Livewire::test(ManageB2bSettings::class)->fillForm(['companies_enabled' => true])->call('save')->assertHasNoFormErrors();
+    expect(app(B2bSettings::class)->companies_enabled)->toBeTrue()->and(app(B2bSettings::class)->companies_seen)->toBeTrue();
+
+    nextRequest();
+    signInCustomer($this, $anna->refresh());
+    $this->post('/account/companies', ['name' => 'ИП best-shop.example', 'inn' => '770000000082', 'kpp' => '', 'ogrn' => '', 'legal_address' => 'Москва, ул. Лесная, 2'])->assertSessionDoesntHaveErrors();
+    $personalFirm = CustomerCompany::query()->where('inn', '770000000082')->sole();
+    expect($anna->refresh()->in_companies)->toBeTrue()->and($anna->active_company_id)->toBe($romashka->id);
+
+    $invite = function (Customer $who, CustomerCompany $company, string $email, string $role = 'buyer') {
+        nextRequest();
+        signInCustomer($this, $who->refresh());
+
+        return $this->post(route('customer.companies.invite', $company->id), ['email' => $email, 'role' => $role]);
+    };
+
+    // An unconfirmed address sends nothing.
+    $grigory = makeCustomer(['name' => 'Григорий', 'email' => 'grigory@example.test', 'email_verified_at' => null]);
+    $other = companyOf($grigory, ['name' => 'ООО «Василёк»', 'inn' => '7707083893']);
+    refreshCompany($other);
+    $invite($grigory, $other, 'nobody@example.test')->assertRedirect();
+    expect(fn () => app(CompanyInvitationService::class)->invite($grigory->refresh(), $other->id, 'nobody@example.test', CompanyRole::Buyer))->toThrow(CompanyException::class);
+    Mail::assertNothingSent();
+
+    $invite($anna, $romashka, 'BORIS@example.test')->assertSessionDoesntHaveErrors();
+    preg_match('#company-invitations/([A-Za-z0-9]+)#', Mail::sent(CompanyInvitationMail::class)->sole()->acceptUrl, $found);
+    $token = $found[1];
+
+    // The name of the second company does not become a link in the letter.
+    $invite($anna, $personalFirm, 'vera@example.test')->assertSessionDoesntHaveErrors();
+    expect(Mail::sent(CompanyInvitationMail::class)->last()->render())->not->toContain('best-shop.example')->toContain("best-shop\u{2060}.\u{2060}example");
+
+    foreach (range(3, 10) as $i) {
+        $invite($anna, $romashka, "guest{$i}@example.test")->assertSessionDoesntHaveErrors();
+    }
+
+    $invite($anna, $romashka, 'guest11@example.test')->assertSessionHasErrors('email');
+    Mail::assertSent(CompanyInvitationMail::class, 10);
+
+    // Another address, even one that differs only by an accent, cannot accept; Boris with the confirmed one can.
+    $url = route('customer.company.invitation', $token);
+
+    foreach ([makeCustomer(['email' => 'viktor@example.test']), makeCustomer(['email' => 'bóris@example.test'])] as $stranger) {
+        nextRequest();
+        signInCustomer($this, $stranger);
+        $this->post($url)->assertSessionHasErrors('invitation');
+        expect(memberOf($romashka, $stranger))->toBeNull();
+        $stranger->delete();
+    }
+
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->post($url)->assertSessionDoesntHaveErrors();
+    $borisRow = memberOf($romashka, $boris);
+    expect($borisRow->role)->toBe(CompanyRole::Buyer)->and($borisRow->status)->toBe(CompanyMemberStatus::Active);
+
+    nextRequest();
+    signInCustomer($this, $anna->refresh());
+    $this->post(route('customer.companies.member', [$romashka->id, $borisRow->id]), ['role' => 'buyer', 'order_limit' => '100 000'])->assertSessionDoesntHaveErrors();
+    expect($borisRow->refresh()->order_limit)->toBe('100000.00');
+
+    // «Договор 12» is assigned to the company; Boris buys for it with Anna's group and the contract prices.
+    contractsOn();
+    $list = contractList(array_map(fn (Product $product, int $i): array => [$product, 1, $i === 0 ? '800.00' : '700.00'], $listed, array_keys($listed)), null, ['name' => 'Договор 12']);
+    $this->actingAs($admin);
+    Livewire::test(ViewCompany::class, ['record' => $romashka->id])->callAction('assign_price_list', ['price_list_id' => $list->id])->assertHasNoActionErrors();
+    expect($romashka->refresh()->price_list_id)->toBe($list->id);
+
+    $buyAs = function (Customer $who, ?int $companyId): void {
+        nextRequest();
+        signInCustomer($this, $who->refresh());
+        $this->post(route('customer.buying-as'), ['company' => $companyId])->assertSessionDoesntHaveErrors();
+    };
+    $priced = function (Customer $who) use ($listed): array {
+        actingCustomer($who);
+
+        return array_map(function (Product $product): array {
+            $price = app(PriceResolver::class)->resolve($product, app(ViewerContext::class)->group(), 1);
+
+            return [$price->unitPrice, $price->source];
+        }, $listed);
+    };
+
+    $buyAs($boris, $romashka->id);
+    expect(array_column($priced($boris), 1))->toBe(array_fill(0, 40, PriceSource::Contract))
+        ->and(app(ViewerContext::class)->group()->id)->toBe($opt->id);
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->get('/product/kompaniya-2')->assertOk()->assertSee('Цена по договору')->assertSee('700');
+
+    $buyAs($boris, null);
+    expect(array_unique(array_column($priced($boris), 0)))->toBe([100_000]);
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->get('/product/kompaniya-2')->assertOk()->assertDontSee('Цена по договору');
+
+    // 120 000 ₽ is above the limit, 80 000 ₽ is placed; the order carries the company and its requisites.
+    $buyAs($boris, $romashka->id);
+    $orderFor = function (Customer $who, int $qty) use ($lamp): Order {
+        Cart::query()->where('customer_id', $who->id)->delete();
+        $order = placeForCustomer($who, $lamp, $qty);
+        Cart::query()->where('customer_id', $who->id)->delete();
+
+        return $order;
+    };
+    expect(fn () => $orderFor($boris, 150))->toThrow(SalesException::class, 'предела')
+        ->and(Order::query()->count())->toBe(0);
+    $borisOrder = $orderFor($boris, 100);
+    expect($borisOrder->total)->toBe('80000.00')->and($borisOrder->customer_company_id)->toBe($romashka->id)
+        ->and($borisOrder->customer_id)->toBe($boris->id)->and($borisOrder->payer_snapshot['company']['inn'])->toBe('7700000009');
+
+    // Anna's own order, her order for the company and the order of one more buyer.
+    $buyAs($anna, null);
+    $annaPersonal = $orderFor($anna, 1);
+    $buyAs($anna, $romashka->id);
+    $annaCompany = $orderFor($anna, 1);
+    $viktor = makeCustomer(['name' => 'Виктор', 'email' => 'viktor@example.test', 'phone' => '+79990000103']);
+    addMember($romashka, $viktor);
+    $buyAs($viktor, $romashka->id);
+    $viktorOrder = $orderFor($viktor, 1);
+
+    $sees = function (Customer $who, array $visible, array $hidden): void {
+        nextRequest();
+        signInCustomer($this, $who->refresh());
+        $page = $this->get('/account/orders')->assertOk();
+
+        foreach ($visible as $order) {
+            $page->assertSee($order->number);
+            nextRequest();
+            $this->get('/account/orders/'.$order->uuid)->assertOk();
+        }
+
+        foreach ($hidden as $order) {
+            $page->assertDontSee($order->number);
+            nextRequest();
+            $this->get('/account/orders/'.$order->uuid)->assertNotFound();
+        }
+    };
+
+    $sees($anna, [$borisOrder, $annaCompany, $annaPersonal, $viktorOrder], []);
+    $this->get('/account/orders/'.$borisOrder->uuid)->assertOk()->assertSee('Борис')->assertDontSee('+79990000102')->assertDontSee('boris@example.test');
+    $sees($boris, [$borisOrder], [$annaPersonal, $annaCompany, $viktorOrder]);
+
+    nextRequest();
+    signInCustomer($this, $anna->refresh());
+    $this->post(route('customer.companies.member', [$romashka->id, $borisRow->id]), ['role' => 'buyer', 'order_limit' => '100000', 'sees_all_orders' => '1'])->assertSessionDoesntHaveErrors();
+    $sees($boris, [$borisOrder, $annaCompany, $viktorOrder], [$annaPersonal]);
+
+    // Anna makes Boris the second manager and deletes her account: the company stays, Boris is the main one.
+    nextRequest();
+    signInCustomer($this, $anna->refresh());
+    $this->post(route('customer.companies.member', [$romashka->id, $borisRow->id]), ['role' => 'owner'])->assertSessionDoesntHaveErrors();
+    nextRequest();
+    signInCustomer($this, $anna->refresh());
+    $this->post('/account/security/delete');
+    $this->post('/account/security/delete/confirm', ['code' => lastSentCode(VerificationPurpose::DeleteAccount)])->assertSessionDoesntHaveErrors();
+    expect($anna->refresh()->deletion_requested_at)->not->toBeNull();
+    $this->travel(31)->days();
+    $this->artisan('shop:anonymize-customers')->assertSuccessful();
+
+    $access = app(CompanyAccess::class);
+    $access->flush();
+    expect($anna->refresh()->anonymized_at)->not->toBeNull()
+        ->and($romashka->refresh()->customer_id)->toBe($boris->id)
+        ->and($romashka->archived_at)->toBeNull()
+        ->and(memberOf($romashka, $anna))->toBeNull()
+        // Her single company without orders and members goes with her.
+        ->and(CustomerCompany::query()->whereKey($personalFirm->id)->exists())->toBeFalse()
+        ->and(CompanyMember::query()->where('status', CompanyMemberStatus::Invited->value)->where('invited_by_customer_id', $anna->id)->count())->toBe(0)
+        ->and(Order::query()->where('customer_company_id', $romashka->id)->count())->toBe(3);
+
+    // The group of the company is now Boris's, or the one staff pinned.
+    nextRequest();
+    $membership = $access->membership($boris->refresh(), $romashka->id);
+    expect($access->groupIdFor($boris, $membership))->toBe($retail);
+    $dealer = CustomerGroup::factory()->create(['name' => 'Дилер']);
+    $this->actingAs($admin);
+    Livewire::test(ViewCompany::class, ['record' => $romashka->id])->callAction('group', ['group_id' => $dealer->id]);
+    $access->flush();
+    expect($access->groupIdFor($boris, $access->membership($boris, $romashka->id)))->toBe($dealer->id);
+    Livewire::test(ViewCompany::class, ['record' => $romashka->id])->callAction('group', ['group_id' => null]);
+
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->get('/account/orders/'.$annaCompany->uuid)->assertOk()->assertSee('Удалённый покупатель');
+
+    // Two managers of another company cannot both step down (at once: the MySQL test below); the only manager of a
+    // company with orders who is anonymized archives it.
+    $grigory->forceFill(['email_verified_at' => now()])->save();
+    $second = makeCustomer();
+    addMember($other, $second, CompanyRole::Owner);
+    $members = app(CompanyMemberService::class);
+    $members->update($grigory->refresh(), $other->id, memberOf($other, $grigory)->id, ['role' => CompanyRole::Buyer]);
+    expect(fn () => $members->update($second->refresh(), $other->id, memberOf($other, $second)->id, ['role' => CompanyRole::Buyer]))->toThrow(CompanyException::class);
+    $grigoryOrder = Order::factory()->create();
+    $grigoryOrder->forceFill(['customer_id' => $grigory->id, 'customer_company_id' => $other->id])->save();
+    refreshCompany($other);
+    app(CustomerAnonymizer::class)->anonymize($second->refresh());
+    expect($other->refresh()->archived_at)->not->toBeNull()->and($other->inn)->toBe('')->and($other->name)->toBe('Удалённая компания')
+        ->and($other->customer_id)->toBeNull()->and(CompanyMember::query()->where('customer_company_id', $other->id)->count())->toBe(0);
+
+    // Boris removes Viktor: the next request is «as myself», the cart is recalculated, the orders are closed to him.
+    $buyAs($viktor, $romashka->id);
+    $cart = companyCart($viktor->refresh(), $listed[1], 1);
+    expect(app(CartService::class)->summary($cart)->itemsTotal)->toBe(70_000);
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->post(route('customer.companies.remove', [$romashka->id, memberOf($romashka, $viktor)->id]))->assertSessionDoesntHaveErrors();
+
+    nextRequest();
+    actingCustomer($viktor);
+    $summary = app(CartService::class)->summary($cart->refresh());
+    expect($access->acting($viktor))->toBeNull()->and($viktor->refresh()->active_company_id)->toBeNull()
+        ->and($summary->itemsTotal)->toBe(100_000)->and($summary->hasChanges)->toBeTrue();
+    // His own orders for the company are no longer his to open: they stay with the company.
+    $sees($viktor, [], [$viktorOrder, $borisOrder]);
+    expect($viktorOrder->refresh()->customer_company_id)->toBe($romashka->id);
+
+    // Companies off: Boris, the manager, sees one company of his own and its price list does not apply.
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->post('/account/companies', ['name' => 'ИП Борисов', 'inn' => '770000000082', 'kpp' => '', 'ogrn' => '', 'legal_address' => 'Тула'])->assertSessionDoesntHaveErrors();
+    $borisFirm = CustomerCompany::query()->where('name', 'ИП Борисов')->sole();
+    $this->actingAs($admin);
+    Livewire::test(ManageB2bSettings::class)->fillForm(['companies_enabled' => false])->call('save')->assertHasNoFormErrors();
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->get('/account/company')->assertOk()->assertSee('Ромашка')->assertDontSee('ИП Борисов')->assertDontSee('Добавить компанию')->assertDontSee('data-buying-as', false);
+    $this->get('/account/companies/'.$borisFirm->id)->assertNotFound();
+    expect(array_unique(array_column($priced($boris->refresh()), 0)))->toBe([100_000])
+        ->and(CompanyMember::query()->where('customer_company_id', $romashka->id)->count())->toBeGreaterThan(0)
+        ->and($borisFirm->refresh()->archived_at)->toBeNull();
+
+    // On again: everything returns.
+    $this->actingAs($admin);
+    Livewire::test(ManageB2bSettings::class)->fillForm(['companies_enabled' => true])->call('save')->assertHasNoFormErrors();
+    nextRequest();
+    signInCustomer($this, $boris->refresh());
+    $this->get('/account/company')->assertOk()->assertSee('Ромашка')->assertSee('ИП Борисов');
+    $this->get('/account/companies/'.$borisFirm->id)->assertOk();
+    $buyAs($boris, $romashka->id);
+    expect(array_column($priced($boris), 1))->toBe(array_fill(0, 40, PriceSource::Contract));
+});
+
+it('scenario 60, MySQL: two managers stepping down at once leave one manager', function (): void {
+    companiesOn();
+    $first = makeCustomer();
+    $second = makeCustomer();
+    $company = companyOf($first);
+    $other = addMember($company, $second, CompanyRole::Owner);
+    $mine = memberOf($company, $first);
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    app(CompanyMemberService::class)->update($first, $company->id, $mine->id, ['role' => CompanyRole::Buyer]);
+    $child = new Process([PHP_BINARY, base_path('tests/Support/parallel_worker.php'), 'company-demote', (string) $company->id, (string) $other->id, (string) $second->id], base_path());
+    $child->setTimeout(60);
+    $child->start();
+    usleep(1_500_000);
+    expect($child->isRunning())->toBeTrue();
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toBe('REFUSED')
+        ->and(CompanyMember::query()->where('customer_company_id', $company->id)->where('role', CompanyRole::Owner->value)->count())->toBe(1);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 it('scenario 58, MySQL: two orders at once get different managers', function (): void {
     automationOn();
