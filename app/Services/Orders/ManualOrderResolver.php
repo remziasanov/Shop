@@ -158,7 +158,7 @@ final class ManualOrderResolver
     {
         if ($customer !== null) {
             // CP-05: a manual order is priced with the buyer's price list.
-            $group = app(ContractPrices::class)->apply($customer->effectiveGroup(), $customer);
+            $group = app(ContractPrices::class)->applyPersonal($customer->effectiveGroup(), $customer);
 
             return [$group, $group];
         }

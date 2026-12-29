@@ -58,6 +58,9 @@
         @if (session(\App\Services\Telegram\MiniApp\TelegramStartParamResolver::NOTICE_KEY))
             <p role="status" class="mb-4 rounded-card border border-warn-line bg-warn-wash p-3 text-warn-ink" data-tg-notice>{{ session(\App\Services\Telegram\MiniApp\TelegramStartParamResolver::NOTICE_KEY) }}</p>
         @endif
+<?php if (($buyingAs ?? null) !== null && request()->routeIs('account', 'customer.*', 'checkout')) { ?>
+@include('storefront.partials.buying-as')
+<?php } ?>
         @yield('content')
     </main>
 

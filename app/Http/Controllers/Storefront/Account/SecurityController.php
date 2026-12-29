@@ -9,7 +9,10 @@ use App\Exceptions\CustomerAuthException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Http\Requests\Account\CodeRequest;
+use App\Models\CustomerCompany;
 use App\Services\Customers\AccountDeletionService;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Customers\CustomerAuthService;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\LoyaltyPayments;
@@ -57,6 +60,8 @@ class SecurityController extends Controller
         $customer = $this->currentCustomer($request);
 
         return $this->page('delete-confirm', __('account.security.confirm_title'), [
+            // CO-10: companies the deletion would close; the customer confirms that or hands them over first.
+            'closingCompanies' => $this->closing($customer->id),
             'maskedEmail' => PiiMask::email($customer->email),
             'graceDays' => $settings->deletion_grace_days,
             'resendSeconds' => $this->resendSeconds($customer->email, VerificationPurpose::DeleteAccount),
@@ -82,6 +87,10 @@ class SecurityController extends Controller
      */
     public function confirmDeletion(CodeRequest $request, AccountDeletionService $deletion, CustomerAuthService $auth): RedirectResponse
     {
+        if ($this->closing($this->currentCustomer($request)->id) !== [] && ! $request->boolean('close_companies')) {
+            return back()->withErrors(['close_companies' => __('b2b.companies.errors.confirm_closing')]);
+        }
+
         try {
             $deletion->confirm($this->currentCustomer($request), $request->code(), (string) $request->ip(), RegisterController::bindingToken($request));
         } catch (CustomerAuthException $e) {
@@ -91,5 +100,13 @@ class SecurityController extends Controller
         $auth->signOut($request);
 
         return redirect()->route('customer.login')->with('status', __('account.security.requested'));
+    }
+
+    /**
+     * @return list<CustomerCompany>
+     */
+    private function closing(int $customerId): array
+    {
+        return app(CompanyAccess::class)->enabled() ? app(CompanyAccountErasure::class)->closing($customerId) : [];
     }
 }

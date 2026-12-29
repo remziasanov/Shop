@@ -1,0 +1,122 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AuditAction;
+use App\Enums\CompanyMemberStatus;
+use App\Enums\CompanyRole;
+use App\Filament\Resources\Companies\CompanyResource;
+use App\Filament\Resources\Companies\Pages\ListCompanies;
+use App\Filament\Resources\Companies\Pages\ViewCompany;
+use App\Filament\Resources\Companies\RelationManagers\MembersRelationManager;
+use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Resources\Orders\Pages\ListOrders;
+use App\Models\AdminAuditEntry;
+use App\Models\CompanyMember;
+use App\Models\CustomerGroup;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\B2b\PriceLists\PriceListService;
+use Illuminate\Auth\Access\AuthorizationException;
+use Livewire\Livewire;
+
+/*
+ * CO-09: the admin section «Компании», the rights companies.view / companies.update and the price list of a company.
+ */
+
+beforeEach(function (): void {
+    companiesOn();
+    contractsOn();
+    $this->admin = User::factory()->admin()->create();
+    $this->actingAs($this->admin);
+    $this->owner = makeCustomer(['name' => 'Анна']);
+    $this->company = companyOf($this->owner, ['name' => 'ООО «Ромашка»', 'inn' => '7707083893']);
+});
+
+function viewCompany(object $test): object
+{
+    return Livewire::test(ViewCompany::class, ['record' => $test->company->id]);
+}
+
+function membersOf(object $test): object
+{
+    return Livewire::test(MembersRelationManager::class, ['ownerRecord' => $test->company, 'pageClass' => ViewCompany::class]);
+}
+
+it('is absent until companies were switched on and needs the rights (NF-174)', function (): void {
+    companiesOn(['companies_enabled' => false, 'companies_seen' => false]);
+    expect(CompanyResource::canViewAny())->toBeFalse();
+
+    companiesOn();
+    expect(CompanyResource::canViewAny())->toBeTrue();
+    $this->actingAs(User::factory()->manager()->create());
+    expect(CompanyResource::canViewAny())->toBeFalse();
+});
+
+it('shows the companies with their managers and warns about an INN of another customer (CO-03)', function (): void {
+    companyOf(makeCustomer(), ['name' => 'ООО «Другая»', 'inn' => '7707083893']);
+
+    Livewire::test(ListCompanies::class)->assertSee('Ромашка')->assertSee('Анна');
+    viewCompany($this)->assertSee('ИНН встречается у других покупателей');
+});
+
+it('edits, blocks and pins the group, journalling each change (CO-06, CO-09)', function (): void {
+    $group = CustomerGroup::factory()->create(['name' => 'Дилер']);
+    viewCompany($this)->callAction('requisites', ['name' => 'ООО «Новая»', 'inn' => '7707083893', 'kpp' => '773601001', 'ogrn' => '', 'legal_address' => 'Москва'])->assertHasNoActionErrors();
+    viewCompany($this)->callAction('group', ['group_id' => $group->id]);
+    viewCompany($this)->callAction('block', ['reason' => 'долг']);
+
+    expect($this->company->refresh())->name->toBe('ООО «Новая»')->customer_group_id->toBe($group->id)->is_blocked->toBeTrue()->blocked_reason->toBe('долг')
+        ->and($this->owner->refresh()->in_companies)->toBeTrue()
+        ->and(AdminAuditEntry::query()->pluck('action')->all())->toContain(AuditAction::CompanyBlocked->value, AuditAction::CompanyUpdated->value);
+
+    viewCompany($this)->callAction('unblock');
+    expect($this->company->refresh()->is_blocked)->toBeFalse();
+});
+
+it('assigns the price list to a company and counts it when the list is deleted (CP-02, CP-08)', function (): void {
+    $list = contractList();
+    viewCompany($this)->callAction('assign_price_list', ['price_list_id' => $list->id]);
+
+    expect($this->company->refresh()->price_list_id)->toBe($list->id)->and($list->assignments())->toBe(1)
+        ->and($this->owner->refresh()->in_companies)->toBeTrue();
+
+    companiesOn(['companies_enabled' => false]);
+    viewCompany($this)->assertActionHidden('assign_price_list');
+});
+
+it('adds, changes, approves and removes members with the rule of the last manager (CO-04, CO-09)', function (): void {
+    $buyer = makeCustomer();
+    membersOf($this)->callTableAction('add_member', null, ['customer_id' => $buyer->id, 'role' => 'buyer']);
+    $row = memberOf($this->company, $buyer);
+
+    expect($row->role)->toBe(CompanyRole::Buyer)->and($buyer->refresh()->in_companies)->toBeTrue();
+
+    membersOf($this)->callTableAction('edit_member', $row, ['role' => 'viewer', 'order_limit' => '100', 'sees_all_orders' => true]);
+    expect($row->refresh())->role->toBe(CompanyRole::Viewer)->order_limit->toBe('100.00');
+
+    $row->update(['status' => CompanyMemberStatus::PendingApproval]);
+    membersOf($this)->callTableAction('approve', $row);
+    expect($row->refresh()->status)->toBe(CompanyMemberStatus::Active);
+
+    membersOf($this)->callTableAction('remove', memberOf($this->company, $this->owner));
+    expect(memberOf($this->company, $this->owner))->not->toBeNull();
+
+    membersOf($this)->callTableAction('remove', $row);
+    expect(CompanyMember::query()->count())->toBe(1);
+});
+
+it('shows the company in the order list with a filter and on the customer card (CO-09)', function (): void {
+    $order = Order::factory()->create();
+    $order->forceFill(['customer_company_id' => $this->company->id, 'payer_snapshot' => ['company' => ['name' => 'ООО «Ромашка»', 'inn' => '1', 'kpp' => null, 'ogrn' => null, 'legal_address' => 'x']]])->save();
+    $plain = Order::factory()->create();
+
+    Livewire::test(ListOrders::class)->assertSee('Ромашка')
+        ->filterTable('company', $this->company->id)->assertCanSeeTableRecords([$order])->assertCanNotSeeTableRecords([$plain]);
+    Livewire::test(ViewCustomer::class, ['record' => $this->owner->uuid])->assertSee('ООО «Ромашка» — Руководитель');
+});
+
+it('keeps the price list assignment behind price_lists.assign (RB-11)', function (): void {
+    expect(fn () => app(PriceListService::class)->assignCompany(User::factory()->manager()->create(), $this->company->id, null))
+        ->toThrow(AuthorizationException::class);
+});

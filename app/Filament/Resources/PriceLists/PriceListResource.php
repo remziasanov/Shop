@@ -101,7 +101,7 @@ class PriceListResource extends Resource
     {
         return DeleteAction::make()
             // CP-08: the number of assignments is shown before the list is removed.
-            ->modalDescription(fn (PriceList $record): string => __('b2b.price_lists.delete_confirm', ['count' => $record->customers()->count()]))
+            ->modalDescription(fn (PriceList $record): string => __('b2b.price_lists.delete_confirm', ['count' => $record->assignments()]))
             ->using(function (PriceList $record): bool {
                 app(PriceListService::class)->delete(self::actor(), $record);
 

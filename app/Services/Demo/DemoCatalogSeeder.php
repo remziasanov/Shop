@@ -227,6 +227,8 @@ final class DemoCatalogSeeder
                 app(DemoSecuritySeeder::class)->run();
                 app(DemoAutomationSeeder::class)->run();
                 app(DemoContractSeeder::class)->run();
+                // After the contract seeder: the companies belong to its wholesale customer.
+                app(DemoCompanySeeder::class)->run();
             } catch (Throwable $e) {
                 $report['warnings'][] = 'v3.2: '.$e->getMessage();
             }
@@ -257,6 +259,8 @@ final class DemoCatalogSeeder
         app(DemoDeliverySeeder::class)->fresh();
         app(DemoSecuritySeeder::class)->fresh();
         app(DemoAutomationSeeder::class)->fresh();
+        // Before the contract seeder: it removes the owner of the demo companies.
+        app(DemoCompanySeeder::class)->fresh();
         app(DemoContractSeeder::class)->fresh();
         $demoBundles = Product::withTrashed()->whereIn('sku', [DemoBundleSeeder::SET_SKU, DemoBundleSeeder::PACK_SKU, DemoBundleSeeder::CHOICE_SKU])->count();
         app(DemoBundleSeeder::class)->fresh();

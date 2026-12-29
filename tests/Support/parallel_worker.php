@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\AutomationTrigger;
 use App\Enums\CertificateBasis;
+use App\Enums\CompanyRole;
 use App\Enums\OrderStatus;
 use App\Enums\StockDocumentType;
 use App\Exceptions\CartChangedException;
 use App\Exceptions\CertificateException;
+use App\Exceptions\CompanyException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\EditStockShortageException;
 use App\Exceptions\InsufficientStockException;
@@ -36,6 +38,8 @@ use App\Services\Certificates\CertificateExpiry;
 use App\Services\Certificates\CertificateLedger;
 use App\Services\Certificates\CertificateService;
 use App\Services\Certificates\IssueData;
+use App\Services\Customers\Companies\CompanyInvitationService;
+use App\Services\Customers\Companies\CompanyMemberService;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Integrations\Api\ApiStockWriter;
 use App\Services\Integrations\Api\ApiWriteBudget;
@@ -120,6 +124,10 @@ try {
         'post' => app(ReceivingService::class)->post((int) $id, (int) $extra[0], User::query()->findOrFail((int) $extra[1])),
         // return <returnId> <orderVersion> <returnVersion> <userId>: «Провести» of a return (RT-06).
         'return' => app(ReturnService::class)->post((int) $id, (int) $extra[0], (int) $extra[1], User::query()->findOrFail((int) $extra[2])),
+        // company-accept <customerId> <token>: accepting an invitation (CO-07, NF-180).
+        'company-accept' => app(CompanyInvitationService::class)->accept(Customer::query()->findOrFail((int) $id), $extra[0]),
+        // company-demote <companyId> <memberId> <customerId>: a manager gives up the own role (CO-04, NF-180).
+        'company-demote' => app(CompanyMemberService::class)->update(Customer::query()->findOrFail((int) $extra[1]), (int) $id, (int) $extra[0], ['role' => CompanyRole::Buyer]),
         'deduct' => app(StockService::class)->deductForOrder(Order::query()->findOrFail((int) $id)),
         'hide' => app(VariantService::class)->update(ProductVariant::query()->findOrFail((int) $id), ['is_active' => false]),
         'checkout' => app(OrderService::class)->createFromCart(Cart::query()->findOrFail((int) $id), checkoutData()),
@@ -219,7 +227,7 @@ try {
     echo 'CONFLICT';
 } catch (InsufficientStockException|EditStockShortageException) {
     echo 'INSUFFICIENT';
-} catch (StocktakeException|ReturnException|CertificateException|LoyaltyException) {
+} catch (StocktakeException|ReturnException|CertificateException|LoyaltyException|CompanyException) {
     echo 'REFUSED';
 } catch (CartChangedException $e) {
     echo in_array(__('promo.messages.exhausted'), $e->reasons, true) ? 'EXHAUSTED' : 'CHANGED';

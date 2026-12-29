@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Customers\CustomerAuthService;
 use Carbon\CarbonInterface;
 use Database\Factories\CustomerFactory;
@@ -71,10 +72,9 @@ class Customer extends Authenticatable
             }
         });
 
-        // NF-179: the company no longer cascades with its creator in the database. Until the companies part of stage 36
-        // (CO-10) a company has this one account only, so it goes with it, as before.
+        // NF-179, CO-10: companies do not cascade with their creator; another manager takes over or the company closes.
         static::deleting(function (Customer $customer): void {
-            CustomerCompany::query()->where('customer_id', $customer->id)->delete();
+            app(CompanyAccountErasure::class)->erase($customer->id, $customer->email);
         });
     }
 
@@ -148,11 +148,13 @@ class Customer extends Authenticatable
     }
 
     /**
+     * The company this customer is the main manager of (CA-10): the first one that is not archived.
+     *
      * @return HasOne<CustomerCompany, $this>
      */
     public function company(): HasOne
     {
-        return $this->hasOne(CustomerCompany::class);
+        return $this->hasOne(CustomerCompany::class)->whereNull('archived_at')->orderBy('id');
     }
 
     /**

@@ -546,6 +546,18 @@ class Order extends Model
         return $this->belongsTo(CustomerCompany::class, 'customer_company_id');
     }
 
+    /** CO-11: the company of an order placed for one, as its payer snapshot says; null for every other order. */
+    public function companyName(): ?string
+    {
+        if ($this->customer_company_id === null) {
+            return null;
+        }
+
+        $name = $this->payer_snapshot['company']['name'] ?? null;
+
+        return is_string($name) && $name !== '' ? $name : null;
+    }
+
     /**
      * CR-02.
      *

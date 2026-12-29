@@ -229,7 +229,7 @@ final class OrderEditor
         }
 
         $variant?->setRelation('product', $product);
-        $group = app(ContractPrices::class)->applyForCustomerId(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id);
+        $group = app(ContractPrices::class)->applyForOrder(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id, $order->customer_company_id);
 
         return $this->resolver->resolve($variant ?? $product, $group, max(1, $qty))->unitPrice;
     }
@@ -434,6 +434,8 @@ final class OrderEditor
             $order->customer_id = $locked->customer_id;
             $order->customer_group_id = $locked->customer_group_id;
             $order->customer_group_name = $locked->customer_group_name;
+            // CO-05: the order stays with the company of the inquiry.
+            $order->customer_company_id = $locked->customer_company_id;
             // CX-10: an inquiry has no invoice; the new order takes the payer as the inquiry recorded it, or as it is now.
             $order->payer_snapshot = $locked->payer_snapshot
                 ?? ($locked->customer_id === null ? null : ($locked->customer === null ? null : PayerSnapshot::for($locked->customer)));
@@ -1155,7 +1157,7 @@ final class OrderEditor
         }
 
         // CP-05: the order's buyer is priced with their price list.
-        $group = app(ContractPrices::class)->applyForCustomerId(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id);
+        $group = app(ContractPrices::class)->applyForOrder(($order->customer_group_id === null ? null : CustomerGroup::query()->find($order->customer_group_id)) ?? CustomerGroup::guest(), $order->customer_id, $order->customer_company_id);
         $units = [];
 
         foreach ($requests as $key => $request) {

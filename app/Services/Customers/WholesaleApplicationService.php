@@ -473,7 +473,7 @@ final class WholesaleApplicationService
      */
     private function copyRequisites(WholesaleApplication $application, Customer $customer): bool
     {
-        if (CustomerCompany::query()->where('customer_id', $customer->id)->exists()) {
+        if (CustomerCompany::query()->where('customer_id', $customer->id)->whereNull('archived_at')->exists()) {
             return false;
         }
 

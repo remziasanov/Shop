@@ -12,6 +12,7 @@ use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Resources\Referrals\ReferralResource;
 use App\Filament\Support\TagControls;
+use App\Models\CompanyMember;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
 use App\Models\MarketingConsent;
@@ -21,6 +22,7 @@ use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Segments\SegmentMembers;
 use App\Services\Users\PermissionService;
+use App\Settings\B2bSettings;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -167,6 +169,15 @@ final class CustomerInfolist
                         TextEntry::make('company.kpp')->label(__('customers.view.kpp'))->placeholder(__('customers.view.dash')),
                         TextEntry::make('company.ogrn')->label(__('customers.view.ogrn'))->placeholder(__('customers.view.dash')),
                         TextEntry::make('company.legal_address')->label(__('customers.view.legal_address'))->placeholder(__('customers.view.dash'))->columnSpan(['default' => 1, 'md' => 2]),
+                        // CO-09: the companies of the customer and the roles, once companies were switched on.
+                        TextEntry::make('companies_roles')
+                            ->label(__('b2b.companies.admin.customer_card'))
+                            ->listWithLineBreaks()
+                            ->placeholder('—')
+                            ->columnSpanFull()
+                            ->visible(fn (): bool => app(B2bSettings::class)->companies_seen)
+                            ->state(fn (Customer $record): array => CompanyMember::query()->with('company')->where('customer_id', $record->id)->orderBy('id')->get()
+                                ->map(fn (CompanyMember $member): string => ($member->company->name ?? '').' — '.$member->role->label())->all()),
                     ]),
             ]);
     }

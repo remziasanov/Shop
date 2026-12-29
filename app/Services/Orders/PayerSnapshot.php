@@ -21,6 +21,15 @@ final class PayerSnapshot
     {
         $company = $customer->company()->first();
 
+        return self::of($company);
+    }
+
+    /**
+     * @return array{company: array{name: string, inn: string, kpp: string|null, ogrn: string|null, legal_address: string}|null}
+     */
+    private static function of(?CustomerCompany $company): array
+    {
+
         return ['company' => $company === null ? null : [
             'name' => $company->name,
             'inn' => $company->inn,

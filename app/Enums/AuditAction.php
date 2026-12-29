@@ -161,6 +161,14 @@ enum AuditAction: string
     case PriceListRowsChanged = 'price_list.rows_changed';
     case PriceListImported = 'price_list.imported';
     case PriceListAssigned = 'price_list.assigned';
+    /** CO-09: changes of companies and their members by staff. */
+    case CompanyUpdated = 'company.updated';
+    case CompanyBlocked = 'company.blocked';
+    case CompanyUnblocked = 'company.unblocked';
+    case CompanyMemberAdded = 'company.member_added';
+    case CompanyMemberChanged = 'company.member_changed';
+    case CompanyMemberRemoved = 'company.member_removed';
+    case CompanyMemberApproved = 'company.member_approved';
     /** API-12: name and abilities, never the value. */
     case ApiTokenCreated = 'api_token.created';
     case ApiTokenUpdated = 'api_token.updated';

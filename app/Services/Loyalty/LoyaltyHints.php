@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Loyalty;
 
+use App\Enums\CompanyPointsMode;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Order;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Settings\B2bSettings;
 use App\Settings\LoyaltySettings;
 use App\Support\Money;
 
@@ -44,6 +47,11 @@ final class LoyaltyHints
             return null;
         }
 
+        // CO-05: nothing is promised for a purchase of a company that takes no points.
+        if ($customer !== null && $customer->in_companies && app(CompanyAccess::class)->pointsBlocked($customer)) {
+            return null;
+        }
+
         if ($certificate > 0 && ! $this->settings->points_accrue_on_certificate) {
             $goods = LoyaltyCalculator::certificateBase($goods, $total, $certificate);
         }
@@ -55,6 +63,10 @@ final class LoyaltyHints
     public function forOrder(Order $order): ?string
     {
         if (! $this->features->hints() || $order->customer_id === null || $order->points_accrued_at !== null || $order->total === null) {
+            return null;
+        }
+
+        if ($order->customer_company_id !== null && app(B2bSettings::class)->company_points === CompanyPointsMode::None) {
             return null;
         }
 

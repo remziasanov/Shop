@@ -10,6 +10,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Models\Order;
 use App\Services\Cart\CartService;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\CustomerOrderHistory;
 use App\Services\Delivery\Shipments\ShipmentHistory;
 use App\Services\Export\CustomerOrdersExporter;
@@ -80,10 +82,11 @@ class OrderHistoryController extends Controller
     public function latest(Request $request): RedirectResponse
     {
         // SG-03: what «Повторите заказ» is about.
-        $uuid = CountedOrders::constrain(DB::table('orders'))
-            ->where('orders.customer_id', $this->currentCustomer($request)->id)
-            ->orderByRaw(CountedOrders::DATE.' desc')->orderByDesc('orders.id')
-            ->value('orders.uuid');
+        $customer = $this->currentCustomer($request);
+        $query = CountedOrders::constrain(DB::table('orders'))->where('orders.customer_id', $customer->id);
+        // CO-04: not an order of a company that is closed to the customer now.
+        app(CompanyAccess::class)->constrainOrders($query, $customer);
+        $uuid = $query->orderByRaw(CountedOrders::DATE.' desc')->orderByDesc('orders.id')->value('orders.uuid');
 
         return $uuid === null ? redirect()->route('customer.orders') : redirect()->route('customer.orders.show', $uuid);
     }
@@ -92,11 +95,15 @@ class OrderHistoryController extends Controller
     {
         $customer = $this->currentCustomer($request);
         $order = $this->ownOrder($request, $uuid, $history);
+        // CO-04: an order of a company placed by another member shows its author and nothing personal of theirs.
+        $own = $order->customer_id === $customer->id;
 
         return $this->page('order', $order->number, [
             'order' => $order,
+            'company' => $order->companyName(),
+            'author' => $own || $order->customer_company_id === null ? null : ($order->customer->name ?? CustomerAnonymizer::DELETED_NAME),
             // LP-09, LP-01: nothing about the accrual while points are off.
-            'accruedLine' => app(LoyaltyFeatures::class)->enabled() ? app(LoyaltyNotices::class)->accruedLine($order) : null,
+            'accruedLine' => $own && app(LoyaltyFeatures::class)->enabled() ? app(LoyaltyNotices::class)->accruedLine($order) : null,
             // PS-08, TR-07: the «Оплата» and «Доставка» blocks, null while there is nothing to show.
             'payment' => CustomerOrdersExporter::showsPayment() && $order->type !== OrderType::Inquiry ? PaymentSummary::of($order) : null,
             'tracking' => app(TrackingLink::class)->block($order),
@@ -107,9 +114,9 @@ class OrderHistoryController extends Controller
             'showRefundState' => CustomerOrdersExporter::showsPayment(),
             'canRepeat' => in_array($order->type, [OrderType::Order, OrderType::Reservation], true),
             // CX-10: the blank / invoice button only for a group with the flag, and only where there are prices.
-            'canDownloadBlank' => $customer->effectiveGroup()->allow_order_blank === true && $order->total !== null && app(OrderPdfRenderer::class)->unavailableReason($order) === null,
+            'canDownloadBlank' => app(CompanyAccess::class)->blankAllowed($customer, $order) && $order->total !== null && app(OrderPdfRenderer::class)->unavailableReason($order) === null,
             // RV-22: «Оставить отзыв» / «Ваш отзыв» next to the positions of a completed request.
-            'reviewMarks' => app(ReviewSettings::class)->enabled ? app(ReviewCabinet::class)->orderMarks($customer, $order) : [],
+            'reviewMarks' => $own && app(ReviewSettings::class)->enabled ? app(ReviewCabinet::class)->orderMarks($customer, $order) : [],
         ]);
     }
 
