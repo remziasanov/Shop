@@ -193,6 +193,11 @@ class ExportResource extends Resource
         $params = $export->params ?? [];
         $parts = [];
 
+        // IX-09: the exchange export has no filters of the request list.
+        if (($params['exchange'] ?? false) === true) {
+            return __('integrations.exchange.orders.export_params');
+        }
+
         if ($export->type === ExportType::Reviews) {
             $status = ReviewStatus::tryFrom((string) ($params['status'] ?? ''));
 

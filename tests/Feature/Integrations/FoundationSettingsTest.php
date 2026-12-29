@@ -111,8 +111,8 @@ it('marks the sensitive rights and counts the outward ones as admin level (NF-17
 it('keeps every switch of an unmerged part disabled with an explanation; the merged ones are open (NF-173)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
 
-    $integrations = Livewire::test(ManageIntegrationSettings::class)->assertSee('Пока недоступно')->assertFormFieldIsEnabled('webhooks_enabled')->assertFormFieldIsEnabled('api_enabled');
-    foreach (array_diff(IntegrationSettingsWriter::SWITCHES, ['webhooks_enabled', 'api_enabled']) as $switch) {
+    $integrations = Livewire::test(ManageIntegrationSettings::class)->assertSee('Пока недоступно')->assertFormFieldIsEnabled('webhooks_enabled')->assertFormFieldIsEnabled('api_enabled')->assertFormFieldIsEnabled('exchange_enabled')->assertFormFieldIsEnabled('exchange_import_enabled')->assertFormFieldIsEnabled('exchange_orders_enabled');
+    foreach (array_diff(IntegrationSettingsWriter::SWITCHES, ['webhooks_enabled', 'api_enabled', 'exchange_enabled', 'exchange_import_enabled', 'exchange_orders_enabled']) as $switch) {
         $integrations->assertFormFieldIsDisabled($switch);
     }
 
@@ -137,7 +137,7 @@ it('saves the other settings, journals them and refuses a switch of an unmerged 
         ->and(app(B2bSettings::class)->contract_price_mode)->toBe(ContractPriceMode::Best)
         ->and(AdminAuditEntry::query()->pluck('action')->all())->toContain(AuditAction::IntegrationSettingsChanged->value, AuditAction::B2bSettingsChanged->value);
 
-    expect(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['exchange_enabled' => true]))->toThrow(ValidationException::class)
+    expect(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['tags_enabled' => true]))->toThrow(ValidationException::class)
         ->and(fn () => app(B2bSettingsWriter::class)->save($admin, ['companies_enabled' => true]))->toThrow(ValidationException::class)
         ->and(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['webhook_journal_days' => 0]))->toThrow(ValidationException::class)
         ->and(fn () => app(IntegrationSettingsWriter::class)->save($admin, ['api_token_days' => 31]))->toThrow(ValidationException::class)

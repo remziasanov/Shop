@@ -5,6 +5,11 @@ declare(strict_types=1);
 use App\Enums\ApiAbility;
 use App\Enums\ApiIdempotencyState;
 use App\Enums\AuditAction;
+use App\Enums\ExchangeRunState;
+use App\Enums\ExportStatus;
+use App\Enums\ExportType;
+use App\Enums\ImportMode;
+use App\Enums\ImportStatus;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PriceChangeSource;
@@ -12,17 +17,27 @@ use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookDisableReason;
 use App\Enums\WebhookEvent;
 use App\Enums\WebhookFailure;
+use App\Exceptions\ImportBusyException;
+use App\Filament\Resources\Exchange\ExchangeSources\Pages\ListExchangeSources;
+use App\Filament\Resources\Exports\Pages\ListExports;
+use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Jobs\AssignOrderManagers;
 use App\Jobs\DeliverWebhook;
 use App\Jobs\SendOrderNotifications;
 use App\Jobs\SendWebhookAlert;
+use App\Mail\ExchangeAlertMail;
 use App\Models\AdminAuditEntry;
 use App\Models\ApiIdempotencyKey;
 use App\Models\ApiRequest;
 use App\Models\ApiToken;
 use App\Models\CustomerGroup;
+use App\Models\ExchangeRun;
+use App\Models\Export;
+use App\Models\GiftCertificate;
+use App\Models\Import;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemComponent;
 use App\Models\OrderStatusHistory;
 use App\Models\PriceHistory;
 use App\Models\PriceRule;
@@ -33,9 +48,14 @@ use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookStockMark;
+use App\Services\Export\ExportManager;
 use App\Services\Import\HostResolver;
+use App\Services\Import\ImportRunner;
 use App\Services\Integrations\Api\ApiOrderReader;
 use App\Services\Integrations\Api\ApiTokens;
+use App\Services\Integrations\Exchange\ExchangeImports;
+use App\Services\Integrations\Exchange\ExchangePaths;
+use App\Services\Integrations\Exchange\ExchangeSources;
 use App\Services\Integrations\IntegrationSettingsWriter;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
 use App\Services\Orders\OrderEditor;
@@ -44,17 +64,24 @@ use App\Services\Reports\ReportDirtyDays;
 use App\Services\Stock\StockService;
 use App\Settings\IntegrationSettings;
 use App\Settings\NotificationSettings;
+use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeHostResolver;
+use Tests\Support\ImportFiles;
+use Tests\Support\ImportHarness;
 
 require_once __DIR__.'/../../Support/order_edit.php';
 
@@ -451,11 +478,276 @@ it('runs scenario 56: the API from switched off to a revoked token', function ()
         ->and((string) json_encode(ApiRequest::query()->get()->toArray()))->not->toContain('SKU-')->not->toContain($ordersValue)->not->toContain('200.00');
 });
 
+/**
+ * Acceptance scenario 57 (TZ 14): exchange, a source → automatic import → safeguards → order export.
+ */
+it('runs scenario 57: the exchange from switched off to the order export', function (): void {
+    $this->travelTo('2027-03-01 12:00:00');
+    exchangeOn(['exchange_enabled' => false, 'exchange_import_enabled' => false, 'exchange_seen' => false], ['inside.example.test' => ['10.1.2.3']]);
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    $writer = app(IntegrationSettingsWriter::class);
+    $alerts = fn (): int => Mail::sent(ExchangeAlertMail::class)->count();
+
+    // Off: the command ends without a request.
+    Http::fake();
+    $this->artisan('shop:integrations')->assertSuccessful();
+    Http::assertNothingSent();
+
+    // «Обмен» and «Автоимпорт» on; bad addresses are not saved.
+    $writer->save($admin, ['exchange_enabled' => true, 'exchange_import_enabled' => true]);
+    $sources = app(ExchangeSources::class);
+    $data = ['name' => '1С: остатки', 'kind' => 'url', 'format' => 'xlsx', 'schedule' => 'hourly'];
+
+    foreach (['http://files.example.test/stock.xlsx', 'sftp://files.example.test/stock.xlsx', 'https://inside.example.test/stock.xlsx', 'https://10.0.0.1/stock.xlsx'] as $bad) {
+        expect(fn () => $sources->create($admin, $data + ['url' => $bad]))->toThrow(ValidationException::class);
+    }
+
+    $source = $sources->create($admin, $data + ['url' => 'https://files.example.test/stock.xlsx']);
+
+    $products = collect(range(1, 10))->map(fn (int $n): Product => Product::factory()->create(['sku' => 'A-'.$n, 'stock_qty' => 5, 'base_price' => '100.00']));
+    $stocks = fn (): array => $products->map(fn (Product $p): ?int => $p->refresh()->stock_qty)->all();
+    $rows = fn (int $stock, string|int $price = 100): array => array_map(fn (int $n): array => ['A-'.$n, $stock, $price], range(1, 10));
+    $body = xlsxBody($rows(5));
+    $etag = '"v0"';
+    // A broken server, a hostile answer or a file, as the step needs.
+    $server = null;
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake(function (Request $request) use (&$body, &$etag, &$server) {
+        if ($server !== null) {
+            return $server($request);
+        }
+
+        return $request->header('If-None-Match') === [$etag]
+            ? Http::response('', 304)
+            : Http::response($body, 200, ['ETag' => $etag]);
+    });
+
+    // The sample is loaded and the columns are matched in the wizard; every hour.
+    $sample = $sources->sample($admin, $source);
+    Livewire::withQueryParams(['import' => $sample->id])->test(CreateImport::class)
+        ->set('mapping', [0 => 'sku', 1 => 'stock', 2 => 'price'])
+        ->call('saveMapping')
+        ->assertHasNoErrors();
+    $source->refresh();
+    expect($source->mapping_headers)->toBe(['Артикул', 'Остаток', 'Цена'])->and($source->schedule->value)->toBe('hourly')
+        ->and(Import::query()->count())->toBe(0);
+
+    // The command by schedule: an import without an author, «prices and stock only».
+    $body = xlsxBody([...$rows(7, 110), ['NEW-9', 1, 10]]);
+    $etag = '"v1"';
+    $run = function () use ($source): void {
+        $this->travel(1)->hours();
+        $this->artisan('shop:integrations')->assertSuccessful();
+        $source->refresh();
+    };
+    $run();
+    $import = Import::query()->sole();
+    expect($import->user_id)->toBeNull()->and($import->mode)->toBe(ImportMode::PricesStock)->and($import->exchange_source_id)->toBe($source->id)
+        ->and($stocks())->toBe(array_fill(0, 10, 7))->and((string) $products[0]->base_price)->toBe('110.00')
+        ->and(Product::query()->where('sku', 'NEW-9')->exists())->toBeFalse()
+        ->and($import->issues()->where('message', __('integrations.exchange.notes.unknown_sku'))->count())->toBe(1)
+        ->and(StockMovement::query()->where('source_id', $import->id)->where('comment', 'Обмен: 1С: остатки')->count())->toBe(10);
+
+    // Unchanged: the same ETag, then the same content under another one.
+    $run();
+    $etag = '"v2"';
+    $run();
+    expect(Import::query()->count())->toBe(1)->and(ExchangeRun::query()->where('state', ExchangeRunState::Unchanged->value)->count())->toBe(2);
+
+    // Four suspicious files: each waits for a decision, changes nothing and sends one notice.
+    $noStock = ImportFiles::xlsx(['Товары' => [['Артикул', 'Цена'], ['A-1', '110']]]);
+    $suspicious = [
+        'no_rows' => xlsxBody([]),
+        'columns_changed' => (string) file_get_contents($noStock),
+        'too_many_errors' => xlsxBody([...array_slice($rows(6, 110), 0, 7), ['A-8', 'x', 110], ['A-9', 'x', 110], ['A-10', 'x', 110]]),
+        'too_many_zeros' => xlsxBody(array_map(fn (int $n): array => ['A-'.$n, $n <= 8 ? 0 : 7, 110], range(1, 10))),
+    ];
+    @unlink($noStock);
+    $halted = null;
+
+    foreach ($suspicious as $code => $file) {
+        $sent = $alerts();
+        $body = $file;
+        $etag = '"'.$code.'"';
+        $run();
+        $halted = Import::query()->latest('id')->firstOrFail();
+        expect($halted->status)->toBe(ImportStatus::AwaitingDecision)->and($halted->analysis['exchange']['halt'])->toBe($code)
+            ->and($stocks())->toBe(array_fill(0, 10, 7))->and($alerts())->toBe($sent + 1);
+
+        // Nothing new starts while it waits.
+        $count = Import::query()->count();
+        $run();
+        expect(Import::query()->count())->toBe($count)->and($alerts())->toBe($sent + 1);
+
+        if ($code !== 'too_many_zeros') {
+            app(ExchangeImports::class)->reject($admin, $halted);
+        }
+    }
+
+    app(ExchangeImports::class)->runAnyway($admin, $halted, app(ImportRunner::class));
+    expect($stocks())->toBe([0, 0, 0, 0, 0, 0, 0, 0, 7, 7]);
+
+    // A price that tripled: the row is skipped, the others are applied.
+    Product::query()->update(['stock_qty' => 5]);
+    $body = xlsxBody([['A-1', 3, 330], ...array_slice($rows(3, 110), 1)]);
+    $etag = '"jump"';
+    $run();
+    expect($stocks())->toBe([5, 3, 3, 3, 3, 3, 3, 3, 3, 3])->and((string) $products[0]->base_price)->toBe('110.00')
+        ->and(Import::query()->latest('id')->firstOrFail()->issues()->where('message', __('integrations.exchange.notes.price_jump'))->count())->toBe(1);
+
+    // A manual import while an automatic one runs is refused; the automatic one waits for a manual one.
+    $queue = Queue::getFacadeRoot();
+    Queue::fake();
+    $body = xlsxBody($rows(4, 110));
+    $etag = '"busy"';
+    exchangeCheck($source);
+    $auto = app(ExchangeImports::class)->running();
+    expect($auto?->exchange_source_id)->toBe($source->id);
+    Livewire::test(CreateImport::class)->assertSee('Идёт автоимпорт «1С: остатки»');
+    $ready = ImportHarness::analyzed(ImportFiles::csv([['Артикул', 'Остаток'], ['A-1', '1']]));
+    expect(fn () => app(ImportRunner::class)->start($ready, $admin))->toThrow(ImportBusyException::class);
+
+    $auto->update(['status' => ImportStatus::Cancelled]);
+    $ready->update(['status' => ImportStatus::Processing, 'last_activity_at' => now()]);
+    $checked = $source->refresh()->last_checked_at->toDateTimeString();
+    $this->travel(5)->minutes();
+    $ready->update(['last_activity_at' => now()]);
+    $count = Import::query()->count();
+    $etag = '"waiting"';
+    exchangeCheck($source);
+    expect(Import::query()->count())->toBe($count)->and($source->refresh()->last_checked_at->toDateTimeString())->toBe($checked);
+    $ready->update(['status' => ImportStatus::Cancelled]);
+    // The queue runs inline again.
+    Queue::swap($queue);
+    $source->forceFill(['is_active' => false])->save();
+
+    // A folder source: a file still being written is left, a finished one is imported and moved to done/.
+    $folder = $sources->create($admin, ['name' => 'Папка', 'kind' => 'folder', 'format' => 'csv', 'schedule' => 'hourly']);
+    $folder->forceFill(exchangeMapping())->save();
+    $directory = app(ExchangePaths::class)->ensure(app(ExchangePaths::class)->folder($folder));
+    file_put_contents($directory.'/stock.csv', "Артикул;Остаток;Цена\nA-1;2");
+    exchangeCheck($folder);
+    $this->travel(2)->minutes();
+    file_put_contents($directory.'/stock.csv', csvBody([['A-1', 8, '110']]));
+    $count = Import::query()->count();
+    exchangeCheck($folder);
+    expect(Import::query()->count())->toBe($count);
+    $this->travel(2)->minutes();
+    exchangeCheck($folder);
+    expect($products[0]->refresh()->stock_qty)->toBe(8)->and(glob($directory.'/*.csv'))->toBe([])->and(glob($directory.'/done/*'))->toHaveCount(1);
+
+    // CommerceML: the sample offers.xml gives stocks and two price types; a DOCTYPE is refused.
+    $group = CustomerGroup::query()->where('code', 'opt')->firstOrFail();
+    $offers = (string) file_get_contents(base_path('examples/exchange/offers.xml'));
+    $xml = $sources->create($admin, ['name' => '1С: предложения', 'kind' => 'url', 'format' => 'commerceml', 'url' => 'https://files.example.test/offers.xml', 'schedule' => 'hourly']);
+    $server = fn () => Http::response($offers);
+    $offersSample = $sources->sample($admin, $xml);
+    Livewire::withQueryParams(['import' => $offersSample->id])->test(CreateImport::class)
+        ->set('mapping', [0 => 'sku', 1 => 'stock', 2 => 'price', 3 => 'gp:opt'])
+        ->call('saveMapping')
+        ->assertHasNoErrors();
+    Product::query()->update(['base_price' => '100.00']);
+    exchangeCheck($xml->refresh());
+    expect($stocks())->toBe([5, 6, 3, 3, 3, 3, 3, 3, 3, 3])->and((string) $products[0]->base_price)->toBe('120.00')
+        ->and((string) ProductPriceTier::query()->where('product_id', $products[1]->id)->where('customer_group_id', $group->id)->value('price'))->toBe('80.00');
+    $server = fn () => Http::response(str_replace('?>', '?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>', $offers));
+    exchangeCheck($xml->refresh());
+    expect(ExchangeRun::query()->latest('id')->firstOrFail()->message_key)->toBe('integrations.exchange.errors.doctype')
+        ->and($stocks())->toBe([5, 6, 3, 3, 3, 3, 3, 3, 3, 3]);
+
+    // Three failures in a row: one notice. A redirect inside, a file over 20 MB, an archive bomb: errors, nothing applied.
+    $source->forceFill(['is_active' => true, 'failures_in_row' => 0, 'auth_header_name' => 'Authorization', 'auth_header_value' => 'Bearer scenario-secret'])->save();
+    $reason = function (Closure $answer) use ($source, &$server): ?string {
+        $server = $answer;
+        exchangeCheck($source->refresh());
+
+        return ExchangeRun::query()->latest('id')->firstOrFail()->message_key;
+    };
+    $sent = $alerts();
+
+    foreach (range(1, 3) as $attempt) {
+        expect($reason(fn () => Http::response('', 500)))->toBe('integrations.exchange.errors.http_status');
+    }
+
+    expect($alerts())->toBe($sent + 1)
+        ->and($reason(fn () => Http::response('', 302, ['Location' => 'https://127.0.0.1/x'])))->toBe('integrations.exchange.errors.redirect_address')
+        ->and($reason(fn () => Http::response(str_repeat('a', 20 * 1024 * 1024 + 1))))->toBe('integrations.exchange.errors.too_big');
+
+    app(IntegrationSettings::class)->fill(['exchange_max_unpacked_mb' => 1])->save();
+    $bomb = ImportHarness::zip(['xl/workbook.xml' => str_repeat('0', 4_000_000)]);
+    expect($reason(fn () => Http::response((string) file_get_contents($bomb))))->toBe('integrations.exchange.errors.not_a_table');
+    @unlink($bomb);
+
+    // A redirect to another host does not get the authorization header.
+    $headers = [];
+    $reason(function (Request $request) use (&$headers, &$body) {
+        $headers[$request->url()] = $request->header('Authorization');
+
+        return str_contains($request->url(), 'files.example.test')
+            ? Http::response('', 302, ['Location' => 'https://cdn.example.org/stock.xlsx'])
+            : Http::response($body);
+    });
+    expect($headers['https://files.example.test/stock.xlsx'])->toBe(['Bearer scenario-secret'])
+        ->and($headers['https://cdn.example.org/stock.xlsx'])->toBe([])
+        ->and((string) json_encode(ExchangeRun::query()->get()))->not->toContain('scenario-secret')->not->toContain('files.example.test');
+
+    // The order export, Excel: «Выгрузить сейчас» puts the confirmed orders into «Выгрузки».
+    $writer->save($admin, ['exchange_orders_enabled' => true]);
+    $certificate = GiftCertificate::factory()->create();
+    $order = Order::factory()->create([
+        'status' => OrderStatus::Confirmed, 'customer_name' => 'Ирина Уникальная', 'customer_phone' => '+79990002233',
+        'items_total' => '1500.01', 'delivery_price' => '300.00', 'promo_code' => 'SALE', 'promo_discount' => '150.01', 'manual_discount' => '10.00', 'total' => '1640.00',
+    ]);
+    $order->forceFill(['certificate_amount' => '500.33', 'gift_certificate_id' => $certificate->id])->save();
+    OrderItem::factory()->create(['order_id' => $order->id, 'sku' => 'A-1', 'price' => '500.01', 'qty' => 1, 'total' => '500.01', 'promo_discount' => '50.01']);
+    $bundle = OrderItem::factory()->create(['order_id' => $order->id, 'sku' => 'SET', 'price' => '1000.00', 'qty' => 1, 'total' => '1000.00', 'promo_discount' => '100.00']);
+    $bundle->forceFill(['is_bundle' => true])->save();
+    (new OrderItemComponent)->forceFill(['order_item_id' => $bundle->id, 'sku' => 'PART', 'name' => 'Часть', 'unit' => 'шт', 'unit_qty' => 1, 'qty' => 1, 'amount' => '1000.00', 'position' => 0])->save();
+    $new = Order::factory()->create(['status' => OrderStatus::New]);
+    $other = Order::factory()->withItems()->create(['status' => OrderStatus::Confirmed]);
+
+    $export = function (): ?Export {
+        $this->travel(2)->minutes();
+        $before = (int) Export::query()->max('id');
+        Livewire::test(ListExchangeSources::class)->callAction('export_orders');
+
+        return Export::query()->where('id', '>', $before)->first();
+    };
+    $file = fn (Export $export): string => Storage::disk(ExportManager::DISK)->path((string) $export->file_path);
+    $excel = $export();
+    expect($excel->type)->toBe(ExportType::Orders)->and($excel->status)->toBe(ExportStatus::Completed);
+    Livewire::test(ListExports::class)->assertCanSeeTableRecords([$excel]);
+    $numbers = array_values(array_unique(array_column(array_slice(xlsxRows($file($excel)), 1), 0)));
+    expect($numbers)->toEqualCanonicalizing([$order->number, $other->number])->not->toContain($new->number);
+
+    // CommerceML: the order with a discount, a promo code, a certificate, a bundle and delivery adds up to the kopeck.
+    $writer->save($admin, ['exchange_orders_format' => 'commerceml']);
+    $order->touch();
+    $documents = commerceMlDocuments((string) file_get_contents($file($export())));
+    expect($documents)->toHaveCount(1)
+        ->and($documents[0]['total'])->toBe('1139.67')
+        ->and(array_sum(array_map(fn (array $line): int => Money::fromRubles($line['total']), $documents[0]['lines'])))->toBe(113967)
+        ->and($documents[0]['buyer'])->toBe('Розничный покупатель');
+
+    // Only what changed; a cancelled order goes again with «Отменён», a deleted one with the deletion mark.
+    expect($export())->toBeNull();
+    $order->update(['status' => OrderStatus::Cancelled]);
+    $other->delete();
+    $byNumber = array_column(commerceMlDocuments((string) file_get_contents($file($export()))), null, 'number');
+    expect(array_keys($byNumber))->toEqualCanonicalizing([$order->number, $other->number])
+        ->and($byNumber[$order->number]['requisites']['Отменён'])->toBe('true')
+        ->and($byNumber[$other->number]['requisites']['ПометкаУдаления'])->toBe('true');
+});
+
 beforeEach(function (): void {
     $this->committedFixtures = false;
 });
 
 afterEach(function (): void {
+    cleanExchangeFolders();
+
     if (DB::getDriverName() === 'mysql' && $this->committedFixtures) {
         Artisan::call('migrate:fresh');
     }

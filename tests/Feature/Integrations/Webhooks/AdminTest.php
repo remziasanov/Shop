@@ -179,7 +179,7 @@ it('sends a resend as a new message with the current figures of the order (WH-11
     Livewire::test(ListWebhookDeliveries::class)->assertCanSeeTableRecords([$old, $new]);
 });
 
-it('sends HTTP from the webhook sender only, in the integrations namespace (NF-177)', function (): void {
+it('sends HTTP from the webhook sender and the exchange fetcher only, in the integrations namespace (NF-177)', function (): void {
     $callers = [];
 
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path('Services/Integrations'), FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -188,7 +188,7 @@ it('sends HTTP from the webhook sender only, in the integrations namespace (NF-1
         }
     }
 
-    expect($callers)->toBe(['WebhookSender.php']);
+    expect($callers)->toEqualCanonicalizing(['RemoteFileFetcher.php', 'WebhookSender.php']);
 });
 
 it('says on the settings page that there is no address yet (NF-173)', function (): void {

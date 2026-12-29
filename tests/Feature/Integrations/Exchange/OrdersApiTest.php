@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ApiAbility;
+use App\Enums\ApiJournalMode;
+use App\Enums\ExchangeOrdersFormat;
+use App\Enums\ExchangeRunState;
+use App\Models\ApiRequest;
+use App\Models\ExchangeRun;
+use App\Models\Export;
+use App\Models\Order;
+use App\Settings\IntegrationSettings;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+beforeEach(fn () => $this->travelTo('2027-03-01 12:00:00'));
+afterEach(fn () => cleanExchangeFolders());
+
+/** @param  list<int>  $numbers */
+function confirmedOrders(array $numbers): void
+{
+    DB::table('orders')->insert(array_map(fn (int $i): array => [
+        'uuid' => (string) Str::uuid(), 'number' => 'Z-'.$i, 'type' => 'order', 'status' => 'confirmed', 'customer_name' => 'Ирина Уникальная', 'customer_phone' => '+79990002233',
+        'delivery_price' => '0.00', 'consent_at' => now(), 'consent_ip' => '127.0.0.1', 'user_agent' => 'Pest', 'created_at' => now(), 'updated_at' => now()->addSeconds($i % 3),
+    ], $numbers));
+}
+
+it('answers 404 while the API or the order export is off (API-01, IX-09)', function (array $api, array $exchange): void {
+    apiOn($api);
+    ordersOn($exchange);
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+
+    apiCall($this, 'GET', 'orders/export', $token)->assertNotFound();
+})->with([
+    'the API' => [['api_enabled' => false], []],
+    'the exchange' => [[], ['exchange_enabled' => false]],
+    'the export' => [[], ['exchange_orders_enabled' => false]],
+]);
+
+it('gives the file of up to 200 requests and continues by next_since (IX-09, API-05)', function (): void {
+    apiOn();
+    ordersOn(['exchange_orders_format' => ExchangeOrdersFormat::CommerceMl]);
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+    confirmedOrders(range(1, 203));
+    $this->travel(2)->minutes();
+
+    apiCall($this, 'GET', 'orders/export', null)->assertStatus(401);
+    [, $other] = apiToken([ApiAbility::StockRead]);
+    apiCall($this, 'GET', 'orders/export', $other)->assertStatus(403)->assertJsonPath('error.code', 'forbidden');
+
+    $first = apiCall($this, 'GET', 'orders/export', $token)->assertOk()
+        ->assertHeader('Content-Type', 'application/xml; charset=UTF-8')->assertHeader('X-Has-More', '1')->assertHeader('X-RateLimit-Limit', '60');
+    expect($first->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($first->headers->get('Content-Disposition'))->toContain('.xml')
+        ->and(commerceMlDocuments((string) $first->getContent()))->toHaveCount(200);
+
+    $since = (string) $first->headers->get('X-Next-Since');
+    $second = apiCall($this, 'GET', 'orders/export?since='.$since, $token)->assertOk()->assertHeader('X-Has-More', '0');
+    $numbers = [...array_column(commerceMlDocuments((string) $first->getContent()), 'number'), ...array_column(commerceMlDocuments((string) $second->getContent()), 'number')];
+    expect($numbers)->toHaveCount(203)->and(array_unique($numbers))->toHaveCount(203);
+
+    // Nothing more: an empty, valid file and a position that does not go back.
+    $third = apiCall($this, 'GET', 'orders/export?since='.$second->headers->get('X-Next-Since'), $token)->assertOk();
+    expect(commerceMlDocuments((string) $third->getContent()))->toBe([]);
+
+    // The requests count as exported, the position of the schedule stays, no file is kept.
+    expect(Order::query()->whereNull('exchange_exported_at')->count())->toBe(0)
+        ->and(app(IntegrationSettings::class)->refresh()->exchange_orders_cursor)->toBeNull()
+        ->and(Export::query()->count())->toBe(0)
+        ->and(ExchangeRun::query()->where('message_key', 'integrations.exchange.orders.run.api')->pluck('rows')->all())->toBe([200, 3, 0])
+        ->and(ExchangeRun::query()->latest('id')->first()->state)->toBe(ExchangeRunState::Unchanged)
+        ->and(glob(exchangeTestRoot().'/.tmp/*'))->toBe([])
+        ->and(ApiRequest::query()->where('status', 200)->count())->toBe(0);
+});
+
+it('gives Excel on request, takes a date as since and reports bad parameters as JSON (IX-09, API-11)', function (): void {
+    apiOn(['api_journal' => ApiJournalMode::All]);
+    ordersOn();
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+    confirmedOrders([1, 2]);
+    $this->travel(2)->minutes();
+
+    $all = apiCall($this, 'GET', 'orders/export?format=xlsx&since=2027-03-01T11:00:00', $token)->assertOk();
+    $path = tempnam(sys_get_temp_dir(), 'x').'.xlsx';
+    file_put_contents($path, $all->getContent());
+    expect(array_column(array_slice(xlsxRows($path), 1), 0))->toBe(['Z-1', 'Z-2'])
+        ->and(ApiRequest::query()->where('route', 'api.orders.export')->sole()->items)->toBe(2);
+    unlink($path);
+
+    expect(commerceMlDocuments((string) apiCall($this, 'GET', 'orders/export?format=commerceml&since=2027-03-02', $token)->assertOk()->getContent()))->toBe([]);
+    apiCall($this, 'GET', 'orders/export?format=csv', $token)->assertStatus(422)->assertJsonPath('error.code', 'validation_failed')->assertJsonStructure(['error' => ['fields' => ['format']]]);
+    apiCall($this, 'GET', 'orders/export?since=yesterday', $token)->assertStatus(422)->assertJsonStructure(['error' => ['fields' => ['since']]]);
+});
+
+it('gives contacts only with the ability, the switch and the policy flag (IX-09, NF-178)', function (array $abilities, bool $switch, bool $ack, bool $shown): void {
+    apiOn();
+    ordersOn(['exchange_orders_format' => ExchangeOrdersFormat::CommerceMl, 'exchange_orders_contacts' => $switch, 'integrations_policy_ack' => $ack]);
+    [, $token] = apiToken($abilities);
+    confirmedOrders([1]);
+    $this->travel(2)->minutes();
+
+    $body = (string) apiCall($this, 'GET', 'orders/export', $token)->assertOk()->getContent();
+
+    $shown ? expect($body)->toContain('Уникальная', '+79990002233') : expect($body)->not->toContain('Уникальная')->not->toContain('9990002233');
+})->with([
+    'all three' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], true, true, true],
+    'no ability' => [[ApiAbility::OrdersRead], true, true, false],
+    'no switch' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], false, true, false],
+    'no flag' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], true, false, false],
+]);

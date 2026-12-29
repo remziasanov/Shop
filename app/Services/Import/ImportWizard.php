@@ -14,6 +14,7 @@ use App\Exceptions\ImportFileException;
 use App\Jobs\AnalyzeImport;
 use App\Models\Import;
 use App\Models\User;
+use App\Services\Integrations\Exchange\ExchangeImports;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -308,9 +309,10 @@ final class ImportWizard
      *
      * @param  list<string>  $headers
      * @param  array<int, string>  $mapping
+     * @param  list<string>  $groupCodes  customer groups offered even without a «Цена: код» column (IX-07)
      * @return array<string, string>
      */
-    public function targetOptions(array $headers, array $mapping = []): array
+    public function targetOptions(array $headers, array $mapping = [], array $groupCodes = []): array
     {
         $options = ['' => __('import_ui.mapping.ignore')];
 
@@ -322,6 +324,10 @@ final class ImportWizard
 
         $variantOptions = [];
         $groupPrices = [];
+
+        foreach ($groupCodes as $code) {
+            $groupPrices[ImportField::groupPriceKey($code, null)] = true;
+        }
 
         foreach ($headers as $header) {
             $groupKey = ColumnMapper::groupPriceKeyFromHeader($header);
@@ -526,6 +532,11 @@ final class ImportWizard
      */
     public function isEditable(Import $import): bool
     {
+        // IX-06: an automatic import is answered on its report page only.
+        if (ExchangeImports::isAutomatic($import)) {
+            return false;
+        }
+
         return $import->status === ImportStatus::Uploaded
             || $import->status === ImportStatus::Analyzed
             || ($import->status === ImportStatus::Failed && $import->started_at === null);

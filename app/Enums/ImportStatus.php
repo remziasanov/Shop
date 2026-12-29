@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Integrations\Exchange\ExchangeFeatures;
+
 enum ImportStatus: string
 {
     case Uploaded = 'uploaded';
     case Analyzing = 'analyzing';
     case Analyzed = 'analyzed';
+    /** IX-06: a safeguard stopped an automatic import before the first write. */
+    case AwaitingDecision = 'awaiting_decision';
     case Queued = 'queued';
     case Processing = 'processing';
     case Completed = 'completed';
@@ -29,7 +33,10 @@ enum ImportStatus: string
         $options = [];
 
         foreach (self::cases() as $case) {
-            $options[$case->value] = $case->label();
+            // Offered once the exchange was switched on, so the filter looks as before until then (NF-173).
+            if ($case !== self::AwaitingDecision || app(ExchangeFeatures::class)->seen()) {
+                $options[$case->value] = $case->label();
+            }
         }
 
         return $options;

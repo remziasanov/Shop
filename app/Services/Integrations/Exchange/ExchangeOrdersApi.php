@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Integrations\Exchange;
+
+use App\Enums\ApiAbility;
+use App\Enums\ExchangeOrdersFormat;
+use App\Enums\ExchangeRunState;
+use App\Models\ApiToken;
+use App\Services\Integrations\Api\ApiCursor;
+use App\Services\Integrations\Api\ApiException;
+use App\Services\Integrations\Api\ApiQuery;
+use Illuminate\Http\Request;
+use Throwable;
+
+/**
+ * IX-09: `GET /api/v1/orders/export`, the order export as an answer: up to 200 requests, continued by `since`. The
+ * position of the schedule is not touched; the requests of the file are marked as exported.
+ */
+final class ExchangeOrdersApi
+{
+    public const LIMIT = 200;
+
+    private const BUDGET_SECONDS = 7;
+
+    public function __construct(
+        private readonly ExchangeFeatures $features,
+        private readonly ExchangeOrdersExports $exports,
+        private readonly ExchangeOrdersBuilder $builder,
+        private readonly ExchangeOrdersSelection $selection,
+        private readonly ExchangeJournal $journal,
+        private readonly ExchangePaths $paths,
+    ) {}
+
+    /**
+     * @return array{body: string, format: ExchangeOrdersFormat, orders: int, next_since: string, more: bool}
+     *
+     * @throws ApiException
+     */
+    public function export(Request $request, ApiToken $token): array
+    {
+        if (! $this->features->ordersEnabled()) {
+            throw new ApiException(404, 'not_found');
+        }
+
+        $format = $this->requestedFormat($request);
+        $since = $this->since($request);
+        $until = $this->selection->until();
+        $contacts = in_array(ApiAbility::OrdersContacts->value, $token->abilities, true) && $this->exports->contacts();
+        $startedAt = now();
+        $path = $this->paths->temporary();
+
+        try {
+            $file = $this->builder->build($format, $path, $since, $until, $contacts, self::LIMIT, microtime(true) + self::BUDGET_SECONDS);
+            $body = (string) file_get_contents($path);
+        } catch (Throwable $e) {
+            $this->journal->outbound(ExchangeRunState::Failed, $startedAt, 'integrations.exchange.orders.run.api_failed');
+
+            throw $e;
+        } finally {
+            @unlink($path);
+        }
+
+        // HEAD gets no file, so nothing was handed over.
+        if ($request->getMethod() === 'GET') {
+            $this->exports->mark($file->ids);
+            $this->journal->outbound(
+                $file->ids === [] ? ExchangeRunState::Unchanged : ExchangeRunState::Done,
+                $startedAt,
+                'integrations.exchange.orders.run.api',
+                null,
+                strlen($body),
+                count($file->ids),
+            );
+        }
+
+        // With nothing to give, the next call starts at the end of this window (never earlier than asked).
+        $next = $file->last ?? max($since ?? ['', 0], [$until->format('Y-m-d H:i:s'), 0]);
+
+        return ['body' => $body, 'format' => $format, 'orders' => count($file->ids), 'next_since' => ApiCursor::encode($next), 'more' => $file->more];
+    }
+
+    private function requestedFormat(Request $request): ExchangeOrdersFormat
+    {
+        $value = ApiQuery::string($request, 'format');
+
+        if ($value === null) {
+            return $this->exports->format();
+        }
+
+        return ExchangeOrdersFormat::tryFrom($value) ?? throw ApiException::invalid(['format' => 'value']);
+    }
+
+    /**
+     * `since` is the `X-Next-Since` of an earlier answer or a date (ISO 8601).
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    private function since(Request $request): ?array
+    {
+        $value = ApiQuery::string($request, 'since');
+
+        if ($value === null) {
+            return null;
+        }
+
+        $parts = ApiCursor::decode($value, 2);
+
+        if ($parts !== null && preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\z/', $parts[0]) === 1 && preg_match('/\A\d{1,18}\z/', $parts[1]) === 1) {
+            return [$parts[0], (int) $parts[1]];
+        }
+
+        $date = ApiQuery::date($request, 'since');
+
+        return $date === null ? null : [$date->format('Y-m-d H:i:s'), 0];
+    }
+}

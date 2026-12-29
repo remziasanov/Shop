@@ -8,6 +8,7 @@ use App\Enums\ImportStatus;
 use App\Exceptions\ImportFileException;
 use App\Models\Import;
 use App\Services\Import\ImportAnalyzer;
+use App\Services\Integrations\Exchange\ExchangeImports;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -47,6 +48,8 @@ class AnalyzeImport implements ShouldQueue
         } catch (Throwable $e) {
             report($e);
         }
+
+        $this->tellExchange($import->id);
     }
 
     /**
@@ -58,5 +61,19 @@ class AnalyzeImport implements ShouldQueue
             ->whereKey($this->importId)
             ->where('status', 'analyzing')
             ->update(['status' => 'failed', 'failure_message' => __('import.errors.analysis_failed'), 'finished_at' => now()]);
+
+        $this->tellExchange($this->importId);
+    }
+
+    /**
+     * IX-06: an automatic import goes on to its safeguards (in a job of their own, so the analysis keeps its budget).
+     */
+    private function tellExchange(int $importId): void
+    {
+        $import = Import::query()->find($importId);
+
+        if ($import !== null && ExchangeImports::isAutomatic($import)) {
+            app(ExchangeImports::class)->analysisFinished($import);
+        }
     }
 }

@@ -9,6 +9,10 @@
     <div class="imp-stack">
         @include('filament.resources.imports.partials.steps', ['current' => $step])
 
+        @if ($autoNote = $this->autoImportNote())
+            <div class="imp-note imp-note-warning" wire:poll.10s>{{ $autoNote }}</div>
+        @endif
+
         {{-- Step 1: file --}}
         @if ($step === 'file')
             <x-filament::section :heading="__('import_ui.file.heading')">
@@ -95,7 +99,7 @@
                     @endif
                 </x-filament::section>
 
-                @if (! $this->columnsError)
+                @if (! $this->columnsError && ! $this->isSourceSample())
                     <x-filament::section :heading="__('import_ui.mapping.options_heading')">
                         <div class="imp-grid">
                             <div>
