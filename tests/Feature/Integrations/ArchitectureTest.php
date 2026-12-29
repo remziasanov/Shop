@@ -34,7 +34,7 @@ function stage36Sources(array $directories): array
 it('sends a request only from the two classes that go through OutboundUrlGuard (NF-177)', function (): void {
     $senders = array_keys(array_filter(
         stage36Sources(['Services/Integrations', 'Services/Automation']),
-        fn (string $code): bool => preg_match('/use Illuminate\\\\Support\\\\Facades\\\\Http;|use GuzzleHttp\\\\|\bcurl_init\(|\bfsockopen\(|\bfile_get_contents\(\s*[\'"]https?:/', $code) === 1,
+        fn (string $code): bool => preg_match('/Illuminate\\\\Support\\\\Facades\\\\Http\b|Illuminate\\\\Http\\\\Client\\\\|use GuzzleHttp\\\\|\bcurl_init\(|\bfsockopen\(|\bfile_get_contents\(\s*[\'"]https?:/', $code) === 1,
     ));
     sort($senders);
 
@@ -68,7 +68,7 @@ it('keeps secrets, hashes and the terms of deferred payment out of mass assignme
 it('writes a token or invitation hash only from the classes that issue them (NF-177)', function (): void {
     $writers = fn (string $column): array => array_values(array_keys(array_filter(
         stage36Sources(['.']),
-        fn (string $code): bool => preg_match("/'{$column}'\\s*=>\\s*(?!\\[|'hashed'|'encrypted'|null)/", $code) === 1,
+        fn (string $code): bool => preg_match("/'{$column}'\\s*=>(?!\\s*(?:\\[|'hashed'|'encrypted'|null\\b))/", $code) === 1,
     )));
 
     // `token_hash` also names columns of other features (Telegram links): the files that touch API tokens are asked.
@@ -76,4 +76,21 @@ it('writes a token or invitation hash only from the classes that issue them (NF-
 
     expect($apiWriters)->not->toBeEmpty()->each->toContain('Services/Integrations/Api/')
         ->and($writers('invite_token_hash'))->each->toMatch('/SendCompanyInvitation|CompanyInvitationService/');
+});
+
+it('writes the address and secrets of webhooks and exchange sources only from their services (NF-183)', function (): void {
+    $columns = '(?:url|secret|previous_secret|auth_header_value)';
+    // An array value or an assignment; casts and clearing to null write no secret.
+    $pattern = "/'{$columns}'\\s*=>(?!\\s*(?:'encrypted'|null\\b))|->{$columns}\\s*=(?![=>])|(?:setAttribute|data_set)\\([^;]*'{$columns}'/";
+
+    // `url` and `secret` are common words: only the files that name these models or their resources are asked.
+    $writers = array_keys(array_filter(
+        stage36Sources(['']),
+        // Not a column: the new secret shown once travels to the next page in the session.
+        fn (string $code): bool => preg_match('/WebhookEndpoint|ExchangeSource/', $code) === 1
+            && preg_match($pattern, str_replace("'secret' => Crypt::encryptString(", '', $code)) === 1,
+    ));
+    sort($writers);
+
+    expect($writers)->toBe(['Services/Integrations/Exchange/ExchangeSources.php', 'Services/Integrations/Webhooks/WebhookEndpoints.php']);
 });
