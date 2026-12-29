@@ -6,7 +6,9 @@ use App\Enums\AuditAction;
 use App\Enums\OrderStatus;
 use App\Exceptions\SalesException;
 use App\Filament\Pages\Debts;
+use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Companies\Pages\ViewCompany;
+use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Resources\Orders\Pages\CreateOrder;
 use App\Filament\Resources\Orders\Pages\EditOrderContents;
@@ -304,4 +306,31 @@ it('lets a company order shrink but not grow without the right while companies a
     $allowed = staffWith(['orders.view', 'orders.update', 'orders.edit_items', 'credit.override']);
     saveEdit($order, withQty($order, $product, 3)->with(['creditReason' => 'Компании выключены временно']), $allowed);
     expect($order->refresh()->total)->toBe('2100.00');
+});
+
+it('links the debtors to their cards and orders only for staff who may open them (CR-08, NF-174)', function (): void {
+    companiesOn();
+    $person = makeCustomer();
+    $owner = makeCustomer();
+    $company = companyOf($owner);
+    $personal = creditAccount($person);
+    $companyAccount = creditAccount($company);
+    placeOnCredit($person, sellable(['base_price' => '100.00']));
+    $owner->forceFill(['active_company_id' => $company->id])->save();
+    placeOnCredit($owner->refresh(), sellable(['base_price' => '200.00']));
+    $customerCard = CustomerResource::getUrl('view', ['record' => $person->id]);
+    $companyCard = CompanyResource::getUrl('view', ['record' => $company->id]);
+
+    $this->actingAs(staffWith(['credit.view']));
+    Livewire::test(Debts::class)
+        ->assertCanSeeTableRecords([$personal, $companyAccount])
+        ->assertDontSeeHtml($customerCard)
+        ->assertDontSeeHtml($companyCard)
+        ->assertTableActionHidden('orders', $personal);
+
+    $this->actingAs(staffWith(['credit.view', 'customers.view', 'companies.view', 'orders.view']));
+    Livewire::test(Debts::class)
+        ->assertSeeHtml($customerCard)
+        ->assertSeeHtml($companyCard)
+        ->assertTableActionVisible('orders', $personal);
 });

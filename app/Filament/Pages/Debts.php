@@ -90,9 +90,13 @@ class Debts extends Page implements HasTable
             ->columns([
                 TextColumn::make('owner')->label(__('b2b.credit.debts.owner'))->wrap()
                     ->state(fn (CreditAccount $record): string => self::ownerName($record))
-                    ->url(fn (CreditAccount $record): string => $record->customer_company_id !== null
-                        ? CompanyResource::getUrl('view', ['record' => $record->customer_company_id])
-                        : CustomerResource::getUrl('view', ['record' => $record->customer_id])),
+                    // The card opens only for staff who may see it; `credit.view` alone gives the name.
+                    ->url(fn (CreditAccount $record): ?string => match (true) {
+                        $record->customer_company_id !== null => CompanyResource::canViewAny()
+                            ? CompanyResource::getUrl('view', ['record' => $record->customer_company_id]) : null,
+                        CustomerResource::canViewAny() => CustomerResource::getUrl('view', ['record' => $record->customer_id]),
+                        default => null,
+                    }),
                 TextColumn::make('credit_limit')->label(__('b2b.credit.limit'))->alignEnd()
                     ->formatStateUsing(fn (string $state): string => Money::format(Money::fromRubles($state))),
                 TextColumn::make('term_days')->label(__('b2b.credit.term'))->alignCenter(),
@@ -104,6 +108,7 @@ class Debts extends Page implements HasTable
             ])
             ->recordActions([
                 Action::make('orders')->label(__('b2b.credit.debts.orders'))->icon(Heroicon::OutlinedShoppingBag)
+                    ->visible(fn (): bool => OrderResource::canViewAny())
                     ->url(fn (CreditAccount $record): string => OrderResource::getUrl('index', ['filters' => ['credit_account' => ['value' => $record->id]]])),
             ])
             ->emptyStateHeading(__('b2b.credit.debts.empty'));
