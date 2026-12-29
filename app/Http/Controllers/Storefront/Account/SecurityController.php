@@ -11,11 +11,11 @@ use App\Http\Controllers\Storefront\Concerns\RendersAccountPages;
 use App\Http\Requests\Account\CodeRequest;
 use App\Models\CustomerCompany;
 use App\Services\Customers\AccountDeletionService;
-use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Customers\CustomerAuthService;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\LoyaltyPayments;
+use App\Settings\B2bSettings;
 use App\Settings\CustomerSettings;
 use App\Support\PiiMask;
 use Illuminate\Contracts\View\View;
@@ -107,6 +107,7 @@ class SecurityController extends Controller
      */
     private function closing(int $customerId): array
     {
-        return app(CompanyAccess::class)->enabled() ? app(CompanyAccountErasure::class)->closing($customerId) : [];
+        // CO-10: also after the function was switched off, as the anonymization closes or deletes the company anyway.
+        return app(B2bSettings::class)->companies_seen ? app(CompanyAccountErasure::class)->closing($customerId) : [];
     }
 }
