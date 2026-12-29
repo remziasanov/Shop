@@ -12,6 +12,7 @@ use App\Jobs\RunAutomationRule;
 use App\Jobs\SendOrderNotifications;
 use App\Mail\AutomationNoticeMail;
 use App\Models\AdminAuditEntry;
+use App\Models\AutomationRule;
 use App\Models\AutomationRun;
 use App\Models\Order;
 use App\Models\User;
@@ -22,6 +23,7 @@ use App\Services\Automation\RuleRunner;
 use App\Services\Orders\OrderService;
 use App\Services\Stock\StockService;
 use App\Settings\IntegrationSettings;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
@@ -322,4 +324,62 @@ it('purges the journal after its term but keeps «once per request» (AR-07)', f
     $this->artisan('shop:cleanup')->assertSuccessful();
 
     expect(AutomationRun::query()->pluck('id')->all())->toBe([$once->id, $fresh->id]);
+});
+
+it('forgets the cached rules only after the change is committed (AR-05, NF-176)', function (): void {
+    $rule = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'shop']], [], ['is_active' => false]);
+    $index = app(AutomationRuleIndex::class);
+
+    foreach ([fn () => $rule->update(['is_active' => true]), fn () => $rule->delete()] as $change) {
+        $index->of(AutomationTrigger::OrderCreated);
+
+        DB::transaction(function () use ($change): void {
+            $change();
+            // Another process would still cache the old rows here.
+            expect(Cache::has(AutomationRuleIndex::KEY))->toBeTrue();
+        });
+
+        expect(Cache::has(AutomationRuleIndex::KEY))->toBeFalse();
+    }
+
+    expect(AutomationRule::query()->count())->toBe(0);
+});
+
+it('sends the request as the earlier actions of the run left it (WH-03, AR-04)', function (): void {
+    webhooksOn();
+    $endpoint = webhookEndpoint([WebhookEvent::OrderCreated], ['events' => []]);
+    $tag = orderTag();
+    $manager = User::factory()->create();
+    $rule = automationRule(AutomationTrigger::OrderCreated, [
+        ['type' => 'add_tag', 'tag_id' => $tag->id],
+        ['type' => 'assign_manager', 'mode' => 'user', 'user_id' => $manager->id],
+        ['type' => 'send_webhook', 'endpoint_id' => $endpoint->id],
+    ]);
+    Queue::fake([RunAutomationRule::class, DeliverWebhook::class]);
+    $order = automationOrder();
+    $version = (int) $order->version;
+
+    $this->travel(5)->minutes();
+    runAutomation($rule->id, $order);
+
+    $order->refresh();
+    $data = json_decode((string) WebhookDelivery::query()->where('event', 'automation.fired')->sole()->payload, true)['data'];
+    expect((int) $order->version)->toBeGreaterThan($version)
+        ->and($data['version'])->toBe((int) $order->version)
+        ->and($data['updated_at'])->toBe($order->updated_at->format(DateTimeInterface::ATOM))
+        ->and($data['tags'])->toBe([$tag->name]);
+});
+
+it('mails a letter about a request only to staff who may see requests (AR-04, TF-13)', function (): void {
+    $seller = User::factory()->withPermissions(['orders.view'])->create(['email' => 'seller@example.com']);
+    $editor = User::factory()->withPermissions(['products.view'])->create(['email' => 'editor@example.com']);
+    $mixed = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'staff', 'user_ids' => [$seller->id, $editor->id]]]);
+    $blind = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'staff', 'user_ids' => [$editor->id]]]);
+
+    automationOrder();
+
+    Mail::assertSent(AutomationNoticeMail::class, 1);
+    Mail::assertSent(AutomationNoticeMail::class, fn (AutomationNoticeMail $mail): bool => $mail->hasTo('seller@example.com'));
+    expect(runOf($mixed)->results[0]['code'])->toBe('queued')
+        ->and(runOf($blind)->results[0]['code'])->toBe('recipient_not_found');
 });

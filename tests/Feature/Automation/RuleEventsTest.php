@@ -15,12 +15,15 @@ use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderStatusHistory;
 use App\Models\User;
+use App\Models\WholesaleApplication;
+use App\Services\Automation\AutomationContext;
 use App\Services\Automation\AutomationDispatcher;
 use App\Services\Customers\WholesaleApplicationService;
 use App\Services\Orders\OrderEditor;
 use App\Services\Orders\OrderService;
 use App\Services\Orders\OrderTimeline;
 use App\Services\Stock\StockService;
+use App\Services\Stock\StockWatch;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 
@@ -254,4 +257,46 @@ it('writes the line of the rule into the history of the request (AR-07)', functi
 
     expect($line->new_value)->toBe('поставлена метка «Крупный»')->and($line->user_id)->toBeNull()
         ->and($rows->all())->toContain(['title' => 'Правило «Крупные»', 'old' => null, 'new' => 'поставлена метка «Крупный»']);
+});
+
+it('queues nothing for any event raised while a rule is working (AR-06)', function () use ($mail): void {
+    warehouse(['low_stock_enabled' => true]);
+    sales(['low_stock_threshold' => 3]);
+    Queue::fake([RunAutomationRule::class]);
+    $order = automationCheckout();
+    app(OrderService::class)->changeStatus($order, OrderStatus::Confirmed, User::factory()->create());
+    $application = WholesaleApplication::factory()->create();
+    $unit = sellable(['stock_qty' => 1]);
+
+    automationRule(AutomationTrigger::OrderCreated, $mail);
+    automationRule(AutomationTrigger::OrderTotalReached, $mail, ['total_from' => '1.00']);
+    automationRule(AutomationTrigger::OrderStatusChanged, $mail, ['statuses' => ['confirmed']]);
+    automationRule(AutomationTrigger::LowStock, $mail);
+    automationRule(AutomationTrigger::WholesaleCustomer, $mail, ['stage' => 'approved']);
+
+    $dispatcher = app(AutomationDispatcher::class);
+    $events = [
+        'created' => fn () => $dispatcher->orderCreated($order),
+        'changed' => fn () => $dispatcher->orderChanged($order),
+        'status' => fn () => $dispatcher->statusChanged($order, OrderStatus::Confirmed),
+        'stock' => fn () => $dispatcher->stockChanged(new StockWatch([['unit' => $unit, 'stock' => 9, 'reserved' => 0]])),
+        'wholesale' => fn () => $dispatcher->wholesale($application, 'approved'),
+    ];
+
+    foreach ($events as $event) {
+        app(AutomationContext::class)->during($event);
+    }
+
+    Queue::assertNotPushed(RunAutomationRule::class);
+
+    // The same calls outside a rule do queue, so each of them reaches its rule.
+    $pushed = [];
+
+    foreach ($events as $name => $event) {
+        $before = Queue::pushed(RunAutomationRule::class)->count();
+        $event();
+        $pushed[$name] = Queue::pushed(RunAutomationRule::class)->count() - $before;
+    }
+
+    expect($pushed)->toBe(['created' => 2, 'changed' => 1, 'status' => 1, 'stock' => 1, 'wholesale' => 1]);
 });

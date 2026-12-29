@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApiAbility;
 use App\Enums\OrderStatus;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -126,4 +127,47 @@ it('reads a page with at most 4 queries whatever the number of orders (NF-176, A
     // The token check is one of them.
     expect(count($queries))->toBeLessThanOrEqual(5)
         ->and(count(array_filter($queries, fn (string $sql): bool => ! str_contains($sql, 'api_tokens'))))->toBeLessThanOrEqual(4);
+});
+
+it('keeps 4 queries a page with tags and contacts, for 1 request and for 50 (NF-176, API-06, AR-02)', function (): void {
+    apiOn(['integrations_policy_ack' => true, 'tags_enabled' => true]);
+    [, $token] = apiToken([ApiAbility::OrdersRead, ApiAbility::OrdersContacts]);
+    $customer = Customer::factory()->create();
+    $customer->tags()->attach([customerTag('Постоянный')->id]);
+    $late = orderTag('Позже');
+    $late->forceFill(['position' => 2])->save();
+    $early = orderTag('Сначала');
+    $early->forceFill(['position' => 1])->save();
+    $count = function () use ($token): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        apiCall($this, 'GET', 'orders', $token)->assertOk();
+        $queries = array_filter(DB::getQueryLog(), fn (array $row): bool => ! str_contains($row['query'], 'api_tokens'));
+        DB::disableQueryLog();
+
+        return count($queries);
+    };
+    $add = function (int $hour) use ($customer, $late, $early): void {
+        $order = apiOrder(sprintf('2027-02-01 %02d:%02d:00', intdiv($hour, 60), $hour % 60), ['customer_id' => $customer->id]);
+        $order->tags()->attach([$late->id, $early->id]);
+        DB::table('orders')->where('id', $order->id)->update(['updated_at' => $order->created_at]);
+    };
+
+    $add(1);
+    apiCall($this, 'GET', 'orders', $token)->assertOk();
+    $one = $count();
+
+    foreach (range(2, 50) as $i) {
+        $add($i);
+    }
+
+    expect($one)->toBe(4)->and($count())->toBe(4);
+
+    apiOrder('2027-02-01 11:00:00');
+    $items = apiCall($this, 'GET', 'orders?limit=100', $token)->json('items');
+    expect($items)->toHaveCount(51)
+        ->and($items[0]['tags'])->toBe(['Сначала', 'Позже'])
+        ->and($items[0]['customer']['tags'])->toBe(['Постоянный'])
+        ->and($items[50]['tags'])->toBe([])
+        ->and($items[50]['customer']['tags'])->toBe([]);
 });

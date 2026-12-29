@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Cart;
 
-use App\Enums\ExchangeFormat;
 use App\Exceptions\ExchangeFileException;
 use App\Exceptions\ImportFileException;
 use App\Exceptions\QuickOrderFileException;
@@ -40,11 +39,8 @@ final class QuickOrderFile
      */
     public function assertSafe(string $path): void
     {
-        $magic = (string) file_get_contents($path, false, null, 0, 4);
-        $format = str_starts_with($magic, "PK\x03\x04") || str_starts_with($magic, "PK\x05\x06") ? ExchangeFormat::Xlsx : ExchangeFormat::Csv;
-
         try {
-            $this->inspector->assert($path, $format, self::MAX_UNPACKED_BYTES);
+            $this->inspector->assertTable($path, self::MAX_UNPACKED_BYTES);
         } catch (ExchangeFileException) {
             throw new QuickOrderFileException(__('b2b.quick.errors.file_rejected'));
         }

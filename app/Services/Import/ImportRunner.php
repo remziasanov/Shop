@@ -9,6 +9,7 @@ use App\Enums\ImportStatus;
 use App\Events\ImportFinished;
 use App\Exceptions\ImportBusyException;
 use App\Exceptions\ImportFileException;
+use App\Exceptions\ImportRefusedException;
 use App\Http\Controllers\Admin\ImportProcessNextController;
 use App\Jobs\ProcessImportChunk;
 use App\Models\Import;
@@ -100,6 +101,11 @@ final class ImportRunner
 
             if (! $permissions->allows($actor, 'imports.run') || ($import->mode === ImportMode::FullSync && ! $permissions->allows($actor, 'imports.full_sync'))) {
                 throw new AuthorizationException;
+            }
+
+            // CP-11: the price list columns of a colleague's mapping are applied only by someone who may change price lists.
+            if (PriceListImportAccess::hasListColumns($import->mapping ?? []) && ! $permissions->allows($actor, PriceListImportAccess::PERMISSION)) {
+                throw new ImportRefusedException(__('b2b.price_lists.import.start_forbidden'));
             }
         }
 
