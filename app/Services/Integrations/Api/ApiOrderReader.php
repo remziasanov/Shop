@@ -39,8 +39,10 @@ final class ApiOrderReader
         $type = $this->enum($request, 'type', OrderType::class) ?? OrderType::Order;
         $cursor = $this->cursor($request);
 
+        $contacts = in_array(ApiAbility::OrdersContacts->value, $token->abilities, true);
+
         $orders = Order::withTrashed()
-            ->with($this->payload->relations())
+            ->with($this->payload->relations($contacts))
             ->where('type', $type->value)
             ->where('updated_at', '<=', now()->subSeconds(self::LAG_SECONDS))
             ->when($status !== null, fn ($query) => $query->where('status', $status->value))
@@ -57,7 +59,6 @@ final class ApiOrderReader
         $more = $orders->count() > $limit;
         $orders = $orders->take($limit);
         $last = $orders->last();
-        $contacts = in_array(ApiAbility::OrdersContacts->value, $token->abilities, true);
 
         return [
             'items' => array_values($orders->map(fn (Order $order): array => $this->payload->build($order, $contacts))->all()),
@@ -70,13 +71,14 @@ final class ApiOrderReader
      */
     public function one(string $number, ApiToken $token): array
     {
-        $order = Order::withTrashed()->with($this->payload->relations())->where('number', $number)->first();
+        $contacts = in_array(ApiAbility::OrdersContacts->value, $token->abilities, true);
+        $order = Order::withTrashed()->with($this->payload->relations($contacts))->where('number', $number)->first();
 
         if ($order === null) {
             throw new ApiException(404, 'not_found');
         }
 
-        return $this->payload->build($order, in_array(ApiAbility::OrdersContacts->value, $token->abilities, true));
+        return $this->payload->build($order, $contacts);
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Models\IndexNowUrl;
 use App\Models\Review;
 use App\Models\StaffSignIn;
 use App\Models\Stocktake;
+use App\Services\Automation\AutomationMaintenance;
 use App\Services\Cart\CartService;
 use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Consent\CookieSettings;
@@ -124,6 +125,8 @@ final class Cleanup
             'exchange_runs' => fn (): int => app(ExchangeMaintenance::class)->purge($deadline),
             // WH-12: the webhook journal; no query while webhooks were never on.
             'webhook_deliveries' => fn (): int => app(WebhookMaintenance::class)->purge($deadline),
+            // AR-07: the journal of the rules; no query while the rules were never on.
+            'automation_runs' => fn (): int => app(AutomationMaintenance::class)->purge($deadline),
             // API-12: the request journal; no query while the API was never on.
             'api_requests' => fn (): int => app(ApiMaintenance::class)->purgeRequests($deadline),
             // API-10: stored Idempotency-Key answers older than a day.

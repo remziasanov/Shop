@@ -96,8 +96,13 @@ final class OrderTimeline
             OrderChangeKind::ItemQty, OrderChangeKind::ItemPrice => $change->kind->label().': '.$change->item_label,
             OrderChangeKind::Stock => $change->kind->label().': '.$change->item_label,
             OrderChangeKind::Return => $change->item_label === null ? __('order_edit.fields.'.$change->field) : __('order_edit.fields.'.$change->field).': '.$change->item_label,
+            OrderChangeKind::Rule => __('automation.history.title', ['name' => $change->item_label]),
             default => __('order_edit.fields.'.$change->field),
         };
+
+        if ($change->kind === OrderChangeKind::Rule) {
+            return ['title' => $title, 'old' => null, 'new' => $change->new_value];
+        }
 
         if ($change->kind === OrderChangeKind::Stock) {
             $delta = (int) $change->new_value;

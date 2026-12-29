@@ -36,9 +36,14 @@ final class OrderPayload
      *
      * @return list<string>
      */
-    public function relations(): array
+    public function relations(bool $withContacts = false): array
     {
-        return $this->settings->tags_enabled ? ['items.components', 'tags'] : ['items.components'];
+        if (! $this->settings->tags_enabled) {
+            return ['items.components'];
+        }
+
+        // AR-02: the tags of the customer belong to the `customer` block only.
+        return ['items.components', 'tags', ...($withContacts && $this->settings->integrations_policy_ack ? ['customer.tags'] : [])];
     }
 
     /**
@@ -53,7 +58,7 @@ final class OrderPayload
             return ['number' => $order->number, 'uuid' => $order->uuid, 'deleted' => true, 'deleted_at' => $this->date($order->deleted_at)];
         }
 
-        $order->loadMissing($this->relations());
+        $order->loadMissing($this->relations($withContacts));
 
         $items = $order->items;
         $truncated = $maxItems !== null && $items->count() > $maxItems;
@@ -113,6 +118,10 @@ final class OrderPayload
                 'comment' => $order->customer_comment,
                 'company' => $this->company($order),
             ];
+
+            if ($this->settings->tags_enabled) {
+                $payload['customer']['tags'] = $order->customer === null ? [] : array_values($order->customer->tags->map(fn (Tag $tag): string => $tag->name)->all());
+            }
         }
 
         return $payload;

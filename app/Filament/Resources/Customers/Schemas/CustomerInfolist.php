@@ -10,6 +10,7 @@ use App\Enums\MarketingConsentSource;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Filament\Resources\Referrals\ReferralResource;
+use App\Filament\Support\TagControls;
 use App\Models\Customer;
 use App\Models\LoyaltyReferral;
 use App\Models\MarketingConsent;
@@ -56,6 +57,7 @@ final class CustomerInfolist
                             ->visible(fn (): bool => SegmentActions::may('segments.view'))
                             ->state(fn (Customer $record): string => app(SegmentMembers::class)->namesOf($record->id)->implode(', '))
                             ->placeholder('—'),
+                        TagControls::entry()->columnSpanFull(),
                         TextEntry::make('uuid')->label(__('customers.view.uuid'))->copyable()->columnSpanFull(),
                     ]),
 

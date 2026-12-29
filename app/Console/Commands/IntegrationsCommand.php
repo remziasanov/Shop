@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Enums\ExchangeOrdersSchedule;
+use App\Services\Automation\AutomationNotices;
 use App\Services\Integrations\Exchange\ExchangeMaintenance;
 use App\Services\Integrations\Exchange\ExchangeOrdersExports;
 use App\Services\Integrations\Webhooks\WebhookMaintenance;
@@ -23,7 +24,7 @@ class IntegrationsCommand extends Command
 
     protected $description = 'Sweep webhook deliveries and other integration work (TZ section 8, NF-175)';
 
-    public function handle(IntegrationSettings $settings, WebhookMaintenance $webhooks, ExchangeMaintenance $exchange, ExchangeOrdersExports $orders): int
+    public function handle(IntegrationSettings $settings, WebhookMaintenance $webhooks, ExchangeMaintenance $exchange, ExchangeOrdersExports $orders, AutomationNotices $notices): int
     {
         if (! ($settings->webhooks_seen || $settings->api_seen || $settings->exchange_seen || $settings->automation_seen)) {
             $this->line(__('integrations.command.off'));
@@ -46,6 +47,11 @@ class IntegrationsCommand extends Command
         // IX-09: the order export into the folder, when it is due.
         if ($settings->exchange_enabled && $settings->exchange_orders_enabled && $settings->exchange_orders_schedule !== ExchangeOrdersSchedule::Off) {
             $this->line(__('integrations.command.exchange_orders', ['queued' => (int) $orders->queueDue()]));
+        }
+
+        // AR-06: the collected «low stock» notices and the «ещё N» of the limits.
+        if ($settings->automation_enabled) {
+            $this->line(__('integrations.command.automation', ['digests' => $notices->flushLowStock($deadline), 'summaries' => $notices->flushLimits()]));
         }
 
         return self::SUCCESS;

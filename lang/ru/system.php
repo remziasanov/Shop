@@ -17,6 +17,7 @@ return [
         'error' => 'Ошибка',
     ],
     'values' => [
+        'automation_rules' => 'отключено правил: :count',
         'exchange_sources' => 'приостановлено источников: :paused; импортов ждут решения: :waiting; нечитаемых: :unreadable',
         'no_https' => 'cURL без поддержки HTTPS',
         'certificates_ok' => 'в порядке, обязательства :money',
@@ -95,6 +96,7 @@ return [
         'feed_parts_dir' => 'Запись в storage/app/private/feeds/tmp (части фида)',
         'exchange_in_dir' => 'Запись в storage/app/exchange/in (обмен)',
         'exchange_out_dir' => 'Запись в storage/app/exchange/out (обмен)',
+        'automation_rules' => 'Правила-автоматизации',
         'exchange_sources' => 'Обмен: источники и импорты',
         'webhooks' => 'Вебхуки',
         'feed_build' => 'Товарный фид: последняя сборка',
@@ -166,6 +168,7 @@ return [
         'failed' => 'Кэш не прогрет (:reason): страницы заполнят его при первом открытии.',
     ],
     'hints' => [
+        'automation_rules' => 'Откройте «Интеграции → Правила»: правило отключено после неудач подряд, причина видна в журнале.',
         'exchange_sources' => 'Откройте «Интеграции → Обмен»: проверьте приостановленные источники и примите решение по остановленным импортам.',
         'certificates' => 'Проверьте все сертификаты: `php artisan shop:loyalty --audit`.',
         'certificates_key' => 'Коды зашифрованы ключом APP_KEY: верните прежний ключ.',

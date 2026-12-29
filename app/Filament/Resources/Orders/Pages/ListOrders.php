@@ -174,6 +174,7 @@ class ListOrders extends ListRecords
                 : null,
             'return_state' => OrdersTable::returnState($this->getTableFilterState('return_state')['value'] ?? null),
             'quick' => OrdersTable::quick($this->getTableFilterState('quick')['value'] ?? null),
+            'tag_ids' => OrdersTable::tagIds($this->getTableFilterState('tags')['values'] ?? null),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));
     }

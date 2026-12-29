@@ -6,6 +6,7 @@ namespace App\Services\Notifications\Templates;
 
 use App\Enums\MailTemplateKey;
 use App\Mail\ApiTokenExpiringMail;
+use App\Mail\AutomationNoticeMail;
 use App\Mail\BackInStockMail;
 use App\Mail\CertificateExpiringMail;
 use App\Mail\CustomerAccountExistsMail;
@@ -63,6 +64,8 @@ final class MailTemplateCatalog
         WebhookDisabledMail::class,
         ExchangeAlertMail::class,
         ApiTokenExpiringMail::class,
+        // AR-04: the text of a rule notice is built by the rule.
+        AutomationNoticeMail::class,
         // Stage 35: service messages about the staff account have fixed texts.
         StaffSecurityNoticeMail::class,
     ];
