@@ -19,5 +19,7 @@ final readonly class ExchangeFile
         public ?string $lastModified = null,
         /** The name of the file in the folder of a folder source. */
         public ?string $folderName = null,
+        /** The hash of the copy of a file of a folder, to see whether the file changed since. */
+        public ?string $sha256 = null,
     ) {}
 }

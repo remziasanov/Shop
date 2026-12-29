@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\Stage36RollbackGuard;
 use Spatie\LaravelSettings\Migrations\SettingsMigration;
 
 /**
@@ -16,6 +17,9 @@ return new class extends SettingsMigration
 
     public function down(): void
     {
+        // Sorts after the guarding migration of the stage, so it is rolled back first: the same check, before anything.
+        Stage36RollbackGuard::assertAllowed();
+
         $this->migrator->deleteIfExists('integrations.exchange_orders_cursor');
     }
 };

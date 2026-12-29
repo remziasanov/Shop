@@ -6,6 +6,7 @@ use App\Enums\ExchangeRunState;
 use App\Models\ExchangeRun;
 use App\Models\ExchangeSource;
 use App\Models\Import;
+use App\Services\Integrations\Exchange\ExchangeFolder;
 use App\Services\Integrations\Exchange\ExchangePaths;
 
 afterEach(fn () => cleanExchangeFolders());
@@ -92,3 +93,24 @@ it('ignores files of another kind, hidden files and links (IX-04)', function ():
 
     expect(Import::query()->count())->toBe(0)->and(ExchangeRun::query()->count())->toBe(0);
 });
+
+it('leaves a file that was written again after it was copied (IX-04)', function (string $body, int $age): void {
+    exchangeOn();
+    $source = folderSource();
+    dropFile($source, 'old.csv', 'old', 3600);
+    $directory = dropFile($source, 'new.csv', 'first', 60);
+    $folder = app(ExchangeFolder::class);
+    $copy = $folder->copy($source, 'new.csv');
+    dropFile($source, 'new.csv', $body, $age);
+
+    $folder->done($source, $copy);
+    unlink($copy->path);
+
+    expect(file_get_contents($directory.'/new.csv'))->toBe($body)
+        ->and(glob($directory.'/*.csv'))->toBe([$directory.'/new.csv'])
+        ->and(glob($directory.'/done/*'))->toHaveCount(1);
+})->with([
+    'another size' => ['second file', 0],
+    'another time' => ['other', 0],
+    'the same size and time' => ['other', 60],
+]);
