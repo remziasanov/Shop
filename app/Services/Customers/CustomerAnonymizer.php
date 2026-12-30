@@ -86,13 +86,10 @@ final class CustomerAnonymizer
         $id = (int) $customer->getKey();
         $companyIds = $this->companies->companyIds($id);
         // Also the carts collected for these companies: deleting a company empties the reference in them.
-        $cartIds = Cart::query()->where('customer_id', $id)->orWhereIn('customer_company_id', $companyIds)->pluck('id')->all();
+        $cartIds = $this->companies->cartIds([$id]);
 
         return DB::transaction(function () use ($customer, $actor, $source, $cartIds, $companyIds): bool {
-            if ($cartIds !== []) {
-                Cart::query()->whereKey($cartIds)->orderBy('id')->lockForUpdate()->get(['id']);
-            }
-
+            $this->companies->lockCarts($cartIds);
             $this->companies->lockCompanies($companyIds);
 
             /** @var Customer|null $locked */

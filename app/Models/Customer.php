@@ -85,7 +85,15 @@ class Customer extends Authenticatable
      */
     public function delete(): ?bool
     {
-        return DB::transaction(fn (): ?bool => parent::delete(), 3);
+        $erasure = app(CompanyAccountErasure::class);
+        $cartIds = $erasure->cartIds([(int) $this->getKey()]);
+
+        return DB::transaction(function () use ($erasure, $cartIds): ?bool {
+            // NF-180: carts before companies; the cascade would reach them only after the companies are locked.
+            $erasure->lockCarts($cartIds);
+
+            return parent::delete();
+        }, 3);
     }
 
     /**

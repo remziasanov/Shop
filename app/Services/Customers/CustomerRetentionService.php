@@ -89,8 +89,13 @@ final class CustomerRetentionService
             // Addresses, codes and the other child rows go with the account (foreign keys cascade); the company does not
             // (NF-179), so it is removed here.
             // One unit, repeated on a deadlock: no account stays with a company that was already closed.
-            $deleted += DB::transaction(function () use ($ids): int {
-                app(CompanyAccountErasure::class)->eraseMany(array_values($ids->map(intval(...))->all()));
+            $erasure = app(CompanyAccountErasure::class);
+            $customerIds = array_values($ids->map(intval(...))->all());
+            $cartIds = $erasure->cartIds($customerIds);
+
+            $deleted += DB::transaction(function () use ($ids, $erasure, $customerIds, $cartIds): int {
+                $erasure->lockCarts($cartIds);
+                $erasure->eraseMany($customerIds);
 
                 return (int) Customer::query()->whereKey($ids->all())->delete();
             }, 3);

@@ -7,11 +7,14 @@ namespace App\Services\Customers\Companies;
 use App\Enums\CompanyMemberStatus;
 use App\Enums\CompanyRole;
 use App\Jobs\AnonymizeCompanyPayers;
+use App\Models\Cart;
 use App\Models\CompanyMember;
 use App\Models\CustomerCompany;
 use App\Models\Order;
 use App\Services\B2b\Credit\CreditAccounts;
 use App\Services\Customers\EmailNormalizer;
+use App\Settings\B2bSettings;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,6 +25,8 @@ use Illuminate\Support\Facades\DB;
 final class CompanyAccountErasure
 {
     private const ATTEMPTS = 3;
+
+    private const REQUEUE_CHUNK = 100;
 
     public function __construct(private readonly CompanyAccess $access, private readonly CompanyGuard $guard) {}
 
@@ -62,6 +67,69 @@ final class CompanyAccountErasure
     {
         // Retried on a deadlock when this is the outer transaction; inside another one the outer unit retries.
         return DB::transaction(fn (): array => $this->eraseLocked($customerId, $email), self::ATTEMPTS);
+    }
+
+    /**
+     * NF-175, CO-10: the step of `shop:cleanup` that queues again the anonymization of the payer snapshots of closed
+     * companies, should its job have failed for good or been lost. A closed company has no manager, is archived and has
+     * the blank requisites. No query while companies were never switched on.
+     *
+     * @return int companies whose job was queued
+     */
+    public function requeuePayerAnonymization(float $deadline): int
+    {
+        if (! app(B2bSettings::class)->companies_seen) {
+            return 0;
+        }
+
+        $blank = self::blankRequisites();
+        $queued = 0;
+        $lastId = 0;
+
+        do {
+            $ids = DB::table('customer_companies as c')->whereNull('c.customer_id')->whereNotNull('c.archived_at')
+                ->where('c.inn', $blank['inn'])->where('c.name', $blank['name'])->where('c.id', '>', $lastId)
+                ->whereExists(fn (Builder $orders) => $orders->from('orders')->whereColumn('orders.customer_company_id', 'c.id')
+                    ->whereNotNull('orders.payer_snapshot')->where('orders.payer_snapshot->company->name', '!=', $blank['name']))
+                ->orderBy('c.id')->limit(self::REQUEUE_CHUNK)->pluck('c.id');
+
+            foreach ($ids as $id) {
+                $lastId = (int) $id;
+                AnonymizeCompanyPayers::dispatch($lastId);
+                $queued++;
+            }
+        } while ($ids->count() === self::REQUEUE_CHUNK && microtime(true) < $deadline);
+
+        return $queued;
+    }
+
+    /**
+     * The carts a removal of these accounts reaches through the database: their own and the ones collected for their
+     * companies. Read outside the transaction that locks them.
+     *
+     * @param  list<int>  $customerIds
+     * @return list<int>
+     */
+    public function cartIds(array $customerIds): array
+    {
+        $companies = CustomerCompany::query()->whereIn('customer_id', $customerIds)->pluck('id')
+            ->merge(CompanyMember::query()->whereIn('customer_id', $customerIds)->pluck('customer_company_id'))
+            ->unique()->all();
+
+        return array_values(Cart::query()->whereIn('customer_id', $customerIds)->orWhereIn('customer_company_id', $companies)
+            ->pluck('id')->map(intval(...))->all());
+    }
+
+    /**
+     * NF-180: carts come before companies, as at a checkout. The first lock of the transaction.
+     *
+     * @param  list<int>  $cartIds
+     */
+    public function lockCarts(array $cartIds): void
+    {
+        if ($cartIds !== []) {
+            Cart::query()->whereKey($cartIds)->orderBy('id')->lockForUpdate()->get(['id']);
+        }
     }
 
     /**

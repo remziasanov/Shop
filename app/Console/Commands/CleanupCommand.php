@@ -22,7 +22,7 @@ class CleanupCommand extends Command
 
         $keys = $this->option('exports')
             ? ['exports', 'customer_exports']
-            : ['carts', 'imports', 'temp_files', 'exports', 'customer_exports', 'review_files', 'content_files', 'livewire', 'audit_log', 'customer_notifications', 'phone_verifications', 'stock_subscriptions', 'search_misses', 'feed', 'indexnow', 'stock_movements', 'stocktake_files', 'file_cache', 'marketing_messages', 'marketing_consents', 'segment_members', 'mailing_links', 'delivery', 'certificate_recipients', 'sign_ins', 'cookie_consents', 'webhook_deliveries', 'api_requests', 'api_idempotency_keys', 'exchange_runs', 'automation_runs', 'quick_order_uploads', 'company_invitations'];
+            : ['carts', 'imports', 'temp_files', 'exports', 'customer_exports', 'review_files', 'content_files', 'livewire', 'audit_log', 'customer_notifications', 'phone_verifications', 'stock_subscriptions', 'search_misses', 'feed', 'indexnow', 'stock_movements', 'stocktake_files', 'file_cache', 'marketing_messages', 'marketing_consents', 'segment_members', 'mailing_links', 'delivery', 'certificate_recipients', 'sign_ins', 'cookie_consents', 'webhook_deliveries', 'api_requests', 'api_idempotency_keys', 'exchange_runs', 'automation_runs', 'quick_order_uploads', 'company_invitations', 'company_payers'];
 
         foreach ($keys as $key) {
             $this->line(__('cleanup.'.$key, ['count' => $summary[$key]]));

@@ -10,6 +10,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * CO-10: the orders of a closed company, the ones other members placed too, keep their totals but not the requisites:
@@ -62,5 +64,14 @@ class AnonymizeCompanyPayers implements ShouldQueue
                 return;
             }
         } while ($orders->count() === self::CHUNK);
+    }
+
+    /** The message of the exception is left out: it may quote the requisites. `shop:cleanup` queues the job again. */
+    public function failed(Throwable $e): void
+    {
+        Log::warning('Payer requisites of a closed company were not anonymized', [
+            'company' => $this->companyId,
+            'exception' => $e::class,
+        ]);
     }
 }
