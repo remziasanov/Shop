@@ -68,16 +68,23 @@ it('queues the anonymization of the payers of a closed company again when its jo
     $old = ['name' => 'ИП Петров', 'inn' => '500100732259', 'kpp' => null, 'ogrn' => null, 'legal_address' => 'Москва'];
     $stale = $order($closed->id, $old);
     $order($done->id, $blank);
+    // The name already is the placeholder, the rest is not: still to anonymize.
+    $half = companyOf(makeCustomer());
+    $half->forceFill([...$blank, 'customer_id' => null, 'archived_at' => now()])->save();
+    $leftover = $order($half->id, [...$blank, 'inn' => '500100732259']);
     $order($done->id, null);
     $kept = $order($archived->id, $old);
     Queue::fake([AnonymizeCompanyPayers::class]);
 
     $summary = app(Cleanup::class)->run(microtime(true) + 30);
 
-    expect($summary['company_payers'])->toBe(1);
+    expect($summary['company_payers'])->toBe(2);
     Queue::assertPushed(AnonymizeCompanyPayers::class, fn (AnonymizeCompanyPayers $job): bool => $job->companyId === $closed->id);
+    Queue::assertPushed(AnonymizeCompanyPayers::class, fn (AnonymizeCompanyPayers $job): bool => $job->companyId === $half->id);
 
     (new AnonymizeCompanyPayers($closed->id))->handle();
+    (new AnonymizeCompanyPayers($half->id))->handle();
+    expect($leftover->refresh()->payer_snapshot['company']['inn'])->toBe('');
 
     expect($stale->refresh()->payer_snapshot['company']['inn'])->toBe('')
         ->and($kept->refresh()->payer_snapshot['company']['inn'])->toBe('500100732259')

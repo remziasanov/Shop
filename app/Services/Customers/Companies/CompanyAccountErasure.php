@@ -89,8 +89,14 @@ final class CompanyAccountErasure
         do {
             $ids = DB::table('customer_companies as c')->whereNull('c.customer_id')->whereNotNull('c.archived_at')
                 ->where('c.inn', $blank['inn'])->where('c.name', $blank['name'])->where('c.id', '>', $lastId)
+                // Any requisite that differs from the blank one, as the job compares.
                 ->whereExists(fn (Builder $orders) => $orders->from('orders')->whereColumn('orders.customer_company_id', 'c.id')
-                    ->whereNotNull('orders.payer_snapshot')->where('orders.payer_snapshot->company->name', '!=', $blank['name']))
+                    ->whereNotNull('orders.payer_snapshot')
+                    ->where(fn (Builder $payer) => $payer->where('orders.payer_snapshot->company->name', '!=', $blank['name'])
+                        ->orWhere('orders.payer_snapshot->company->inn', '!=', $blank['inn'])
+                        ->orWhere('orders.payer_snapshot->company->legal_address', '!=', $blank['legal_address'])
+                        ->orWhereNotNull('orders.payer_snapshot->company->kpp')
+                        ->orWhereNotNull('orders.payer_snapshot->company->ogrn')))
                 ->orderBy('c.id')->limit(self::REQUEUE_CHUNK)->pluck('c.id');
 
             foreach ($ids as $id) {
