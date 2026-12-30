@@ -11,6 +11,7 @@ use App\Models\ExchangeRun;
 use App\Models\Export;
 use App\Models\Order;
 use App\Settings\IntegrationSettings;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -117,3 +118,31 @@ it('gives contacts only with the ability, the switch and the policy flag (IX-09,
     'no switch' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], false, true, false],
     'no flag' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], true, false, false],
 ]);
+
+it('moves the position without writing back the settings it did not change (IX-09)', function (): void {
+    apiOn();
+    ordersOn();
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+    confirmedOrders([1]);
+    $this->travel(2)->minutes();
+    $armed = false;
+    $changed = false;
+    // An administrator saves another setting of the group right after the position was read.
+    DB::listen(function (QueryExecuted $query) use (&$armed, &$changed): void {
+        $armed = $armed || str_starts_with(str_replace('`', '"', $query->sql), 'update "orders"');
+
+        if ($armed && ! $changed && str_starts_with($query->sql, 'select') && preg_match('/from .settings./', $query->sql) === 1) {
+            $changed = true;
+            DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->update(['payload' => 'true']);
+        }
+    });
+
+    apiCall($this, 'GET', 'orders/export', $token)->assertOk();
+
+    app()->forgetInstance(IntegrationSettings::class);
+    $settings = app(IntegrationSettings::class)->refresh();
+    expect($changed)->toBeTrue()
+        ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->value('payload'))->toBe('true')
+        ->and($settings->exchange_orders_api_cursor)->not->toBeNull()
+        ->and($settings->exchange_orders_api_read_at)->not->toBeNull();
+});
