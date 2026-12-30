@@ -34,6 +34,9 @@ return [
     */
     'sitemap_dir' => env('SITEMAP_DIR') ? base_path((string) env('SITEMAP_DIR')) : null,
 
+    // The file locked while the sitemap is written; tests give every process its own.
+    'sitemap_lock_path' => env('SITEMAP_LOCK_PATH') ? base_path((string) env('SITEMAP_LOCK_PATH')) : storage_path('framework/sitemap.lock'),
+
     /*
     | TTL in seconds of the cache lock around sitemap generation (D-056); must exceed the longest run on a large catalog.
     */
