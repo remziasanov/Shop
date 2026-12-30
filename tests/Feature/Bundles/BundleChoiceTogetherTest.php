@@ -5,10 +5,12 @@ declare(strict_types=1);
 use App\Enums\BundlePriceMode;
 use App\Enums\DiscountFloor;
 use App\Models\Cart;
+use App\Models\CustomerGroup;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Cart\CartPricing;
 use App\Services\Cart\CartService;
+use App\Services\Discounts\DiscountRuleRepository;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -138,6 +140,110 @@ it('shows the smallest benefit of a choosable main product with «от»', funct
         expect(cartAutoDiscount($cart))->toBeGreaterThanOrEqual($promised[0]);
     }
 });
+
+/**
+ * Choosable bundles of harder shapes (review #107 N3). The scarf is 1 500 (cost 600), the cards have S, M and L.
+ *
+ * @return array{bundle: Product, choices: list<array<int, int>>, group: CustomerGroup|null}
+ */
+function harderChoiceSet(string $shape): array
+{
+    choiceOn();
+    $scarf = sellable(['name' => 'Шарф', 'base_price' => '1500.00', 'stock_qty' => 20, 'cost_price' => '600.00']);
+    $card = function (string $name, array $prices, array $costs): array {
+        $size = optionWith('Размер '.$name, ['S', 'M', 'L']);
+        $product = variantCard(['name' => $name, 'base_price' => $prices[0]], $size);
+        $variants = array_map(fn (int $i): ProductVariant => variantOf($product, [$size->values[$i]], [
+            'sku' => $name.'-'.$i, 'base_price' => $prices[$i], 'cost_price' => $costs[$i], 'stock_qty' => 5, 'sort_order' => $i,
+        ]), [0, 1, 2]);
+
+        return [$product, $variants];
+    };
+    // Two rows: each has its own expensive variant. List: the forbidden S would win nothing. Extremes: the dearest price
+    // and the dearest cost are different variants.
+    [$shirt, $shirts] = match ($shape) {
+        'list' => $card('Футболка', ['100.00', '1500.00', '1600.00'], ['90.00', '800.00', '900.00']),
+        'extremes' => $card('Футболка', ['1000.00', '1500.00', '2500.00'], ['950.00', '900.00', '500.00']),
+        default => $card('Футболка', ['1000.00', '1500.00', '1800.00'], ['900.00', '1000.00', '1100.00']),
+    };
+    $rows = [['unit' => 'p:'.$scarf->id, 'qty' => 1], ['unit' => 'c:'.$shirt->id, 'qty' => 1]];
+    $choices = array_map(fn (ProductVariant $v): array => [$shirt->id => $v->id], $shirts);
+
+    if ($shape === 'list') {
+        $rows[1] += ['choice' => 'list', 'variants' => [$shirts[1]->id, $shirts[2]->id]];
+        $choices = array_slice($choices, 1);
+    }
+
+    if ($shape === 'two rows') {
+        [$socks, $pairs] = $card('Носки', ['900.00', '300.00', '600.00'], ['100.00', '280.00', '200.00']);
+        $rows[] = ['unit' => 'c:'.$socks->id, 'qty' => 2];
+        $choices = [];
+
+        foreach ($shirts as $one) {
+            foreach ($pairs as $two) {
+                $choices[] = [$shirt->id => $one->id, $socks->id => $two->id];
+            }
+        }
+    }
+
+    $group = null;
+
+    if ($shape === 'group prices') {
+        // The group pays most for S, which is the cheapest variant for everybody else.
+        $group = CustomerGroup::query()->where('code', 'opt')->firstOrFail();
+
+        foreach (['1700.00', '1100.00', '1200.00'] as $i => $price) {
+            gpTier($shirts[$i], $group, 1, $price);
+        }
+
+        gpTier($scarf, $group, 1, '1000.00');
+    }
+
+    $bundle = makeChoiceBundle($rows, ['name' => 'Набор', 'base_price' => '1000.00']);
+
+    return ['bundle' => $bundle, 'choices' => $choices, 'group' => $group];
+}
+
+it('promises no more than any choice gives for a harder composition, as companion and as main', function (string $shape, string $role): void {
+    ['bundle' => $bundle, 'choices' => $choices, 'group' => $group] = harderChoiceSet($shape);
+    bundlesOn(['bundle_counts_as_discounted' => false]);
+    discountsOn(DiscountFloor::Cost);
+    togetherOn();
+    $ball = sellable(['name' => 'Мяч', 'base_price' => '900.00', 'cost_price' => '100.00']);
+    [$main, $companion] = $role === 'companion' ? [$ball, $bundle] : [$bundle, $ball];
+    // The bundle is in the discounted row in both roles: the companion, or also the main product of a pair rule.
+    $rule = togetherRule($main, [$companion], ['value' => '50.00', 'applies_to_discounted' => true]);
+
+    if ($group !== null) {
+        $rule->groups()->sync([$group->id, CustomerGroup::guest()->id]);
+        app(DiscountRuleRepository::class)->bump();
+        gpSignInAs($this, $group);
+        nextRequest();
+    }
+
+    $promised = cardBenefit((string) $this->get('/product/'.$main->slug)->assertOk()->getContent(), $companion);
+    expect($promised)->not->toBeNull();
+
+    $given = [];
+
+    foreach ($choices as $choice) {
+        // One cart per customer.
+        Cart::query()->delete();
+        $cart = Cart::factory()->create(['customer_id' => auth('customer')->id()]);
+
+        // A choice goes with the line of the bundle: added together with it as the main product, or on its own.
+        if ($role === 'main') {
+            app(CartService::class)->addTogether($cart, $main->refresh(), $companion->refresh(), null, $choice);
+        } else {
+            app(CartService::class)->add($cart, $main->refresh());
+            app(CartService::class)->add($cart, $companion->refresh(), 1, null, $choice);
+        }
+
+        $given[] = cartAutoDiscount($cart);
+    }
+
+    expect(min($given))->toBeGreaterThanOrEqual($promised[0])->toBeGreaterThan(0);
+})->with(['two rows', 'list', 'group prices', 'extremes'])->with(['companion', 'main']);
 
 it('offers no upsell of a choosable bundle while the choice is off, whatever its cache says (BN-56)', function (): void {
     ['bundle' => $bundle, 'shirt' => $shirt] = choiceSet();

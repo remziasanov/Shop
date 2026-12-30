@@ -14,6 +14,9 @@ return [
         'failure' => 'Вид сбоя',
         'status' => 'HTTP',
         'duration' => 'Мс',
+        'unknown_codes' => 'Неизвестные статусы',
+        'order' => 'Заказ',
+        'shipment' => 'ID отправления',
     ],
     'operation' => [
         'check' => 'Проверка', 'token' => 'Получение токена', 'quote' => 'Расчёт', 'points' => 'Пункты выдачи', 'create' => 'Создание', 'info' => 'Сведения',

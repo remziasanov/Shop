@@ -22,6 +22,8 @@ final class CarrierJournal
         ?DeliveryFailureKind $failure = null,
         ?int $status = null,
         int $durationMs = 0,
+        ?JournalSubject $about = null,
+        int $unknownCodes = 0,
     ): void {
         $carrier = $carrier instanceof CarrierCode ? $carrier->value : $carrier;
 
@@ -33,6 +35,9 @@ final class CarrierJournal
                 'failure_kind' => $failure,
                 'http_status' => $status,
                 'duration_ms' => max(0, $durationMs),
+                'order_id' => $about?->orderId,
+                'shipment_id' => $about?->shipmentId,
+                'unknown_codes' => min(65_535, max(0, $unknownCodes)),
             ]);
         } catch (Throwable $e) {
             Log::warning('Delivery request not journalled', ['carrier' => $carrier, 'operation' => $operation->value, 'exception' => $e::class]);

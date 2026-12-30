@@ -16,6 +16,7 @@ use App\Services\Delivery\Carriers\CarrierHttpRequest;
 use App\Services\Delivery\Carriers\CredentialField;
 use App\Services\Delivery\Carriers\Data\CarrierConfig;
 use App\Services\Delivery\Carriers\Data\CarrierQuote;
+use App\Services\Delivery\Carriers\Data\CarrierToken;
 use App\Services\Delivery\Carriers\Data\PointsCursor;
 use App\Services\Delivery\Carriers\Data\QuoteRequest;
 use App\Services\Delivery\Carriers\Data\ShipmentRef;
@@ -34,6 +35,7 @@ final class RecordedCarrierDriver implements CarrierDriver
         private readonly CarrierCode $as = CarrierCode::Cdek,
         private readonly string $url = 'https://api.recorded.test',
         private readonly string $token = 'test-key-1234',
+        private readonly bool $needsToken = false,
     ) {}
 
     public function code(): CarrierCode
@@ -63,12 +65,15 @@ final class RecordedCarrierDriver implements CarrierDriver
 
     public function tokenCall(): ?CarrierCall
     {
-        return null;
+        return $this->needsToken ? CarrierCall::http(
+            new CarrierHttpRequest('POST', $this->url.'/token/'.$this->as->value),
+            fn (Response $response): CarrierToken => new CarrierToken((string) $response->json('token'), 3600),
+        ) : null;
     }
 
     public function authorize(CarrierHttpRequest $request, string $token): CarrierHttpRequest
     {
-        return $request;
+        return new CarrierHttpRequest($request->method, $request->url, ['Authorization' => 'Bearer '.$token], $request->query);
     }
 
     public function checkCall(): CarrierCall

@@ -8,10 +8,12 @@ use App\Enums\CarrierCode;
 use App\Enums\DeliveryFailureKind;
 use App\Enums\DeliveryRequestOperation;
 use App\Enums\DeliveryRequestOutcome;
+use App\Enums\DeliveryState;
 use App\Enums\QuoteMode;
 use App\Exceptions\CarrierFailure;
 use App\Exceptions\CarrierRefusal;
 use App\Services\Delivery\Carriers\Data\CarrierToken;
+use App\Services\Delivery\Carriers\Data\TrackingSnapshot;
 use App\Services\Delivery\SecretScrubber;
 use App\Support\AtomicRateLimiter;
 use Closure;
@@ -46,6 +48,9 @@ final class CarrierClient
     /** DL-09: everything a buyer waits for, token included. */
     public const STOREFRONT_SECONDS = 5;
 
+    /** With less than this left of the buyer's budget no request is started (a timeout of zero would mean none). */
+    public const MIN_SECONDS = 0.1;
+
     /** NF-128: a bigger answer is not read. */
     public const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -69,9 +74,9 @@ final class CarrierClient
      * @throws CarrierFailure
      * @throws CarrierRefusal
      */
-    public function send(CarrierCode $code, CarrierCall $call, DeliveryRequestOperation $operation, QuoteMode $mode): mixed
+    public function send(CarrierCode $code, CarrierCall $call, DeliveryRequestOperation $operation, QuoteMode $mode, ?JournalSubject $about = null): mixed
     {
-        $result = $this->pool([$code->value => $call], $operation, $mode)[$code->value];
+        $result = $this->pool([$code->value => $call], $operation, $mode, $about)[$code->value];
 
         if ($result instanceof CarrierFailure || $result instanceof CarrierRefusal) {
             throw $result;
@@ -85,9 +90,10 @@ final class CarrierClient
      * `CarrierRefusal`.
      *
      * @param  array<string, CarrierCall<mixed>>  $calls  by carrier code
+     * @param  JournalSubject|null  $about  the order and shipment the journal rows are for (DL-14)
      * @return array<string, mixed>
      */
-    public function pool(array $calls, DeliveryRequestOperation $operation, QuoteMode $mode): array
+    public function pool(array $calls, DeliveryRequestOperation $operation, QuoteMode $mode, ?JournalSubject $about = null): array
     {
         if (! $mode->mayRequest()) {
             throw new LogicException('No delivery request may be made in this mode (DL-11).');
@@ -101,33 +107,41 @@ final class CarrierClient
         };
 
         $results = [];
-        $http = [];
-        $deadline = $mode === QuoteMode::Storefront ? microtime(true) + self::STOREFRONT_SECONDS : null;
+        $ready = [];
+        $deadline = $mode === QuoteMode::Storefront ? $this->clock() + self::STOREFRONT_SECONDS : null;
 
         foreach ($calls as $key => $call) {
             $code = CarrierCode::from($key);
 
             // In this order: a paused service costs no budget, and a call over the limit does not take the trial slot.
             if ($mode === QuoteMode::Storefront && $this->breaker->openUntil($code) !== null) {
-                $results[$key] = $this->paused($code, $operation);
+                $results[$key] = $this->paused($code, $operation, $about);
 
                 continue;
             }
 
             if ($this->overLimit($code)) {
-                $this->journal->record($code, $operation, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Limit);
+                $this->journal->record($code, $operation, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Limit, about: $about);
                 $results[$key] = new CarrierFailure(DeliveryFailureKind::Limit, 'rate limit', sent: false);
 
                 continue;
             }
 
             if ($mode === QuoteMode::Storefront && ! $this->breaker->allows($code)) {
-                $results[$key] = $this->paused($code, $operation);
+                $results[$key] = $this->paused($code, $operation, $about);
 
                 continue;
             }
 
-            $token = $this->token($code, $operation, $mode, $connect, $this->remaining($timeout, $deadline));
+            $ready[$key] = $call;
+        }
+
+        $tokens = $this->tokens(array_keys($ready), $operation, $connect, $timeout, $deadline, $about);
+        $http = [];
+
+        foreach ($ready as $key => $call) {
+            $code = CarrierCode::from($key);
+            $token = $tokens[$key] ?? null;
 
             if ($token instanceof CarrierFailure || $token instanceof CarrierRefusal) {
                 $results[$key] = $token instanceof CarrierFailure ? new CarrierFailure($token->kind, $token->getMessage(), $token->httpStatus, sent: false) : $token;
@@ -136,7 +150,7 @@ final class CarrierClient
             }
 
             if ($call->request === null) {
-                $results[$key] = $this->finish($code, $operation, fn (): mixed => ($call->answer)(), null, 0);
+                $results[$key] = $this->finish($code, $operation, fn (): mixed => ($call->answer)(), null, 0, $about);
 
                 continue;
             }
@@ -146,7 +160,7 @@ final class CarrierClient
             }
 
             if (! $this->allowedUrl($code, $call->request->url ?? '')) {
-                $refused = $this->refuseHost($code, $operation);
+                $refused = $this->refuseHost($code, $operation, $about);
                 $results[$key] = $refused instanceof CarrierFailure ? new CarrierFailure($refused->kind, $refused->getMessage(), sent: false) : $refused;
             } else {
                 $http[$key] = $call;
@@ -154,70 +168,90 @@ final class CarrierClient
         }
 
         if ($http !== []) {
-            $results += $this->requests($http, $operation, $connect, $this->remaining($timeout, $deadline));
+            $results += $this->requests($http, $operation, $connect, $timeout, $deadline, $about);
         }
 
         return $results;
     }
 
-    /** DL-09: what is left of the five seconds of a buyer, never under one. */
-    private function remaining(int $timeout, ?float $deadline): float
+    /** Seconds with microseconds, from the application clock (tests move it). */
+    private function clock(): float
     {
-        return $deadline === null ? $timeout : max(1.0, min($timeout, $deadline - microtime(true)));
+        return (float) now()->format('U.u');
     }
 
-    private function refuseHost(CarrierCode $code, DeliveryRequestOperation $operation): mixed
+    private function refuseHost(CarrierCode $code, DeliveryRequestOperation $operation, ?JournalSubject $about): mixed
     {
         Log::error('Delivery request to a host that is not allowed', ['carrier' => $code->value, 'operation' => $operation->value]);
 
-        return $this->finish($code, $operation, fn (): never => throw new CarrierFailure(DeliveryFailureKind::Network, 'host not allowed'), null, 0);
+        return $this->finish($code, $operation, fn (): never => throw new CarrierFailure(DeliveryFailureKind::Network, 'host not allowed'), null, 0, $about);
     }
 
     /**
-     * DL-02: the access token of a service that needs one, asked like any other request (hosts, time limits, journal,
-     * limit of the service) and kept encrypted for its lifetime. A change of the keys or the contour asks for a new one,
-     * and so does «Проверить подключение».
+     * DL-02: the access tokens of the services that need one. A token is asked like any other request (hosts, time
+     * limits, journal, limit of the service), the missing ones of all services in one pool, and kept encrypted for its
+     * lifetime. A change of the keys or the contour asks for a new one, and so does «Проверить подключение».
      *
-     * @return string|CarrierFailure|CarrierRefusal|null null = the service uses no token
+     * @param  list<string>  $keys  carrier codes
+     * @return array<string, string|CarrierFailure|CarrierRefusal> no entry = the service uses no token
      */
-    private function token(CarrierCode $code, DeliveryRequestOperation $operation, QuoteMode $mode, int $connect, float $timeout): string|CarrierFailure|CarrierRefusal|null
+    private function tokens(array $keys, DeliveryRequestOperation $operation, int $connect, int $timeout, ?float $deadline, ?JournalSubject $about): array
     {
-        $driver = $this->carriers->driver($code);
-        $call = $driver->tokenCall();
+        $tokens = [];
+        $asked = [];
+        $http = [];
 
-        if ($call === null) {
-            return null;
-        }
+        foreach ($keys as $key) {
+            $code = CarrierCode::from($key);
+            $call = $this->carriers->driver($code)->tokenCall();
 
-        $key = $this->tokenKey($code);
-        $stored = $operation === DeliveryRequestOperation::Check ? null : Cache::get($key);
+            if ($call === null) {
+                continue;
+            }
 
-        if (is_string($stored)) {
-            try {
-                return $this->used[$code->value] = Crypt::decryptString($stored);
-            } catch (DecryptException) {
-                Cache::forget($key);
+            $stored = $operation === DeliveryRequestOperation::Check ? null : Cache::get($this->tokenKey($code));
+
+            if (is_string($stored)) {
+                try {
+                    $tokens[$key] = $this->used[$code->value] = Crypt::decryptString($stored);
+
+                    continue;
+                } catch (DecryptException) {
+                    Cache::forget($this->tokenKey($code));
+                }
+            }
+
+            if ($this->overLimit($code)) {
+                $this->journal->record($code, DeliveryRequestOperation::Token, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Limit, about: $about);
+                $tokens[$key] = new CarrierFailure(DeliveryFailureKind::Limit, 'rate limit');
+            } elseif ($call->request === null) {
+                $asked[$key] = $this->finish($code, DeliveryRequestOperation::Token, fn (): mixed => ($call->answer)(), null, 0, $about);
+            } elseif (! $this->allowedUrl($code, $call->request->url)) {
+                $asked[$key] = $this->refuseHost($code, DeliveryRequestOperation::Token, $about);
+            } else {
+                $http[$key] = $call;
             }
         }
 
-        if ($this->overLimit($code)) {
-            $this->journal->record($code, DeliveryRequestOperation::Token, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Limit);
-
-            return new CarrierFailure(DeliveryFailureKind::Limit, 'rate limit');
+        if ($http !== []) {
+            $asked += $this->requests($http, DeliveryRequestOperation::Token, $connect, $timeout, $deadline, $about);
         }
 
-        $result = match (true) {
-            $call->request === null => $this->finish($code, DeliveryRequestOperation::Token, fn (): mixed => ($call->answer)(), null, 0),
-            ! $this->allowedUrl($code, $call->request->url) => $this->refuseHost($code, DeliveryRequestOperation::Token),
-            default => $this->requests([$code->value => $call], DeliveryRequestOperation::Token, $connect, $timeout)[$code->value],
-        };
+        foreach ($asked as $key => $result) {
+            $tokens[$key] = $this->keepToken(CarrierCode::from($key), $result);
+        }
 
+        return $tokens;
+    }
+
+    private function keepToken(CarrierCode $code, mixed $result): string|CarrierFailure|CarrierRefusal
+    {
         if (! $result instanceof CarrierToken) {
             return $result instanceof CarrierRefusal || $result instanceof CarrierFailure ? $result : new CarrierFailure(DeliveryFailureKind::Parse, 'no token');
         }
 
         if ($result->lifetimeSeconds > 60) {
-            Cache::put($key, Crypt::encryptString($result->value), $result->lifetimeSeconds - 60);
+            Cache::put($this->tokenKey($code), Crypt::encryptString($result->value), $result->lifetimeSeconds - 60);
         }
 
         return $this->used[$code->value] = $result->value;
@@ -233,10 +267,10 @@ final class CarrierClient
         return AtomicRateLimiter::hit('delivery:rate:'.$code->value, 60) > $this->carriers->config($code)->requestsPerMinute;
     }
 
-    private function paused(CarrierCode $code, DeliveryRequestOperation $operation): CarrierFailure
+    private function paused(CarrierCode $code, DeliveryRequestOperation $operation, ?JournalSubject $about): CarrierFailure
     {
         if ($this->breaker->claimJournal($code)) {
-            $this->journal->record($code, $operation, DeliveryRequestOutcome::Breaker);
+            $this->journal->record($code, $operation, DeliveryRequestOutcome::Breaker, about: $about);
         }
 
         return new CarrierFailure(DeliveryFailureKind::Limit, 'paused', sent: false);
@@ -246,13 +280,28 @@ final class CarrierClient
      * @param  array<string, CarrierCall<mixed>>  $calls
      * @return array<string, mixed>
      */
-    private function requests(array $calls, DeliveryRequestOperation $operation, int $connect, float $timeout): array
+    private function requests(array $calls, DeliveryRequestOperation $operation, int $connect, int $timeout, ?float $deadline, ?JournalSubject $about): array
     {
+        // DL-09: a request never outlives what is left of the buyer's seconds; with nothing left none is started.
+        $left = $deadline === null ? $timeout : min($timeout, $deadline - $this->clock());
+
+        if ($left < self::MIN_SECONDS) {
+            $results = [];
+
+            foreach (array_keys($calls) as $key) {
+                $this->journal->record(CarrierCode::from($key), $operation, DeliveryRequestOutcome::Limited, DeliveryFailureKind::Timeout, about: $about);
+                // Not the fault of the service: the breaker does not count it.
+                $results[$key] = new CarrierFailure(DeliveryFailureKind::Timeout, 'no time left', sent: false);
+            }
+
+            return $results;
+        }
+
         $started = microtime(true);
         $oversized = [];
 
         try {
-            $responses = Http::pool(function (Pool $pool) use ($calls, $connect, $timeout, &$oversized): void {
+            $responses = Http::pool(function (Pool $pool) use ($calls, $connect, $left, &$oversized): void {
                 foreach ($calls as $key => $call) {
                     $request = $call->request ?? throw new LogicException('No request.');
                     $options = array_filter(['query' => $request->query, 'json' => $request->json, 'form_params' => $request->form], fn (mixed $v): bool => $v !== null && $v !== []);
@@ -264,8 +313,8 @@ final class CarrierClient
                                 $oversized[$key] = true;
                             }),
                         ])
-                        ->connectTimeout($connect)
-                        ->timeout($timeout)
+                        ->connectTimeout(min($connect, $left))
+                        ->timeout($left)
                         ->withHeaders($request->headers)
                         ->send($request->method, $request->url, $options);
                 }
@@ -284,7 +333,7 @@ final class CarrierClient
 
             $large = isset($oversized[$key]);
 
-            $results[$key] = $this->finish($code, $operation, fn (): mixed => $this->read($response, $call, $large), $status, $elapsed);
+            $results[$key] = $this->finish($code, $operation, fn (): mixed => $this->read($response, $call, $large), $status, $elapsed, $about);
         }
 
         return $results;
@@ -356,11 +405,11 @@ final class CarrierClient
     /**
      * Runs the reading of an answer and records its outcome.
      */
-    private function finish(CarrierCode $code, DeliveryRequestOperation $operation, callable $read, ?int $status, int $duration): mixed
+    private function finish(CarrierCode $code, DeliveryRequestOperation $operation, callable $read, ?int $status, int $duration, ?JournalSubject $about): mixed
     {
         try {
             $value = $read();
-            $this->journal->record($code, $operation, DeliveryRequestOutcome::Ok, null, $status, $duration);
+            $this->journal->record($code, $operation, DeliveryRequestOutcome::Ok, null, $status, $duration, $about, $this->unknownCodes($value));
 
             // A token alone does not show that the service works again.
             if ($operation !== DeliveryRequestOperation::Token) {
@@ -369,13 +418,13 @@ final class CarrierClient
 
             return $value;
         } catch (CarrierRefusal $e) {
-            $this->journal->record($code, $operation, DeliveryRequestOutcome::Refusal, null, $status, $duration);
+            $this->journal->record($code, $operation, DeliveryRequestOutcome::Refusal, null, $status, $duration, $about);
             $this->breaker->success($code);
 
             return new CarrierRefusal($this->scrub($code, $e->getMessage()));
         } catch (Throwable $e) {
             $kind = $e instanceof CarrierFailure ? $e->kind : DeliveryFailureKind::Parse;
-            $this->journal->record($code, $operation, DeliveryRequestOutcome::Failure, $kind, $status, $duration);
+            $this->journal->record($code, $operation, DeliveryRequestOutcome::Failure, $kind, $status, $duration, $about);
             // A refused key or a test of the connection must not pause the storefront by itself.
             if ($operation !== DeliveryRequestOperation::Check) {
                 $this->breaker->failure($code);
@@ -388,6 +437,20 @@ final class CarrierClient
 
             return new CarrierFailure($kind, $this->scrub($code, $e->getMessage()), $status, $e instanceof CarrierFailure ? $e->sent : true);
         }
+    }
+
+    /** TK-03: how many events of a tracking answer carry a status code the driver does not know. */
+    private function unknownCodes(mixed $value): int
+    {
+        $count = 0;
+
+        foreach (is_array($value) ? $value : [] as $snapshot) {
+            foreach ($snapshot instanceof TrackingSnapshot ? $snapshot->events : [] as $event) {
+                $count += $event->state === DeliveryState::Unknown ? 1 : 0;
+            }
+        }
+
+        return $count;
     }
 
     private function scrub(CarrierCode $code, string $text): string
