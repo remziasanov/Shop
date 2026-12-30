@@ -13,12 +13,12 @@
 
             <ul class="mt-4 divide-y divide-line" data-contract-rows>
                 @foreach ($rows as $row)
-                    <li class="flex flex-wrap items-baseline justify-between gap-2 py-3">
-                        <span class="min-w-0">
+                    <li class="flex items-baseline justify-between gap-3 py-3">
+                        <span class="min-w-0 flex-1 break-words">
                             <span class="block font-medium">{{ $names[$row->id] }}</span>
                             <span class="block text-sm text-muted">{{ $row->variant->sku ?? $row->product->sku }}@if ($row->min_qty > 1) · {{ __('b2b.cabinet.from_qty', ['qty' => $row->min_qty]) }}@endif</span>
                         </span>
-                        <span class="font-semibold">{{ \App\Support\Money::format(\App\Support\Money::fromRubles($row->price)) }}</span>
+                        <span class="whitespace-nowrap font-semibold">{{ \App\Support\Money::format(\App\Support\Money::fromRubles($row->price)) }}</span>
                     </li>
                 @endforeach
             </ul>

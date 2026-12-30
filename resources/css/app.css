@@ -425,6 +425,32 @@ html[data-age-ok='16'] .age-gate[data-age-need='16'] {
     display: none;
 }
 
+/* CO-05: «Покупаю как» keeps to the width of the page column below it (the pages of the account differ). */
+main:has(> .max-w-md) > [data-buying-as] {
+    max-width: var(--container-md);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-xl) > [data-buying-as] {
+    max-width: var(--container-xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-2xl) > [data-buying-as] {
+    max-width: var(--container-2xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-3xl) > [data-buying-as] {
+    max-width: var(--container-3xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-4xl) > [data-buying-as] {
+    max-width: var(--container-4xl);
+    margin-inline: auto;
+}
+
 /* AX-13: with «уменьшить движение» nothing slides, fades or blinks (windows, toasts, placeholders). */
 @media (prefers-reduced-motion: reduce) {
     *,

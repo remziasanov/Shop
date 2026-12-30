@@ -54,3 +54,20 @@ it('has no markup problems on the invitation page', function (): void {
         expect(A11yDom::lint($page))->toBe([])->and($page)->toContain('no-referrer');
     }
 });
+
+it('names a quoted company in the invitation without adding quotes around it', function (): void {
+    $lead = __('b2b.companies.invitation.lead', ['company' => 'ООО «Ромашка»', 'role' => 'Закупщик']);
+
+    expect($lead)->toContain(': ООО «Ромашка».')->not->toContain('««')->not->toContain('»»');
+});
+
+it('keeps «Покупаю как» to the width of the page column below it (CO-05)', function (): void {
+    $css = (string) file_get_contents(resource_path('css/app.css'));
+
+    // Every column width of the account pages has its rule.
+    foreach (glob(resource_path('views/storefront/account/{credit,companies,company-show,orders,index,contract-prices,profile}.blade.php'), GLOB_BRACE) as $view) {
+        preg_match('/mx-auto w-full max-w-([a-z0-9]+)/', (string) file_get_contents($view), $width);
+
+        expect($css)->toContain('main:has(> .max-w-'.$width[1].') > [data-buying-as]');
+    }
+});
