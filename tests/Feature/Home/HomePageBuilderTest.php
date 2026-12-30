@@ -7,8 +7,10 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Spatie\LaravelSettings\Events\SavingSettings;
 
 require_once __DIR__.'/../../Support/home.php';
 
@@ -295,4 +297,23 @@ it('can be saved twice in a row without losing processed images', function () {
 
     expect(savedHomeBlocks()[0]['data']['image'])->toBe($image);
     Storage::disk('public')->assertExists([$image['large'], $image['small']]);
+});
+
+it('leaves no processed image behind when the settings cannot be saved (PB-06)', function () {
+    $this->actingAs(User::factory()->admin()->create());
+    $fail = true;
+    Event::listen(SavingSettings::class, function () use (&$fail): void {
+        if ($fail) {
+            throw new RuntimeException('boom');
+        }
+    });
+    $blocks = fn (): array => ['blocks' => [homeBlock('banner', ['image_upload' => [UploadedFile::fake()->image('a.jpg', 1200, 400)], 'image_alt' => 'x'])]];
+
+    $test = Livewire::test(ManageHomePage::class)->fillForm($blocks());
+    expect(fn () => $test->call('save'))->toThrow(RuntimeException::class);
+    expect(Storage::disk('public')->allFiles())->toBe([]);
+
+    $fail = false;
+    $test->fillForm($blocks())->call('save')->assertHasNoFormErrors();
+    expect(Storage::disk('public')->allFiles())->toHaveCount(2);
 });

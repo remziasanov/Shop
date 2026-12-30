@@ -43,6 +43,11 @@ class ManageHomePage extends SettingsPage
     /** @var list<array<string, mixed>> Blocks being saved. */
     protected array $savedBlocks = [];
 
+    /** @var list<array<string, mixed>> Blocks right after their images were processed. */
+    protected array $processedBlocks = [];
+
+    private bool $completed = false;
+
     public static function canAccess(): bool
     {
         $user = auth()->user();
@@ -75,6 +80,32 @@ class ManageHomePage extends SettingsPage
         return $schema->components([
             HomeBlocksSchema::builder($this->canEditHtml()),
         ]);
+    }
+
+    /**
+     * A save that fails after the images were processed leaves none of the new files behind, so the uploads can simply be
+     * saved again; the files the stored settings turn out to hold are kept.
+     */
+    public function save(): void
+    {
+        $this->storedBlocks = $this->processedBlocks = [];
+        $this->completed = false;
+
+        try {
+            parent::save();
+        } finally {
+            if (! $this->completed && $this->processedBlocks !== []) {
+                $this->discardProcessed();
+            }
+        }
+    }
+
+    private function discardProcessed(): void
+    {
+        // From the repository, not the settings object: that one already holds the values being saved.
+        $stored = app(HomePageSettings::class)->settingsConfig()->getRepository()->getPropertiesInGroup(HomePageSettings::group());
+
+        app(HomeImages::class)->deleteObsolete($this->processedBlocks, [...$this->storedBlocks, ...array_values((array) ($stored['blocks'] ?? []))]);
     }
 
     /**
@@ -115,7 +146,7 @@ class ManageHomePage extends SettingsPage
         $blocks = $this->submittedBlocks = array_values((array) ($data['blocks'] ?? []));
 
         try {
-            $blocks = app(HomeImages::class)->apply($blocks, $this->storedBlocks);
+            $blocks = $this->processedBlocks = app(HomeImages::class)->apply($blocks, $this->storedBlocks);
         } catch (ImageProcessingException $e) {
             throw ValidationException::withMessages(['data.blocks' => $e->getMessage()]);
         }
@@ -128,6 +159,7 @@ class ManageHomePage extends SettingsPage
 
     protected function afterSave(): void
     {
+        $this->completed = true;
         app(HomeImages::class)->deleteObsolete($this->storedBlocks, $this->savedBlocks);
         app(HomeImages::class)->deleteUploads($this->submittedBlocks);
 

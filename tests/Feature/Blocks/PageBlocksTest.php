@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AttributeType;
 use App\Enums\BlockPlace;
+use App\Filament\Resources\Categories\Pages\CreateCategory;
 use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\Pages\Pages\CreatePage;
 use App\Filament\Resources\Pages\Pages\EditPage;
@@ -593,28 +594,62 @@ it('keeps the files the row references when something fails after the commit (PB
     'category' => [EditCategory::class, Category::class, 'blocks_top'],
 ]);
 
-it('lets a halted save be repeated with the same upload, which is deleted only then (PB-06)', function (string $screen, string $model, string $field): void {
+it('lets a halted save be repeated with the same upload, which is deleted only then (PB-06)', function (string $screen, string $model, string $field, bool $create): void {
     $this->actingAs(User::factory()->admin()->create());
-    $owner = $model::factory()->create();
+    $owner = $create ? null : $model::factory()->create();
     $halt = true;
-    $model::updating(function () use (&$halt): void {
+    $stop = function () use (&$halt): void {
         if ($halt) {
             throw new Halt;
         }
-    });
+    };
+    $create ? $model::creating($stop) : $model::updating($stop);
+    $title = $model === Page::class ? 'title' : 'name';
+    $upload = [homeBlock('image', ['image_upload' => [UploadedFile::fake()->image('new.jpg', 900, 300)], 'image_alt' => 'y'])];
 
-    $test = addImageBlock($screen, $owner, $field)->call('save');
-    expect($owner->refresh()->{$field})->toBeNull()
+    $test = $create
+        ? Livewire::test($screen)->fillForm([$title => 'Новый владелец', $field => $upload])->call('create')
+        : addImageBlock($screen, $owner, $field)->call('save');
+
+    expect($create ? $model::query()->where($title, 'Новый владелец')->count() : $owner->refresh()->{$field})->toBe($create ? 0 : null)
         ->and(Storage::disk('public')->allFiles())->toBe([])
         ->and(Storage::disk('local')->allFiles('tmp/home-images'))->toHaveCount(1);
 
     $halt = false;
-    $test->call('save')->assertHasNoFormErrors();
+    $test->call($create ? 'create' : 'save')->assertHasNoFormErrors();
+    $owner = $create ? $model::query()->where($title, 'Новый владелец')->sole() : $owner->refresh();
 
-    expect($owner->refresh()->{$field})->toHaveCount(1)
+    expect($owner->{$field})->toHaveCount(1)
         ->and(Storage::disk('local')->allFiles('tmp/home-images'))->toBe([]);
     assertBlockFilesExist($owner->{$field});
 })->with([
-    'page' => [EditPage::class, Page::class, 'blocks'],
-    'category' => [EditCategory::class, Category::class, 'blocks_top'],
+    'page' => [EditPage::class, Page::class, 'blocks', false],
+    'category' => [EditCategory::class, Category::class, 'blocks_top', false],
+    'new page' => [CreatePage::class, Page::class, 'blocks', true],
+    'new category' => [CreateCategory::class, Category::class, 'blocks_top', true],
 ]);
+
+it('deletes the replaced images when something fails after the commit (PB-06)', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    [$page, $old] = pageWithImage();
+    Page::updated(fn () => DB::afterCommit(fn () => throw new RuntimeException('late')));
+
+    $test = Livewire::test(EditPage::class, ['record' => $page->getRouteKey()])
+        ->fillForm(['blocks' => [homeBlock('text', ['content' => '<p>t</p>'])]]);
+    expect(fn () => $test->call('save'))->toThrow(RuntimeException::class);
+
+    Storage::disk('public')->assertMissing($old);
+});
+
+it('deletes only the temporary files of the upload fields (PB-06)', function (): void {
+    Storage::disk('local')->put('tmp/home-images/a.jpg', 'x');
+    Storage::disk('local')->put('tmp/home-images/b.jpg', 'x');
+    Storage::disk('local')->put('tmp/home-images/c.jpg', 'x');
+
+    app(HomeImages::class)->deleteUploads([homeBlock('slider', [
+        'slides' => [['image_upload' => ['k' => 'tmp/home-images/a.jpg'], 'title' => 'tmp/home-images/c.jpg']],
+        'image_mobile_upload' => 'tmp/home-images/b.jpg',
+    ])]);
+
+    expect(Storage::disk('local')->allFiles('tmp/home-images'))->toBe(['tmp/home-images/c.jpg']);
+});
