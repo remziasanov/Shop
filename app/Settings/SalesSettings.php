@@ -56,6 +56,9 @@ class SalesSettings extends Settings
 
     public ?string $thanks_inquiry_text;
 
+    /** SF-47: days the «Спасибо» link opens for anybody who has it; 0 = no limit. */
+    public int $thanks_link_days;
+
     public static function group(): string
     {
         return 'sales';

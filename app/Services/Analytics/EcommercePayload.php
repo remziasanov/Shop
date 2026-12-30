@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Analytics;
 
+use App\Enums\MetrikaPriceMode;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\Access\ViewerContext;
 use App\Services\Catalog\CategoryTree;
+use App\Services\Pricing\PriceBook;
 use App\Services\Pricing\PriceResolver;
 use App\Services\Seo\JsonLd;
 use App\Services\Variants\VariantLabel;
 use App\Services\Variants\VariantPickerData;
+use App\Settings\MarketingSettings;
 use App\Support\Money;
 
 /**
@@ -27,7 +30,20 @@ final class EcommercePayload
     /** Session flash of the plain «В корзину» form: the encoded `add` block of the next page. */
     public const FLASH_ADD = 'cart_ecommerce_add';
 
-    public function __construct(private readonly CategoryTree $categories) {}
+    public function __construct(private readonly CategoryTree $categories, private readonly MarketingSettings $settings) {}
+
+    /**
+     * The unit price an event carries: what the viewer sees, or the retail one (the setting); a hidden price stays hidden.
+     */
+    public function eventPrice(?int $viewerKopecks, Product|ProductVariant $unit): ?int
+    {
+        return $viewerKopecks === null || ! $this->retailPrices() ? $viewerKopecks : $unit->retailPriceKopecks();
+    }
+
+    private function retailPrices(): bool
+    {
+        return $this->settings->metrika_price_mode === MetrikaPriceMode::Retail;
+    }
 
     /**
      * The offer id of the feed (D-227): `{product_id}` or `{product_id}v{variant_id}`.
@@ -60,18 +76,22 @@ final class EcommercePayload
      * AN-06: a unit added to or removed from the cart, priced for the viewer's group at the row's quantity. Unlike
      * {@see product()} on a page view, this reads the variant label and the price (a cart action, not a page).
      *
+     * @param  PriceBook|null  $book  prices loaded once for a list of units
+     * @param  string|null  $label  the variant label when it is known already
      * @return array<string, string|int>
      */
-    public function cartUnit(Product $product, ?ProductVariant $variant, int $rowQty, int $quantity): array
+    public function cartUnit(Product $product, ?ProductVariant $variant, int $rowQty, int $quantity, ?PriceBook $book = null, ?string $label = null): array
     {
         $price = null;
 
         if (! $product->price_on_request && app(ViewerContext::class)->access()->showsPrices()) {
             $variant?->setRelation('product', $product);
-            $price = app(PriceResolver::class)->resolve($variant ?? $product, app(ViewerContext::class)->group(), max(1, $rowQty))->unitPrice;
+            $price = $this->retailPrices()
+                ? ($variant ?? $product)->retailPriceKopecks()
+                : app(PriceResolver::class)->resolve($variant ?? $product, app(ViewerContext::class)->group(), max(1, $rowQty), $book)->unitPrice;
         }
 
-        $label = $variant === null ? null : app(VariantLabel::class)->for($variant);
+        $label ??= $variant === null ? null : app(VariantLabel::class)->for($variant);
 
         return $this->product($product, $variant?->id, $label, $price, $quantity);
     }
@@ -133,9 +153,12 @@ final class EcommercePayload
      */
     public function purchase(Order $order): array
     {
+        // Retail prices: no `revenue` either (the total of a one-line order is the contract price), the counter adds up
+        // the prices it got.
+        $retail = $this->retailPrices();
         $action = array_filter([
             'id' => $order->number,
-            'revenue' => $order->total === null ? null : Money::toRubles(Money::fromRubles($order->total)),
+            'revenue' => $retail || $order->total === null ? null : Money::toRubles(Money::fromRubles($order->total)),
             'coupon' => $order->promo_code,
         ], fn (?string $value): bool => $value !== null && $value !== '');
 
@@ -143,7 +166,11 @@ final class EcommercePayload
             'id' => $item->product_id === null ? $item->sku : self::offerId($item->product_id, $item->variant_id),
             'name' => $item->name,
             'variant' => $item->variant_label,
-            'price' => $item->price === null ? null : Money::toRubles(self::soldPrice($item)),
+            'price' => match (true) {
+                $item->price === null => null,
+                ! $retail => Money::toRubles(self::soldPrice($item)),
+                default => $item->retail_price === null ? null : Money::toRubles(Money::fromRubles($item->retail_price)),
+            },
             'quantity' => $item->qty,
         ], fn (mixed $value): bool => $value !== null && $value !== ''))->values()->all();
 

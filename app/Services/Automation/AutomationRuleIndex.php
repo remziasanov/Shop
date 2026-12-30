@@ -8,23 +8,42 @@ use App\Enums\AutomationTrigger;
 use App\Models\AutomationRule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
- * The active rules, cached so that an event without a rule costs no query (NF-176). Forgotten on every change of a rule.
+ * The active rules, cached so that an event without a rule costs no query (NF-176). The entry is named by a version that
+ * changes with every change of a rule: a reader that loaded the rows before the change writes under the old version,
+ * which nobody reads any more, so it cannot leave a stale list behind.
  */
 final class AutomationRuleIndex
 {
     public const KEY = 'automation.rules';
 
+    public const VERSION_KEY = 'automation.rules.version';
+
     private const TTL_SECONDS = 3600;
 
     /**
-     * After the commit of the open transaction (at once without one): forgotten earlier, another process could cache the
-     * old rows again before they are replaced, and the change would be missed for the whole life of the entry.
+     * After the commit of the open transaction (at once without one): changed earlier, another process could cache the
+     * old rows under the new version.
      */
     public static function forget(): void
     {
-        DB::afterCommit(static fn () => Cache::forget(self::KEY));
+        DB::afterCommit(static fn () => Cache::forever(self::VERSION_KEY, Str::random(12)));
+    }
+
+    /** The cache key of the list as it is now. */
+    public static function key(): string
+    {
+        $version = Cache::get(self::VERSION_KEY);
+
+        if (! is_string($version)) {
+            // `add` loses to a change that wrote a version meanwhile.
+            Cache::add(self::VERSION_KEY, Str::random(12));
+            $version = (string) Cache::get(self::VERSION_KEY);
+        }
+
+        return self::KEY.'.'.$version;
     }
 
     /**
@@ -34,7 +53,7 @@ final class AutomationRuleIndex
      */
     public function of(AutomationTrigger $trigger): array
     {
-        $all = Cache::remember(self::KEY, self::TTL_SECONDS, static fn (): array => array_values(AutomationRule::query()
+        $all = Cache::remember(self::key(), self::TTL_SECONDS, static fn (): array => array_values(AutomationRule::query()
             ->where('is_active', true)
             ->orderBy('position')
             ->orderBy('id')

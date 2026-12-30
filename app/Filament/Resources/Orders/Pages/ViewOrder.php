@@ -448,10 +448,10 @@ class ViewOrder extends ViewRecord
                 ->requiresConfirmation()
                 ->modalDescription(fn (): string => __('certificates.order.detach_confirm', ['amount' => Money::format(Money::fromRubles($this->record->certificate_amount))]))
                 ->fillForm(fn (): array => ['version' => $this->record->version])
-                ->schema([Hidden::make('version')])
+                ->schema([Hidden::make('version'), $this->creditReasonField()])
                 ->action(function (array $data): void {
                     try {
-                        app(CertificatePayments::class)->detachByStaff($this->record->id, (int) $data['version'], $this->actor());
+                        app(CertificatePayments::class)->detachByStaff($this->record->id, (int) $data['version'], $this->actor(), $data['credit_reason'] ?? null);
                     } catch (SalesException|CertificateException $e) {
                         Notification::make()->danger()->title($e->getMessage())->persistent()->send();
 
@@ -545,6 +545,7 @@ class ViewOrder extends ViewRecord
                     $this->amountField(),
                     $this->paidAtField(),
                     Textarea::make('comment')->label(__('payments.fields.comment'))->required()->maxLength(255)->rows(2),
+                    $this->creditReasonField(),
                     $this->notifyToggle([PaymentLedger::EVENT_REFUND]),
                 ])
                 ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->refund(
@@ -555,6 +556,7 @@ class ViewOrder extends ViewRecord
                         paidAt: Carbon::parse((string) $data['paid_at']),
                         comment: $data['comment'] ?? null,
                         notify: (bool) ($data['notify'] ?? false),
+                        creditReason: $data['credit_reason'] ?? null,
                     ),
                     $actor,
                 ), __('payments.actions.done_refund'))),
@@ -574,9 +576,11 @@ class ViewOrder extends ViewRecord
                         ->required()
                         ->native(false),
                     Textarea::make('reason')->label(__('payments.fields.reason'))->required()->maxLength(255)->rows(2),
+                    $this->creditReasonField(),
                 ])
                 ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->void(
                     $this->record->id, (int) $data['version'], (int) $data['operation'], (string) $data['reason'], $actor,
+                    creditReason: $data['credit_reason'] ?? null,
                 ), __('payments.actions.done_void'))),
         ])
             ->label(__('payments.actions.group'))
@@ -584,6 +588,16 @@ class ViewOrder extends ViewRecord
             ->button()
             ->color('gray')
             ->visible($visible);
+    }
+
+    /** CR-08: why the debt of a deferred order may grow above the limit; only with `credit.override`. */
+    private function creditReasonField(): TextInput
+    {
+        return TextInput::make('credit_reason')
+            ->label(__('b2b.credit.override_reason'))
+            ->maxLength(500)
+            ->visible(fn (): bool => $this->record->credit_account_id !== null && app(CreditService::class)->enabled()
+                && app(PermissionService::class)->allowsCurrent('credit.override'));
     }
 
     private function amountField(): TextInput

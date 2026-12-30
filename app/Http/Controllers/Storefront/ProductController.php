@@ -91,7 +91,7 @@ class ProductController extends Controller
                 $product,
                 $picker?->selectedId,
                 $picker !== null ? EcommercePayload::pickerLabel($picker) : null,
-                $view->unitKopecks,
+                $events->eventPrice($view->unitKopecks, $picker->selected ?? $product),
                 1,
             )));
         }

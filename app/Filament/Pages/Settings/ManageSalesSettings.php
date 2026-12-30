@@ -210,6 +210,14 @@ class ManageSalesSettings extends SettingsPage
                     ->label(__('shop.settings.sales.fields.thanks_inquiry_text'))
                     ->rows(2)
                     ->maxLength(2000),
+                TextInput::make('thanks_link_days')
+                    ->label(__('shop.settings.sales.fields.thanks_link_days'))
+                    ->helperText(__('shop.settings.sales.fields.thanks_link_days_hint'))
+                    ->numeric()
+                    ->integer()
+                    ->required()
+                    ->minValue(0)
+                    ->maxValue(3650),
             ]),
         ])->columns(1);
     }

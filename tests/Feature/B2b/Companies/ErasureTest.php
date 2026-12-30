@@ -7,6 +7,7 @@ use App\Enums\CompanyRole;
 use App\Enums\VerificationPurpose;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Jobs\AnonymizeCompanyPayers;
 use App\Models\CompanyMember;
 use App\Models\Customer;
 use App\Models\CustomerCompany;
@@ -14,12 +15,15 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Customers\CustomerRetentionService;
 use App\Services\Export\CustomerOrdersExporter;
 use App\Services\Export\OrderPdfRenderer;
 use App\Services\Integrations\OrderPayload;
 use App\Settings\IntegrationSettings;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 /*
@@ -195,4 +199,52 @@ it('rolls the company back when its erasure fails midway, without a transaction 
         ->and(memberOf($this->company, $this->second))->not->toBeNull()
         ->and($this->company->refresh()->name)->toBe('ИП Петров')
         ->and($order->refresh()->payer_snapshot['company']['inn'])->toBe('500100732259');
+});
+
+it('keeps the company when the account could not be deleted (CO-10, NF-179)', function (): void {
+    addMember($this->company, $this->second);
+    companyOrder($this, $this->second, $this->company);
+    // Fails after the hook that hands the companies over, as a lost deadlock would.
+    Customer::deleting(function (): void {
+        throw new RuntimeException('no');
+    });
+
+    expect(fn () => $this->owner->delete())->toThrow(RuntimeException::class);
+    expect($this->company->refresh()->customer_id)->toBe($this->owner->id)->and($this->company->archived_at)->toBeNull()
+        ->and(memberOf($this->company, $this->owner))->not->toBeNull()->and(memberOf($this->company, $this->second))->not->toBeNull();
+});
+
+it('keeps the companies when the purge of unconfirmed accounts fails (CA-24, CO-10)', function (): void {
+    $this->owner->forceFill(['email_verified_at' => null, 'created_at' => now()->subYear()])->save();
+    addMember($this->company, $this->second);
+    companyOrder($this, $this->second, $this->company);
+    DB::listen(function ($query): void {
+        if (str_starts_with($query->sql, 'delete from "customers"')) {
+            throw new RuntimeException('no');
+        }
+    });
+
+    expect(fn () => app(CustomerRetentionService::class)->purgeUnverified())->toThrow(RuntimeException::class);
+    expect(Customer::query()->whereKey($this->owner->id)->exists())->toBeTrue()
+        ->and($this->company->refresh()->customer_id)->toBe($this->owner->id)->and($this->company->archived_at)->toBeNull();
+})->skip(fn () => DB::getDriverName() !== 'sqlite', 'the query is matched by the SQLite quoting');
+
+it('anonymizes the payers of a closed company by a job and bumps the version of the orders (CO-10, OE-08)', function (): void {
+    addMember($this->company, $this->second);
+    $order = companyOrder($this, $this->second, $this->company);
+    $version = (int) $order->refresh()->version;
+    Queue::fake([AnonymizeCompanyPayers::class]);
+
+    app(CustomerAnonymizer::class)->anonymize($this->owner);
+
+    Queue::assertPushed(AnonymizeCompanyPayers::class, fn (AnonymizeCompanyPayers $job): bool => $job->companyId === $this->company->id);
+    expect($order->refresh()->payer_snapshot['company']['inn'])->toBe('500100732259');
+
+    (new AnonymizeCompanyPayers($this->company->id))->handle();
+
+    expect($order->refresh()->payer_snapshot['company']['inn'])->toBe('')->and((int) $order->version)->toBe($version + 1);
+
+    // A repeated run of the job changes nothing.
+    (new AnonymizeCompanyPayers($this->company->id))->handle();
+    expect((int) $order->refresh()->version)->toBe($version + 1);
 });

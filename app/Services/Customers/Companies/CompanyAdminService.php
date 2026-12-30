@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Customers\Companies;
 
 use App\Enums\AuditAction;
+use App\Exceptions\CompanyException;
+use App\Models\Customer;
 use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\User;
@@ -47,6 +49,29 @@ final class CompanyAdminService
     {
         $this->change($actor, $companyId, AuditAction::CompanyUnblocked, function (CustomerCompany $company): void {
             $company->forceFill(['is_blocked' => false, 'blocked_reason' => null]);
+        });
+    }
+
+    /**
+     * CO-03, CO-09: back from the archive. A company without a manager (closed by the erasure of an account) stays there.
+     *
+     * @throws CompanyException
+     */
+    public function restore(User $actor, int $companyId): void
+    {
+        $this->change($actor, $companyId, AuditAction::CompanyUpdated, function (CustomerCompany $company): void {
+            if ($company->archived_at === null) {
+                return;
+            }
+
+            if ($company->customer_id === null) {
+                throw new CompanyException(__('b2b.companies.errors.no_manager'));
+            }
+
+            // CO-02: the limit of companies of the main manager, under the lock of their row.
+            Customer::query()->whereKey($company->customer_id)->lockForUpdate()->first();
+            $this->guard->assertRoomForCompany($company->customer_id);
+            $company->forceFill(['archived_at' => null]);
         });
     }
 

@@ -49,6 +49,7 @@ return [
         'exchange_orders_statuses' => 'Какие статусы выгружать',
         'exchange_orders_contacts' => 'Передавать контакты и реквизиты покупателя',
         'exchange_orders_bundles' => 'Комплект в выгрузке',
+        'exchange_orders_document_total' => 'Сумма документа CommerceML',
         'exchange_orders_schedule' => 'Выгрузка в папку по расписанию',
         'exchange_orders_keep' => 'Хранить файлов выгрузки',
         'exchange_notify_after' => 'Уведомлять после сбоев подряд',
@@ -67,6 +68,7 @@ return [
         'exchange_import_enabled' => 'Файл по ссылке или из папки на хостинге.',
         'exchange_orders_enabled' => 'Excel или CommerceML.',
         'exchange_orders_contacts' => 'Только после флажка на вкладке «Персональные данные».',
+        'exchange_orders_document_total' => 'Спросите бухгалтера. «За вычетом сертификата»: сертификат распределён по строкам скидкой, сумма документа — сколько покупатель платит деньгами. «Полная сумма заказа»: цены и суммы без сертификата; сколько оплачено сертификатом, видно в реквизите «Оплачено сертификатом».',
         'tags_enabled' => 'Метки видит только команда магазина.',
         'automation_enabled' => '«Когда случилось А — сделай Б».',
         'integrations_policy_ack' => 'Без этого флажка имя, телефон, e-mail и адрес покупателя наружу не передаются.',
@@ -94,6 +96,10 @@ return [
         'exchange_orders_bundles' => [
             'bundle' => 'Одной строкой',
             'parts' => 'Составляющими',
+        ],
+        'exchange_orders_document_total' => [
+            'net_of_certificate' => 'За вычетом сертификата',
+            'full' => 'Полная сумма заказа',
         ],
         'exchange_orders_schedule' => [
             'off' => 'Выключено',
