@@ -12,6 +12,8 @@ use App\Settings\WarehouseSettings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Spatie\LaravelSettings\Events\SettingsLoaded;
 
 require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/reports.php';
@@ -93,4 +95,26 @@ it('records the flag when the posting is retried after a deadlock (RT-16, NF-110
         AdminAuditEntry::flushEventListeners();
         Artisan::call('migrate:fresh');
     }
+});
+
+it('reads the stored row once for a report and leaves the settings cache alone (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $posted = postReturn(draftReturn(soldOrder([[sellable(), 2, '100.00']]), [0 => 1], user: $admin), $admin);
+    $day = $posted->posted_at->format('Y-m-d');
+    // A new request with an empty cache: loading the group here would put what it read into the cache, and a posting
+    // committing at that moment would keep the old empty value there.
+    Cache::flush();
+    app()->forgetInstance(WarehouseSettings::class);
+    $loaded = [];
+    Event::listen(SettingsLoaded::class, function (SettingsLoaded $event) use (&$loaded): void {
+        $loaded[] = $event->settings::class;
+    });
+    DB::enableQueryLog();
+
+    app(SalesReportBuilder::class)->recalculate($day);
+
+    $reads = array_filter(DB::getQueryLog(), fn (array $q): bool => in_array('warehouse', $q['bindings'], true));
+    expect(dayTotals($day)['returns'])->toBe(1)
+        ->and($reads)->toHaveCount(1)
+        ->and($loaded)->not->toContain(WarehouseSettings::class);
 });

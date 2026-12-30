@@ -123,11 +123,11 @@ final class SalesReportBuilder
         $settings = app(OrderDeskSettings::class);
         $settings->refresh();
 
-        // RT-16: nothing extra is read by a shop that never posted a return.
-        $warehouse = app(WarehouseSettings::class);
-        $warehouse->refresh();
+        // RT-16: one read of the stored row, never of the settings cache: a posting that commits while this runs could
+        // otherwise leave the old empty value in the cache for good.
+        $used = app(WarehouseSettings::class)->getRepository()->getPropertyPayload(WarehouseSettings::group(), 'returns_used_at');
 
-        $this->calculate($day, $settings->report_sale_mode, $warehouse->returns_used_at !== null);
+        $this->calculate($day, $settings->report_sale_mode, $used !== null);
         $this->replace($day);
 
         $this->sales = [];
