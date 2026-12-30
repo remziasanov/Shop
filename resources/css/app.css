@@ -425,6 +425,32 @@ html[data-age-ok='16'] .age-gate[data-age-need='16'] {
     display: none;
 }
 
+/* CO-05: «Покупаю как» keeps to the width of the page column below it (the pages of the account differ). */
+main:has(> .max-w-md) > [data-buying-as] {
+    max-width: var(--container-md);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-xl) > [data-buying-as] {
+    max-width: var(--container-xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-2xl) > [data-buying-as] {
+    max-width: var(--container-2xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-3xl) > [data-buying-as] {
+    max-width: var(--container-3xl);
+    margin-inline: auto;
+}
+
+main:has(> .max-w-4xl) > [data-buying-as] {
+    max-width: var(--container-4xl);
+    margin-inline: auto;
+}
+
 /* AX-13: with «уменьшить движение» nothing slides, fades or blinks (windows, toasts, placeholders). */
 @media (prefers-reduced-motion: reduce) {
     *,
@@ -439,5 +465,10 @@ html[data-age-ok='16'] .age-gate[data-age-need='16'] {
 
 /* AX-10: a window puts the focus on its heading; the heading is not a control, so it gets no ring. */
 h2[tabindex='-1'][autofocus]:focus {
+    outline: none;
+}
+
+/* AX-06: on a page without a heading the focus moves to the content itself (a11y.js); no ring around the whole page. */
+#content[tabindex='-1']:focus {
     outline: none;
 }

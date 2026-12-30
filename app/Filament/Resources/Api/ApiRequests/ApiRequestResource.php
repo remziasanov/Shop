@@ -28,6 +28,9 @@ class ApiRequestResource extends Resource
 {
     protected static ?string $model = ApiRequest::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'api-journal';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
@@ -84,6 +87,7 @@ class ApiRequestResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.api.journal_empty'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('token:id,name'))
             ->defaultSort('id', 'desc')
             ->defaultPaginationPageOption(50)

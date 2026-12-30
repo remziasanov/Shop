@@ -34,6 +34,9 @@ class WebhookDeliveryResource extends Resource
 {
     protected static ?string $model = WebhookDelivery::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'webhook-journal';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
@@ -90,6 +93,7 @@ class WebhookDeliveryResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.webhooks.journal_empty'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['order:id,number', 'endpoint:id,name']))
             ->defaultSort('id', 'desc')
             ->defaultPaginationPageOption(50)

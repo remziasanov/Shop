@@ -48,6 +48,7 @@ class MembersRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('b2b.companies.admin.members_empty'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('customer'))
             ->columns([
                 TextColumn::make('name')->label(__('customers.view.name'))

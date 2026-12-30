@@ -34,6 +34,11 @@ class EditPriceList extends EditRecord
 {
     protected static string $resource = PriceListResource::class;
 
+    public function getTitle(): string
+    {
+        return __('b2b.price_lists.edit_title', ['name' => $this->record->name]);
+    }
+
     private const UPLOADS_PER_MINUTE = 6;
 
     private const MAX_KILOBYTES = 5120;

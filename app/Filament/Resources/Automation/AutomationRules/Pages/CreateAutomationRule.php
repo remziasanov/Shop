@@ -15,6 +15,11 @@ class CreateAutomationRule extends CreateRecord
 {
     protected static string $resource = AutomationRuleResource::class;
 
+    public function getTitle(): string
+    {
+        return __('automation.rules.create_title');
+    }
+
     protected static bool $canCreateAnother = false;
 
     protected function handleRecordCreation(array $data): AutomationRule

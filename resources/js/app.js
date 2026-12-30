@@ -51,6 +51,7 @@ document.addEventListener('alpine:init', () => {
                 }
 
                 const reply = await response.json();
+                window.shopLeaveBanner?.(this.$root);
                 this.visible = false;
                 document.querySelector('[data-cookie-skip]')?.remove();
                 this.startCounter(reply.metrika);

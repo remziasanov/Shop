@@ -221,3 +221,25 @@ it('keeps a draft of the page «Доступность сайта» that the sho
 
     expect(file_get_contents(base_path('docs/ACCESSIBILITY.md')))->toContain('WCAG 2.1');
 });
+
+it('walks only the own list of a menu with the arrows (AX-06)', function (): void {
+    $script = (string) file_get_contents(resource_path('js/a11y.js'));
+
+    // The category stands in the <ul> of the menu: an unscoped 'ul a' would match its own link.
+    expect($script)->toContain("querySelectorAll(':scope > ul a')")->not->toContain("querySelectorAll('ul a')")
+        ->toContain("querySelectorAll(':scope li a, :scope li button')");
+});
+
+it('keeps the keyboard focus after the filters reload the page and after a closed cookie banner (AX-06)', function (): void {
+    $script = (string) file_get_contents(resource_path('js/a11y.js'));
+
+    // The modality is taken at the choice itself, not at whatever key comes before the delayed submit.
+    expect($script)->toContain("form.id !== 'filters-panel' || !choiceByKeyboard")
+        ->toContain("addEventListener('change', () => (choiceByKeyboard = byKeyboard), true)")
+        ->toContain('choiceByKeyboard && banner?.contains(document.activeElement)')->toContain("addEventListener('alpine:initialized'")
+        ->toContain('window.shopLeaveBanner')
+        ->and((string) file_get_contents(resource_path('css/app.css')))->toContain("#content[tabindex='-1']:focus")
+        ->and((string) file_get_contents(resource_path('js/app.js')))->toContain('window.shopLeaveBanner?.(this.$root)');
+
+    $this->get('/catalog/odezhda')->assertOk()->assertSee('id="filters-panel"', false);
+});

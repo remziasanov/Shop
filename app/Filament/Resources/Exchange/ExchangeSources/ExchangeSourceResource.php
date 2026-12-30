@@ -50,6 +50,9 @@ class ExchangeSourceResource extends Resource
 {
     protected static ?string $model = ExchangeSource::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'exchange';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPathRoundedSquare;
@@ -152,6 +155,7 @@ class ExchangeSourceResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.exchange.empty_list'))
             ->defaultSort('id')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.exchange.fields.name')),

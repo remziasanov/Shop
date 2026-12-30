@@ -14,6 +14,11 @@ class CreateWebhookEndpoint extends CreateRecord
 {
     protected static string $resource = WebhookEndpointResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.webhooks.create_title');
+    }
+
     protected static bool $canCreateAnother = false;
 
     protected function handleRecordCreation(array $data): WebhookEndpoint

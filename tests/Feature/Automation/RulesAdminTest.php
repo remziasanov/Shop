@@ -222,3 +222,21 @@ it('names the rules the system switched off in shop:doctor (NF-182)', function (
 
     expect($check?->status)->toBe(CheckStatus::Warning);
 });
+
+it('signs the demo rules with an administrator, also on a later run (AR-08, NF-182)', function (): void {
+    $seeder = app(DemoAutomationSeeder::class);
+    $seeder->run();
+
+    expect(AutomationRule::query()->whereNotNull('created_by_user_id')->count())->toBe(0);
+
+    $admin = User::factory()->admin()->create();
+    $seeder->run();
+
+    $rules = AutomationRule::query()->get();
+
+    expect($rules->pluck('created_by_user_id')->unique()->all())->toBe([$admin->id]);
+
+    foreach ($rules as $rule) {
+        expect(app(AutomationRules::class)->authorLacksRights($rule))->toBeFalse();
+    }
+});
