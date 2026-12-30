@@ -6,6 +6,10 @@ declare(strict_types=1);
  * The «nothing changed while off» comparisons of the storefront pages: the whole page, with only the values that differ
  * between two runs masked. Of a Livewire component the name, the values of its snapshot and the names of its effects
  * are kept, so a new property, a changed value or a new effect fails the test.
+ *
+ * The fixtures hold the «before the stage» guarantee only through what they were compared with when they were recorded.
+ * When they are recorded again, read the diff: `<main>` and the snapshot values must stay untouched, otherwise that
+ * guarantee is lost.
  */
 
 function offStatePage(string $page): string
