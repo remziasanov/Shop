@@ -199,3 +199,13 @@ it('lists the units by sku or by pages, products then variants, without bundles 
     apiCall($this, 'GET', 'stock?sku='.implode(',', range(1, 101)), $this->token)->assertStatus(422);
     apiCall($this, 'GET', 'stock?cursor=abc', $this->token)->assertStatus(422);
 });
+
+it('finds an article whatever its case, on every database (API-07)', function (): void {
+    $product = Product::factory()->create(['sku' => 'Ab-12', 'stock_qty' => 5]);
+    Product::factory()->create(['sku' => 'АРТ-7', 'stock_qty' => 1]);
+
+    apiCall($this, 'GET', 'stock?sku=aB-12,'.rawurlencode('АРТ-7'), $this->token)
+        ->assertOk()->assertJsonPath('items.0.sku', 'Ab-12')->assertJsonPath('items.1.sku', 'АРТ-7');
+    putStock([['sku' => 'AB-12', 'stock' => 8]])->assertOk()->assertExactJson(['items' => [['sku' => 'AB-12', 'result' => 'ok']]]);
+    expect($product->refresh()->stock_qty)->toBe(8);
+});

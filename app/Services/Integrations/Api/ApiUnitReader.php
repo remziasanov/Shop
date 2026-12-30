@@ -7,6 +7,7 @@ namespace App\Services\Integrations\Api;
 use App\Enums\ProductKind;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Support\SkuMatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
@@ -49,7 +50,7 @@ final class ApiUnitReader
 
         $found = [];
 
-        foreach ([$this->products($bundles)->whereIn('sku', $skus)->get(), $this->variants($cardColumns)->whereIn('sku', $skus)->get()] as $units) {
+        foreach ([SkuMatch::whereIn($this->products($bundles), 'sku', $skus)->get(), SkuMatch::whereIn($this->variants($cardColumns), 'sku', $skus)->get()] as $units) {
             foreach ($units as $unit) {
                 $found[mb_strtolower($unit->sku)] = $unit;
             }

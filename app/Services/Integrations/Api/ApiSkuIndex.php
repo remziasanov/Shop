@@ -6,6 +6,7 @@ namespace App\Services\Integrations\Api;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Support\SkuMatch;
 
 /**
  * The units named by the rows of a write request, found in two queries. Deleted ones are not found (API-09).
@@ -24,11 +25,11 @@ final class ApiSkuIndex
 
         $found = [];
 
-        foreach (Product::query()->whereIn('sku', $skus)->get(['id', 'sku']) as $product) {
+        foreach (SkuMatch::whereIn(Product::query(), 'sku', $skus)->get(['id', 'sku']) as $product) {
             $found[mb_strtolower($product->sku)] = ['product' => $product->id, 'variant' => null];
         }
 
-        foreach (ProductVariant::query()->whereIn('sku', $skus)->get(['id', 'product_id', 'sku']) as $variant) {
+        foreach (SkuMatch::whereIn(ProductVariant::query(), 'sku', $skus)->get(['id', 'product_id', 'sku']) as $variant) {
             $found[mb_strtolower($variant->sku)] = ['product' => $variant->product_id, 'variant' => $variant->id];
         }
 
