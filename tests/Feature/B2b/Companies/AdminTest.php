@@ -17,6 +17,8 @@ use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\Order;
 use App\Models\User;
+use App\Exceptions\CompanyException;
+use App\Services\Customers\Companies\CompanyAdminService;
 use App\Services\B2b\PriceLists\PriceListService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Livewire\Livewire;
@@ -156,4 +158,33 @@ it('offers the company filter of the order list only with companies.view, search
         ->and($filter->getSearchResultsUsingCallback()(''))->toHaveCount(50)
         ->and($filter->getSearchResultsUsingCallback()('%'))->toBe([])
         ->and($filter->getOptionLabelUsingCallback()($this->company->id))->toBe('ООО «Ромашка»');
+});
+
+it('returns a company from the archive with the right, journalled, and never a closed one (CO-03, CO-09)', function (): void {
+    companiesOn();
+    $owner = makeCustomer();
+    $company = companyOf($owner, ['name' => 'ООО «В архиве»']);
+    $company->forceFill(['archived_at' => now()])->save();
+    $closed = companyOf(makeCustomer());
+    $closed->forceFill(['archived_at' => now(), 'customer_id' => null])->save();
+    $this->actingAs(User::factory()->admin()->create());
+
+    Livewire::test(ViewCompany::class, ['record' => $company->getRouteKey()])->callAction('restore')->assertHasNoActionErrors();
+    Livewire::test(ViewCompany::class, ['record' => $closed->getRouteKey()])->assertActionHidden('restore');
+
+    expect($company->refresh()->archived_at)->toBeNull()
+        ->and(AdminAuditEntry::query()->where('action', AuditAction::CompanyUpdated->value)->sole()->data['fields'])->toBe(['archived_at'])
+        ->and(fn () => app(CompanyAdminService::class)->restore(staffWith(['companies.view']), $company->id))->toThrow(AuthorizationException::class)
+        ->and(fn () => app(CompanyAdminService::class)->restore(User::factory()->admin()->create(), $closed->id))->toThrow(CompanyException::class);
+});
+
+it('does not restore above the limit of companies of the main manager (CO-02)', function (): void {
+    companiesOn(['companies_per_customer' => 1]);
+    $owner = makeCustomer();
+    $archived = companyOf($owner);
+    $archived->forceFill(['archived_at' => now()])->save();
+    companyOf($owner);
+
+    expect(fn () => app(CompanyAdminService::class)->restore(User::factory()->admin()->create(), $archived->id))->toThrow(CompanyException::class);
+    expect($archived->refresh()->archived_at)->not->toBeNull();
 });
