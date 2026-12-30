@@ -8,12 +8,11 @@ use App\Models\Product;
 use Illuminate\Support\Facades\URL;
 
 /*
- * NF-138: with bundles off, the catalog, the product page and the cart are byte for byte what they were before stage 33.
+ * NF-138: with bundles off, the catalog, the product page and the cart are what they were before stage 33.
  *
- * The fixtures were rendered by this very test on the tree before the stage (main, aee1726) with
- * UPDATE_BUNDLE_FIXTURES=1. A later, deliberate change of one of these pages renews them the same way; review the diff
- * of the fixtures then. Only values that differ between two runs are normalised, as in CheckoutOffStateTest (the
- * checkout page is compared there).
+ * The fixtures were first rendered on the tree before the stage (main, aee1726). A later, deliberate change of one of
+ * these pages renews them with UPDATE_BUNDLE_FIXTURES=1; review the diff of the fixtures then. The whole page is
+ * compared, see {@see offStatePage()} (the checkout page is compared in CheckoutOffStateTest).
  */
 
 it('renders the page of before the stage while bundles are off (NF-138)', function (string $name, string $url): void {
@@ -31,33 +30,15 @@ it('renders the page of before the stage while bundles are off (NF-138)', functi
     ]);
     $cart = cartWith($product);
 
-    $page = (string) $this->withCookie('cart', $cart->token)->get($url)->assertOk()->getContent();
-    $html = substr($page, (int) strpos($page, '<main'), (int) strrpos($page, '</main>') - (int) strpos($page, '<main'));
-
-    $states = [];
-    $html = (string) preg_replace_callback('/wire:snapshot="([^"]*)"/', function (array $match) use (&$states): string {
-        $snapshot = json_decode(html_entity_decode($match[1], ENT_QUOTES), true);
-        $states[] = $snapshot['memo']['name'].': '.implode(',', array_keys($snapshot['data']));
-
-        return 'wire:snapshot=""';
-    }, $html);
-    $html = (string) preg_replace(
-        ['/wire:(id|effects)="[^"]*"/', '/promo-input-\w+/', '/lw(-\d+)+/', '/eyJpdiI6[\w=+\/]+/', '/(name="_token" value=)"[^"]*"/', '/data-wl-owner="\w+"/', '/[0-9a-f]{40,64}/'],
-        ['wire:$1=""', 'promo-input', 'lw', 'token', '$1""', 'data-wl-owner=""', 'hash'],
-        $html,
-    );
-    $html .= "\n".implode("\n", $states)."\n";
+    $html = offStatePage((string) $this->withCookie('cart', $cart->token)->get($url)->assertOk()->getContent());
     $fixture = __DIR__.'/../../fixtures/'.$name.'-before-bundles.html';
 
     if (getenv('UPDATE_BUNDLE_FIXTURES') === '1') {
         file_put_contents($fixture, $html);
     }
 
-    // Livewire builds loop keys from a per-process counter and the view path (see CheckoutOffStateTest).
-    $keys = fn (string $text): string => (string) preg_replace('/wire:key="lw[^"]*"/', 'wire:key="lw"', $text);
-
     expect($html)->toContain('<main', 'Товар')
-        ->and($keys($html))->toBe($keys((string) file_get_contents($fixture)));
+        ->and(offStateKeys($html))->toBe(offStateKeys((string) file_get_contents($fixture)));
 })->with([
     'catalog' => ['catalog', '/catalog'],
     'product' => ['product', '/product/tovar'],

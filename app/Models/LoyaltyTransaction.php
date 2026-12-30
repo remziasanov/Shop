@@ -75,6 +75,22 @@ class LoyaltyTransaction extends Model
     }
 
     /**
+     * The lot of the row: an expiry names no order itself, its lot does.
+     *
+     * @return BelongsTo<LoyaltyLot, $this>
+     */
+    public function lot(): BelongsTo
+    {
+        return $this->belongsTo(LoyaltyLot::class, 'lot_id');
+    }
+
+    /** The order of the row, or of the lot it is about; load `order` and `lot.order` first. */
+    public function shownOrder(): ?Order
+    {
+        return $this->order_id === null ? $this->lot?->order : $this->order;
+    }
+
+    /**
      * @return BelongsTo<Order, $this>
      */
     public function order(): BelongsTo

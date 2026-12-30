@@ -14,22 +14,59 @@ const openDialog = () => {
         .pop();
 };
 
+/** An announced text stays this long: later a screen reader would find an old message in the region. */
+const ANNOUNCEMENT_LIFETIME = 5000;
+
+const pending = new WeakMap();
+const watchedDialogs = new WeakSet();
+
+const clearRegion = (region) => {
+    (pending.get(region) ?? []).forEach(clearTimeout);
+    pending.delete(region);
+    region.textContent = '';
+};
+
+/** Clears the region of a window once the window is no longer shown, so that the next opening starts empty. */
+const clearOnClose = (dialog) => {
+    if (watchedDialogs.has(dialog) || !window.IntersectionObserver) {
+        return;
+    }
+
+    watchedDialogs.add(dialog);
+    new IntersectionObserver(() => {
+        const region = dialog.querySelector('[data-dialog-live]');
+
+        if (region && dialog.getClientRects().length === 0) {
+            clearRegion(region);
+        }
+    }).observe(dialog);
+};
+
 /**
  * Writes into the polite (or urgent) live region of the layout; cleared first so that a repeated text is read. While a
  * modal window is open the rest of the page is `aria-hidden` (x-trap.inert), so the text goes to the region of the window.
  */
 window.shopAnnounce = (text, urgent = false) => {
-    const region = openDialog()?.querySelector('[data-dialog-live]')
-        ?? announcer()?.querySelector(urgent ? '[data-announce-urgent]' : '[data-announce-polite]');
+    const dialog = openDialog();
+    const inDialog = dialog?.querySelector('[data-dialog-live]');
+    const region = inDialog ?? announcer()?.querySelector(urgent ? '[data-announce-urgent]' : '[data-announce-polite]');
 
     if (!region || !text) {
         return;
     }
 
-    region.textContent = '';
-    setTimeout(() => {
-        region.textContent = text;
-    }, 60);
+    clearRegion(region);
+
+    if (inDialog) {
+        clearOnClose(dialog);
+    }
+
+    pending.set(region, [
+        setTimeout(() => {
+            region.textContent = text;
+        }, 60),
+        setTimeout(() => clearRegion(region), 60 + ANNOUNCEMENT_LIFETIME),
+    ]);
 };
 
 /** The figures and results of the page that are announced when they change: label => text. */

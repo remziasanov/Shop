@@ -11,6 +11,7 @@ use App\Models\DeliveryCounter;
 use App\Models\DeliveryRequest;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Delivery\Carriers\CarrierBreaker;
 use App\Services\Delivery\Hints\AddressHints;
 use App\Services\Delivery\Hints\DadataClient;
 use App\Settings\DeliverySettings;
@@ -208,4 +209,24 @@ it('does not stand in the way of the checkout when the service times out (AH-05,
     Carbon::setTestNow(now()->addSeconds(5));
     $component->call('submit')->assertHasNoErrors();
     expect(Order::query()->count())->toBe(1);
+});
+
+it('counts the failures of the hints under a lock (AH-03)', function (): void {
+    config()->set('shop.hint_lock_wait', 0);
+    $breaker = app(CarrierBreaker::class);
+    $held = cache()->lock('delivery:breaker:hints:lock', 10);
+    expect($held->get())->toBeTrue();
+
+    // While another request holds the counter, nothing is read and written past it.
+    $breaker->hintsFailed();
+    expect(cache()->get('delivery:breaker:hints:count'))->toBeNull();
+    $held->release();
+
+    foreach (range(1, CarrierBreaker::HINT_THRESHOLD - 1) as $i) {
+        $breaker->hintsFailed();
+    }
+
+    expect($breaker->hintsPaused())->toBeFalse();
+    $breaker->hintsFailed();
+    expect($breaker->hintsPaused())->toBeTrue();
 });

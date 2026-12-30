@@ -41,6 +41,7 @@ use App\Services\Delivery\Carriers\Data\ShipmentInfo;
 use App\Services\Delivery\Carriers\Data\ShipmentReceipt;
 use App\Services\Delivery\Carriers\Data\ShipmentRef;
 use App\Services\Delivery\Carriers\Data\ShipmentRequest;
+use App\Services\Delivery\Carriers\JournalSubject;
 use App\Services\Delivery\CityDirectory;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\Destination;
@@ -346,7 +347,7 @@ final class ShipmentService
         );
 
         try {
-            $quotes = $this->client->send($data->carrier, $this->carriers->driver($data->carrier)->quoteCall($request), DeliveryRequestOperation::Quote, QuoteMode::Staff);
+            $quotes = $this->client->send($data->carrier, $this->carriers->driver($data->carrier)->quoteCall($request), DeliveryRequestOperation::Quote, QuoteMode::Staff, new JournalSubject($order->id));
         } catch (CarrierRefusal $e) {
             throw new SalesException(__('shipments.errors.refused', ['reason' => $e->getMessage()]));
         } catch (CarrierFailure) {
@@ -387,7 +388,7 @@ final class ShipmentService
 
         try {
             /** @var ShipmentReceipt $receipt */
-            $receipt = $this->client->send($shipment->carrier, $call, DeliveryRequestOperation::Create, QuoteMode::Staff);
+            $receipt = $this->client->send($shipment->carrier, $call, DeliveryRequestOperation::Create, QuoteMode::Staff, $this->subject($shipment));
         } catch (CarrierRefusal $e) {
             $this->fail($shipment, $e->getMessage(), DeliveryRequestOutcome::Refusal->value);
 
@@ -513,7 +514,7 @@ final class ShipmentService
         $release = fn () => Shipment::query()->whereKey($shipment->id)->where('state', ShipmentState::Registered->value)->update(['cancelled_at' => null]);
 
         try {
-            $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->cancelCall($this->ref($shipment)), DeliveryRequestOperation::Cancel, QuoteMode::Staff);
+            $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->cancelCall($this->ref($shipment)), DeliveryRequestOperation::Cancel, QuoteMode::Staff, $this->subject($shipment));
         } catch (CarrierRefusal $e) {
             $release();
 
@@ -728,7 +729,13 @@ final class ShipmentService
 
     private function info(Shipment $shipment): ShipmentInfo
     {
-        return $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->shipmentCall($this->ref($shipment)), DeliveryRequestOperation::Info, QuoteMode::Staff);
+        return $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->shipmentCall($this->ref($shipment)), DeliveryRequestOperation::Info, QuoteMode::Staff, $this->subject($shipment));
+    }
+
+    /** DL-14 */
+    private function subject(Shipment $shipment): JournalSubject
+    {
+        return new JournalSubject($shipment->order_id, $shipment->id);
     }
 
     /** An identifier of a service is untrusted text (NF-131). */

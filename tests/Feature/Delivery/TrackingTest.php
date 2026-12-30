@@ -216,6 +216,11 @@ it('keeps an unknown code as it is, shows it to nobody and still reads the state
     expect($shipment->refresh()->delivery_state)->toBe(DeliveryState::Accepted)->and($shipment->events()->where('code', 'ZZ_99')->value('delivery_state'))->toBe(DeliveryState::Unknown);
     $block = app(ShipmentHistory::class)->block($order->refresh());
     expect(array_column($block['events'], 'label'))->not->toContain(DeliveryState::Unknown->label());
+
+    // TK-03: counted in the request journal of the call, which also says what it was about (DL-14).
+    $row = DeliveryRequest::query()->where('operation', DeliveryRequestOperation::Track->value)->sole();
+    expect($row->unknown_codes)->toBe(1)->and($row->order_id)->toBe($order->id)->and($row->shipment_id)->toBe($shipment->id)
+        ->and(DeliveryRequest::query()->where('operation', '!=', DeliveryRequestOperation::Track->value)->sum('unknown_codes'))->toEqual(0);
 });
 
 it('keeps following the state when the events are full (TK-02)', function (): void {

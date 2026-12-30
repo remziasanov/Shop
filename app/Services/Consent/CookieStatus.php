@@ -61,7 +61,7 @@ final class CookieStatus
             $warnings[] = __('cookies.admin.warn_banner_off');
         }
 
-        foreach ([$legal->cookie_necessary_text, $legal->cookie_analytics_text, $legal->cookie_marketing_text] as $text) {
+        foreach ([$legal->cookie_choice_text, $legal->cookie_necessary_text, $legal->cookie_analytics_text, $legal->cookie_marketing_text] as $text) {
             if (str_contains($text, self::UNCHECKED_MARK)) {
                 $warnings[] = __('cookies.admin.warn_texts');
 

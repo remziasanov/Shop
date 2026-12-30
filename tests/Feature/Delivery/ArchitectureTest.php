@@ -34,13 +34,53 @@ it('calls DeliveryOption::priceFor() from DeliveryPricing only (DZ-02)', functio
     expect(sourcesMatching('/(->|::)\s*priceFor\s*\(/'))->toBe(['Services/Delivery/DeliveryPricing.php']);
 });
 
-it('writes order_deliveries from OrderDeliveryRecorder only (DL-12)', function (): void {
-    // A write through the model, its relation or the table name.
-    $write = '/OrderDelivery::(query\(\)(?:(?!;).)*?->(create|insert|update|upsert|delete|save|forceFill)\b|create\b|insert\b|updateOrCreate\b|firstOrCreate\b|destroy\b)'
-        .'|new\s+OrderDelivery\b|delivery\(\)->(create|save|update|delete)\b|delivery->(save|update|delete|forceFill|fill)\b'
-        .'|table\(\s*[\'"]order_deliveries/s';
+it('lets only listed files reach order_deliveries, and only OrderDeliveryRecorder write it (DL-12)', function (): void {
+    // A write through a model variable, a relation or raw SQL cannot be told apart by a pattern. So every file that
+    // names the model or the table, or takes the row through the relation of an order, is listed here. A new one needs
+    // a look: it must read only.
+    $reach = '/\\bOrderDelivery\\b|\\border_deliveries\\b|->delivery\\s*\\(\\s*\\)|(\\$(o|record|\\w*[Oo]rder)|->(order|record))(\\(\\))?\\??->delivery\\b'
+        .'|(with|load|loadMissing|whereHas|has|setRelation|getRelation|relation)\\(\\s*\\[?\\s*[\'"]delivery[\'".]/';
+
+    expect(sourcesMatching($reach))->toBe([
+        'Filament/Resources/Orders/Pages/EditOrderContents.php',
+        'Filament/Resources/Orders/Schemas/OrderInfolist.php',
+        'Filament/Resources/Orders/Tables/OrdersTable.php',
+        'Models/Order.php',
+        'Models/OrderDelivery.php',
+        'Services/Delivery/DeliveryAudit.php',
+        'Services/Delivery/DeliveryNotice.php',
+        'Services/Delivery/DeliveryPriceText.php',
+        'Services/Delivery/OrderDeliveryRecorder.php',
+        'Services/Delivery/Shipments/ShipmentService.php',
+        'Services/Delivery/Shipments/ShipmentText.php',
+        'Services/Demo/DemoDeliverySeeder.php',
+        'Services/Orders/OrderDeliveryEditor.php',
+    ]);
+
+    // The plain forms of a write: through the model, its relation or the table.
+    $write = '/OrderDelivery::(?:(?!;).)*?(::|->)(create|insert|insertOrIgnore|update|updateOrCreate|firstOrCreate|upsert|delete|destroy|save|forceFill|increment|decrement)\\s*\\('
+        .'|new\\s+OrderDelivery\\b|delivery\\(\\)(?:(?!;).)*?->(create|createMany|save|update|updateOrCreate|firstOrCreate|upsert|delete|forceFill)\\s*\\('
+        .'|delivery\\??->(save|saveQuietly|update|delete|forceFill|fill|push|touch)\\s*\\(|table\\(\\s*[\'"]order_deliveries'
+        .'|(insert\\s+into|update|delete\\s+from)\\s+[`"]?order_deliveries/si';
 
     expect(sourcesMatching($write))->toBe(['Services/Delivery/OrderDeliveryRecorder.php']);
+
+    // And in the listed readers no variable that holds the row is saved.
+    $variable = '/\\$(row|delivery|orderDelivery)\\??->(save|saveQuietly|update|delete|forceDelete|forceFill|fill|push|touch|increment|decrement)\\s*\\(/';
+
+    expect(array_values(array_intersect(sourcesMatching($reach), sourcesMatching($variable))))->toBe(['Services/Delivery/OrderDeliveryRecorder.php']);
+});
+
+it('prices no delivery in a view (DZ-02)', function (): void {
+    $found = [];
+
+    foreach (Finder::create()->files()->in(resource_path('views'))->name('*.php') as $file) {
+        if (str_contains($file->getContents(), 'priceFor')) {
+            $found[] = $file->getRelativePathname();
+        }
+    }
+
+    expect($found)->toBe([]);
 });
 
 it('reaches delivery services only from the namespace of the drivers, over all of app/ (DL-02)', function (): void {
