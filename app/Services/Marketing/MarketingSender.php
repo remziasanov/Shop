@@ -228,7 +228,8 @@ final class MarketingSender
     {
         $deliveries = $this->pause->deliveryAfterRefusal();
 
-        if ($deliveries === null) {
+        // ML-07: the refused rows keep waiting; more deliveries push the refusals out of the window.
+        if ($deliveries === null || $this->pause->refusalRateHigh()) {
             return;
         }
 
