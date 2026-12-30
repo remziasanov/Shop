@@ -658,12 +658,16 @@ final class OrderService
         $deliveryPrice = $quote->price;
 
         // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
-        // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of
-        // the promo code is rolled back.
+        // method arrived together with the submit) counts as changed, and so does another term at the same price. Thrown
+        // inside the transaction, so a counted use of the promo code is rolled back.
         if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryPrice !== $deliveryPrice) {
-            throw new DeliveryPriceChangedException(__($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed', [
-                'price' => $this->quotes->label($quote),
-            ]));
+            $key = $quote->isManager() ? 'delivery.errors.price_manager' : ($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed');
+
+            throw new DeliveryPriceChangedException(__($key, ['price' => $this->quotes->label($quote)]));
+        }
+
+        if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryTerm !== null && $data->shownDeliveryTerm !== (string) $quote->term()) {
+            throw new DeliveryPriceChangedException(__('delivery.errors.term_changed', ['term' => $quote->term() ?? '—']));
         }
 
         $order = $this->createRecord(OrderType::Order, [

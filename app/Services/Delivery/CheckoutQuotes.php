@@ -91,7 +91,7 @@ final class CheckoutQuotes
                 'method' => $method,
                 'quote' => $quote,
                 'label' => $this->label($quote),
-                'term' => $quote->termText ?? DeliveryTerm::format($quote->daysMin, $quote->daysMax),
+                'term' => $quote->term(),
             ];
         }
 

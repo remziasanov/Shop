@@ -6,6 +6,7 @@ namespace App\Livewire\Storefront;
 
 use App\Enums\AgeRestriction;
 use App\Enums\CheckoutChoice;
+use App\Enums\DeliveryKind;
 use App\Enums\OrderChannel;
 use App\Enums\PhoneVerificationPurpose;
 use App\Exceptions\CartChangedException;
@@ -260,6 +261,17 @@ class CheckoutForm extends Component
             return;
         }
 
+        // A page opened before the zones were switched on has no fields for the address: it is loaded again, with them.
+        if (static::class === self::class) {
+            $method = app(CheckoutMethods::class)->delivery($this->delivery);
+
+            if ($method !== null && $method->kind !== DeliveryKind::Fixed) {
+                $this->redirectRoute('checkout');
+
+                return;
+            }
+        }
+
         $this->resetErrorBag('form');
         $this->normalizeEmailInput();
         $this->validate();
@@ -356,6 +368,7 @@ class CheckoutForm extends Component
                 reviewRequest: $this->reviewRequest,
                 destination: $hasOrder ? $this->chosenDestination() : null,
                 shownDeliveryPrice: $hasOrder ? $this->shownDeliveryPrice() : null,
+                shownDeliveryTerm: $hasOrder ? $this->shownDeliveryTerm() : null,
                 pickupPointId: $hasOrder ? $this->chosenPickupPoint() : null,
                 shownCertificate: $shownCertificate,
                 shownPoints: $shownPoints,
@@ -488,6 +501,11 @@ class CheckoutForm extends Component
     }
 
     protected function shownDeliveryPrice(): ?int
+    {
+        return null;
+    }
+
+    protected function shownDeliveryTerm(): ?string
     {
         return null;
     }
