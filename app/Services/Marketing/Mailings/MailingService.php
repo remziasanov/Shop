@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Services\Marketing\MarketingFeatures;
 use App\Services\Marketing\MarketingLimits;
 use App\Services\Marketing\MarketingMailer;
+use App\Services\Marketing\SendSchedule;
 use App\Services\Promo\PromoBatchService;
 use App\Services\Segments\SegmentReferences;
 use App\Services\Users\AuditLogger;
@@ -50,6 +51,7 @@ final class MailingService
         private readonly MailingFigures $figures,
         private readonly SegmentReferences $references,
         private readonly MarketingLimits $limits,
+        private readonly SendSchedule $schedule,
     ) {}
 
     public function allows(User $actor, string $permission): bool
@@ -89,7 +91,7 @@ final class MailingService
             return $problems;
         }
 
-        $count = $this->recipients->summary($mailing)['recipients'];
+        $count = $this->recipients->summaryOnce($mailing)['recipients'];
 
         if ($count === 0) {
             $problems[] = __('mailings.errors.no_recipients');
@@ -142,17 +144,44 @@ final class MailingService
             }
         }
 
+        // ML-19: personal codes live from the preparation, the letters leave by the limits.
+        if ($mailing->promo_mode === MailingPromoMode::Personal) {
+            $days = (int) ($mailing->promo_params['days'] ?? 14);
+
+            if ($this->finishAt($emails, $this->sendingFrom($mailing))->gt(now()->addDays($days))) {
+                $warnings[] = __('mailings.warnings.personal_codes_expire', ['days' => $days]);
+            }
+        }
+
         return $warnings;
     }
 
-    /** «3 ч» while one day is enough for the letters, «2 дн.» beyond that (ML-16). */
-    public function estimate(int $emails): string
+    /**
+     * «3 ч» while it takes less than a day, «2 дн.» beyond that (ML-16), counted over the clock: the closed hours and
+     * days of sending are part of the wait (ML-04).
+     */
+    public function estimate(int $emails, ?CarbonInterface $from = null): string
     {
-        if ($emails > $this->limits->emailsPerDay()) {
-            return __('mailings.estimate.days', ['count' => $this->days($emails)]);
-        }
+        $from ??= now();
+        $hours = max(1, (int) ceil($from->diffInSeconds($this->finishAt($emails, $from)) / 3600));
 
-        return __('mailings.estimate.hours', ['count' => max(1, (int) ceil($emails / max(1, app(ReengagementSettings::class)->email_per_hour)))]);
+        return $hours > 24
+            ? __('mailings.estimate.days', ['count' => (int) ceil($hours / 24)])
+            : __('mailings.estimate.hours', ['count' => $hours]);
+    }
+
+    /** When the last of the letters leaves, within the limits and the sending hours. */
+    public function finishAt(int $emails, CarbonInterface $from): CarbonInterface
+    {
+        $settings = app(ReengagementSettings::class);
+
+        return $this->schedule->finishAt($from, $emails, $settings->email_per_hour, $settings->email_per_day);
+    }
+
+    /** The moment sending may begin: the scheduled one, or now. */
+    public function sendingFrom(Mailing $mailing): CarbonInterface
+    {
+        return $mailing->scheduled_at !== null && $mailing->scheduled_at->isFuture() ? $mailing->scheduled_at : now();
     }
 
     /** Days the letters need at the current limits. */
@@ -198,7 +227,7 @@ final class MailingService
                 'prepare_state' => ['token' => $token, 'step' => MailingPreparer::STEP_SEGMENT, 'beat' => now()->toIso8601String()],
                 'version' => $locked->version + 1,
             ])->save();
-            $this->record(AuditAction::MailingStarted, $actor, $locked, ['recipients' => $this->recipients->summary($locked)['recipients']]);
+            $this->record(AuditAction::MailingStarted, $actor, $locked, ['recipients' => $this->recipients->summaryOnce($locked)['recipients']]);
             PrepareMailing::dispatch($locked->id, $token)->afterCommit();
         });
     }

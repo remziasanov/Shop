@@ -117,6 +117,23 @@ final class PersonalPromoIssuer
     }
 
     /**
+     * Narrows a bulk cancellation to the rows whose release may switch a code off: they carry one, or a row of the same
+     * customer and kind does (the other channel may have received it first, ML-19).
+     *
+     * @param  Builder<MarketingMessage>  $query
+     * @return Builder<MarketingMessage>
+     */
+    public function mayHoldCode(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $either) => $either->whereNotNull('marketing_messages.promo_code_id')->orWhereExists(
+            fn ($other) => $other->selectRaw('1')->from('marketing_messages as coded')
+                ->whereColumn('coded.customer_id', 'marketing_messages.customer_id')
+                ->whereColumn('coded.kind', 'marketing_messages.kind')
+                ->whereNotNull('coded.promo_code_id'),
+        ));
+    }
+
+    /**
      * The message will never be sent: the code of its reason is switched off unless another message carries it, the
      * other channel still waits for it, or it was used.
      */

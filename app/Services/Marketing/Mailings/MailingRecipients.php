@@ -17,6 +17,7 @@ use App\Services\Segments\SegmentQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Throwable;
+use WeakMap;
 
 /**
  * Who a mailing goes to (ML-16, ML-17): everyone or the members of a segment, with consent on the channel and the basic
@@ -26,6 +27,9 @@ use Throwable;
 final class MailingRecipients
 {
     public const MAX = 20000;
+
+    /** @var WeakMap<Mailing, array{audience: int, recipients: int, without_consent: int, recent: int, channels: array<string, int>}>|null */
+    private static ?WeakMap $summaries = null;
 
     public function __construct(
         private readonly MarketingEligibility $eligibility,
@@ -74,6 +78,19 @@ final class MailingRecipients
     public function on(Builder $query, Mailing $mailing, MarketingChannel $channel): Builder
     {
         return $this->withoutRecent($this->eligibility->constrain($query, $channel), $mailing);
+    }
+
+    /**
+     * {@see summary()} counted once for this loaded mailing: the launch confirmation asks several times in one request,
+     * and the next request loads the mailing anew.
+     *
+     * @return array{audience: int, recipients: int, without_consent: int, recent: int, channels: array<string, int>}
+     */
+    public function summaryOnce(Mailing $mailing): array
+    {
+        self::$summaries ??= new WeakMap;
+
+        return self::$summaries[$mailing] ??= $this->summary($mailing);
     }
 
     /**
