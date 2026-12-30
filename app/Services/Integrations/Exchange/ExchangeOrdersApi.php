@@ -11,11 +11,7 @@ use App\Models\ApiToken;
 use App\Services\Integrations\Api\ApiCursor;
 use App\Services\Integrations\Api\ApiException;
 use App\Services\Integrations\Api\ApiQuery;
-use App\Settings\IntegrationSettings;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Spatie\LaravelSettings\Factories\SettingsRepositoryFactory;
-use Spatie\LaravelSettings\Support\SettingsCacheFactory;
 use Throwable;
 
 /**
@@ -36,6 +32,7 @@ final class ExchangeOrdersApi
         private readonly ExchangeOrdersSelection $selection,
         private readonly ExchangeJournal $journal,
         private readonly ExchangePaths $paths,
+        private readonly ExchangePositions $positions,
     ) {}
 
     /**
@@ -95,34 +92,14 @@ final class ExchangeOrdersApi
      */
     private function advance(array $position): void
     {
-        $repository = SettingsRepositoryFactory::create(IntegrationSettings::repository());
-        $group = IntegrationSettings::group();
+        $this->positions->move(function (array $current) use ($position): ?array {
+            $reached = $current['exchange_orders_api_cursor'] ?? null;
 
-        // Only the two values of the position are written, under the lock of their rows: saving the settings object
-        // would write the whole group and could undo what an administrator saved in the meantime.
-        $moved = DB::transaction(function () use ($position, $repository, $group): bool {
-            $rows = DB::table('settings')->where('group', $group)
-                ->whereIn('name', ['exchange_orders_api_cursor', 'exchange_orders_api_read_at'])
-                ->orderBy('name')->lockForUpdate()->pluck('payload', 'name');
-            $current = json_decode((string) ($rows['exchange_orders_api_cursor'] ?? 'null'), true);
-
-            if (is_array($current) && $current >= $position) {
-                return false;
-            }
-
-            $repository->updatePropertiesPayload($group, [
+            return is_array($reached) && $reached >= $position ? null : [
                 'exchange_orders_api_cursor' => $position,
                 'exchange_orders_api_read_at' => now()->toIso8601String(),
-            ]);
-
-            return true;
+            ];
         });
-
-        if ($moved) {
-            // As the package does after a save, the cached copy goes; the one of this request is read again.
-            app(SettingsCacheFactory::class)->build(IntegrationSettings::repository())->clear();
-            app(IntegrationSettings::class)->refresh();
-        }
     }
 
     private function requestedFormat(Request $request): ExchangeOrdersFormat

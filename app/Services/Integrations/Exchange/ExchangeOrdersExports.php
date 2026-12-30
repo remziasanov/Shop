@@ -284,11 +284,8 @@ final class ExchangeOrdersExports
             return;
         }
 
-        $settings = app(IntegrationSettings::class);
-        // Fresh values: saving writes every setting of the group.
-        $settings->refresh();
-        $settings->exchange_orders_cursor = $last;
-        $settings->save();
+        // Only this value: what an administrator saves at the same time stays.
+        app(ExchangePositions::class)->move(fn (): array => ['exchange_orders_cursor' => $last]);
     }
 
     private function trigger(Export $export): string

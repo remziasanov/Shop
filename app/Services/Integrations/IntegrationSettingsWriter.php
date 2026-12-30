@@ -13,6 +13,7 @@ use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\SignInIpMode;
+use App\Services\Integrations\Exchange\ExchangePositions;
 use App\Services\Settings\Stage36SettingsWriter;
 use App\Settings\IntegrationSettings;
 use Spatie\LaravelSettings\Settings;
@@ -64,6 +65,13 @@ final class IntegrationSettingsWriter extends Stage36SettingsWriter
     private function integrations(): IntegrationSettings
     {
         return app(IntegrationSettings::class);
+    }
+
+    protected function keepStored(Settings $settings): void
+    {
+        if ($settings instanceof IntegrationSettings) {
+            app(ExchangePositions::class)->keep($settings);
+        }
     }
 
     protected function switches(): array
