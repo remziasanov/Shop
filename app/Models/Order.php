@@ -13,6 +13,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
 use App\Enums\ShipmentState;
 use App\Events\OrderChangedForReports;
+use App\Services\Segments\CustomerStatsCalculator;
 use App\Services\Stock\StockService;
 use App\Support\Money;
 use Carbon\CarbonInterface;
@@ -197,6 +198,12 @@ class Order extends Model
         // RP-07: deletion and restoring change the sales of the day of the request.
         static::deleted(fn (Order $order) => DB::afterCommit(fn () => OrderChangedForReports::dispatch($order)));
         static::restored(fn (Order $order) => DB::afterCommit(fn () => OrderChangedForReports::dispatch($order)));
+        // SG-06: a row removed for good leaves no trace for the partial recalculation of the customer figures.
+        static::forceDeleted(function (Order $order): void {
+            if ($order->customer_id !== null) {
+                DB::afterCommit(fn () => app(CustomerStatsCalculator::class)->calculate([(int) $order->customer_id]));
+            }
+        });
     }
 
     /**

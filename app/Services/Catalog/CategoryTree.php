@@ -124,6 +124,18 @@ final class CategoryTree
     }
 
     /**
+     * Ids of categories closed to everyone: switched off, or below a switched-off one.
+     *
+     * @return list<int>
+     */
+    public function hiddenCategoryIds(): array
+    {
+        $this->load();
+
+        return array_values(array_diff(array_keys($this->nodes ?? []), $this->visibleCategoryIds()));
+    }
+
+    /**
      * Ids of categories shown on the storefront: active, with every ancestor active too (SF-16).
      *
      * @return list<int>

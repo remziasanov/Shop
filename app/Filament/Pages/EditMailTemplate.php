@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Enums\MailTemplateKey;
 use App\Models\MailTemplate;
 use App\Models\User;
+use App\Services\Marketing\AdTexts;
 use App\Services\Notifications\MailDeliveryException;
 use App\Services\Notifications\Templates\MailTemplateCatalog;
 use App\Services\Notifications\Templates\MailTemplateDemo;
@@ -151,9 +152,15 @@ class EditMailTemplate extends Page
     public function save(): void
     {
         $this->guarded(function (User $actor, MailTemplateKey $key): void {
-            app(MailTemplateSaver::class)->save($actor, $key, $this->form->getState());
+            $row = app(MailTemplateSaver::class)->save($actor, $key, $this->form->getState());
             $this->loadTexts();
             Notification::make()->success()->title(__('mail_templates.saved'))->send();
+
+            $written = implode("\n", array_map(fn (string $field): string => (string) $row->getAttribute($field), app(MailTemplateSaver::class)->fields($key)));
+
+            if ($key->isAdvertising() && preg_match(AdTexts::PROMO_VARIABLE, $written) === 1) {
+                Notification::make()->warning()->title(__('mail_templates.promo_variable_warning'))->persistent()->send();
+            }
         });
     }
 

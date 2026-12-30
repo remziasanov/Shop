@@ -37,6 +37,7 @@ use App\Services\Marketing\ConsentService;
 use App\Services\Marketing\Mailings\MailingFigures;
 use App\Services\Marketing\Mailings\MailingMaintenance;
 use App\Services\Marketing\Mailings\MailingPreparer;
+use App\Services\Marketing\Mailings\MailingRecipients;
 use App\Services\Marketing\Mailings\MailingSaver;
 use App\Services\Marketing\Mailings\MailingService;
 use App\Services\Marketing\Mailings\MailingTester;
@@ -46,6 +47,7 @@ use App\Services\Marketing\MarketingRetention;
 use App\Services\Segments\SegmentService;
 use App\Settings\ReengagementSettings;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -739,7 +741,7 @@ it('keeps the send job of a mailing with six products within its query budget (N
     }
 
     Mail::assertSent(MarketingMail::class, fn (MarketingMail $mail): bool => count($mail->marketing->products) === 6);
-})->with(['without a code' => [false, 15], 'with a personal code' => [true, 25]]);
+})->with(['without a code' => [false, 15], 'with a personal code' => [true, 16]]);
 
 /** @return int queries of one rendering of an admin page */
 function pageQueries(string $page, array $parameters = []): int
@@ -846,4 +848,57 @@ it('prepares in chained jobs of bounded steps (ML-16, NF-117)', function (): voi
         ->and($jobs)->toBeGreaterThanOrEqual(5)
         ->and(Queue::pushed(PrepareMailing::class))->toHaveCount($jobs)
         ->and(MarketingMessage::query()->where('mailing_id', $mailing->id)->count())->toBe(5);
+});
+
+it('counts the closed hours and days in the estimate (ML-04, ML-16)', function (): void {
+    marketingSettings(['email_per_hour' => 100, 'email_per_day' => 1000, 'send_from' => '10:00', 'send_to' => '20:00', 'send_weekdays' => [1, 2, 3, 4, 5, 6, 7]]);
+    $service = app(MailingService::class);
+    $at = CarbonImmutable::parse('2026-12-23 19:30:00');
+
+    // Half an hour today, the rest from ten tomorrow.
+    expect($service->finishAt(100, $at)->format('Y-m-d H:i'))->toBe('2026-12-24 10:30')
+        ->and($service->estimate(100, $at))->toBe(__('mailings.estimate.hours', ['count' => 15]))
+        ->and($service->estimate(100, $at->setTime(12, 0)))->toBe(__('mailings.estimate.hours', ['count' => 1]))
+        ->and($service->estimate(3000, $at->setTime(10, 0)))->toBe(__('mailings.estimate.days', ['count' => 3]));
+});
+
+it('warns when the personal codes expire before the letters leave (ML-19)', function (): void {
+    marketingSettings(['email_per_hour' => 1, 'email_per_day' => 1]);
+    $service = app(MailingService::class);
+    $summary = ['recipients' => 30, 'channels' => ['email' => 30]];
+    $params = fn (int $days): array => ['promo_mode' => 'personal', 'promo_params' => ['type' => 'percent', 'value' => '10', 'days' => $days]];
+    $warning = fn (int $days): string => __('mailings.warnings.personal_codes_expire', ['days' => $days]);
+
+    expect($service->warnings(draftMailing($params(3)), $summary))->toContain($warning(3))
+        ->and($service->warnings(draftMailing($params(60)), $summary))->not->toContain($warning(60));
+});
+
+it('counts the recipients of a launch once per loaded mailing (ML-16)', function (): void {
+    consenting();
+    $mailing = draftMailing();
+    $recipients = app(MailingRecipients::class);
+    $first = $recipients->summaryOnce($mailing);
+    DB::enableQueryLog();
+
+    expect($recipients->summaryOnce($mailing))->toBe($first)->and(DB::getQueryLog())->toBe([]);
+});
+
+it('issues the codes of a large mailing one batch per job (ML-19, NF-117)', function (): void {
+    Queue::fake([PrepareMailing::class]);
+    foreach (range(1, 3) as $i) {
+        consenting();
+    }
+    $mailing = startedMailing(['promo_mode' => 'personal', 'promo_params' => ['type' => 'percent', 'value' => '10', 'days' => 14]]);
+    $preparer = app(MailingPreparer::class);
+    $token = $mailing->prepare_state['token'];
+
+    // The job that issued codes asks for a new one even with time left.
+    $delays = [];
+
+    while (($delay = $preparer->step($mailing->id, $token, microtime(true) + 25)) !== null) {
+        $delays[] = $delay;
+    }
+
+    expect($delays)->toBe([0])->and($mailing->fresh()->status)->toBe(MailingStatus::Sending)
+        ->and(PromoCode::query()->whereNotNull('customer_id')->count())->toBe(3);
 });

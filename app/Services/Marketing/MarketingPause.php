@@ -35,6 +35,9 @@ final class MarketingPause
     /** The last attempts among which that many refusals also pause the mail. */
     public const WINDOW = 10;
 
+    /** Refusals in the window from which no address is marked: the server may be refusing us, not them. */
+    public const HOLD_REFUSALS = 3;
+
     public function __construct(
         private readonly ReengagementState $state,
         private readonly PermissionService $permissions,
@@ -127,6 +130,12 @@ final class MarketingPause
         });
 
         return $changes['email_refusal_deliveries'] ?? null;
+    }
+
+    /** The share of refusals among the last attempts is too high to blame the addresses. */
+    public function refusalRateHigh(): bool
+    {
+        return substr_count(app(ReengagementSettings::class)->email_recent_outcomes, '1') >= self::HOLD_REFUSALS;
     }
 
     public function refusalsSettled(): void

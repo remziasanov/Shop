@@ -955,3 +955,27 @@ it('counts on top of what is in the database and holds nothing against an addres
     expect($row->status)->toBe(MarketingMessageStatus::Queued)
         ->and($row->skip_reason)->toBeNull();
 });
+
+it('marks no address while the share of refusals in the window is high (ML-07, SB-12)', function (): void {
+    marketingSettings(['email_per_hour' => 500, 'email_per_day' => 5000]);
+    fakeComposer();
+    $refuse = true;
+    refusingMailer($refuse);
+    $refused = array_map(fn (): MarketingMessage => sendOne(queuedMessage(consenting())), range(1, MarketingPause::HOLD_REFUSALS));
+    $refuse = false;
+    $deliver = fn () => sendOne(queuedMessage(consenting()));
+
+    $deliver();
+    $deliver();
+
+    expect(Customer::query()->sum('marketing_email_failures'))->toEqual(0)
+        ->and($refused[0]->fresh()->status)->toBe(MarketingMessageStatus::Queued);
+
+    // Deliveries push the refusals out of the window of the last ten attempts.
+    for ($i = 0; $i < MarketingPause::WINDOW; $i++) {
+        $deliver();
+    }
+
+    expect($refused[0]->fresh()->status)->toBe(MarketingMessageStatus::Failed)
+        ->and(Customer::query()->sum('marketing_email_failures'))->toEqual(MarketingPause::HOLD_REFUSALS);
+});

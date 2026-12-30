@@ -103,11 +103,22 @@ class ProductController extends Controller
         $offers = $together->block($product, $view, $companions, $book, $picker, $parts);
         $boughtTogether = array_slice($cards, 0, count($blocks['bought_together']));
 
-        // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают».
-        if ($offers !== null) {
-            // Of a card with variants, those offered for the variant the page opens with.
-            $shown = array_column(array_filter($offers['offers'], fn (array $offer): bool => $picker === null || isset($offer['variants'][$picker->selectedId])), 'id');
+        // BT-04: a product of the «Вместе дешевле» block is not repeated in «С этим покупают». Of a card with variants it
+        // is offered for some of them: then the page hides it while one of those is chosen.
+        $hiddenFor = [];
+
+        if ($offers !== null && $picker === null) {
+            $shown = array_column($offers['offers'], 'id');
             $boughtTogether = array_values(array_filter($boughtTogether, fn ($card): bool => ! in_array((int) $card->product->id, $shown, true)));
+        } elseif ($offers !== null) {
+            $variantIds = array_column($picker->variants, 'id');
+
+            foreach ($offers['offers'] as $offer) {
+                $hiddenFor[(int) $offer['id']] = array_values(array_intersect($variantIds, array_keys($offer['variants'])));
+            }
+
+            // Offered whatever is chosen: not on the page at all.
+            $boughtTogether = array_values(array_filter($boughtTogether, fn ($card): bool => count($hiddenFor[(int) $card->product->id] ?? []) !== count($variantIds)));
         }
 
         return view('storefront.product.show', [
@@ -124,6 +135,8 @@ class ProductController extends Controller
             'specs' => $specLinks->link($product, $product->category, $product->specs()),
             'description' => $product->safeDescription(),
             'boughtTogether' => $boughtTogether,
+            'variantId' => $picker?->selectedId,
+            'boughtTogetherHidden' => array_filter(array_intersect_key($hiddenFor, array_flip(array_map(fn ($card): int => (int) $card->product->id, $boughtTogether)))),
             'together' => $offers,
             'inBundles' => $upsell->cards($inBundles, $book),
             'similar' => array_slice($cards, count($blocks['bought_together'])),

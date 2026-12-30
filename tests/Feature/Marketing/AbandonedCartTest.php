@@ -9,6 +9,7 @@ use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingMessageStatus;
 use App\Enums\MarketingSkipReason;
 use App\Enums\PromoFailure;
+use App\Enums\PromoType;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Customer;
@@ -28,6 +29,8 @@ use App\Services\Marketing\MarketingSender;
 use App\Services\Marketing\MarketingStats;
 use App\Services\Marketing\MessageAttribution;
 use App\Services\Marketing\Reengagement;
+use App\Services\Promo\PersonalPromoIssuer;
+use App\Services\Promo\PersonalPromoSpec;
 use App\Services\Promo\PromoService;
 use App\Services\Promo\PromoViewer;
 use App\Support\Money;
@@ -399,3 +402,21 @@ it('keeps the send job of a reminder with several products within its query budg
 
     expect($send())->toBeLessThanOrEqual($budget);
 })->with(['without a code' => [false, 15], 'with a personal code' => [true, 25]]);
+
+it('switches off a code whose other channel is cancelled in bulk before it got one (ML-19, AC-07)', function (): void {
+    reminderOn(['abandoned_cart_telegram' => true]);
+    $customer = consenting(telegram: true);
+    $email = queuedMessage($customer, MarketingChannel::Email, ['kind' => MarketingMessageKind::AbandonedCart, 'dedupe_key' => 'cart:1:1:email']);
+    $telegram = queuedMessage($customer, MarketingChannel::Telegram, ['kind' => MarketingMessageKind::AbandonedCart, 'dedupe_key' => 'cart:1:1:telegram']);
+    $issuer = app(PersonalPromoIssuer::class);
+    $code = $issuer->issueForMessage($email, $customer, new PersonalPromoSpec('Пакет', 'CART-', PromoType::Percent, '10', 7));
+    // The e-mail was skipped while Telegram still waited: the code stays for it.
+    $email->forceFill(['status' => MarketingMessageStatus::Skipped])->save();
+    $issuer->release($email);
+    expect($code->fresh()->is_active)->toBeTrue();
+
+    reminderOn(['abandoned_cart_enabled' => false]);
+    app(MarketingCancellation::class)->cancelSwitchedOff();
+
+    expect($telegram->fresh()->status)->toBe(MarketingMessageStatus::Cancelled)->and($code->fresh()->is_active)->toBeFalse();
+});

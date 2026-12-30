@@ -63,5 +63,7 @@ final readonly class CheckoutData
         public ?int $shownPoints = null,
         /** CO-05: the company the form showed («Покупаю как»; 0 = as myself); null = no choice was shown. */
         public ?int $shownCompany = null,
+        /** DZ-08: the delivery term the page showed («» — none); null when the caller shows none. */
+        public ?string $shownDeliveryTerm = null,
     ) {}
 }

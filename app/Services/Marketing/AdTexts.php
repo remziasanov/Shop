@@ -18,6 +18,9 @@ use Throwable;
  */
 final class AdTexts
 {
+    /** A variable of the promo code; a line that has one is left out while the message carries no code. */
+    public const PROMO_VARIABLE = '/\{promo_(?:code|discount|until)\}/';
+
     public function __construct(
         private readonly MailTemplateStore $store,
         private readonly MailTemplateCatalog $catalog,
@@ -82,6 +85,12 @@ final class AdTexts
     private function fill(MailTemplateKey $key, array $texts, array $values): array
     {
         $allowed = $this->catalog->variables($key);
+
+        // AC-07, TC-08: no code (switched off, too often, no longer usable) — no line with an empty place in it.
+        if (($values['promo_code'] ?? '') === '') {
+            $texts = $this->withoutPromoLines($key, $texts);
+        }
+
         $telegram = [];
 
         foreach ($allowed as $name) {
@@ -94,5 +103,24 @@ final class AdTexts
             'outro' => trim($this->text->markdown($texts['outro'], $values, $allowed)),
             'telegram' => trim(strtr($texts['telegram_body'], $telegram)),
         ];
+    }
+
+    /**
+     * @param  array{subject: string, intro: string, outro: string, telegram_body: string}  $texts
+     * @return array{subject: string, intro: string, outro: string, telegram_body: string}
+     */
+    private function withoutPromoLines(MailTemplateKey $key, array $texts): array
+    {
+        foreach ($texts as $field => $text) {
+            if (preg_match(self::PROMO_VARIABLE, $text) !== 1) {
+                continue;
+            }
+
+            $kept = trim(implode("\n", array_filter(preg_split('/\R/u', $text) ?: [], fn (string $line): bool => preg_match(self::PROMO_VARIABLE, $line) !== 1)));
+            // Nothing but the code in the text: the standard one, so that the message is not blank.
+            $texts[$field] = $kept !== '' ? $kept : (string) __('mail_templates.defaults.'.$key->value.'.'.$field);
+        }
+
+        return $texts;
     }
 }
