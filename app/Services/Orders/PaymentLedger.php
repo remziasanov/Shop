@@ -19,6 +19,7 @@ use App\Models\OrderChange;
 use App\Models\OrderPayment;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Returns\RefundMark;
 use App\Services\Telegram\Staff\StaffMessageSync;
 use App\Services\Users\AuditLogger;
@@ -125,7 +126,7 @@ final class PaymentLedger
             $comment = $this->text($data->comment, 255) ?? throw new SalesException(__('payments.errors.comment_required'));
 
             return $this->write($order, PaymentKind::Refund, $data->amount, $this->moment($order, $data->paidAt), null, $comment, $actor, $source);
-        });
+        }, mayGrowDebt: true, creditReason: $data->creditReason);
     }
 
     /**
@@ -171,7 +172,7 @@ final class PaymentLedger
      * @throws SalesException
      * @throws AuthorizationException
      */
-    public function void(int $orderId, int $expectedVersion, int $paymentId, string $reason, User $actor, StatusChangeSource $source = StatusChangeSource::Admin): OrderPayment
+    public function void(int $orderId, int $expectedVersion, int $paymentId, string $reason, User $actor, StatusChangeSource $source = StatusChangeSource::Admin, ?string $creditReason = null): OrderPayment
     {
         return $this->operate($orderId, $expectedVersion, $actor, $source, false, [], function (Order $order) use ($paymentId, $reason, $actor): OrderPayment {
             $reason = $this->text($reason, 255) ?? throw new SalesException(__('payments.errors.reason_required'));
@@ -193,7 +194,7 @@ final class PaymentLedger
             $payment->setAttribute('void_reason', $reason);
 
             return $payment;
-        });
+        }, mayGrowDebt: true, creditReason: $creditReason);
     }
 
     /**
@@ -248,10 +249,16 @@ final class PaymentLedger
     /**
      * @param  array<string, mixed>  $auditData
      * @param  Closure(Order): OrderPayment  $operation  runs under the lock of the order
+     * @param  bool  $mayGrowDebt  CR-08: the operation may raise the debt of a deferred order; then the limit holds
      */
-    private function operate(int $orderId, int $expectedVersion, User $actor, StatusChangeSource $source, bool $notify, array $auditData, Closure $operation): OrderPayment
+    private function operate(int $orderId, int $expectedVersion, User $actor, StatusChangeSource $source, bool $notify, array $auditData, Closure $operation, bool $mayGrowDebt = false, ?string $creditReason = null): OrderPayment
     {
-        return DB::transaction(function () use ($orderId, $expectedVersion, $actor, $source, $notify, $auditData, $operation): OrderPayment {
+        $credit = app(CreditService::class);
+        $owner = $mayGrowDebt ? $credit->ownerOfOrder($orderId) : null;
+
+        return DB::transaction(function () use ($orderId, $expectedVersion, $actor, $source, $notify, $auditData, $operation, $mayGrowDebt, $creditReason, $credit, $owner): OrderPayment {
+            $credit->lockOwner($owner);
+
             // A deleted request is not found: payments are refused for it (PS-05).
             $order = Order::query()->whereKey($orderId)->lockForUpdate()->first()
                 ?? throw new SalesException(__('order_edit.errors.not_found'));
@@ -270,11 +277,16 @@ final class PaymentLedger
                 throw new ConcurrentEditException($name, $order->updated_at);
             }
 
+            $dueBefore = PaymentSummary::of($order)->remaining();
             $payment = $operation($order);
 
             $order->version = (int) $order->version + 1;
             $order->updated_by_user_id = $actor->id;
             $this->sync($order);
+
+            if ($mayGrowDebt) {
+                $credit->assertMayGrow($order, $dueBefore, $actor, $creditReason);
+            }
 
             $voided = $payment->voided_at !== null;
             $reason = $voided ? (string) $payment->getAttribute('void_reason') : null;

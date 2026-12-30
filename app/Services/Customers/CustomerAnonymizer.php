@@ -81,7 +81,20 @@ final class CustomerAnonymizer
      */
     public function anonymize(Customer $customer, ?User $actor = null, string $source = 'system'): bool
     {
-        return DB::transaction(function () use ($customer, $actor, $source): bool {
+        // NF-180: the locks of a checkout are taken in its order (carts, companies, then the customer row). The ids are
+        // read before the transaction, so that its snapshot is not older than the locks.
+        $id = (int) $customer->getKey();
+        $companyIds = $this->companies->companyIds($id);
+        // Also the carts collected for these companies: deleting a company empties the reference in them.
+        $cartIds = Cart::query()->where('customer_id', $id)->orWhereIn('customer_company_id', $companyIds)->pluck('id')->all();
+
+        return DB::transaction(function () use ($customer, $actor, $source, $cartIds, $companyIds): bool {
+            if ($cartIds !== []) {
+                Cart::query()->whereKey($cartIds)->orderBy('id')->lockForUpdate()->get(['id']);
+            }
+
+            $this->companies->lockCompanies($companyIds);
+
             /** @var Customer|null $locked */
             $locked = Customer::query()->whereKey($customer->getKey())->lockForUpdate()->first();
 

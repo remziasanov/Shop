@@ -183,6 +183,7 @@ return [
         'fields' => [
             'customer' => 'Покупатель',
             'customer_placeholder' => 'Имя, телефон или email',
+            'company' => 'Покупает как',
             'group' => 'Цены группы',
             'group_guest' => 'Гость',
             'apply_discounts' => 'Применить автоматические скидки',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Companies\Pages;
 
+use App\Exceptions\CompanyException;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\PriceLists\PriceListAssignment;
 use App\Filament\Support\CreditControls;
@@ -80,6 +81,12 @@ class ViewCompany extends ViewRecord
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => app(PriceListService::class)
                     ->assignCompany($actor, $this->record->id, filled($data['price_list_id'] ?? null) ? (int) $data['price_list_id'] : null))),
             CreditControls::action(fn (): CustomerCompany => $this->record),
+            Action::make('restore')
+                ->label(__('b2b.companies.admin.restore'))
+                ->icon(Heroicon::OutlinedArchiveBoxArrowDown)
+                ->visible(fn (): bool => $this->mayUpdate() && $this->record->archived_at !== null && $this->record->customer_id !== null)
+                ->requiresConfirmation()
+                ->action(fn () => $this->run(fn (CompanyAdminService $service, User $actor) => $service->restore($actor, $this->record->id))),
             Action::make('block')
                 ->label(__('b2b.companies.admin.block'))
                 ->icon(Heroicon::OutlinedLockClosed)
@@ -109,7 +116,15 @@ class ViewCompany extends ViewRecord
     {
         $actor = Auth::user();
         abort_unless($actor instanceof User, 403);
-        $callback(app(CompanyAdminService::class), $actor);
+
+        try {
+            $callback(app(CompanyAdminService::class), $actor);
+        } catch (CompanyException $e) {
+            Notification::make()->danger()->title($e->getMessage())->persistent()->send();
+
+            return;
+        }
+
         $this->record->refresh();
         Notification::make()->success()->title(__('b2b.companies.member_saved'))->send();
     }
