@@ -6,12 +6,12 @@ namespace App\Services\Customers\Companies;
 
 use App\Enums\CompanyMemberStatus;
 use App\Enums\CompanyRole;
+use App\Jobs\AnonymizeCompanyPayers;
 use App\Models\CompanyMember;
 use App\Models\CustomerCompany;
 use App\Models\Order;
 use App\Services\B2b\Credit\CreditAccounts;
 use App\Services\Customers\EmailNormalizer;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class CompanyAccountErasure
 {
-    private const CHUNK = 500;
+    private const ATTEMPTS = 3;
 
     public function __construct(private readonly CompanyAccess $access, private readonly CompanyGuard $guard) {}
 
@@ -60,7 +60,32 @@ final class CompanyAccountErasure
      */
     public function erase(int $customerId, ?string $email = null): array
     {
-        return DB::transaction(fn (): array => $this->eraseLocked($customerId, $email));
+        // Retried on a deadlock when this is the outer transaction; inside another one the outer unit retries.
+        return DB::transaction(fn (): array => $this->eraseLocked($customerId, $email), self::ATTEMPTS);
+    }
+
+    /**
+     * The ids of the companies an erasure would touch. Read before the transaction that locks them: a plain read inside
+     * it would fix the snapshot before the locks are held.
+     *
+     * @return list<int>
+     */
+    public function companyIds(int $customerId): array
+    {
+        return array_values(array_map(fn (CustomerCompany $company): int => $company->id, [...$this->companiesOf($customerId)]));
+    }
+
+    /**
+     * Locks the companies before the customer row: every change of a company locks the company first and then the
+     * customers of its members. Call inside a transaction.
+     *
+     * @param  list<int>  $companyIds
+     */
+    public function lockCompanies(array $companyIds): void
+    {
+        if ($companyIds !== []) {
+            CustomerCompany::query()->whereKey($companyIds)->orderBy('id')->lockForUpdate()->get(['id']);
+        }
     }
 
     /**
@@ -145,50 +170,27 @@ final class CompanyAccountErasure
         CompanyMember::query()->where('customer_company_id', $company->id)->delete();
         // NF-178: the orders keep their debt, the terms stop.
         CreditAccounts::deactivate('customer_company_id', $company->id);
-        $blank = [
-            'name' => __('b2b.companies.deleted_name'),
-            'inn' => '',
-            'kpp' => null,
-            'ogrn' => null,
-            'legal_address' => '',
-        ];
         $company->forceFill([
-            ...$blank,
+            ...self::blankRequisites(),
             'customer_id' => null,
             'archived_at' => $company->archived_at ?? now(),
             'blocked_reason' => null,
             'price_list_id' => null,
             'customer_group_id' => null,
         ])->save();
-        $this->anonymizePayers($company->id, $blank);
+        // The orders are anonymized by a job in small steps, so their rows are not all locked until this commits. With the
+        // database queue the job is written in this transaction, so it cannot get lost.
+        AnonymizeCompanyPayers::dispatch($company->id);
     }
 
     /**
-     * CO-10: the orders of a closed company, the ones other members placed too, keep their totals but not the
-     * requisites: the company part of the payer snapshot becomes the anonymized one.
+     * What is left of the requisites of a closed company, on the company and in the payer snapshots.
      *
-     * @param  array{name: string, inn: string, kpp: null, ogrn: null, legal_address: string}  $blank
+     * @return array{name: string, inn: string, kpp: null, ogrn: null, legal_address: string}
      */
-    private function anonymizePayers(int $companyId, array $blank): void
+    public static function blankRequisites(): array
     {
-        Order::withTrashed()->where('customer_company_id', $companyId)->whereNotNull('payer_snapshot')
-            ->select(['id', 'payer_snapshot'])
-            ->chunkById(self::CHUNK, function (Collection $orders) use ($blank): void {
-                $byValue = [];
-
-                foreach ($orders as $order) {
-                    $snapshot = $order->payer_snapshot;
-
-                    if (is_array($snapshot) && is_array($snapshot['company'] ?? null)) {
-                        $value = json_encode([...$snapshot, 'company' => $blank], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-                        $byValue[$value][] = $order->id;
-                    }
-                }
-
-                foreach ($byValue as $value => $ids) {
-                    Order::withTrashed()->whereKey($ids)->update(['payer_snapshot' => $value]);
-                }
-            });
+        return ['name' => __('b2b.companies.deleted_name'), 'inn' => '', 'kpp' => null, 'ogrn' => null, 'legal_address' => ''];
     }
 
     /**

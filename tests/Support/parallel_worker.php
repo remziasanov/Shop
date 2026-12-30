@@ -100,7 +100,7 @@ if (is_string($shared = getenv('SECURITY_CACHE_DIR')) && $shared !== '') {
 $extra = array_slice($argv, 3);
 
 // A deadlock would be retried silently (NF-152): these actions tell that an attempt was rolled back.
-if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize', 'points-return-cancel'], true)) {
+if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize', 'points-return-cancel', 'company-checkout'], true)) {
     Event::listen(TransactionRolledBack::class, function (): void {
         echo 'ROLLBACK ';
     });
