@@ -157,3 +157,31 @@ it('tells a stopped queue from messages waiting for a retry or a pause in shop:d
     pendingDelivery($working, ['attempts' => 1, 'created_at' => now()->subHours(4), 'next_attempt_at' => now()->subHours(3)]);
     expect($stale())->toBe(2);
 });
+
+it('enqueues one job per message however long the queue stands still (WH-07, NF-175)', function (): void {
+    $real = app('queue');
+    config(['queue.default' => 'database']);
+    $this->travelTo('2027-03-01 12:00:00');
+    webhooksOn();
+    // A real database queue with nobody working it.
+    Queue::swap($real);
+    $endpoint = webhookEndpoint();
+    pendingDelivery($endpoint, ['next_attempt_at' => now()->subMinutes(5)]);
+    pendingDelivery($endpoint, ['next_attempt_at' => now()->subMinutes(5)]);
+    $jobs = fn (): int => DB::table('jobs')->where('payload', 'like', '%DeliverWebhook%')->count();
+
+    Artisan::call('shop:integrations');
+    expect($jobs())->toBe(2);
+
+    foreach ([10, 10] as $minutes) {
+        $this->travel($minutes)->minutes();
+        Artisan::call('shop:integrations');
+    }
+
+    expect($jobs())->toBe(2);
+
+    // The worker took them and they were lost: the next pass queues them again.
+    DB::table('jobs')->delete();
+    Artisan::call('shop:integrations');
+    expect($jobs())->toBe(2);
+});
