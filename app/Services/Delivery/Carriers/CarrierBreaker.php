@@ -95,11 +95,18 @@ final class CarrierBreaker
 
     public function hintsFailed(): void
     {
-        Cache::add('delivery:breaker:hints:count', 0, 3600);
+        // Under a lock: on the file cache `increment` is a read and a write, so parallel failures would be lost.
+        try {
+            Cache::lock('delivery:breaker:hints:lock', 5)->block(2, function (): void {
+                Cache::add('delivery:breaker:hints:count', 0, 3600);
 
-        if ((int) Cache::increment('delivery:breaker:hints:count') >= self::HINT_THRESHOLD) {
-            Cache::put('delivery:breaker:hints:until', 1, self::HINT_SECONDS);
-            Cache::forget('delivery:breaker:hints:count');
+                if ((int) Cache::increment('delivery:breaker:hints:count') >= self::HINT_THRESHOLD) {
+                    Cache::put('delivery:breaker:hints:until', 1, self::HINT_SECONDS);
+                    Cache::forget('delivery:breaker:hints:count');
+                }
+            });
+        } catch (LockTimeoutException) {
+            return;
         }
     }
 
