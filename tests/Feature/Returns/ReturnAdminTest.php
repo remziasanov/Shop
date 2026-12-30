@@ -22,6 +22,10 @@ use App\Services\Orders\OrderTimeline;
 use App\Services\Returns\RefundMark;
 use App\Services\Returns\ReturnService;
 use App\Settings\WarehouseSettings;
+use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\Notification;
+use Filament\Notifications\NotificationMailbox;
+use Illuminate\Support\Facades\Exceptions;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../../Support/payments.php';
@@ -218,4 +222,26 @@ it('refuses to delete a draft that changed since the person saw it (RT-03)', fun
 
     Livewire::test(ViewOrderReturn::class, ['record' => $draft->id])->callAction('deleteReturn');
     expect(OrderReturn::query()->find($draft->id))->toBeNull();
+});
+
+it('names the reason when a bulk deletion meets an order with a posted return, without logging it (RT-21)', function (): void {
+    $done = soldOrder([[sellable(), 2, '100.00']]);
+    returned($done, [0 => 1], user: $this->admin);
+    $other = soldOrder([[sellable(), 1, '100.00']]);
+    Exceptions::fake();
+
+    Livewire::test(ListOrders::class)
+        ->callTableBulkAction('delete', [$done, $other]);
+
+    // What the browser would pull, as Notification::assertNotified() reads it.
+    app(NotificationMailbox::class)->flush();
+    $notifications = new Notifications;
+    $notifications->mount();
+    $notifications->pullNotifications();
+
+    expect($notifications->notifications->map(fn (Notification $notification): string => (string) $notification->getBody())->implode(' '))
+        ->toContain(__('admin_orders.actions.delete_refused', ['count' => 1, 'reason' => __('returns.errors.order_has_posted')]));
+
+    Exceptions::assertNothingReported();
+    expect($done->fresh()->trashed())->toBeFalse()->and($other->fresh()->trashed())->toBeTrue();
 });
