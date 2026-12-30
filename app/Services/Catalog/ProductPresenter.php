@@ -27,6 +27,7 @@ use App\Services\Warehouse\LowStockThreshold;
 use App\Settings\AppearanceSettings;
 use App\Settings\SalesSettings;
 use App\Support\Money;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -43,7 +44,11 @@ final class ProductPresenter
         private readonly ViewerContext $viewer,
         private readonly ViewerPrices $prices,
         private readonly BackInStockEligibility $backInStock,
+        private readonly CategoryTree $tree,
     ) {}
+
+    /** @var array<int, true>|null bundles with a component in a category closed to everyone, read once */
+    private ?array $closedBundles = null;
 
     /**
      * @param  iterable<Product>  $products
@@ -135,7 +140,8 @@ final class ProductPresenter
         // (NF-143), without closed categories.
         if ($viewerPrice !== null && $product->isBundle()) {
             $cached = $product->bundle_parts_price === null || $product->bundle_issue !== null
-                || $access->restrictsCategories() || $this->prices->hasData($group) ? null : Money::fromRubles($product->bundle_parts_price);
+                || $access->restrictsCategories() || $this->prices->hasData($group) || isset($this->closedBundles()[$product->id])
+                ? null : Money::fromRubles($product->bundle_parts_price);
             $old = $contract ? null : ($partsSum ?? $cached);
         }
 
@@ -475,5 +481,27 @@ final class ProductPresenter
             'height' => $image->height,
             'alt' => $image->alt ?: $product->name,
         ];
+    }
+
+    /**
+     * NF-143: a component of a category that is switched off has no price to be seen, so a list must not strike the sum
+     * that holds it; the card finds it per part. No query while no category is switched off.
+     *
+     * @return array<int, true> by bundle id
+     */
+    private function closedBundles(): array
+    {
+        if ($this->closedBundles === null) {
+            $hidden = $this->tree->hiddenCategoryIds();
+            $this->closedBundles = $hidden === [] ? [] : DB::table('bundle_items')
+                ->join('products', 'products.id', '=', 'bundle_items.product_id')
+                ->whereIn('products.category_id', $hidden)
+                ->distinct()
+                ->pluck('bundle_items.bundle_id')
+                ->mapWithKeys(fn (mixed $id): array => [(int) $id => true])
+                ->all();
+        }
+
+        return $this->closedBundles;
     }
 }
