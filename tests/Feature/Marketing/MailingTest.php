@@ -741,7 +741,7 @@ it('keeps the send job of a mailing with six products within its query budget (N
     }
 
     Mail::assertSent(MarketingMail::class, fn (MarketingMail $mail): bool => count($mail->marketing->products) === 6);
-})->with(['without a code' => [false, 15], 'with a personal code' => [true, 25]]);
+})->with(['without a code' => [false, 15], 'with a personal code' => [true, 16]]);
 
 /** @return int queries of one rendering of an admin page */
 function pageQueries(string $page, array $parameters = []): int

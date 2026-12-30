@@ -101,6 +101,13 @@ final class PersonalPromoIssuer
      */
     public function issueForMessage(MarketingMessage $message, Customer $customer, PersonalPromoSpec $spec): ?PromoCode
     {
+        // The row has its code already (a mailing issues them while it is prepared): nothing to lock or write (NF-118).
+        $stored = $message->promo_code_id === null ? null : PromoCode::query()->find($message->promo_code_id);
+
+        if ($stored !== null) {
+            return $this->usable($stored) ? $stored : null;
+        }
+
         return DB::transaction(function () use ($message, $customer, $spec): ?PromoCode {
             Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
 
@@ -109,11 +116,14 @@ final class PersonalPromoIssuer
             MarketingMessage::query()->whereKey($message->id)->update(['promo_code_id' => $code->id]);
             $message->promo_code_id = $code->id;
 
-            $usable = $code->is_active && ($code->ends_at === null || $code->ends_at->isFuture())
-                && ($code->usage_limit === null || $code->usage_count < $code->usage_limit);
-
-            return $usable ? $code : null;
+            return $this->usable($code) ? $code : null;
         });
+    }
+
+    private function usable(PromoCode $code): bool
+    {
+        return $code->is_active && ($code->ends_at === null || $code->ends_at->isFuture())
+            && ($code->usage_limit === null || $code->usage_count < $code->usage_limit);
     }
 
     /**
