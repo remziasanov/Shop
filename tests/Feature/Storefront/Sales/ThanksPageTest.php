@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\TelegramAccount;
+use App\Support\TelegramMode;
 use Illuminate\Support\Str;
 
 beforeEach(function () {
@@ -28,4 +30,41 @@ it('shows the order by its UUID with items, totals, delivery and the thank-you t
 it('answers 404 for an unknown or malformed identifier', function () {
     $this->get(route('order.thanks', (string) Str::uuid()))->assertNotFound();
     $this->get('/order/12')->assertNotFound();
+});
+
+it('closes an old link for everybody but its author when a term is set (SF-47)', function () {
+    sales();
+    $author = makeCustomer();
+    $order = Order::factory()->create(['created_at' => now()->subDays(31)]);
+    $order->forceFill(['customer_id' => $author->id])->save();
+    $url = route('order.thanks', $order->uuid);
+
+    // No term by default.
+    $this->get($url)->assertOk();
+
+    sales(['thanks_link_days' => 30]);
+    $this->get($url)->assertNotFound();
+    // The session that opened it before shows no data of it any more.
+    $this->get(route('order.thanks.session'))->assertOk()->assertDontSee($order->number);
+
+    signInCustomer($this, makeCustomer(['email' => 'other@example.com']));
+    $this->get($url)->assertNotFound();
+
+    nextRequest();
+    signInCustomer($this, $author);
+    $this->get($url)->assertOk()->assertSee($order->number);
+    $this->get(route('order.thanks.session'))->assertOk()->assertSee($order->number);
+});
+
+it('keeps a fresh link open and opens an old one in the Mini App of its account (SF-47)', function () {
+    sales(['thanks_link_days' => 30]);
+    $this->get(route('order.thanks', Order::factory()->create(['created_at' => now()->subDays(29)])->uuid))->assertOk();
+
+    $account = TelegramAccount::factory()->create();
+    $order = Order::factory()->create(['created_at' => now()->subDays(60)]);
+    $order->forceFill(['telegram_account_id' => $account->id])->save();
+
+    $this->get(route('order.thanks', $order->uuid))->assertNotFound();
+    $this->withSession([TelegramMode::SESSION_KEY => true, TelegramMode::ACCOUNT_KEY => $account->id])
+        ->get(route('order.thanks', $order->uuid))->assertOk();
 });

@@ -51,6 +51,8 @@ final class WebhookMaintenance
         $endpoints = WebhookEndpoint::query()->whereNull('disabled_at')->orderBy('id')
             ->get(['id', 'is_active', 'failing_since', 'failures_since_success', 'pause_step', 'paused_until']);
 
+        $stalled = null;
+
         foreach ($endpoints as $endpoint) {
             if (microtime(true) >= $deadline) {
                 return $result;
@@ -77,6 +79,12 @@ final class WebhookMaintenance
                 ->limit(max($limit, 0))
                 ->pluck('id');
 
+            // While earlier webhook jobs still wait for the worker, another job would only grow the table: the message
+            // keeps its job. Asked once, and only when there is something to queue.
+            if ($ids->isNotEmpty() && ($stalled ??= $this->queueStalled())) {
+                continue;
+            }
+
             foreach ($ids as $position => $id) {
                 if (microtime(true) >= $deadline) {
                     return $result;
@@ -94,6 +102,20 @@ final class WebhookMaintenance
         }
 
         return $result;
+    }
+
+    /**
+     * Whether a webhook job has been waiting for the worker longer than it takes a working queue. Only the database
+     * queue can be asked; with another driver the table stays empty.
+     */
+    private function queueStalled(): bool
+    {
+        return DB::connection(config('queue.connections.database.connection'))
+            ->table((string) config('queue.connections.database.table', 'jobs'))
+            ->whereNull('reserved_at')
+            ->where('available_at', '<=', now()->getTimestamp() - self::LOST_AFTER_SECONDS)
+            ->where('payload', 'like', '%DeliverWebhook%')
+            ->exists();
     }
 
     /**

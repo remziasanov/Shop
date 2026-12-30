@@ -102,11 +102,33 @@ final class CompanyAccess
             return null;
         }
 
-        CustomerCompany::query()->whereKey($acting->companyId)->sharedLock()->first();
-        CompanyMember::query()->whereKey($acting->memberId)->sharedLock()->first();
-        $this->memo[$customer->id] = $this->read($customer->id, lock: true);
+        $this->lockMembership($customer, $acting);
 
         return $this->acting($customer);
+    }
+
+    /**
+     * The same for one company the customer may order for, whatever they act for now (a manual order).
+     */
+    public function lockOrderable(Customer $customer, int $companyId): ?Membership
+    {
+        $membership = $this->orderable($customer)[$companyId] ?? null;
+
+        if ($membership === null) {
+            return null;
+        }
+
+        $this->lockMembership($customer, $membership);
+
+        return $this->orderable($customer)[$companyId] ?? null;
+    }
+
+    /** Shared locks of the company and the member row, then the memberships are read again as committed. */
+    private function lockMembership(Customer $customer, Membership $membership): void
+    {
+        CustomerCompany::query()->whereKey($membership->companyId)->sharedLock()->first();
+        CompanyMember::query()->whereKey($membership->memberId)->sharedLock()->first();
+        $this->memo[$customer->id] = $this->read($customer->id, lock: true);
     }
 
     /**
@@ -124,6 +146,17 @@ final class CompanyAccess
         }
 
         return $membership->managerBlocked ? null : $membership->managerGroupId;
+    }
+
+    /**
+     * CO-06, CG-16: the group a purchase for the company is priced with; a deactivated group gives «Розница».
+     */
+    public function group(Customer $customer, Membership $membership): CustomerGroup
+    {
+        $id = $this->groupIdFor($customer, $membership);
+        $group = $id === null ? null : CustomerGroup::query()->withPriceData()->find($id);
+
+        return $group !== null && $group->is_active ? $group : CustomerGroup::retail();
     }
 
     /** CO-05: no points for the orders of companies when the shop chose so. */
@@ -236,7 +269,9 @@ final class CompanyAccess
             }
 
             DB::table('customers')->where('id', $id)->update(['in_companies' => $flag, 'active_company_id' => $active]);
-            Cart::query()->where('customer_id', $id)->toBase()->update(['customer_company_id' => $active]);
+            // The cart only mirrors the choice and nothing reads it under a lock. It is written after commit: a checkout
+            // holds its cart and then waits for the company, so writing carts under the company lock would deadlock.
+            DB::afterCommit(fn () => Cart::query()->where('customer_id', $id)->toBase()->update(['customer_company_id' => $active]));
             unset($this->memo[$id]);
         }
     }
@@ -282,24 +317,36 @@ final class CompanyAccess
     {
         $query = DB::table('company_members as m')
             ->join('customer_companies as c', 'c.id', '=', 'm.customer_company_id')
-            ->leftJoin('customers as manager', 'manager.id', '=', 'c.customer_id')
             ->where('m.customer_id', $customerId)
             ->where('m.status', CompanyMemberStatus::Active->value)
             ->orderBy('c.id')
             ->select([
                 'c.id as company_id', 'm.id as member_id', 'm.role', 'm.sees_all_orders', 'm.notify_on_orders', 'm.order_limit',
                 'c.name', 'c.inn', 'c.kpp', 'c.ogrn', 'c.legal_address', 'c.customer_id', 'c.is_blocked', 'c.archived_at',
-                'c.customer_group_id', 'c.price_list_id', 'manager.customer_group_id as manager_group_id',
-                'manager.is_blocked as manager_blocked', 'manager.anonymized_at as manager_anonymized_at',
+                'c.customer_group_id', 'c.price_list_id',
             ]);
 
+        $managerColumns = ['manager.customer_group_id as manager_group_id', 'manager.is_blocked as manager_blocked', 'manager.anonymized_at as manager_anonymized_at'];
+
         if ($lock) {
-            $query->sharedLock();
+            // The row of the main manager is never locked: the erasure of an account holds it while it takes companies.
+            $rows = $query->sharedLock()->get();
+            $managers = DB::table('customers as manager')->whereIn('manager.id', $rows->pluck('customer_id')->filter()->all())
+                ->get(['manager.id', ...$managerColumns])->keyBy('id');
+
+            foreach ($rows as $row) {
+                $manager = $managers->get($row->customer_id);
+                $row->manager_group_id = $manager?->manager_group_id;
+                $row->manager_blocked = $manager?->manager_blocked;
+                $row->manager_anonymized_at = $manager?->manager_anonymized_at;
+            }
+        } else {
+            $rows = $query->leftJoin('customers as manager', 'manager.id', '=', 'c.customer_id')->addSelect($managerColumns)->get();
         }
 
         $result = [];
 
-        foreach ($query->get() as $row) {
+        foreach ($rows as $row) {
             $result[(int) $row->company_id] = new Membership(
                 (int) $row->company_id,
                 (int) $row->member_id,

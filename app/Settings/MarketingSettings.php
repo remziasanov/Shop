@@ -6,6 +6,7 @@ namespace App\Settings;
 
 use App\Enums\FeedAdultMode;
 use App\Enums\FeedCategoryMode;
+use App\Enums\MetrikaPriceMode;
 use Spatie\LaravelSettings\Settings;
 
 /**
@@ -73,6 +74,9 @@ class MarketingSettings extends Settings
     public ?string $metrika_counter_id;
 
     public bool $metrika_ecommerce;
+
+    // AN-06: the unit price of the e-commerce events: the buyer's or the retail one.
+    public MetrikaPriceMode $metrika_price_mode;
 
     public bool $metrika_webvisor;
 

@@ -28,9 +28,10 @@ final class CommerceMlOrdersWriter
 
     /**
      * @param  iterable<Collection<int, Order>>  $chunks  with `items.components`
+     * @param  bool  $fullTotal  the document sum holds the certificate
      * @return int number of documents
      */
-    public function write(iterable $chunks, string $path, bool $contacts, bool $parts): int
+    public function write(iterable $chunks, string $path, bool $contacts, bool $parts, bool $fullTotal = false): int
     {
         $handle = @fopen($path, 'wb');
 
@@ -46,7 +47,7 @@ final class CommerceMlOrdersWriter
 
             foreach ($chunks as $orders) {
                 foreach ($orders as $order) {
-                    $this->put($handle, $this->document($order, $contacts, $parts));
+                    $this->put($handle, $this->document($order, $contacts, $parts, $fullTotal));
                     $documents++;
                 }
             }
@@ -59,13 +60,13 @@ final class CommerceMlOrdersWriter
         return $documents;
     }
 
-    private function document(Order $order, bool $contacts, bool $parts): string
+    private function document(Order $order, bool $contacts, bool $parts, bool $fullTotal): string
     {
         $xml = new XMLWriter;
         $xml->openMemory();
         $xml->setIndent(true);
         $deleted = $order->trashed();
-        $amounts = $deleted ? ['lines' => [], 'total' => 0] : $this->amounts->lines($order, $parts);
+        $amounts = $deleted ? ['lines' => [], 'total' => 0] : $this->amounts->lines($order, $parts, $fullTotal);
 
         $xml->startElement('Документ');
         $this->text($xml, 'Ид', (string) $order->uuid);

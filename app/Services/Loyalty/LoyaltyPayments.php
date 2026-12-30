@@ -241,6 +241,18 @@ final class LoyaltyPayments
     }
 
     /**
+     * CO-05: no points are taken for an order of a company when the shop chose so.
+     *
+     * @throws LoyaltyException
+     */
+    public function assertCompanyAllows(Order $order): void
+    {
+        if ($order->customer_company_id !== null && app(B2bSettings::class)->company_points === CompanyPointsMode::None) {
+            throw new LoyaltyException(__('loyalty.errors.no_customer'));
+        }
+    }
+
+    /**
      * LP-17: the points of a new manual order, in the transaction that creates it.
      *
      * @throws SalesException
@@ -251,6 +263,7 @@ final class LoyaltyPayments
             return null;
         }
 
+        $this->assertCompanyAllows($order);
         $rests = $this->rests($order->items()->orderBy('id')->get());
         $book = $order->customer_id === null ? null : $this->ledger->open((int) $order->customer_id);
         $points = $this->quoteStaff($actor, $order->customer_id, $rests, Money::fromRubles((string) $order->promo_discount), Money::fromRubles((string) $order->manual_discount), $requested);
@@ -303,10 +316,7 @@ final class LoyaltyPayments
             return min($requested, $max);
         }
 
-        // CO-05: no points are taken for an order of a company when the shop chose so.
-        if ($order->customer_company_id !== null && app(B2bSettings::class)->company_points === CompanyPointsMode::None) {
-            throw new LoyaltyException(__('loyalty.errors.no_customer'));
-        }
+        $this->assertCompanyAllows($order);
 
         $customer = $order->customer_id === null ? null : Customer::query()->find($order->customer_id);
 

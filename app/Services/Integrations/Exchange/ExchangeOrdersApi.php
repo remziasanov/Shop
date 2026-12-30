@@ -16,7 +16,8 @@ use Throwable;
 
 /**
  * IX-09: `GET /api/v1/orders/export`, the order export as an answer: up to 200 requests, continued by `since`. The
- * position of the schedule is not touched; the requests of the file are marked as exported.
+ * position of the schedule is not touched; the requests of the file are marked as exported, and how far the receiver has
+ * read is kept in `exchange_orders_api_cursor`, which never goes back.
  */
 final class ExchangeOrdersApi
 {
@@ -31,6 +32,7 @@ final class ExchangeOrdersApi
         private readonly ExchangeOrdersSelection $selection,
         private readonly ExchangeJournal $journal,
         private readonly ExchangePaths $paths,
+        private readonly ExchangePositions $positions,
     ) {}
 
     /**
@@ -78,7 +80,26 @@ final class ExchangeOrdersApi
         // With nothing to give, the next call starts at the end of this window (never earlier than asked).
         $next = $file->last ?? max($since ?? ['', 0], [$until->format('Y-m-d H:i:s'), 0]);
 
+        if ($request->getMethod() === 'GET') {
+            $this->advance(min($next, [$until->format('Y-m-d H:i:s'), PHP_INT_MAX]));
+        }
+
         return ['body' => $body, 'format' => $format, 'orders' => count($file->ids), 'next_since' => ApiCursor::encode($next), 'more' => $file->more];
+    }
+
+    /**
+     * @param  array{0: string, 1: int}  $position
+     */
+    private function advance(array $position): void
+    {
+        $this->positions->move(function (array $current) use ($position): ?array {
+            $reached = $current['exchange_orders_api_cursor'] ?? null;
+
+            return is_array($reached) && $reached >= $position ? null : [
+                'exchange_orders_api_cursor' => $position,
+                'exchange_orders_api_read_at' => now()->toIso8601String(),
+            ];
+        });
     }
 
     private function requestedFormat(Request $request): ExchangeOrdersFormat

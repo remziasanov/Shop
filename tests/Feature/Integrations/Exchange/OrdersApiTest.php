@@ -10,7 +10,13 @@ use App\Models\ApiRequest;
 use App\Models\ExchangeRun;
 use App\Models\Export;
 use App\Models\Order;
+use App\Models\User;
+use App\Services\Integrations\Exchange\ExchangePositions;
+use App\Services\Integrations\IntegrationSettingsWriter;
+use App\Settings\GeneralSettings;
 use App\Settings\IntegrationSettings;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -64,6 +70,14 @@ it('gives the file of up to 200 requests and continues by next_since (IX-09, API
     $third = apiCall($this, 'GET', 'orders/export?since='.$second->headers->get('X-Next-Since'), $token)->assertOk();
     expect(commerceMlDocuments((string) $third->getContent()))->toBe([]);
 
+    // How far the API has been read is kept, and asking again from the start does not move it back.
+    $reached = app(IntegrationSettings::class)->refresh()->exchange_orders_api_cursor;
+    expect($reached)->not->toBeNull()
+        ->and(app(IntegrationSettings::class)->exchange_orders_api_read_at)->toBe(now()->toIso8601String());
+    apiCall($this, 'GET', 'orders/export?since=2020-01-01', $token)->assertOk();
+    expect(app(IntegrationSettings::class)->refresh()->exchange_orders_api_cursor)->toBe($reached);
+    ExchangeRun::query()->latest('id')->first()->delete();
+
     // The requests count as exported, the position of the schedule stays, no file is kept.
     expect(Order::query()->whereNull('exchange_exported_at')->count())->toBe(0)
         ->and(app(IntegrationSettings::class)->refresh()->exchange_orders_cursor)->toBeNull()
@@ -109,3 +123,80 @@ it('gives contacts only with the ability, the switch and the policy flag (IX-09,
     'no switch' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], false, true, false],
     'no flag' => [[ApiAbility::OrdersRead, ApiAbility::OrdersContacts], true, false, false],
 ]);
+
+it('moves the position without writing back the settings it did not change (IX-09)', function (): void {
+    apiOn();
+    ordersOn();
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+    confirmedOrders([1]);
+    $this->travel(2)->minutes();
+    $armed = false;
+    $changed = false;
+    // An administrator saves another setting of the group right after the position was read.
+    DB::listen(function (QueryExecuted $query) use (&$armed, &$changed): void {
+        $armed = $armed || str_starts_with(str_replace('`', '"', $query->sql), 'update "orders"');
+
+        if ($armed && ! $changed && str_starts_with($query->sql, 'select') && preg_match('/from .settings./', $query->sql) === 1) {
+            $changed = true;
+            DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->update(['payload' => 'true']);
+        }
+    });
+
+    apiCall($this, 'GET', 'orders/export', $token)->assertOk();
+
+    app()->forgetInstance(IntegrationSettings::class);
+    $settings = app(IntegrationSettings::class)->refresh();
+    expect($changed)->toBeTrue()
+        ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->value('payload'))->toBe('true')
+        ->and($settings->exchange_orders_api_cursor)->not->toBeNull()
+        ->and($settings->exchange_orders_api_read_at)->not->toBeNull();
+});
+
+it('replaces only its own cached settings when the position moves (IX-09)', function (): void {
+    apiOn();
+    ordersOn();
+    [, $token] = apiToken([ApiAbility::OrdersRead]);
+    confirmedOrders([1]);
+    $this->travel(2)->minutes();
+    app(GeneralSettings::class)->toArray();
+    $general = 'settings.'.GeneralSettings::class;
+    expect(Cache::has($general))->toBeTrue();
+
+    apiCall($this, 'GET', 'orders/export', $token)->assertOk();
+
+    expect(Cache::has($general))->toBeTrue()
+        ->and(unserialize(Cache::get('settings.'.IntegrationSettings::class))->exchange_orders_api_cursor)->not->toBeNull();
+});
+
+it('keeps the positions of the export through a save of the settings read before they moved (IX-09)', function (): void {
+    apiOn();
+    ordersOn();
+    $stale = app(IntegrationSettings::class)->refresh();
+    expect($stale->exchange_orders_api_cursor)->toBeNull();
+    // The program moves the positions behind the back of the loaded object.
+    $moved = ['exchange_orders_api_cursor' => '["2027-03-01 11:00:00",5]', 'exchange_orders_api_read_at' => '"2027-03-01T11:00:00+00:00"', 'exchange_orders_cursor' => '["2027-03-01 10:00:00",3]'];
+
+    foreach ($moved as $name => $payload) {
+        DB::table('settings')->where('group', 'integrations')->where('name', $name)->update(['payload' => $payload]);
+    }
+
+    app(IntegrationSettingsWriter::class)->save(User::factory()->admin()->create(), ['exchange_orders_keep' => 7]);
+
+    foreach ($moved as $name => $payload) {
+        expect(json_decode((string) DB::table('settings')->where('group', 'integrations')->where('name', $name)->value('payload'), true))->toBe(json_decode($payload, true), $name);
+    }
+
+    expect(app(IntegrationSettings::class)->refresh()->exchange_orders_keep)->toBe(7);
+});
+
+it('moves the position of the schedule without undoing what an administrator saved (IX-09)', function (): void {
+    ordersOn();
+    $stale = app(IntegrationSettings::class)->refresh();
+    DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->update(['payload' => 'true']);
+
+    app(ExchangePositions::class)->move(fn (): array => ['exchange_orders_cursor' => ['2027-03-01 10:00:00', 3]]);
+
+    expect($stale->integrations_policy_ack)->toBeTrue()
+        ->and($stale->exchange_orders_cursor)->toBe(['2027-03-01 10:00:00', 3])
+        ->and(DB::table('settings')->where('group', 'integrations')->where('name', 'integrations_policy_ack')->value('payload'))->toBe('true');
+});

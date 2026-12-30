@@ -23,6 +23,7 @@ use App\Services\Automation\RuleRunner;
 use App\Services\Orders\OrderService;
 use App\Services\Stock\StockService;
 use App\Settings\IntegrationSettings;
+use App\Settings\NotificationSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -336,10 +337,10 @@ it('forgets the cached rules only after the change is committed (AR-05, NF-176)'
         DB::transaction(function () use ($change): void {
             $change();
             // Another process would still cache the old rows here.
-            expect(Cache::has(AutomationRuleIndex::KEY))->toBeTrue();
+            expect(Cache::has(AutomationRuleIndex::key()))->toBeTrue();
         });
 
-        expect(Cache::has(AutomationRuleIndex::KEY))->toBeFalse();
+        expect(Cache::has(AutomationRuleIndex::key()))->toBeFalse();
     }
 
     expect(AutomationRule::query()->count())->toBe(0);
@@ -382,4 +383,36 @@ it('mails a letter about a request only to staff who may see requests (AR-04, TF
     Mail::assertSent(AutomationNoticeMail::class, fn (AutomationNoticeMail $mail): bool => $mail->hasTo('seller@example.com'));
     expect(runOf($mixed)->results[0]['code'])->toBe('queued')
         ->and(runOf($blind)->results[0]['code'])->toBe('recipient_not_found');
+});
+
+it('leaves no stale list when a reader loaded the rules before a change and cached them after it (NF-176)', function (): void {
+    $rule = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'shop']]);
+    $index = app(AutomationRuleIndex::class);
+    $before = AutomationRuleIndex::key();
+
+    $rule->update(['is_active' => false]);
+    // The slow reader writes what it loaded before the change.
+    Cache::put($before, [['id' => $rule->id, 'trigger' => 'order_created', 'conditions' => [], 'paused_until' => null]], 3600);
+
+    expect($index->of(AutomationTrigger::OrderCreated))->toBe([]);
+});
+
+it('tells the staff who manage rules about a paused rule in the panel, whatever the shop notices are (AR-06)', function (): void {
+    $keeper = User::factory()->withPermissions(['automation_rules.manage'])->create();
+    $other = User::factory()->withPermissions(['orders.view'])->create();
+    automationOn(['automation_hourly_cap' => 1]);
+    $settings = app(NotificationSettings::class);
+    $settings->notify_shop_email = false;
+    $settings->notify_shop_telegram = false;
+    $settings->save();
+    $rule = automationRule(AutomationTrigger::OrderCreated, [['type' => 'notify_email', 'to' => 'shop']]);
+
+    foreach (range(1, 3) as $unused) {
+        automationOrder();
+    }
+
+    expect($rule->refresh()->paused_until)->not->toBeNull()
+        ->and($keeper->notifications()->count())->toBe(1)
+        ->and($keeper->notifications()->first()->data['title'])->toBe(__('automation.notice.paused_title', ['name' => $rule->name]))
+        ->and($other->notifications()->count())->toBe(0);
 });

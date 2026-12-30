@@ -176,6 +176,7 @@ require_once __DIR__.'/../../Support/telegram_staff.php';
 require_once __DIR__.'/../../Support/feeds.php';
 require_once __DIR__.'/../../Support/variant_storefront.php';
 require_once __DIR__.'/../../Support/companies.php';
+require_once __DIR__.'/../../Support/admin_outline.php';
 
 /**
  * Acceptance scenario 55 (TZ 14): webhooks, off → address → signature → failures and retries → switching off.
@@ -1436,6 +1437,30 @@ it('runs scenario 60: a second company, a buyer, the roles and the manager who l
     $boris = makeCustomer(['name' => 'Борис', 'email' => 'boris@example.test', 'phone' => '+79990000102']);
     $retail = $boris->customer_group_id;
 
+    // NF-173: the «skeletons» of the pages of a customer who takes no part in companies; they must be the same after the
+    // function was on and is off again.
+    $olga = makeCustomer(['name' => 'Ольга', 'email' => 'olga@example.test', 'phone' => '+79990000104']);
+    $skeletons = function () use ($olga, $lamp): array {
+        Cart::query()->where('customer_id', $olga->id)->delete();
+        nextRequest();
+        signInCustomer($this, $olga->refresh());
+        resetFormGuard();
+        $this->post('/cart/add', ['product_id' => $lamp->id, 'qty' => 1])->assertRedirect();
+        $outlines = [];
+
+        foreach (['/account', '/account/company', '/checkout', '/cart', '/product/kompaniya-1'] as $url) {
+            nextRequest();
+            signInCustomer($this, $olga);
+            $outlines[$url] = outlineOf((string) $this->get($url)->assertOk()->getContent(), 'body');
+        }
+
+        Cart::query()->where('customer_id', $olga->id)->delete();
+        nextRequest();
+
+        return $outlines;
+    };
+    $before = $skeletons();
+
     // Companies off: the company page and the checkout know nothing of them, a customer without members costs no query.
     signInCustomer($this, $anna);
     $this->post('/account/company', ['name' => 'ООО «Ромашка»', 'inn' => '7700000009', 'kpp' => '770001001', 'ogrn' => '', 'legal_address' => 'Москва, ул. Садовая, 1'])->assertSessionDoesntHaveErrors();
@@ -1696,6 +1721,10 @@ it('runs scenario 60: a second company, a buyer, the roles and the manager who l
     expect(array_unique(array_column($priced($boris->refresh()), 0)))->toBe([100_000])
         ->and(CompanyMember::query()->where('customer_company_id', $romashka->id)->count())->toBeGreaterThan(0)
         ->and($borisFirm->refresh()->archived_at)->toBeNull();
+
+    foreach ($skeletons() as $url => $outline) {
+        expect($outline)->toBe($before[$url], $url);
+    }
 
     // On again: everything returns.
     $this->actingAs($admin);

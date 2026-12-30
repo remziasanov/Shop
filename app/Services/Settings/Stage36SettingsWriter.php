@@ -61,6 +61,12 @@ abstract class Stage36SettingsWriter
     protected function check(array $values, Settings $settings): void {}
 
     /**
+     * Values of the group the program writes by itself: a save of the whole group must not move them back to what the
+     * object read earlier. Runs inside the transaction, right before the save.
+     */
+    protected function keepStored(Settings $settings): void {}
+
+    /**
      * @param  array<string, mixed>  $data  any subset of the fields
      *
      * @throws AuthorizationException
@@ -114,6 +120,7 @@ abstract class Stage36SettingsWriter
                 }
             }
 
+            $this->keepStored($settings);
             $settings->save();
             $this->audit->record($this->action(), $actor, null, ['changes' => $changes]);
         });

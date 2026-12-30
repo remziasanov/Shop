@@ -7,11 +7,13 @@ namespace App\Services\Integrations;
 use App\Enums\ApiJournalMode;
 use App\Enums\AuditAction;
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\SignInIpMode;
+use App\Services\Integrations\Exchange\ExchangePositions;
 use App\Services\Settings\Stage36SettingsWriter;
 use App\Settings\IntegrationSettings;
 use Spatie\LaravelSettings\Settings;
@@ -65,6 +67,13 @@ final class IntegrationSettingsWriter extends Stage36SettingsWriter
         return app(IntegrationSettings::class);
     }
 
+    protected function keepStored(Settings $settings): void
+    {
+        if ($settings instanceof IntegrationSettings) {
+            app(ExchangePositions::class)->keep($settings);
+        }
+    }
+
     protected function switches(): array
     {
         return self::SWITCHES;
@@ -87,6 +96,7 @@ final class IntegrationSettingsWriter extends Stage36SettingsWriter
             'api_ip_mode' => SignInIpMode::class,
             'exchange_orders_format' => ExchangeOrdersFormat::class,
             'exchange_orders_bundles' => ExchangeOrdersBundles::class,
+            'exchange_orders_document_total' => ExchangeOrdersDocumentTotal::class,
             'exchange_orders_schedule' => ExchangeOrdersSchedule::class,
         ];
     }

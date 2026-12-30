@@ -171,3 +171,19 @@ it('adds only through CartService (QO-08, NF-183)', function (): void {
 
     expect((string) file_get_contents(app_path('Services/Cart/QuickOrderAdder.php')))->toContain('$this->carts->add(');
 });
+
+it('sends the add event of Metrika for what a step put into the cart (AN-06, QO-05)', function (): void {
+    quickCustomer();
+    $products = quickProducts(2);
+    $text = $products->map(fn (Product $p): string => $p->sku.' 2')->implode("\n");
+
+    quickParsed($text)->call('add')->call('addStep')->assertNotDispatched('shop-ec');
+
+    metrika();
+    CartItem::query()->delete();
+
+    quickParsed($text)->call('add')->call('addStep')->assertDispatched('shop-ec', fn (string $name, array $params): bool => $params['payload']['action'] === 'add'
+        && array_column($params['payload']['products'], 'id') === $products->map(fn (Product $p): string => (string) $p->id)->all()
+        && array_column($params['payload']['products'], 'price') === ['10.00', '10.00']
+        && array_column($params['payload']['products'], 'quantity') === [2, 2]);
+});
