@@ -390,7 +390,7 @@ Route::middleware([EnsureQuickOrder::class, 'account.private'])->prefix('quick-o
 Route::get('/cart', [CartController::class, 'show'])->name('cart');
 Route::post('/cart/add', [CartController::class, 'add'])->middleware('throttle:60,1')->name('cart.add');
 // BT-05: «Добавить оба» of the product page.
-Route::post('/cart/together', [CartController::class, 'together'])->middleware('throttle:30,1')->name('cart.together');
+Route::post('/cart/together', [CartController::class, 'together'])->middleware('throttle:30,1,cart-together')->name('cart.together');
 Route::get('/checkout', CheckoutController::class)->name('checkout');
 // AH-02: address hints, only through the server of the shop; 404 while they are off.
 Route::post('/address/suggest', AddressSuggestController::class)->middleware([EnsureAddressHints::class, 'throttle:address-hints'])->name('address.suggest');

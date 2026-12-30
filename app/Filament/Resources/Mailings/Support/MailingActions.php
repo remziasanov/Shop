@@ -38,12 +38,12 @@ final class MailingActions
             ->modalHeading(__('mailings.actions.start'))
             ->modalContent(function (Mailing $record): View {
                 $service = app(MailingService::class);
-                $summary = app(MailingRecipients::class)->summary($record);
+                $summary = app(MailingRecipients::class)->summaryOnce($record);
                 $settings = app(ReengagementSettings::class);
 
                 return view('filament.mailings.start', [
                     'summary' => $summary,
-                    'estimate' => $service->estimate($summary['channels'][MarketingChannel::Email->value] ?? 0),
+                    'estimate' => $service->estimate($summary['channels'][MarketingChannel::Email->value] ?? 0, $service->sendingFrom($record)),
                     'perHour' => $settings->email_per_hour,
                     'perDay' => $settings->email_per_day,
                     'problems' => $service->startProblems($record),

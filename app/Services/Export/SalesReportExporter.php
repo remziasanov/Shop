@@ -8,9 +8,9 @@ use App\Enums\ReportDimension;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Reports\ReportFormat;
 use App\Services\Reports\ReportPeriod;
+use App\Services\Reports\ReturnsUsedMark;
 use App\Services\Reports\SalesReportQuery;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use Illuminate\Support\Facades\DB;
 use OpenSpout\Common\Entity\Cell;
 
@@ -195,7 +195,7 @@ final class SalesReportExporter
     /** RT-16: the returns columns and sheet exist once a return was posted. */
     private function returnsUsed(): bool
     {
-        return app(WarehouseSettings::class)->returns_used_at !== null;
+        return app(ReturnsUsedMark::class)->used();
     }
 
     /** RT-15: by reason, then the most returned products; margin columns only with `reports.margin`. */

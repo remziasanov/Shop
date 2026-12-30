@@ -54,6 +54,7 @@ use App\Services\PhoneVerification\GatewayFactory;
 use App\Services\PhoneVerification\PhoneVerificationGateway;
 use App\Services\Pricing\PriceChangeContext;
 use App\Services\Pricing\PriceRuleRepository;
+use App\Services\Reports\ReturnsUsedMark;
 use App\Services\Sales\CartAvailability;
 use App\Services\Segments\SegmentReferences;
 use App\Services\Settings\Stage36Functions;
@@ -140,6 +141,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(VariantAggregator::class);
         // SJ-05: keeps the context of a running import for the journal rows written inside it.
         $this->app->scoped(StockJournal::class);
+        // RT-16: the returns mark is read once per request or job.
+        $this->app->scoped(ReturnsUsedMark::class);
         // CK-04: one object per request decides about the consent cookie.
         $this->app->scoped(ConsentState::class);
         // BN-14: one collector per request or job, so a step refreshes its bundles together.
@@ -180,6 +183,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // NF-02: N+1 problems fail loudly in development and tests, never in production.
         Model::preventLazyLoading(! $this->app->isProduction());
+        // Mass assignment of a guarded attribute (e.g. `stock_qty`) must not be dropped in silence outside production.
+        Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
         // `optimize` (every deploy) refills the caches that `optimize:clear` emptied, so no visitor pays for them.
         $this->optimizes(optimize: 'shop:warm-cache', key: 'shop');

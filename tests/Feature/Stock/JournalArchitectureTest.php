@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\File;
 const STOCK_WRITERS = ['Services/Stock/StockService.php', 'Services/Variants/VariantAggregator.php', 'Services/Bundles/BundleAggregator.php'];
 
 /**
- * Every other line of app/ that names a stock column as an array key or writes it, with the reason it is no database
- * write. A new line fails the test until it is added here with its own reason.
+ * Every other line of app/ that names a stock column as an array key or writes it, or writes a column whose name is
+ * computed, with the reason it is no stock write. A new line, or a second copy of an allowed one, fails the test until it
+ * is added here with its own reason. A line that may occur N times is written as `[N, reason]`, otherwise once.
  */
 const STOCK_ALLOWED = [
     'Models/Product.php' => [
@@ -36,12 +37,14 @@ const STOCK_ALLOWED = [
         '$this->data[\'stock_qty\'] = $product->stock_qty;' => 'refreshes the form field after a stock adjustment; the model is not written',
     ],
     'Services/Variants/VariantService.php' => [
+        '$variant->{$field} = $price;' => 'a price column of a variant',
         '$product->stock_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',
         '$product->reserved_qty = 0;' => 'mirrors the aggregate on the caller instance, then syncOriginalAttributes',
         '\'stock_qty\' => $card->stock_qty,' => 'data of create(), which writes it through StockService',
         '\'stock_qty\' => $source->stock_qty === null ? null : 0,' => 'data of create(), which writes it through StockService',
     ],
     'Services/Import/RowImporter.php' => [
+        '$product->setAttribute($column, $value);' => 'a price or measure column of the file',
         '$data[\'stock_qty\'] = $values[\'stock\'];' => 'data of VariantService, written through StockService',
         '$data[\'stock_qty\'] = $stock;' => 'data of VariantService::update()',
         '$data[\'stock_qty\'] = null;' => 'data of VariantService::update()',
@@ -55,6 +58,79 @@ const STOCK_ALLOWED = [
     'Filament/Resources/Products/Support/MapsProductFormData.php' => [
         '$this->data[\'stock_qty\'] = $product->stock_qty;' => 'state of the form field',
         '$this->data[\'stock_qty\'] = $submitted;' => 'state of the form field',
+    ],
+    // Computed names (never a stock column).
+    'Filament/Pages/Settings/ManageCatalogSettings.php' => [
+        '$settings->{$name} = json_decode((string) $stored->get($name, \'null\'), true);' => 'a settings property, not a model column',
+    ],
+    'Filament/Pages/Settings/ManageDeliverySettings.php' => [
+        '$settings->{$name} = $config;' => 'the same',
+    ],
+    'Observers/BlogPostObserver.php' => [
+        '$post->setAttribute($field, $value === \'\' ? null : $value);' => 'the SEO text fields of a post',
+    ],
+    'Observers/BlogRubricObserver.php' => [
+        '$rubric->setAttribute($field, $value === \'\' ? null : $value);' => 'the SEO text fields of a rubric',
+    ],
+    'Services/B2b/Credit/CreditReminders.php' => [
+        '$done = Order::query()->whereKey($order->id)->whereNull($mark)->update([$mark => now()]);' => 'a reminder mark of an order',
+    ],
+    'Services/Delivery/CarrierConnection.php' => [
+        '$this->settings->{$code->setting(\'secrets\')} = $keys;' => 'delivery settings',
+        '$this->settings->{$code->setting(\'secrets\')} = null;' => 'delivery settings',
+        '$this->settings->{$code->setting(\'check\')} = null;' => 'delivery settings',
+        '$this->settings->{$code->setting(\'enabled\')} = false;' => 'delivery settings',
+        '$this->settings->{$code->setting(\'check\')} = [\'result\' => $result->value, \'at\' => now()->toIso8601String(), \'fingerprint\' => $this->carriers->fingerprint($code)];' => 'delivery settings',
+    ],
+    'Services/Delivery/Shipments/ShipmentNotifier.php' => [
+        'if (Shipment::query()->whereKey($shipment->id)->whereNull($column)->update([$column => now()]) !== 1) {' => 'a notification mark of a shipment',
+    ],
+    'Services/Demo/DemoOrderSeeder.php' => [
+        '$desk->{$key} = $value;' => 'settings of the order desk',
+    ],
+    'Services/Demo/DemoWarehouseSeeder.php' => [
+        '$settings->{$key} = $value;' => 'warehouse settings',
+    ],
+    'Services/Import/ImportPhotoProcessor.php' => [
+        'DB::table(\'imports\')->where(\'id\', $import->id)->update([$column => DB::raw($column.\' + \'.$count)]);' => 'a photo counter of an import',
+    ],
+    'Services/Integrations/Api/ApiPriceWriter.php' => [
+        '$product->setAttribute($column, $value);' => 'a price column of the API request',
+    ],
+    'Services/Marketing/ConsentService.php' => [
+        '$locked->forceFill([$column => $now]);' => 'a consent timestamp of a customer',
+        '$locked->forceFill([$column => null]);' => 'the same',
+        '$passed->setAttribute($column, $locked->getAttribute($column));' => 'the same, copied to the caller\'s model',
+    ],
+    'Services/Pricing/ProductPriceUpdater.php' => [
+        '$card->setAttribute($column, $fresh->{$column});' => 'a price column copied back to the caller\'s model',
+    ],
+    'Services/Promo/PromoAttemptGuard.php' => [
+        '$count = (int) $this->cache->increment($key);' => 'a cache counter',
+        '$this->cache->increment($key);' => 'a cache counter',
+    ],
+    'Services/Promo/PromoLinkSaver.php' => [
+        '$link->{$key} = $value === \'\' ? null : $value;' => 'a field of a promo link',
+    ],
+    'Services/Search/SearchMissRecorder.php' => [
+        'if ($this->increment($query) > 0' => 'a private method of the recorder',
+        '$this->increment($query);' => 'the same',
+    ],
+    'Services/Settings/Stage36SettingsWriter.php' => [
+        '$settings->{$name} = $value;' => 'a settings property',
+        '$settings->{$mark} = true;' => 'a settings property',
+    ],
+    'Services/Users/SecuritySettingsWriter.php' => [
+        '$settings->{$name} = $value;' => 'a settings property',
+    ],
+    'Settings/CatalogSettings.php' => [
+        '$this->{$name} = $value;' => 'a settings property',
+    ],
+    'Settings/PhoneVerificationSettings.php' => [
+        '$this->{$property} = $value;' => 'a settings property',
+    ],
+    'Settings/TelegramSettings.php' => [
+        '$this->{$property} = $value;' => 'a settings property',
     ],
 ];
 
@@ -73,6 +149,10 @@ function stockColumnLines(): array
         "/->\s*\{?\s*['\"]?{$column}['\"]?\s*\}?\s*(?:=(?![=>])|\?\?=|\+=|-=|\+\+|--)/",
         "/\b(?:increment|decrement|incrementQuietly|decrementQuietly|setAttribute|setRawAttribute)\s*\(\s*['\"]{$column}['\"]/",
         "/\b{$column}\s*=\s*(?:{$column}|\?|:|\d|NULL|GREATEST|CASE)/i",
+        // A computed column name may be a stock one: it needs a reason too.
+        '/->\s*(?:setAttribute|setRawAttribute|increment|decrement|incrementQuietly|decrementQuietly)\s*\(\s*\$/',
+        '/\b(?:forceFill|fill|update|updateQuietly|forceCreate|create|insert|upsert|updateOrCreate|updateOrInsert)\s*\(\s*\[[^\]]*\$\w+(?:->\w+|\[[^\]]*\])*\s*=>/',
+        '/->\s*(?:\{\s*\$[^}]+\}|\$\w+)\s*(?:=(?![=>])|\?\?=|\+=|-=|\+\+|--)/',
     ];
     $found = [];
 
@@ -104,12 +184,25 @@ function stockColumnLines(): array
 }
 
 it('writes the stock columns only in StockService and the two aggregates (SJ-08)', function (): void {
+    $found = stockColumnLines();
     $unexplained = [];
 
-    foreach (stockColumnLines() as $path => $lines) {
-        foreach ($lines as $line) {
-            if (! isset(STOCK_ALLOWED[$path][$line])) {
-                $unexplained[] = $path.': '.$line;
+    foreach ($found as $path => $lines) {
+        foreach (array_count_values($lines) as $line => $times) {
+            $allowed = STOCK_ALLOWED[$path][$line] ?? null;
+            $expected = is_array($allowed) ? $allowed[0] : ($allowed === null ? 0 : 1);
+
+            if ($times !== $expected) {
+                $unexplained[] = sprintf('%s: %s (%d, allowed %d)', $path, $line, $times, $expected);
+            }
+        }
+    }
+
+    // An entry whose line is gone is removed, so it cannot quietly admit the line again.
+    foreach (STOCK_ALLOWED as $path => $lines) {
+        foreach (array_keys($lines) as $line) {
+            if (! in_array($line, $found[$path] ?? [], true)) {
+                $unexplained[] = $path.': '.$line.' (no longer in the code)';
             }
         }
     }
@@ -169,7 +262,7 @@ it('writes compositions and their snapshots from their own services only (NF-147
 
     // The preview builds rows in memory and never saves them.
     expect($writes('BundleItem'))->toEqualCanonicalizing(['Services/Bundles/BundleEditor.php', 'Services/Bundles/BundlePreview.php'])
-        ->and(array_diff($writes('OrderItemComponent'), ['Services/Orders/OrderService.php', 'Services/Orders/EditorBundles.php', 'Services/Stock/StockService.php', 'Services/Returns/ReturnService.php']))->toBe([]);
+        ->and(array_diff($writes('OrderItemComponent'), ['Services/Orders/OrderService.php', 'Services/Orders/EditorBundles.php', 'Services/Stock/StockService.php', 'Services/Returns/ReturnPosting.php']))->toBe([]);
 });
 
 it('never saves the composition rows of the preview', function (): void {

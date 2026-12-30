@@ -34,6 +34,9 @@ return [
     */
     'sitemap_dir' => env('SITEMAP_DIR') ? base_path((string) env('SITEMAP_DIR')) : null,
 
+    // The file locked while the sitemap is written; tests give every process its own.
+    'sitemap_lock_path' => env('SITEMAP_LOCK_PATH') ? base_path((string) env('SITEMAP_LOCK_PATH')) : storage_path('framework/sitemap.lock'),
+
     /*
     | TTL in seconds of the cache lock around sitemap generation (D-056); must exceed the longest run on a large catalog.
     */
@@ -44,6 +47,9 @@ return [
     | itself times out after 40 s. Tests set 0 to see the chain.
     */
     'mailing_step_seconds' => 25,
+
+    // A job that issues personal codes ends after this long, so that the service jobs of the queue get their turn.
+    'mailing_code_seconds' => 10,
 
     /*
     | Queue a sitemap rebuild when a change decides what a guest sees (groups, categories, pages, products; CG-15).

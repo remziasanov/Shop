@@ -12,6 +12,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\ReturnState;
 use App\Enums\ShipmentProblem;
 use App\Enums\TagKind;
+use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\TagControls;
 use App\Models\CreditAccount;
@@ -379,6 +380,10 @@ final class OrdersTable
                             foreach ($records as $record) {
                                 try {
                                     app(OrderService::class)->delete($record, $actor instanceof User ? $actor : null);
+                                } catch (SalesException $e) {
+                                    // RT-21: an expected refusal (a posted return): the reason is shown, nothing is logged.
+                                    $reason = $e->getMessage();
+                                    $action->reportBulkProcessingFailure($reason, fn (int $count): string => __('admin_orders.actions.delete_refused', ['count' => $count, 'reason' => $reason]));
                                 } catch (Throwable $e) {
                                     $action->reportBulkProcessingFailure();
 

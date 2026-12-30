@@ -64,6 +64,7 @@ use App\Services\Promo\PromoViewer;
 use App\Services\Segments\SegmentService;
 use App\Settings\LegalSettings;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -215,7 +216,7 @@ it('runs scenario 43: she agreed, forgot the cart and unsubscribed in one press'
     // From here on letters really go: the advertising ones to their own box.
     Mail::swap($real);
     $transport = v33Transport();
-    $boris->fill(['marketing_email_at' => now()])->save();
+    expect(fn () => $boris->fill(['marketing_email_at' => now()]))->toThrow(MassAssignmentException::class);
     expect($boris->fresh()->marketing_email_at)->toBeNull();
     $this->actingAs($admin);
     Livewire::test(ViewCustomer::class, ['record' => $boris->getRouteKey()])->assertActionDoesNotExist('grant_consent');

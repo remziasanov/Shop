@@ -9,7 +9,6 @@ use App\Jobs\RecalculateReportDays;
 use App\Models\Order;
 use App\Models\ReportDay;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -28,7 +27,8 @@ final class ReportDirtyDays
 
     /**
      * Mark the day the request was created on and, once returns have been used, the days its posted returns belong to
-     * (RT-16): one write, one more read.
+     * (RT-16): one write, plus one read of the stored returns mark per request or job (`ReturnsUsedMark`) and, after the
+     * first return, one read of the return days.
      */
     public function markOrder(Order $order): void
     {
@@ -39,7 +39,7 @@ final class ReportDirtyDays
             $days[$order->created_at->copy()->setTimezone($zone)->format('Y-m-d')] = true;
         }
 
-        if (app(WarehouseSettings::class)->returns_used_at !== null) {
+        if (app(ReturnsUsedMark::class)->used()) {
             $posted = DB::table('order_returns')->where('order_id', $order->getKey())
                 ->where('status', StockDocumentStatus::Posted->value)->pluck('posted_at');
 

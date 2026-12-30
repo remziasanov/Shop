@@ -5,13 +5,18 @@ declare(strict_types=1);
 use App\Enums\AuditAction;
 use App\Enums\StockDocumentStatus;
 use App\Exceptions\SalesException;
+use App\Filament\Pages\SalesReports;
 use App\Models\AdminAuditEntry;
+use App\Services\Export\SalesReportExporter;
+use App\Services\Reports\ReportDirtyDays;
 use App\Services\Reports\SalesReportBuilder;
 use App\Services\Returns\RefundMark;
 use App\Settings\WarehouseSettings;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Spatie\LaravelSettings\Events\SettingsLoaded;
 
 require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/reports.php';
@@ -93,4 +98,59 @@ it('records the flag when the posting is retried after a deadlock (RT-16, NF-110
         AdminAuditEntry::flushEventListeners();
         Artisan::call('migrate:fresh');
     }
+});
+
+it('reads the stored row once for a report and leaves the settings cache alone (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $posted = postReturn(draftReturn(soldOrder([[sellable(), 2, '100.00']]), [0 => 1], user: $admin), $admin);
+    $day = $posted->posted_at->format('Y-m-d');
+    // A new request with an empty cache: loading the group here would put what it read into the cache, and a posting
+    // committing at that moment would keep the old empty value there.
+    Cache::flush();
+    app()->forgetInstance(WarehouseSettings::class);
+    $loaded = [];
+    Event::listen(SettingsLoaded::class, function (SettingsLoaded $event) use (&$loaded): void {
+        $loaded[] = $event->settings::class;
+    });
+    DB::enableQueryLog();
+
+    app(SalesReportBuilder::class)->recalculate($day);
+
+    $reads = array_filter(DB::getQueryLog(), fn (array $q): bool => in_array('warehouse', $q['bindings'], true));
+    expect(dayTotals($day)['returns'])->toBe(1)
+        ->and($reads)->toHaveCount(1)
+        ->and($loaded)->not->toContain(WarehouseSettings::class);
+});
+
+it('shows returns on the page, in the export and in the marked days from the stored row, not the cache (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $order = soldOrder([[sellable(), 2, '100.00']]);
+    $posted = postReturn(draftReturn($order, [0 => 1], user: $admin), $admin);
+    DB::table('order_returns')->where('id', $posted->id)->update(['posted_at' => '2020-03-05 10:00:00']);
+    $stored = DB::table('settings')->where('group', 'warehouse')->where('name', 'returns_used_at');
+    $payload = $stored->value('payload');
+
+    // A new request with an empty value left in the cache.
+    Cache::flush();
+    app()->forgetInstance(WarehouseSettings::class);
+    $stored->update(['payload' => 'null']);
+    expect(app(WarehouseSettings::class)->returns_used_at)->toBeNull();
+    $stored->update(['payload' => $payload]);
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    app(ReportDirtyDays::class)->markOrder($order->refresh());
+    app(ReportDirtyDays::class)->markOrder($order);
+
+    $reads = array_filter(DB::getQueryLog(), fn (array $q): bool => in_array('returns_used_at', $q['bindings'], true));
+    expect(DB::table('report_days')->where('day', '2020-03-05')->exists())->toBeTrue()->and($reads)->toHaveCount(1);
+    $this->actingAs($admin)->get(SalesReports::getUrl())->assertOk()->assertSee(__('reports.tabs.returns'));
+
+    $path = sys_get_temp_dir().'/'.uniqid('s-', true).'.xlsx';
+    app(SalesReportExporter::class)->export(['from' => now()->format('Y-m-d'), 'to' => now()->format('Y-m-d'), 'margin' => false], $path);
+    $sheets = array_keys(returnsXlsx($path));
+    @unlink($path);
+
+    expect($sheets)->toContain(__('reports.export.sheets.returns'));
 });

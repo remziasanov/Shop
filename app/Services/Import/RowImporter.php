@@ -207,7 +207,8 @@ final class RowImporter
     }
 
     /**
-     * SJ-03: the labels of the existing variants whose stock the chunk may change, looked up once.
+     * SJ-03: the labels of the existing variants whose stock the chunk may change, looked up once and only when a stock
+     * movement of the chunk needs them.
      *
      * @param  list<array<string, mixed>>  $lines
      */
@@ -224,7 +225,7 @@ final class RowImporter
         }
 
         if ($skus !== []) {
-            $this->journal->rememberVariantLabels(app(VariantLabel::class)->forMany(ProductVariant::withTrashed()->whereIn('sku', $skus)->get()));
+            $this->journal->rememberVariantLabelsLazily(fn (): array => app(VariantLabel::class)->forMany(ProductVariant::withTrashed()->whereIn('sku', $skus)->get()));
         }
     }
 
