@@ -524,6 +524,35 @@ it('splits the requests at the export position by updated_at and then id (IX-11)
     'just after it: still to be carried' => [-1, 7],
 ]);
 
+it('takes the lesser of the positions of the shop and of the API (IX-09, IX-11)', function (?int $shop, ?int $api, int $expected): void {
+    exchangeOn(['exchange_orders_enabled' => true, 'exchange_orders_types' => ['reservation'], 'exchange_max_zero_percent' => 100]);
+    $source = csvSource(['options' => ['stock_minus_open' => true]]);
+    $product = exchangeProduct('A-1', 20);
+    $this->travel(-2)->days();
+    $request = pickedUp($product, 3);
+    $this->travelBack();
+    $position = fn (?int $offset): ?array => $offset === null ? null : [$request->updated_at->format('Y-m-d H:i:s'), $request->id + $offset];
+    exchangeOn([
+        'exchange_orders_enabled' => true,
+        'exchange_orders_types' => ['reservation'],
+        'exchange_orders_cursor' => $position($shop),
+        'exchange_orders_api_cursor' => $position($api),
+        'exchange_max_zero_percent' => 100,
+    ]);
+    ExchangeRun::factory()->create(['direction' => ExchangeDirection::Out, 'state' => ExchangeRunState::Done, 'exchange_source_id' => null]);
+
+    Http::fake(fn () => Http::response(csvBody([['A-1', 10, '100']])));
+    exchangeCheck($source);
+
+    expect($product->refresh()->stock_qty)->toBe($expected);
+})->with([
+    'only the API, which has passed it' => [null, 0, 10],
+    'only the API, which has not' => [null, -1, 7],
+    'the shop behind the API' => [-1, 0, 7],
+    'the API behind the shop' => [0, -1, 7],
+    'both past it' => [0, 0, 10],
+]);
+
 it('subtracts the open orders of a status added to the export until the export carries them (IX-11)', function (): void {
     [$source, $product] = exportedSource([
         'exchange_orders_types' => ['order'],

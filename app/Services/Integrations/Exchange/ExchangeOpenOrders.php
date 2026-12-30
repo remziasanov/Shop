@@ -153,15 +153,17 @@ final class ExchangeOpenOrders
 
     /**
      * The export will still select the request: its kind is exported, and it is either in a status that can still change
-     * (the change moves it past the position `exchange_orders_cursor`, whether that status is exported now or only after
-     * the change), or in a final exported status after the position. A final request the position has passed by, or in a
-     * final status that is not exported, is never selected.
+     * (the change moves it past the position, whether that status is exported now or only after the change), or in a
+     * final exported status after the position. A final request the position has passed by, or in a final status that is
+     * not exported, is never selected. The position is the lesser of those the shop and the API keep
+     * (`exchange_orders_cursor`, `exchange_orders_api_cursor`); a channel that has given nothing does not count.
      */
     private function carriedLater(Builder $query): void
     {
         $settings = app(IntegrationSettings::class);
         $statuses = $settings->exchange_orders_statuses;
-        $cursor = $settings->exchange_orders_cursor;
+        $positions = array_values(array_filter([$settings->exchange_orders_cursor, $settings->exchange_orders_api_cursor]));
+        $cursor = $positions === [] ? null : min($positions);
         $final = array_values(array_map(
             static fn (OrderStatus $status): string => $status->value,
             array_filter(OrderStatus::cases(), static fn (OrderStatus $status): bool => $status->isFinal()),

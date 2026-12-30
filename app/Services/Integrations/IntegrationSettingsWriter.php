@@ -7,6 +7,7 @@ namespace App\Services\Integrations;
 use App\Enums\ApiJournalMode;
 use App\Enums\AuditAction;
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\OrderStatus;
@@ -87,6 +88,7 @@ final class IntegrationSettingsWriter extends Stage36SettingsWriter
             'api_ip_mode' => SignInIpMode::class,
             'exchange_orders_format' => ExchangeOrdersFormat::class,
             'exchange_orders_bundles' => ExchangeOrdersBundles::class,
+            'exchange_orders_document_total' => ExchangeOrdersDocumentTotal::class,
             'exchange_orders_schedule' => ExchangeOrdersSchedule::class,
         ];
     }

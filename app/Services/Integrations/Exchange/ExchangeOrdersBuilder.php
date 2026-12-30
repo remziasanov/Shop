@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Integrations\Exchange;
 
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Models\Order;
 use App\Services\Export\OrdersExporter;
@@ -40,7 +41,9 @@ final class ExchangeOrdersBuilder
         int $limit,
         ?float $deadline = null,
     ): ExchangeOrdersFile {
-        $parts = app(IntegrationSettings::class)->exchange_orders_bundles === ExchangeOrdersBundles::Parts;
+        $settings = app(IntegrationSettings::class);
+        $parts = $settings->exchange_orders_bundles === ExchangeOrdersBundles::Parts;
+        $fullTotal = $settings->exchange_orders_document_total === ExchangeOrdersDocumentTotal::Full;
         $relations = $format === ExchangeOrdersFormat::Xlsx ? $this->spreadsheet->exchangeRelations() : ['items.components'];
         $ids = [];
         $last = $after;
@@ -70,7 +73,7 @@ final class ExchangeOrdersBuilder
 
         $rows = $format === ExchangeOrdersFormat::Xlsx
             ? $this->spreadsheet->writeExchange($feed(), $path, $contacts, $parts)
-            : $this->commerceMl->write($feed(), $path, $contacts, $parts);
+            : $this->commerceMl->write($feed(), $path, $contacts, $parts, $fullTotal);
 
         return new ExchangeOrdersFile(
             $ids,

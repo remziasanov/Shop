@@ -6,6 +6,7 @@ namespace App\Settings;
 
 use App\Enums\ApiJournalMode;
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\SignInIpMode;
@@ -107,6 +108,9 @@ class IntegrationSettings extends Settings
     // IX-08.
     public ExchangeOrdersBundles $exchange_orders_bundles;
 
+    // IX-08: the CommerceML document sum, without the part a gift certificate paid or the full total of the request.
+    public ExchangeOrdersDocumentTotal $exchange_orders_document_total;
+
     // IX-09.
     public ExchangeOrdersSchedule $exchange_orders_schedule;
 
@@ -126,6 +130,14 @@ class IntegrationSettings extends Settings
      * @phpstan-var array{0: string, 1: int}|null
      */
     public ?array $exchange_orders_cursor;
+
+    /**
+     * IX-09: how far the receiver of `GET /api/v1/orders/export` has read, [updated_at, id]; null: the API has given no
+     * file. Written by the API only; used with the position above to tell what the export will still bring.
+     *
+     * @phpstan-var array{0: string, 1: int}|null
+     */
+    public ?array $exchange_orders_api_cursor;
 
     // NF-178: without it customer contacts never leave the shop.
     public bool $integrations_policy_ack;
