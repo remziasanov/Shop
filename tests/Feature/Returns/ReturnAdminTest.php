@@ -179,6 +179,33 @@ it('says so when an order has more positions than one return takes (RT-05)', fun
     $page->assertSee(__('returns.form.too_many', ['max' => ReturnService::MAX_LINES, 'hidden' => 1]));
 });
 
+it('finds a position beyond the first of a long order and returns it (RT-05)', function (): void {
+    $lines = array_fill(0, ReturnService::MAX_LINES, [null, 1, '1.00']);
+    $lines[] = [sellable(['sku' => 'BEYOND-1']), 2, '100.00'];
+    $order = soldOrder($lines);
+    $item = $order->items()->where('sku', 'BEYOND-1')->sole();
+
+    $page = Livewire::withQueryParams(['order' => (string) $order->id])->test(CreateOrderReturn::class)->assertOk()->assertDontSee('BEYOND-1');
+    $field = $page->instance()->form->getFlatFields(withHidden: true)['add_line'];
+
+    expect($field->getSearchResults('beyond'))->toHaveKey($item->id)
+        ->and($field->getSearchResults('no-such'))->toBe([]);
+
+    $page->set('data.add_line', (string) $item->id);
+    $index = array_key_last($page->get('data.lines'));
+
+    expect($page->get("data.lines.{$index}.order_item_id"))->toBe($item->id);
+    $page->assertSee('BEYOND-1')->set('data.reason', 'not_suitable')->set("data.lines.{$index}.qty", 2)->call('create')->assertHasNoFormErrors();
+
+    expect(OrderReturn::query()->where('order_id', $order->id)->sole()->items()->sole()->order_item_id)->toBe($item->id);
+});
+
+it('offers no search when every position is in the form (RT-05)', function (): void {
+    $order = soldOrder([[sellable(), 1, '100.00']]);
+
+    Livewire::withQueryParams(['order' => (string) $order->id])->test(CreateOrderReturn::class)->assertFormFieldHidden('add_line');
+});
+
 it('refuses to delete a draft that changed since the person saw it (RT-03)', function (): void {
     $order = soldOrder([[sellable(), 2, '100.00']]);
     $draft = draftReturn($order, [0 => 1], user: $this->admin);
