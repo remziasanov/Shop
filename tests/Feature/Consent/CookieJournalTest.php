@@ -8,6 +8,7 @@ use App\Enums\CookieCategory;
 use App\Enums\CookieConsentAction;
 use App\Enums\CookieConsentChannel;
 use App\Enums\CookieConsentSource;
+use App\Enums\ExportType;
 use App\Filament\Pages\Settings\ManageLegalSettings;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
 use App\Filament\Pages\Settings\ManageSeoSettings;
@@ -22,9 +23,12 @@ use App\Models\User;
 use App\Services\Consent\ConsentState;
 use App\Services\Consent\CookieStatus;
 use App\Services\Customers\CustomerAnonymizer;
+use App\Services\Export\CustomerExportService;
 use App\Services\Export\CustomerOrdersExporter;
+use App\Services\Export\ExportPlan;
 use App\Services\System\Cleanup;
 use App\Services\System\EnvironmentChecker;
+use App\Settings\CustomerSettings;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
 use App\Settings\SeoSettings;
@@ -161,6 +165,29 @@ it('adds the customer\'s lines to the XLSX export of the customer (CK-15)', func
     expect($zip->getFromName('xl/workbook.xml'))->toContain('Согласия на cookie');
     $zip->close();
     unlink($path);
+});
+
+it('counts the journal lines when choosing between the request and the queue (CX-04, CK-15)', function (): void {
+    legalSettings(['cookie_journal_seen' => true]);
+    $settings = app(CustomerSettings::class);
+    $settings->export_sync_xlsx_max = 3;
+    $settings->save();
+    $plan = fn (Customer $customer): ExportPlan => app(CustomerExportService::class)->plan(
+        $customer, ExportType::CustomerOrdersXlsx, ['with_items' => false, 'from' => '2000-01-01', 'until' => '2100-01-01', 'types' => [], 'statuses' => []],
+    );
+    $customer = Customer::factory()->create();
+    Order::factory()->create(['customer_id' => $customer->id]);
+    CookieConsent::factory()->count(2)->create(['customer_id' => $customer->id]);
+    $alone = Customer::factory()->create();
+    CookieConsent::factory()->count(3)->create(['customer_id' => $alone->id]);
+
+    expect($plan($customer)->sync)->toBeTrue()->and($plan($alone)->sync)->toBeTrue();
+
+    CookieConsent::factory()->create(['customer_id' => $customer->id]);
+    CookieConsent::factory()->create(['customer_id' => $alone->id]);
+
+    expect($plan($customer)->sync)->toBeFalse()->and($plan($customer)->error)->toBeNull()
+        ->and($plan($alone)->sync)->toBeFalse()->and($plan($alone)->error)->toBeNull();
 });
 
 it('writes every line with the masked address, the browser and the agreed text, over several chunks (CK-15)', function (): void {
@@ -309,7 +336,7 @@ it('reports the choice mode to the doctor (CK, NF-171)', function (): void {
     expect($check()->value)->toContain('баннер выключен')->toContain('без сохранённого текста: 1');
 });
 
-it('warns about the default category texts, which all carry the mark (CK-16)', function (): void {
+it('warns about the default texts of the choice, which all carry the mark (CK-16)', function (): void {
     $legal = app(LegalSettings::class);
     $texts = ['cookie_choice_text', 'cookie_necessary_text', 'cookie_analytics_text', 'cookie_marketing_text'];
 
@@ -319,9 +346,9 @@ it('warns about the default category texts, which all carry the mark (CK-16)', f
 
     expect(app(CookieStatus::class)->warnings())->toContain(__('cookies.admin.warn_texts'));
 
-    // Each category text alone keeps the warning; with all of them rewritten it is gone.
-    $defaults = [$legal->cookie_necessary_text, $legal->cookie_analytics_text, $legal->cookie_marketing_text];
-    $rewritten = ['cookie_necessary_text' => 'Свой', 'cookie_analytics_text' => 'Свой', 'cookie_marketing_text' => 'Свой'];
+    // Each text of the choice banner alone keeps the warning; with all of them rewritten it is gone.
+    $defaults = array_map(fn (string $text): string => $legal->{$text}, $texts);
+    $rewritten = array_fill_keys($texts, 'Свой');
 
     foreach (array_keys($rewritten) as $i => $key) {
         legalSettings([...$rewritten, $key => $defaults[$i]]);

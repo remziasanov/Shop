@@ -91,7 +91,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
   <box class="mb-8" data-hero="G1">
    <box class="relative">
     <box class="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-     <box class="w-full flex-none snap-center">
+     <box class="w-full flex-none snap-center" role="group">
       <box class="relative overflow-hidden rounded-card bg-surface-3" data-hero-slide="">
        <picture>
         <img class="block h-auto w-full" src="https://example.ru/storage/home/a-1600.webp" srcset="https://example.ru/storage/home/a-800.webp 800w, https://example.ru/storage/home/a-1600.webp 1600w" width="1600" height="600">
@@ -102,7 +102,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
          "До конца недели"
         <a class="hero-btn mt-3 inline-block rounded-btn bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg motion-reduce:transition-none md:mt-4 md:px-6 md:py-3" href="/catalog">
          "Подробнее"
-     <box class="w-full flex-none snap-center">
+     <box class="w-full flex-none snap-center" role="group">
       <box class="relative overflow-hidden rounded-card bg-surface-3" data-hero-slide="">
        <picture>
         <img class="block h-auto w-full" src="https://example.ru/storage/home/b-1600.webp" srcset="https://example.ru/storage/home/b-800.webp 800w, https://example.ru/storage/home/b-1600.webp 1600w" width="1600" height="600">

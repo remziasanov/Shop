@@ -176,6 +176,18 @@ final class A11yDom
             }
         }
 
+        // The inline <style> blocks of the storefront templates select on attributes too.
+        foreach (['storefront', 'livewire/storefront', 'components/storefront'] as $directory) {
+            if (! is_dir($root.'/resources/views/'.$directory)) {
+                continue;
+            }
+
+            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/resources/views/'.$directory, FilesystemIterator::SKIP_DOTS)) as $file) {
+                preg_match_all('~<style\b[^>]*>(.*?)</style>~s', (string) file_get_contents($file->getPathname()), $blocks);
+                $sources = [...$sources, ...$blocks[1]];
+            }
+        }
+
         foreach (glob($root.'/app/Services/Themes/*Css*.php') ?: [] as $file) {
             $sources[] = php_strip_whitespace($file);
         }

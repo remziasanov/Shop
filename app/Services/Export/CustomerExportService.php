@@ -76,7 +76,7 @@ final class CustomerExportService
             }
 
             return $type === ExportType::CustomerOrdersXlsx
-                ? new ExportPlan(0, true)
+                ? new ExportPlan(0, $this->exporter->consentRows($customer) <= $this->settings->export_sync_xlsx_max)
                 : new ExportPlan(0, false, __('customer_export.errors.consents_xlsx'));
         }
 
@@ -104,7 +104,8 @@ final class CustomerExportService
             return new ExportPlan($orders, false, __('customer_export.errors.xlsx_too_many', ['limit' => $this->settings->export_max_xlsx_rows, 'count' => $rows]));
         }
 
-        return new ExportPlan($orders, $orders <= $this->settings->export_sync_xlsx_max);
+        // A large consent journal is written too, so it counts towards the file built inside the web request.
+        return new ExportPlan($orders, $orders + $this->exporter->consentRows($customer) <= $this->settings->export_sync_xlsx_max);
     }
 
     /**

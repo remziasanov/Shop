@@ -199,7 +199,18 @@ final class CustomerOrdersExporter
     }
 
     /**
-     * CK-15: the customer's lines of the cookie consent journal; not part of the row count of the history.
+     * Lines of the cookie consent journal the Excel file carries; no query while the journal was never on.
+     */
+    public function consentRows(Customer $customer): int
+    {
+        return app(LegalSettings::class)->cookie_journal_seen
+            ? CookieConsent::query()->where('customer_id', $customer->id)->count()
+            : 0;
+    }
+
+    /**
+     * CK-15: the customer's lines of the cookie consent journal; not part of the hard row limit of the history, but
+     * counted when choosing between the request and the queue.
      */
     private function writeConsents(XlsxBook $book, Customer $customer): void
     {

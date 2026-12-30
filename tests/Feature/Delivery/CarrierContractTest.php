@@ -27,6 +27,7 @@ use App\Services\Delivery\SecretScrubber;
 use App\Services\Users\PermissionService;
 use App\Support\AtomicRateLimiter;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\RecordedCarrierDriver;
 
@@ -279,4 +280,75 @@ it('does not take the trial after a pause for a call over the limit (DL-10)', fu
     expect(fn () => quoteFrom(CarrierCode::Cdek))->toThrow(CarrierFailure::class)
         // The trial is still there for the next one.
         ->and($breaker->allows(CarrierCode::Cdek))->toBeTrue();
+});
+
+/** Two recorded drivers that need a token; `$seconds` is what each token answer takes of the application clock. */
+function tokenCarriers(float $seconds): ArrayObject
+{
+    $manager = app(CarrierManager::class);
+
+    foreach ([CarrierCode::Cdek, CarrierCode::Yandex] as $code) {
+        $manager->extend($code, fn (): RecordedCarrierDriver => new RecordedCarrierDriver($code, needsToken: true));
+    }
+
+    $seen = new ArrayObject;
+    test()->freezeTime();
+    Http::fake(function (Request $request, array $options) use ($seen, $seconds) {
+        $token = str_contains($request->url(), '/token/');
+        $seen[] = [$token ? 'token' : 'quote', round((float) $options['timeout'], 2)];
+
+        if ($token && str_ends_with($request->url(), '/cdek')) {
+            Carbon::setTestNow(now()->addMilliseconds((int) ($seconds * 1000)));
+        }
+
+        return Http::response($token ? ['token' => 'issued'] : ['tariffs' => []]);
+    });
+
+    return $seen;
+}
+
+function askBoth(): array
+{
+    $manager = app(CarrierManager::class);
+
+    return app(CarrierClient::class)->pool([
+        'cdek' => $manager->driver(CarrierCode::Cdek)->quoteCall(quoteRequest()),
+        'yandex' => $manager->driver(CarrierCode::Yandex)->quoteCall(quoteRequest()),
+    ], DeliveryRequestOperation::Quote, QuoteMode::Storefront);
+}
+
+it('gives the quotes what the tokens of the buyer budget left, asking the tokens in one pool (DL-09)', function (float $spent, float $left): void {
+    $seen = tokenCarriers($spent);
+
+    askBoth();
+
+    // Both tokens start together with the full limit; the calculations get the rest of the five seconds.
+    expect($seen->getArrayCopy())->toBe([['token', 4.0], ['token', 4.0], ['quote', $left], ['quote', $left]]);
+})->with([
+    'quick' => [0.0, 4.0],
+    'slow' => [3.0, 2.0],
+    'almost spent: no floor of a second' => [4.5, 0.5],
+]);
+
+it('starts no request once the budget is spent and does not blame the service (DL-09, DL-10)', function (): void {
+    $seen = tokenCarriers(5.0);
+
+    $answers = askBoth();
+
+    expect(array_column($seen->getArrayCopy(), 0))->toBe(['token', 'token'])
+        ->and($answers['cdek'])->toBeInstanceOf(CarrierFailure::class)
+        ->and($answers['cdek']->kind)->toBe(DeliveryFailureKind::Timeout)
+        ->and($answers['cdek']->sent)->toBeFalse()
+        ->and(DeliveryRequest::query()->where('operation', DeliveryRequestOperation::Quote->value)->pluck('outcome')->all())
+        ->toBe([DeliveryRequestOutcome::Limited, DeliveryRequestOutcome::Limited])
+        ->and(cache()->get('delivery:breaker:cdek:count'))->toBeNull();
+});
+
+it('journals the order and the shipment a request is about (DL-14)', function (): void {
+    shipmentShop();
+    $order = courierOrder();
+    $shipment = createShipment($order);
+    $row = DeliveryRequest::query()->where('operation', DeliveryRequestOperation::Create->value)->sole();
+
+    expect($row->order_id)->toBe($order->id)->and($row->shipment_id)->toBe($shipment->id);
 });
