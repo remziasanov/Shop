@@ -1636,9 +1636,26 @@ final class OrderEditor
         }
 
         $this->bundles->allocate($plan);
+        $this->assertDiscountFitsGoods($order, $plan, $discountsChanged);
         $this->planPoints($order, $data, $plan, $discountsChanged, $actor);
 
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount - $plan->points * 100 + $plan->deliveryPrice);
+    }
+
+    /**
+     * The manager's discount takes money off the goods only: not more than they cost after the automatic discounts and
+     * the promo code, so it never pays the delivery. A larger one saved earlier is left alone until the discount or the
+     * goods change.
+     *
+     * @throws SalesException
+     */
+    private function assertDiscountFitsGoods(Order $order, EditPlan $plan, bool $discountsChanged): void
+    {
+        $left = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount);
+
+        if ($plan->manualDiscount > $left && ($discountsChanged || $plan->manualDiscount !== Money::fromRubles((string) $order->manual_discount))) {
+            throw new SalesException(__('order_edit.errors.discount_exceeds_goods', ['max' => Money::format($left)]));
+        }
     }
 
     /**
