@@ -48,6 +48,9 @@ class ApiTokenResource extends Resource
 
     protected static ?string $model = ApiToken::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'api-tokens';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedKey;
@@ -117,6 +120,7 @@ class ApiTokenResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.api.empty_list'))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.api.name'))->searchable(),

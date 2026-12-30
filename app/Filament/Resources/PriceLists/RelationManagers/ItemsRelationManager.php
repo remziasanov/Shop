@@ -51,6 +51,7 @@ class ItemsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('b2b.price_lists.rows_empty'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product', 'variant']))
             ->defaultSort('id')
             ->columns([

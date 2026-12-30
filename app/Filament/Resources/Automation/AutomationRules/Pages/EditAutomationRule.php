@@ -17,6 +17,11 @@ class EditAutomationRule extends EditRecord
 {
     protected static string $resource = AutomationRuleResource::class;
 
+    public function getTitle(): string
+    {
+        return __('automation.rules.edit_title');
+    }
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         return AutomationRuleResource::toForm($data);
@@ -40,6 +45,7 @@ class EditAutomationRule extends EditRecord
         return [
             AutomationRuleResource::checkAction(),
             DeleteAction::make()
+                ->modalHeading(__('automation.rules.delete_title'))
                 ->modalDescription(__('automation.rules.delete_confirm'))
                 ->using(function (AutomationRule $record): bool {
                     app(AutomationRules::class)->delete(AutomationRuleResource::actor(), $record);

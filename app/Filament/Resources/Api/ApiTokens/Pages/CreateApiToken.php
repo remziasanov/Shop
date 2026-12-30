@@ -13,6 +13,11 @@ class CreateApiToken extends CreateRecord
 {
     protected static string $resource = ApiTokenResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.api.create_title');
+    }
+
     protected static bool $canCreateAnother = false;
 
     protected function handleRecordCreation(array $data): ApiToken

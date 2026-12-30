@@ -35,6 +35,9 @@ class PriceListResource extends Resource
 {
     protected static ?string $model = PriceList::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'contract-price-lists';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentCurrencyDollar;
@@ -80,6 +83,7 @@ class PriceListResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('b2b.price_lists.empty_list'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount(['items', 'customers']))
             ->defaultSort('name')
             ->description(__('b2b.price_lists.hints.sorting'))
@@ -100,6 +104,7 @@ class PriceListResource extends Resource
     public static function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
+                ->modalHeading(__('b2b.price_lists.delete_title'))
             // CP-08: the number of assignments is shown before the list is removed.
             ->modalDescription(fn (PriceList $record): string => __('b2b.price_lists.delete_confirm', ['count' => $record->assignments()]))
             ->using(function (PriceList $record): bool {

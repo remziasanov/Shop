@@ -14,6 +14,11 @@ class CreatePriceList extends CreateRecord
 {
     protected static string $resource = PriceListResource::class;
 
+    public function getTitle(): string
+    {
+        return __('b2b.price_lists.create_title');
+    }
+
     protected static bool $canCreateAnother = false;
 
     /**

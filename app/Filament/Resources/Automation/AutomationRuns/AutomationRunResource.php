@@ -28,6 +28,9 @@ class AutomationRunResource extends Resource
 {
     protected static ?string $model = AutomationRun::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'automation-journal';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
@@ -67,6 +70,7 @@ class AutomationRunResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('automation.rules.runs_empty'))
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('rule:id,name'))
             ->defaultSort('id', 'desc')
             ->columns([

@@ -17,6 +17,11 @@ class EditExchangeSource extends EditRecord
 {
     protected static string $resource = ExchangeSourceResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.exchange.edit_title');
+    }
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         /** @var ExchangeSource $record */
@@ -55,6 +60,7 @@ class EditExchangeSource extends EditRecord
             ExchangeSourceResource::pauseAction(),
             ExchangeSourceResource::resumeAction(),
             DeleteAction::make()
+                ->modalHeading(__('integrations.exchange.delete_title'))
                 ->disabled(fn (ExchangeSource $record): bool => app(ExchangeSources::class)->isImporting($record))
                 ->tooltip(fn (ExchangeSource $record): ?string => app(ExchangeSources::class)->isImporting($record) ? __('integrations.exchange.errors.delete_running') : null)
                 ->using(function (ExchangeSource $record, DeleteAction $action): bool {

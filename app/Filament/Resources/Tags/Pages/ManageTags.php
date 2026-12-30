@@ -18,6 +18,7 @@ class ManageTags extends ManageRecords
     {
         return [
             CreateAction::make()
+                ->modalHeading(__('automation.tags.create_title'))
                 ->createAnother(false)
                 ->using(fn (array $data): Tag => app(Tags::class)->create(TagResource::actor(), $data)),
         ];

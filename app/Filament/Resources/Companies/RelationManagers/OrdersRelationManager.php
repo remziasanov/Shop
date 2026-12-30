@@ -35,6 +35,7 @@ class OrdersRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('b2b.companies.admin.orders_empty'))
             ->recordTitleAttribute('number')
             ->columns([
                 TextColumn::make('number')
