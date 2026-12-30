@@ -587,7 +587,12 @@ final class OrderService
         // code that lost to the automatic discounts stays in the cart and is not counted (DS-12).
         $promo = null;
 
-        if ($code !== null && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
+        // A guest whose used-up code had already lost on the page (the page does not know the contacts yet) gets the
+        // order the page showed: without the code and without a refusal.
+        $lostOnPage = $code !== null && $promoViewer->customerId === null && $outcome->promo?->failure === PromoFailure::PerCustomerLimit
+            && $this->combiner->choose($promoLines, $discountLines, $rules, $this->autoDiscounts->context($promoViewer->groupId, $data->channel), $code, $promoViewer->withContact(null, null))->promo?->failure === PromoFailure::AutoDiscountBetter;
+
+        if ($code !== null && ! $lostOnPage && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
             $promo = $this->promos->claim($code, $outcome->lines, $promoViewer);
             // DS-12: the claim read the code under lock; it is compared with the evaluation without the lock (null while
             // there are no rules). Every refusal below that keeps the code in the cart needs the two to differ, so that
