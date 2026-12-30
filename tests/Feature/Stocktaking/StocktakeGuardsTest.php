@@ -315,13 +315,24 @@ it('leaves a unit deleted after the snapshot out of the totals and marks it in t
     $card = variantCard([], $size);
     $variant = variantOf($card, [$size->values[0]], ['stock_qty' => 5]);
     $kept = sellable(['stock_qty' => 5]);
-    $stocktake = startStocktake($this->admin);
+    // Never counted: one deleted before posting, one after it, one with a file problem.
+    $early = sellable(['stock_qty' => 5]);
+    $late = sellable(['stock_qty' => 5]);
+    $bad = sellable(['stock_qty' => 5]);
+    $stocktake = startStocktake($this->admin, ['uncounted' => 'skip']);
+    stocktakeLine($stocktake, $bad)->forceFill(['issue' => StocktakeFileReader::ISSUE_BAD_QTY])->save();
     count_($stocktake, $product, 1, $this->admin);
     count_($stocktake, $variant, 1, $this->admin);
     count_($stocktake, $kept, 4, $this->admin);
     $product->delete();
     $card->delete();
     $report = app(StocktakeReport::class);
+    $counts = fn (array $totals): array => [$totals['uncounted'], $totals['uncounted_gone'], $totals['problem']];
+    $tabRows = fn (): int => $report->query($stocktake, StocktakeReport::TAB_UNCOUNTED)->count();
+
+    expect($counts($report->totals($stocktake->refresh())))->toBe([2, 0, 1]);
+    $early->delete();
+    expect($counts($report->totals($stocktake)))->toBe([1, 1, 1])->and($tabRows())->toBe(3);
 
     $totals = $report->totals($stocktake->refresh());
     expect([$totals['shortage_positions'], $totals['shortage_units']])->toBe([1, 1])
@@ -329,15 +340,24 @@ it('leaves a unit deleted after the snapshot out of the totals and marks it in t
             ->map(fn ($item): bool => $report->isGone($stocktake, $item))->sort()->values()->all())->toBe([false, true, true]);
 
     $this->actingAs($this->admin);
-    Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])->assertSee(__('stocktaking.report.gone'));
+    Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])
+        ->assertSee(__('stocktaking.report.gone'))
+        ->assertSee(__('stocktaking.report.uncounted_gone'));
 
     app(StocktakeService::class)->post($stocktake, $this->admin);
     $posted = $report->totals($stocktake->refresh());
     expect([$posted['shortage_positions'], $posted['shortage_units']])->toBe([1, 1]);
 
-    // A unit deleted after posting was written off all the same, so it stays in the totals.
+    // Units deleted after posting stay as they were: the written off difference and the uncounted line.
+    $this->travel(1)->minutes();
     $kept->delete();
-    expect($report->totals($stocktake)['shortage_units'])->toBe(1);
+    $late->delete();
+    $after = $report->totals($stocktake);
+    $line = $report->withCost($report->query($stocktake, StocktakeReport::TAB_UNCOUNTED))->where('stocktake_items.product_id', $late->id)->sole();
+
+    expect($after['shortage_units'])->toBe(1)
+        ->and($counts($after))->toBe([1, 1, 1])
+        ->and($report->isGone($stocktake, $line))->toBeFalse();
 });
 
 it('shows the rows with file problems in the totals, with the fact and the expected quantity (IV-07, IV-08)', function (): void {

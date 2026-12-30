@@ -8,6 +8,9 @@
             </div>
         @endforeach
         <div><div class="text-sm">{{ __('stocktaking.report.uncounted') }}</div><strong>{{ $totals['uncounted'] }}</strong></div>
+        @if ($totals['uncounted_gone'] > 0)
+            <div><div class="text-sm">{{ __('stocktaking.report.uncounted_gone') }}</div><strong>{{ $totals['uncounted_gone'] }}</strong></div>
+        @endif
         @if ($totals['problem'] > 0)
             <div><div class="text-sm">{{ __('stocktaking.report.problem') }}</div><strong>{{ $totals['problem'] }}</strong></div>
         @endif

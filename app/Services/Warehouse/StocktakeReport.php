@@ -281,7 +281,7 @@ final class StocktakeReport
     /**
      * IV-08 totals of the differences.
      *
-     * @return array{surplus_positions: int, surplus_units: int, surplus_sum: int, shortage_positions: int, shortage_units: int, shortage_sum: int, without_cost: int, without_cost_percent: int, uncounted: int, problem: int}
+     * @return array{surplus_positions: int, surplus_units: int, surplus_sum: int, shortage_positions: int, shortage_units: int, shortage_sum: int, without_cost: int, without_cost_percent: int, uncounted: int, problem: int, uncounted_gone: int}
      */
     public function totals(Stocktake $stocktake): array
     {
@@ -321,6 +321,10 @@ final class StocktakeReport
             )->first();
         $totals['uncounted'] = (int) ($counts->uncounted ?? 0);
         $totals['problem'] = (int) ($counts->problem ?? 0);
+        // The «Не посчитано» tab lists these too, marked; with them its rows are accounted for.
+        $totals['uncounted_gone'] = $this->query($stocktake, self::TAB_UNCOUNTED)
+            ->whereNot(fn (Builder $query) => $this->whereNotGone($query, $stocktake))
+            ->count();
 
         return $totals;
     }
