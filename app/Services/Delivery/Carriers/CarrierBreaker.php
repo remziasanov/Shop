@@ -27,6 +27,9 @@ final class CarrierBreaker
 
     public const HINT_SECONDS = 300;
 
+    /** Seconds a failed hint waits for the counter; `shop.hint_lock_wait` overrides it (tests). */
+    public const HINT_LOCK_WAIT = 2;
+
     public function __construct(private readonly PermissionService $permissions) {}
 
     /** Whether a storefront request may go; after the pause only the first caller gets the trial. */
@@ -97,7 +100,7 @@ final class CarrierBreaker
     {
         // Under a lock: on the file cache `increment` is a read and a write, so parallel failures would be lost.
         try {
-            Cache::lock('delivery:breaker:hints:lock', 5)->block(2, function (): void {
+            Cache::lock('delivery:breaker:hints:lock', 5)->block((int) config('shop.hint_lock_wait', self::HINT_LOCK_WAIT), function (): void {
                 Cache::add('delivery:breaker:hints:count', 0, 3600);
 
                 if ((int) Cache::increment('delivery:breaker:hints:count') >= self::HINT_THRESHOLD) {

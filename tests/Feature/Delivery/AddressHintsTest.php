@@ -212,6 +212,7 @@ it('does not stand in the way of the checkout when the service times out (AH-05,
 });
 
 it('counts the failures of the hints under a lock (AH-03)', function (): void {
+    config()->set('shop.hint_lock_wait', 0);
     $breaker = app(CarrierBreaker::class);
     $held = cache()->lock('delivery:breaker:hints:lock', 10);
     expect($held->get())->toBeTrue();
