@@ -19,6 +19,12 @@ final class TemplateText
 {
     private const VARIABLE = '/\{([A-Za-z_]+)\}/';
 
+    /**
+     * A «<» that would start a raw HTML block: at the start of a line, also behind quote and list markers. Autolinks
+     * (`<https://…>`, `<a@b.ru>`) are not tags.
+     */
+    private const HTML_LINE = '/^((?:[ \t]{0,3}(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]{0,3})<(?=[A-Za-z\/!?])(?![^\s<>]*[:@][^\s<>]*>)/m';
+
     public function __construct(private readonly HtmlSanitizer $sanitizer) {}
 
     /**
@@ -63,6 +69,10 @@ final class TemplateText
      */
     public function markdown(string $source, array $values, array $allowed): string
     {
+        // A tag typed by staff is shown as text either way; escaped here, the rest of its lines stays Markdown, so a
+        // value put there is not escaped a second time.
+        $source = (string) preg_replace(self::HTML_LINE, '$1\\<', $source);
+
         return strtr($source, $this->replacements($values, $allowed, true));
     }
 

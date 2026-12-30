@@ -14,6 +14,7 @@ use App\Models\Mailing;
 use App\Models\MarketingMessage;
 use App\Services\Marketing\Mailings\MailingCodes;
 use App\Services\Marketing\Mailings\MailingMaintenance;
+use App\Services\Promo\PersonalPromoIssuer;
 use App\Settings\ReengagementSettings;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +37,7 @@ final class MarketingDispatcher
         private readonly ReengagementState $state,
         private readonly MailingMaintenance $mailings,
         private readonly MailingCodes $mailingCodes,
+        private readonly PersonalPromoIssuer $issuer,
     ) {}
 
     /** @return int jobs queued */
@@ -114,7 +116,7 @@ final class MarketingDispatcher
                 $outdated = MarketingMessage::query()->where('status', MarketingMessageStatus::Queued->value)->where('kind', $kind->value)
                     ->where('created_at', '<', now()->subHours($kind->ttlHours()));
                 // A retried row may carry a personal code: it is released with the row.
-                $coded = (clone $outdated)->whereNotNull('promo_code_id')->get();
+                $coded = $this->issuer->mayHoldCode(clone $outdated)->get();
                 $outdated->update($skip);
                 $coded->each(fn (MarketingMessage $message) => app(MarketingComposers::class)->for($kind)?->abandon($message));
             }

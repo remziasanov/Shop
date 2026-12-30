@@ -77,7 +77,8 @@ trait EditsBlocks
 
     /**
      * Saves the owner in one transaction; when that fails or halts, the files just created for its blocks are deleted,
-     * except those the stored row turns out to reference (something may fail after the commit).
+     * except those the stored row turns out to reference (something may fail after the commit) — then the files that row
+     * replaced are deleted instead.
      *
      * @template T
      *
@@ -119,6 +120,11 @@ trait EditsBlocks
         foreach ($this->preparedBlocks as $field => $prepared) {
             $kept = array_merge($this->previousBlocks[$field] ?? [], $stored?->getAttribute($field) ?? []);
             app(BlockSaver::class)->discard($kept, $prepared);
+
+            // The failure came after the row was stored: what it replaced has no owner any more.
+            if ($stored !== null) {
+                app(BlockSaver::class)->deleteObsolete($this->previousBlocks[$field] ?? null, $stored->getAttribute($field));
+            }
         }
 
         $this->preparedBlocks = [];

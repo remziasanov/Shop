@@ -587,7 +587,12 @@ final class OrderService
         // code that lost to the automatic discounts stays in the cart and is not counted (DS-12).
         $promo = null;
 
-        if ($code !== null && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
+        // A guest whose used-up code had already lost on the page (the page does not know the contacts yet) gets the
+        // order the page showed: without the code and without a refusal.
+        $lostOnPage = $code !== null && $promoViewer->customerId === null && $outcome->promo?->failure === PromoFailure::PerCustomerLimit
+            && $this->combiner->choose($promoLines, $discountLines, $rules, $this->autoDiscounts->context($promoViewer->groupId, $data->channel), $code, $promoViewer->withContact(null, null))->promo?->failure === PromoFailure::AutoDiscountBetter;
+
+        if ($code !== null && ! $lostOnPage && $outcome->promo?->failure !== PromoFailure::AutoDiscountBetter) {
             $promo = $this->promos->claim($code, $outcome->lines, $promoViewer);
             // DS-12: the claim read the code under lock; it is compared with the evaluation without the lock (null while
             // there are no rules). Every refusal below that keeps the code in the cart needs the two to differ, so that
@@ -653,12 +658,16 @@ final class OrderService
         $deliveryPrice = $quote->price;
 
         // DZ-08: a price that depends on the address must have been on the screen; «none was shown» (the address or the
-        // method arrived together with the submit) counts as changed. Thrown inside the transaction, so a counted use of
-        // the promo code is rolled back.
+        // method arrived together with the submit) counts as changed, and so does another term at the same price. Thrown
+        // inside the transaction, so a counted use of the promo code is rolled back.
         if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryPrice !== $deliveryPrice) {
-            throw new DeliveryPriceChangedException(__($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed', [
-                'price' => $this->quotes->label($quote),
-            ]));
+            $key = $quote->isManager() ? 'delivery.errors.price_manager' : ($data->shownDeliveryPrice === null ? 'delivery.errors.price_unseen' : 'delivery.errors.price_changed');
+
+            throw new DeliveryPriceChangedException(__($key, ['price' => $this->quotes->label($quote)]));
+        }
+
+        if ($delivery->kind !== DeliveryKind::Fixed && $data->shownDeliveryTerm !== null && $data->shownDeliveryTerm !== (string) $quote->term()) {
+            throw new DeliveryPriceChangedException(__('delivery.errors.term_changed', ['term' => $quote->term() ?? '—']));
         }
 
         $order = $this->createRecord(OrderType::Order, [

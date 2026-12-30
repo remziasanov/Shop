@@ -550,3 +550,33 @@ it('removes rows of former builds in the nightly cleanup (NF-117)', function ():
     expect(app(SegmentBuilder::class)->purgeOldBuilds(microtime(true) + 5))->toBe(1)
         ->and(memberIds($segment))->toBe([$customer->id]);
 });
+
+it('recalculates the customer when a request is removed for good (SG-06)', function (): void {
+    $buyer = Customer::factory()->create();
+    completedOrder($buyer, '100.00');
+    $gone = completedOrder($buyer, '50.00');
+    calculateStats();
+
+    $gone->forceDelete();
+
+    expect(CustomerStat::query()->findOrFail($buyer->id)->orders_count)->toBe(1)
+        ->and(CustomerStat::query()->findOrFail($buyer->id)->orders_total)->toBe(10000);
+});
+
+it('clears the rows of a build that died while segments are off (SG-06, NF-117)', function (): void {
+    // Explicit ids: MySQL does not reuse the numbers of earlier tests, and one step covers the first thousand.
+    Customer::factory()->count(3)->sequence(['id' => 1], ['id' => 2], ['id' => 3])->create();
+    $segment = CustomerSegment::factory()->create(['conditions' => [['type' => 'consent', 'value' => 'none']]]);
+    $builder = app(SegmentBuilder::class);
+    Queue::fake();
+    $builder->start($segment);
+    $builder->step($segment->id, DB::table('customer_segments')->value('build_token'), 0, microtime(true));
+    marketingSettings(['segments_enabled' => false, 'mailings_enabled' => false, 'consent_enabled' => false]);
+
+    expect($builder->purgeOldBuilds(microtime(true) + 5))->toBe(0);
+    $this->travel(31)->minutes();
+
+    expect($builder->purgeOldBuilds(microtime(true) + 5))->toBe(3)
+        ->and($segment->refresh()->build_state)->toBe(SegmentBuildState::Failed)
+        ->and(DB::table('customer_segment_members')->count())->toBe(0);
+});

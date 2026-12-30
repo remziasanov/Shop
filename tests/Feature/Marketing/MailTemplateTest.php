@@ -29,6 +29,7 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Models\User;
+use App\Services\Marketing\AdTexts;
 use App\Services\Marketing\MarketingContent;
 use App\Services\Marketing\MarketingSample;
 use App\Services\Notifications\Templates\MailTemplateCatalog;
@@ -405,4 +406,29 @@ it('reports code at save and drops an address of another host at output (ET-05, 
     $html = $text->render('[a](//evil.example/) [b](/\\evil.example) [c](<//evil.example>) [d](/catalog)');
 
     expect($html)->not->toContain('href="//')->not->toContain('evil.example')->toContain('/catalog" rel="noopener noreferrer">d</a>');
+});
+
+it('keeps the variables of a line that starts with a typed tag escaped once (ET-05, NF-120)', function (): void {
+    $text = app(TemplateText::class);
+    $html = $text->html("<p>{name}</p>\n> <div>{name}\n\n<https://example.com>", ['name' => 'Анна <Ли> *a*'], ['name']);
+
+    expect(substr_count($html, 'Анна &lt;Ли&gt; *a*'))->toBe(2)
+        ->and($html)->toContain('&lt;p&gt;', '&lt;div&gt;', 'href="https://example.com"')
+        ->not->toContain('&amp;lt;', '\\', '<div>');
+});
+
+it('leaves out the line with a promo variable while the message has no code and warns on save (AC-07, TC-08)', function (): void {
+    $admin = User::factory()->admin()->create();
+    Livewire::actingAs($admin)->test(EditMailTemplate::class, ['key' => 'abandoned_cart'])
+        ->fillForm(['intro' => "Корзина ждёт.\nВаш код {promo_code} до {promo_until}.", 'telegram_body' => 'Код {promo_code}'])
+        ->call('save')->assertHasNoFormErrors()->assertNotified(__('mail_templates.promo_variable_warning'));
+    $texts = app(AdTexts::class);
+
+    $without = $texts->render(MailTemplateKey::AbandonedCart, ['customer_name' => 'Анна']);
+    $with = $texts->render(MailTemplateKey::AbandonedCart, ['customer_name' => 'Анна', 'promo_code' => 'CART-AB12', 'promo_discount' => '10%', 'promo_until' => '01.02.2027']);
+
+    expect($without['intro'])->toContain('Корзина ждёт')->not->toContain('Ваш код')
+        ->and($without['telegram'])->not->toBe('')->not->toContain('Код')
+        ->and($with['intro'])->toContain('CART\-AB12')
+        ->and($with['telegram'])->toContain('CART-AB12');
 });

@@ -183,12 +183,14 @@ final class SegmentBuilder
     }
 
     /**
-     * NF-117: rows left behind by former builds (`shop:cleanup`).
+     * NF-117: rows left behind by former builds (`shop:cleanup`), also of a chain that died while segments are off —
+     * the nightly command does not get as far as marking it then.
      *
      * @return int rows removed
      */
     public function purgeOldBuilds(float $deadline): int
     {
+        $this->markStale();
         $removed = 0;
         $ids = DB::table('customer_segments')->where('build_state', '!=', SegmentBuildState::Building->value)->pluck('id');
 

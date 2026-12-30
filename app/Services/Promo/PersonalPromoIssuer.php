@@ -101,6 +101,13 @@ final class PersonalPromoIssuer
      */
     public function issueForMessage(MarketingMessage $message, Customer $customer, PersonalPromoSpec $spec): ?PromoCode
     {
+        // The row has its code already (a mailing issues them while it is prepared): nothing to lock or write (NF-118).
+        $stored = $message->promo_code_id === null ? null : PromoCode::query()->find($message->promo_code_id);
+
+        if ($stored !== null) {
+            return $this->usable($stored) ? $stored : null;
+        }
+
         return DB::transaction(function () use ($message, $customer, $spec): ?PromoCode {
             Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
 
@@ -109,11 +116,31 @@ final class PersonalPromoIssuer
             MarketingMessage::query()->whereKey($message->id)->update(['promo_code_id' => $code->id]);
             $message->promo_code_id = $code->id;
 
-            $usable = $code->is_active && ($code->ends_at === null || $code->ends_at->isFuture())
-                && ($code->usage_limit === null || $code->usage_count < $code->usage_limit);
-
-            return $usable ? $code : null;
+            return $this->usable($code) ? $code : null;
         });
+    }
+
+    private function usable(PromoCode $code): bool
+    {
+        return $code->is_active && ($code->ends_at === null || $code->ends_at->isFuture())
+            && ($code->usage_limit === null || $code->usage_count < $code->usage_limit);
+    }
+
+    /**
+     * Narrows a bulk cancellation to the rows whose release may switch a code off: they carry one, or a row of the same
+     * customer and kind does (the other channel may have received it first, ML-19).
+     *
+     * @param  Builder<MarketingMessage>  $query
+     * @return Builder<MarketingMessage>
+     */
+    public function mayHoldCode(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $either) => $either->whereNotNull('marketing_messages.promo_code_id')->orWhereExists(
+            fn ($other) => $other->selectRaw('1')->from('marketing_messages as coded')
+                ->whereColumn('coded.customer_id', 'marketing_messages.customer_id')
+                ->whereColumn('coded.kind', 'marketing_messages.kind')
+                ->whereNotNull('coded.promo_code_id'),
+        ));
     }
 
     /**

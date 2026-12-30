@@ -136,6 +136,12 @@ final readonly class DeliveryPrice
         return new self(0, DeliveryPriceSource::Free, $this->calculatedPrice, $this->daysMin, $this->daysMax, $this->zoneId, $this->zoneName, false, null, $this->carrier, $this->service, $this->tariffCode, $this->tariffName, $this->carrierPrice, $this->carrierCityCode, $this->termText);
     }
 
+    /** The term as the customer reads it; null when there is none to show. */
+    public function term(): ?string
+    {
+        return $this->termText ?? DeliveryTerm::format($this->daysMin, $this->daysMax);
+    }
+
     /** DL-11: false while a staff member still has to set or confirm the price. */
     public function confirmed(): bool
     {
