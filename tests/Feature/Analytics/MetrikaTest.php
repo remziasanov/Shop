@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\OrderItem;
+use App\Models\Order;
+use App\Enums\MetrikaPriceMode;
 use App\Enums\PriceDisplayMode;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
 use App\Livewire\Storefront\AddToCart;
@@ -364,4 +367,32 @@ it('is not printed on the closed shop page (AN-02)', function (): void {
     $general->save();
 
     $this->get('/')->assertStatus(503)->assertDontSee('data-metrika', false)->assertDontSee('mc.yandex.ru', false);
+});
+
+it('carries the retail price instead of the buyer\'s when the setting says so (AN-04, AN-06)', function (string $mode, string $price): void {
+    metrika(['metrika_price_mode' => MetrikaPriceMode::from($mode)]);
+    $product = sellable(['base_price' => '300.00', 'stock_qty' => 10]);
+    gpTier($product, guestGroup(), 1, '200.00');
+
+    $detail = ecBlocks($this->get(route('product.show', $product->slug))->getContent())[0];
+    expect($detail['raw'])->toContain('"price":'.$price);
+
+    livewireWithCart(AddToCart::class, null, ['productId' => $product->id])->call('add')
+        ->assertDispatched('shop-ec', fn (string $name, array $params): bool => $params['payload']['product']['price'] === $price);
+})->with([
+    'the buyer\'s price (the default)' => ['buyer', '200.00'],
+    'the retail price' => ['retail', '300.00'],
+]);
+
+it('keeps the price of a purchase retail and leaves the revenue out (AN-07)', function (): void {
+    $order = Order::factory()->create(['total' => '400.00']);
+    OrderItem::factory()->create(['order_id' => $order->id, 'price' => '200.00', 'retail_price' => '300.00', 'qty' => 2, 'total' => '400.00']);
+    OrderItem::factory()->create(['order_id' => $order->id, 'price' => '10.00', 'retail_price' => null, 'qty' => 1, 'total' => '10.00']);
+
+    metrika(['metrika_price_mode' => MetrikaPriceMode::Retail]);
+    $retail = app(EcommercePayload::class)->purchase($order->load('items'))['purchase'];
+
+    expect($retail['actionField'])->not->toHaveKey('revenue')
+        ->and($retail['products'][0]['price'])->toBe('300.00')
+        ->and($retail['products'][1])->not->toHaveKey('price');
 });

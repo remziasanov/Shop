@@ -96,15 +96,16 @@ window.addEventListener('shop:consent', load);
 
 // AN-06: the server builds the product; the script only moves it into the data layer.
 window.addEventListener('shop-ec', (event) => {
-    const { action, product } = event.detail?.payload ?? {};
+    // `product`, or `products` when one action moved several (the quick order).
+    const { action, product, products = product ? [product] : [] } = event.detail?.payload ?? {};
 
-    if (!product || !['add', 'remove'].includes(action)) {
+    if (!products.length || !['add', 'remove'].includes(action)) {
         return;
     }
 
-    const entry = product.price === undefined ? product : { ...product, price: Number(product.price) };
+    const entries = products.map((one) => (one.price === undefined ? one : { ...one, price: Number(one.price) }));
 
-    push({ currencyCode: 'RUB', [action]: { products: [entry] } });
+    push({ currencyCode: 'RUB', [action]: { products: entries } });
 });
 
 if (document.readyState === 'loading') {

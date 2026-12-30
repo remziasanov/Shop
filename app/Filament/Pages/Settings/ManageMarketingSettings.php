@@ -7,6 +7,7 @@ namespace App\Filament\Pages\Settings;
 use App\Enums\FeedAdultMode;
 use App\Enums\FeedBuildTrigger;
 use App\Enums\FeedCategoryMode;
+use App\Enums\MetrikaPriceMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Pages\Settings\Sections\Marketing\FeedTab;
 use App\Filament\Pages\Settings\Sections\Marketing\IndexNowTab;
@@ -90,7 +91,7 @@ class ManageMarketingSettings extends SettingsPage
         }
 
         // The select fields give strings, the settings properties are enums and an integer.
-        foreach (['feed_category_mode' => FeedCategoryMode::class, 'feed_adult_mode' => FeedAdultMode::class] as $key => $enum) {
+        foreach (['feed_category_mode' => FeedCategoryMode::class, 'feed_adult_mode' => FeedAdultMode::class, 'metrika_price_mode' => MetrikaPriceMode::class] as $key => $enum) {
             if (is_string($data[$key] ?? null)) {
                 $data[$key] = $enum::from($data[$key]);
             }
