@@ -16,6 +16,7 @@ use App\Livewire\Storefront\CheckoutForm;
 use App\Mail\OrderPlacedCustomerMail;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
+use App\Models\DeliveryZone;
 use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderDelivery;
@@ -25,6 +26,7 @@ use App\Models\User;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Delivery\Destination;
 use App\Services\Delivery\ZoneCatalog;
+use App\Services\Delivery\ZoneSaver;
 use App\Services\Orders\CheckoutData;
 use App\Services\Orders\EditData;
 use App\Services\Orders\EditItem;
@@ -472,4 +474,25 @@ it('says in the order mail that the manager prices the delivery (DL-11)', functi
 
     OrderDelivery::query()->toBase()->update(['price_confirmed' => true]);
     expect((new OrderPlacedCustomerMail($order->fresh()->load('items')))->render())->not->toContain(__('delivery.checkout.manager_price'));
+});
+
+it('asks to confirm another term at the same price (DZ-08)', function (): void {
+    $product = zonesCheckout();
+    $component = destinationCheckout($product);
+    app(ZoneSaver::class)->save(DeliveryZone::query()->sole(), ['name' => 'Область', 'places' => [['type' => 'region', 'region_code' => '63', 'value' => '']],
+        'rates' => [['method_code' => 'zones', 'weight_to' => '5', 'price' => '300', 'days_min' => 5, 'days_max' => 7]]], User::factory()->admin()->create());
+
+    submitForm($component)->assertHasErrors(['form'])->assertSee('Срок доставки изменился');
+    expect(Order::query()->count())->toBe(0);
+
+    submitForm($component)->assertHasNoErrors();
+    expect(Order::query()->sole()->delivery_price)->toBe('300.00');
+});
+
+it('sends a page opened before the zones were switched on to the checkout again (DZ-03)', function (): void {
+    $product = zonesCheckout();
+    $component = fillCheckout(livewireWithCart(CheckoutForm::class, cartWith($product)), 'zones', ['address' => 'ул. Ленина, 1']);
+
+    submitForm($component)->assertRedirect(route('checkout'));
+    expect(Order::query()->count())->toBe(0);
 });
