@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ExportType;
+use App\Enums\LoyaltyOperation;
 use App\Enums\MailTemplateKey;
 use App\Exceptions\LoyaltyException;
 use App\Filament\Pages\Liabilities;
@@ -17,9 +18,14 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\Export;
 use App\Models\LoyaltyAccount;
+use App\Models\LoyaltyTransaction;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\Export\ExportManager;
+use App\Services\Export\LoyaltyExporter;
 use App\Services\Loyalty\LoyaltyAdjustments;
+use App\Services\Loyalty\LoyaltyLedger;
+use App\Services\Loyalty\LoyaltyMaintenance;
 use App\Services\Notifications\Templates\MailTemplateCatalog;
 use App\Services\Orders\OrderService;
 use App\Services\Reports\LoyaltyLiabilities;
@@ -33,7 +39,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Spatie\SimpleExcel\SimpleExcelReader;
 
 require_once __DIR__.'/../../Support/sales.php';
 require_once __DIR__.'/../../Support/reports.php';
@@ -143,6 +151,37 @@ it('counts the points as a discount in the sales report and in the liabilities (
     $export = app(ExportManager::class)->request(ExportType::LoyaltyTransactions, ['from' => now()->format('Y-m-d'), 'to' => now()->format('Y-m-d')], $admin);
     expect(Export::query()->find($export->id)->rows)->toBe(2);
     expect(fn () => app(ExportManager::class)->request(ExportType::LoyaltyTransactions, [], User::factory()->manager()->create()))->toThrow(AuthorizationException::class);
+});
+
+it('names the order of expired points in the journal and in its export (LP-30)', function (): void {
+    $customer = Customer::factory()->create();
+    $order = Order::factory()->create(['customer_id' => $customer->id]);
+    DB::transaction(function () use ($customer, $order): void {
+        $ledger = app(LoyaltyLedger::class);
+        $book = $ledger->open($customer->id, create: true);
+        $ledger->accrue($book, $order->id, 50, 100_000, '5.00', '1.00');
+        $ledger->save($book);
+    });
+    DB::table('loyalty_lots')->update(['activated_at' => now()->subDays(2), 'expires_at' => now()->subDay()]);
+    app(LoyaltyMaintenance::class)->run();
+
+    $row = LoyaltyTransaction::query()->where('kind', LoyaltyOperation::Expire->value)->sole();
+    expect($row->order_id)->toBeNull();
+
+    $admin = User::factory()->admin()->create();
+    $this->actingAs($admin);
+    Livewire::test(LoyaltyRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
+        ->assertTableColumnStateSet('order_number', $order->number, $row);
+
+    Storage::fake('local');
+    $path = tempnam(sys_get_temp_dir(), 'points');
+    app(LoyaltyExporter::class)->export(['from' => now()->format('Y-m-d'), 'to' => now()->format('Y-m-d')], $path.'.xlsx');
+    $rows = SimpleExcelReader::create($path.'.xlsx')->getRows()->all();
+    unlink($path.'.xlsx');
+    unlink($path);
+    $expired = array_values(array_filter($rows, fn (array $r): bool => $r[__('loyalty.export.columns.operation')] === LoyaltyOperation::Expire->label()));
+
+    expect($expired)->toHaveCount(1)->and(array_values($expired[0])[6])->toBe($order->number);
 });
 
 it('reports a broken account in the audit (NF-152)', function (): void {
