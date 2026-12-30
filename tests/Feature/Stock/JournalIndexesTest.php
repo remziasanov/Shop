@@ -28,4 +28,4 @@ it('rolls the journal indexes back (NF-90)', function (): void {
 
     $migration->up();
     expect($names())->toContain('stock_movements_card_row_index', 'stock_movements_period_index')->not->toContain('stock_movements_created_at_id_index');
-});
+})->skip(fn (): bool => Schema::getConnection()->getDriverName() !== 'sqlite', 'DDL commits the test transaction on MySQL; checked there by migrate:rollback.');
