@@ -316,6 +316,17 @@ it('asks for a smaller discount when the goods shrink below it, and leaves an ol
     expect($order->refresh()->delivery_price)->toBe('50.00')->and($order->manual_discount)->toBe('900.00');
 });
 
+it('tells staff without the price right to ask a colleague when the goods shrink below the discount', function (): void {
+    $product = sellable(['stock_qty' => 10, 'base_price' => '100.00']);
+    $order = editableOrder([[$product, 3]]);
+    saveEdit($order, editData($order, ['manualDiscount' => 25000]), editAdmin());
+    $manager = editManager();
+
+    expect(fn () => saveEdit($order, withQty($order, $product, 2), $manager))
+        ->toThrow(SalesException::class, __('order_edit.errors.discount_exceeds_goods_no_right', ['max' => Money::format(20000)]))
+        ->and($order->refresh()->items->first()->qty)->toBe(3);
+});
+
 it('recalculates a percent promo code on the new items (OE-06, PM-18)', function (): void {
     $product = sellable(['stock_qty' => 20, 'base_price' => '1000.00']);
     $other = sellable(['stock_qty' => 20, 'base_price' => '500.00']);

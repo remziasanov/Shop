@@ -1636,7 +1636,7 @@ final class OrderEditor
         }
 
         $this->bundles->allocate($plan);
-        $this->assertDiscountFitsGoods($order, $plan, $discountsChanged);
+        $this->assertDiscountFitsGoods($order, $plan, $discountsChanged, $canPrices);
         $this->planPoints($order, $data, $plan, $discountsChanged, $actor);
 
         $plan->newTotal = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount - $plan->manualDiscount - $plan->points * 100 + $plan->deliveryPrice);
@@ -1649,12 +1649,15 @@ final class OrderEditor
      *
      * @throws SalesException
      */
-    private function assertDiscountFitsGoods(Order $order, EditPlan $plan, bool $discountsChanged): void
+    private function assertDiscountFitsGoods(Order $order, EditPlan $plan, bool $discountsChanged, bool $canPrices): void
     {
         $left = max(0, $plan->newItemsTotal - $plan->autoDiscount - $plan->promoDiscount);
 
         if ($plan->manualDiscount > $left && ($discountsChanged || $plan->manualDiscount !== Money::fromRubles((string) $order->manual_discount))) {
-            throw new SalesException(__('order_edit.errors.discount_exceeds_goods', ['max' => Money::format($left)]));
+            // Without the price right the discount cannot be lowered: the message says who can.
+            $key = $canPrices ? 'order_edit.errors.discount_exceeds_goods' : 'order_edit.errors.discount_exceeds_goods_no_right';
+
+            throw new SalesException(__($key, ['max' => Money::format($left)]));
         }
     }
 
