@@ -7,6 +7,7 @@ use App\Filament\Resources\Automation\AutomationRules\AutomationRuleResource;
 use App\Filament\Resources\Automation\AutomationRuns\AutomationRunResource;
 use App\Filament\Resources\Exchange\ExchangeRuns\ExchangeRunResource;
 use App\Filament\Resources\Exchange\ExchangeSources\ExchangeSourceResource;
+use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\PriceLists\PriceListResource;
 use App\Filament\Resources\Tags\Pages\ManageTags;
 use App\Filament\Resources\Webhooks\WebhookDeliveries\WebhookDeliveryResource;
@@ -69,4 +70,10 @@ it('heads the windows of tags with their own phrases', function (): void {
     $page = Livewire::test(ManageTags::class)->mountAction('create');
 
     expect((string) $page->instance()->getMountedAction()?->getModalHeading())->toBe('Новая метка');
+});
+
+it('keeps the many filters of the order list in two columns with their own scroll (OR-01)', function (): void {
+    $table = Livewire::test(ListOrders::class)->instance()->getTable();
+
+    expect($table->getFiltersFormMaxHeight())->toBe('70vh')->and($table->getFiltersFormColumns())->toBe(['default' => 1, 'sm' => 2]);
 });
