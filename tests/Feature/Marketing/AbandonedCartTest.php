@@ -24,6 +24,7 @@ use App\Services\Access\ViewerContext;
 use App\Services\Cart\CartService;
 use App\Services\Marketing\MarketingCancellation;
 use App\Services\Marketing\MarketingComposers;
+use App\Services\Marketing\MarketingDispatcher;
 use App\Services\Marketing\MarketingSample;
 use App\Services\Marketing\MarketingSender;
 use App\Services\Marketing\MarketingStats;
@@ -419,4 +420,20 @@ it('switches off a code whose other channel is cancelled in bulk before it got o
     app(MarketingCancellation::class)->cancelSwitchedOff();
 
     expect($telegram->fresh()->status)->toBe(MarketingMessageStatus::Cancelled)->and($code->fresh()->is_active)->toBeFalse();
+});
+
+it('switches off a code whose other channel expires in the queue before it got one (ML-04, AC-07)', function (): void {
+    reminderOn(['abandoned_cart_telegram' => true]);
+    $customer = consenting(telegram: true);
+    $email = queuedMessage($customer, MarketingChannel::Email, ['kind' => MarketingMessageKind::AbandonedCart, 'dedupe_key' => 'cart:1:1:email']);
+    $telegram = queuedMessage($customer, MarketingChannel::Telegram, ['kind' => MarketingMessageKind::AbandonedCart, 'dedupe_key' => 'cart:1:1:telegram']);
+    $issuer = app(PersonalPromoIssuer::class);
+    $code = $issuer->issueForMessage($email, $customer, new PersonalPromoSpec('Пакет', 'CART-', PromoType::Percent, '10', 7));
+    $email->forceFill(['status' => MarketingMessageStatus::Skipped])->save();
+    $issuer->release($email);
+    DB::table('marketing_messages')->where('id', $telegram->id)->update(['created_at' => now()->subHours(MarketingMessageKind::AbandonedCart->ttlHours() + 1)]);
+
+    app(MarketingDispatcher::class)->run();
+
+    expect($telegram->fresh()->status)->toBe(MarketingMessageStatus::Skipped)->and($code->fresh()->is_active)->toBeFalse();
 });

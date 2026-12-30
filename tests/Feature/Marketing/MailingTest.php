@@ -902,3 +902,19 @@ it('issues the codes of a large mailing one batch per job (ML-19, NF-117)', func
     expect($delays)->toBe([0])->and($mailing->fresh()->status)->toBe(MailingStatus::Sending)
         ->and(PromoCode::query()->whereNotNull('customer_id')->count())->toBe(3);
 });
+
+it('ends a job of codes when its time is up (ML-19, NF-117)', function (): void {
+    Queue::fake([PrepareMailing::class]);
+    config(['shop.mailing_code_seconds' => 0]);
+    foreach (range(1, 3) as $i) {
+        consenting();
+    }
+    $mailing = startedMailing(['promo_mode' => 'personal', 'promo_params' => ['type' => 'percent', 'value' => '10', 'days' => 14]]);
+    $preparer = app(MailingPreparer::class);
+    $token = $mailing->prepare_state['token'];
+    $codes = fn (): int => PromoCode::query()->whereNotNull('customer_id')->count();
+
+    // The first job runs up to the codes and issues one of them before it looks at the clock.
+    expect($preparer->step($mailing->id, $token, microtime(true) + 25))->toBe(0)->and($codes())->toBe(1)
+        ->and($preparer->step($mailing->id, $token, microtime(true) + 25))->toBe(0)->and($codes())->toBe(2);
+});

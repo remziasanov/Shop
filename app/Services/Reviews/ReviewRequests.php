@@ -216,15 +216,19 @@ final class ReviewRequests
     {
         $customer->forceFill(['review_requests' => $on])->save();
 
+        // Only a proved address is written or erased, so that «off» and «on» undo each other. An unproved one needs no
+        // key of its own: the account's «off» already answers for guest orders under it.
+        $email = $customer->hasVerifiedEmail() ? ReviewKeys::email($customer->email) : null;
+
         if (! $on) {
-            $this->remember([ReviewKeys::email($customer->email)]);
+            $this->remember([$email]);
 
             return;
         }
 
         $telegram = $customer->telegramAccount;
         $this->forget([
-            $customer->hasVerifiedEmail() ? ReviewKeys::email($customer->email) : null,
+            $email,
             $customer->phone_verified_at !== null ? ReviewKeys::phone($customer->phone) : null,
             $telegram === null ? null : ReviewKeys::telegram($telegram->telegram_user_id),
         ]);

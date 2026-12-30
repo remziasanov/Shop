@@ -372,3 +372,18 @@ it('keeps the refusals under contacts the account has not proved (D-258)', funct
 
     expect(ReviewRequestOptout::query()->count())->toBe(2);
 });
+
+it('leaves no refusal behind after off and on under an unverified address (RV-27, D-258)', function (): void {
+    reviewsOn(['request_consent' => ReviewRequestConsent::OptOut]);
+    $customer = makeCustomer(['email' => 'anna@example.com', 'email_verified_at' => null]);
+    $guest = dueOrder($this, 8, ['customer_email' => 'anna@example.com']);
+
+    app(ReviewRequests::class)->setCustomerChoice($customer, false);
+
+    expect(ReviewRequestOptout::query()->count())->toBe(0)
+        ->and(app(ReviewRequests::class)->allowed($guest, null))->toBeFalse();
+
+    app(ReviewRequests::class)->setCustomerChoice($customer, true);
+
+    expect(app(ReviewRequests::class)->allowed($guest, null))->toBeTrue();
+});

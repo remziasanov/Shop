@@ -979,3 +979,25 @@ it('marks no address while the share of refusals in the window is high (ML-07, S
     expect($refused[0]->fresh()->status)->toBe(MarketingMessageStatus::Failed)
         ->and(Customer::query()->sum('marketing_email_failures'))->toEqual(MarketingPause::HOLD_REFUSALS);
 });
+
+it('marks at most two addresses when every second letter is refused, then pauses (ML-07, SB-12)', function (): void {
+    marketingSettings(['email_per_hour' => 500, 'email_per_day' => 5000]);
+    fakeComposer();
+    $refuse = false;
+    refusingMailer($refuse);
+    $pause = app(MarketingPause::class);
+
+    for ($pair = 0; $pair < 10 && $pause->emailPausedUntil() === null; $pair++) {
+        $refuse = true;
+        sendOne(queuedMessage(consenting()));
+        $refuse = false;
+
+        if ($pause->emailPausedUntil() === null) {
+            sendOne(queuedMessage(consenting()));
+        }
+    }
+
+    // ML-07: the next delivery confirms a refusal; from the third one in the window nothing is held against anybody.
+    expect($pause->emailPausedUntil())->not->toBeNull()
+        ->and((int) Customer::query()->sum('marketing_email_failures'))->toBe(2);
+});
