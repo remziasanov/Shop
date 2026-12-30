@@ -54,9 +54,6 @@ final class MailingPreparer
 
     public const CODE_BATCH = 500;
 
-    /** A job that issues codes ends after this long, so that the service jobs of the queue get their turn. */
-    private const CODE_SECONDS = 10;
-
     /** How long a segment build is waited for. */
     private const WAIT_MINUTES = 60;
 
@@ -272,7 +269,7 @@ final class MailingPreparer
      */
     private function issueCodes(Mailing $mailing, string $token, float $deadline): ?int
     {
-        $deadline = min($deadline, microtime(true) + self::CODE_SECONDS);
+        $deadline = min($deadline, microtime(true) + (int) config('shop.mailing_code_seconds'));
         $rows = $mailing->promo_mode !== MailingPromoMode::Personal ? collect() : MarketingMessage::query()
             ->where('mailing_id', $mailing->id)->where('status', MarketingMessageStatus::Queued->value)->whereNull('promo_code_id')
             ->orderBy('id')->limit(self::CODE_BATCH)->get();

@@ -99,7 +99,9 @@ final class OrphanImages
                     // Every UUID has dashes, written as such, as a HTML entity (`&#45;`) or percent-encoded (`%2D`).
                     $wrapped = $query->getGrammar()->wrap($column);
                     $query->orWhere($column, 'like', '%-%')->orWhere($column, 'like', '%&%')
-                        ->orWhereRaw($wrapped." LIKE ? ESCAPE '!'", ['%!%2d%']);
+                        // Both cases: MySQL compares a JSON column byte by byte.
+                        ->orWhereRaw($wrapped." LIKE ? ESCAPE '!'", ['%!%2d%'])
+                        ->orWhereRaw($wrapped." LIKE ? ESCAPE '!'", ['%!%2D%']);
                 }
             });
 

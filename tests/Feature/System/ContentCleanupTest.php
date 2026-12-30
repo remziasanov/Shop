@@ -18,6 +18,7 @@ use App\Services\System\EnvironmentChecker;
 use App\Services\System\OrphanImages;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -116,6 +117,17 @@ it('keeps a file referred to with HTML entities or percent escapes only (BL-25)'
     expect(app(OrphanImages::class)->purge(microtime(true) + 30))->toBe(0);
     Storage::disk('public')->assertExists(array_values($files));
 });
+
+it('keeps a file referred to in a JSON column only, percent escapes in either case (BL-25)', function (string $dash): void {
+    $file = oldFile('home/'.uid('e').'-800.webp');
+    $path = str_replace('-', $dash, uid('e').'-800.webp');
+    $page = Page::factory()->create();
+    // Nothing else in the row may let the query pick it up.
+    DB::table('pages')->where('id', $page->id)->update(['content' => null, 'blocks' => json_encode([['type' => 'text', 'data' => ['content' => '<img src="/storage/home/'.$path.'">']]])]);
+
+    expect(app(OrphanImages::class)->purge(microtime(true) + 30))->toBe(0);
+    Storage::disk('public')->assertExists($file);
+})->with(['%2d', '%2D']);
 
 it('deletes nothing when the time has run out (BL-25)', function (): void {
     oldFile('home/'.uid('1').'-800.webp');

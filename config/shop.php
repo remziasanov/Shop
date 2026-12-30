@@ -45,6 +45,9 @@ return [
     */
     'mailing_step_seconds' => 25,
 
+    // A job that issues personal codes ends after this long, so that the service jobs of the queue get their turn.
+    'mailing_code_seconds' => 10,
+
     /*
     | Queue a sitemap rebuild when a change decides what a guest sees (groups, categories, pages, products; CG-15).
     | Switched off in phpunit.xml: the sync queue would rebuild the file on every model save.
