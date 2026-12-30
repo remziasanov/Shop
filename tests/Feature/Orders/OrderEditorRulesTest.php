@@ -286,13 +286,45 @@ it('computes the totals in kopecks: items, delivery and the manager discount', f
         ->and($order->delivery_method)->toBe('Курьер');
 });
 
-it('never lets the total go below zero', function (): void {
+it('refuses a manager discount larger than the goods, so it never pays the delivery (OE-06)', function (): void {
     $product = sellable(['stock_qty' => 10, 'base_price' => '100.00']);
     $order = editableOrder([[$product, 1]]);
+    $data = fn (int $discount): EditData => editData($order, ['deliveryMethod' => 'Курьер', 'deliveryPrice' => 30000, 'manualDiscount' => $discount]);
 
-    saveEdit($order, editData($order, ['manualDiscount' => 999900]), editAdmin());
+    expect(fn () => saveEdit($order, $data(10001), editAdmin()))
+        ->toThrow(SalesException::class, __('order_edit.errors.discount_exceeds_goods', ['max' => Money::format(10000)]))
+        ->and(fn () => app(OrderEditor::class)->preview($order->id, $data(10001), editAdmin()))->toThrow(SalesException::class)
+        ->and($order->refresh()->manual_discount)->toBe('0.00');
 
-    expect($order->refresh()->total)->toBe('0.00')->and($order->manual_discount)->toBe('9999.00');
+    saveEdit($order, $data(10000), editAdmin());
+
+    expect($order->refresh()->total)->toBe('300.00')->and($order->manual_discount)->toBe('100.00');
+});
+
+it('asks for a smaller discount when the goods shrink below it, and leaves an old large one alone', function (): void {
+    $product = sellable(['stock_qty' => 10, 'base_price' => '100.00']);
+    $order = editableOrder([[$product, 3]]);
+    saveEdit($order, editData($order, ['manualDiscount' => 25000]), editAdmin());
+
+    expect(fn () => saveEdit($order, withQty($order, $product, 2), editAdmin()))->toThrow(SalesException::class);
+    saveEdit($order, withQty($order, $product, 2)->with(['manualDiscount' => 20000]), editAdmin());
+    expect($order->refresh()->total)->toBe('0.00');
+
+    // Saved before the limit: an edit that touches neither the goods nor the discount still goes through.
+    $order->forceFill(['manual_discount' => '900.00'])->save();
+    saveEdit($order, editData($order, ['deliveryMethod' => 'Курьер', 'deliveryPrice' => 5000]), editAdmin());
+    expect($order->refresh()->delivery_price)->toBe('50.00')->and($order->manual_discount)->toBe('900.00');
+});
+
+it('tells staff without the price right to ask a colleague when the goods shrink below the discount', function (): void {
+    $product = sellable(['stock_qty' => 10, 'base_price' => '100.00']);
+    $order = editableOrder([[$product, 3]]);
+    saveEdit($order, editData($order, ['manualDiscount' => 25000]), editAdmin());
+    $manager = editManager();
+
+    expect(fn () => saveEdit($order, withQty($order, $product, 2), $manager))
+        ->toThrow(SalesException::class, __('order_edit.errors.discount_exceeds_goods_no_right', ['max' => Money::format(20000)]))
+        ->and($order->refresh()->items->first()->qty)->toBe(3);
 });
 
 it('recalculates a percent promo code on the new items (OE-06, PM-18)', function (): void {

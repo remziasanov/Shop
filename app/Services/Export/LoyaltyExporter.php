@@ -40,8 +40,11 @@ final class LoyaltyExporter
             $this->query($params)
                 ->leftJoin('customers', 'customers.id', '=', 'loyalty_transactions.customer_id')
                 ->leftJoin('orders', 'orders.id', '=', 'loyalty_transactions.order_id')
+                // An expiry names no order itself: its lot does.
+                ->leftJoin('loyalty_lots', 'loyalty_lots.id', '=', 'loyalty_transactions.lot_id')
+                ->leftJoin('orders as lot_orders', 'lot_orders.id', '=', 'loyalty_lots.order_id')
                 ->select(['loyalty_transactions.id', 'loyalty_transactions.kind', 'loyalty_transactions.points', 'loyalty_transactions.total_after',
-                    'loyalty_transactions.customer_id', 'loyalty_transactions.created_at', 'customers.email as customer_email', 'orders.number as order_number'])
+                    'loyalty_transactions.customer_id', 'loyalty_transactions.created_at', 'customers.email as customer_email', 'orders.number as order_number', 'lot_orders.number as lot_order_number'])
                 ->chunkById(self::CHUNK, function ($chunk) use ($book, &$rows): void {
                     foreach ($chunk as $row) {
                         $book->row([
@@ -51,7 +54,7 @@ final class LoyaltyExporter
                             $row->total_after,
                             $row->customer_id,
                             CustomerOrdersExporter::safeText($row->getAttribute('customer_email')),
-                            $row->getAttribute('order_number'),
+                            $row->getAttribute('order_number') ?? $row->getAttribute('lot_order_number'),
                         ]);
                         $rows++;
                     }

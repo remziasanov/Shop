@@ -128,7 +128,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
         "Способ получения"
         <span class="text-danger">
          "*"
-      <box class="mt-3" :class="{ 'max-md:hidden': ! open }">
+      <box class="mt-3" :class="{ 'max-md:hidden': ! open }" role="group">
        <box class="space-y-3">
         <label class="flex cursor-pointer items-start gap-3 rounded-tile border border-line p-3 has-[:checked]:border-primary has-[:checked]:bg-surface-2">
          <input class="mt-1 h-4 w-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="radio" value="samovyvoz">
@@ -177,7 +177,7 @@ style: [data-collapse]>[role="group"]{display:block!important}[data-accordion]+[
          <path>
        <span class="max-md:hidden">
         "Комментарий к заказу"
-      <box class="mt-3 max-md:hidden" :class="{ 'max-md:hidden': ! open }">
+      <box class="mt-3 max-md:hidden" :class="{ 'max-md:hidden': ! open }" role="group">
        <box>
         <label class="mb-1 block text-sm font-medium">
          "Комментарий"

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\AgeGateMode;
+use App\Enums\AgeRestriction;
 use App\Models\Page;
 use App\Models\TelegramAccount;
 use App\Services\Content\DefaultPageTemplates;
@@ -102,6 +104,27 @@ it('announces inside an open window, whose region is in the window (AX-09, AX-10
     expect($script)->toContain('[role="dialog"][aria-modal="true"]')->toContain("querySelector('[data-dialog-live]')")
         // What a live region already reads is not announced a second time.
         ->toContain('element.closest(\'[role="alert"], [role="status"], [aria-live]\')');
+});
+
+it('clears an announcement after a few seconds and when its window closes (AX-09)', function (): void {
+    expect((string) file_get_contents(resource_path('js/a11y.js')))
+        ->toContain('setTimeout(() => clearRegion(region), 60 + ANNOUNCEMENT_LIFETIME)')
+        ->toContain('new IntersectionObserver')->toContain('dialog.getClientRects().length === 0');
+});
+
+it('reads the inline styles of the storefront templates into the view check (AX-02)', function (): void {
+    $styled = A11yDom::styledAttributes();
+
+    expect($styled)->toHaveKey('data-accordion')->and($styled['role'])->toContain('group', 'tabpanel');
+});
+
+it('keeps the announcements of the age question inside its card, not under the phone rule of the overlay', function (): void {
+    ageGate(['mode' => AgeGateMode::Site, 'site_min_age' => 18]);
+    ageProduct(ageCategory(AgeRestriction::Age18));
+    $html = (string) $this->get('/')->assertOk()->getContent();
+
+    expect(a11yFirst($html, '//div[contains(@class, "age-gate")]/div[@data-dialog-live]'))->toBeNull()
+        ->and(a11yFirst($html, '//div[contains(@class, "age-gate")]/div//div[@data-dialog-live]'))->not->toBeNull();
 });
 
 it('announces discounts, the number of results and the chosen variant (AX-09)', function (): void {

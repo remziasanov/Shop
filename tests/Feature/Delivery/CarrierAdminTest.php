@@ -12,6 +12,7 @@ use App\Enums\QuoteMode;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
 use App\Filament\Pages\Settings\ManageSalesSettings;
 use App\Filament\Resources\DeliveryRequests\DeliveryRequestResource;
+use App\Filament\Resources\DeliveryRequests\Pages\ListDeliveryRequests;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Pages\EditOrderContents;
 use App\Filament\Resources\Orders\Pages\ListOrders;
@@ -288,4 +289,31 @@ it('switches a stored «on» off on save while no service can be connected, and 
 
     // It does not come back by itself once a service can be connected.
     expect(app(DeliverySettings::class)->refresh()->carriers_enabled)->toBeFalse();
+});
+
+it('shows the order and the shipment of a journal row on demand, with one query for the orders (DL-14)', function (): void {
+    carrierShop();
+    DeliveryRequest::query()->delete();
+    $orders = Order::factory()->count(3)->create();
+    $rows = $orders->map(fn (Order $order): DeliveryRequest => DeliveryRequest::factory()->create(['order_id' => $order->id]));
+    $this->actingAs(User::factory()->admin()->create());
+
+    $page = Livewire::test(ListDeliveryRequests::class);
+
+    // Hidden until the columns are switched on: nothing is read for them.
+    foreach (['order.number', 'shipment_id'] as $column) {
+        expect($page->instance()->getTable()->getColumn($column)->isToggledHidden())->toBeTrue();
+    }
+
+    DB::enableQueryLog();
+    $page->toggleAllTableColumns();
+
+    foreach (['order.number', 'shipment_id'] as $column) {
+        expect($page->instance()->getTable()->getColumn($column)->isToggledHidden())->toBeFalse();
+    }
+
+    $loads = collect(DB::getQueryLog())->filter(fn (array $q): bool => preg_match('/from [`"]orders[`"] where [`"]orders[`"]\.[`"]id[`"] in/', $q['query']) === 1);
+    $single = collect(DB::getQueryLog())->filter(fn (array $q): bool => preg_match('/from [`"]orders[`"] where [`"]orders[`"]\.[`"]id[`"] = /', $q['query']) === 1);
+    expect($loads)->not->toBeEmpty()->and($single)->toBeEmpty();
+    $page->assertTableColumnStateSet('order.number', $orders[0]->number, $rows[0]);
 });

@@ -58,7 +58,7 @@ class LoyaltyRelationManager extends RelationManager
     {
         return $table
             ->description(fn (): Htmlable => $this->summary())
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['order:id,uuid,number'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['order:id,uuid,number', 'lot:id,order_id', 'lot.order:id,uuid,number'])
                 ->select('loyalty_transactions.*')
                 ->selectSub('select name from users where users.id = loyalty_transactions.user_id', 'staff_name')
                 ->selectSub('select number from order_returns where order_returns.id = loyalty_transactions.order_return_id', 'return_number'))
@@ -67,8 +67,9 @@ class LoyaltyRelationManager extends RelationManager
                 TextColumn::make('kind')->label(__('loyalty.admin.operation'))->state(fn (LoyaltyTransaction $record): string => $record->kind->label()),
                 TextColumn::make('points')->label(__('loyalty.admin.points')),
                 TextColumn::make('total_after')->label(__('loyalty.admin.total_after')),
-                TextColumn::make('order.number')->label(__('loyalty.admin.order'))->placeholder('—')
-                    ->url(fn (LoyaltyTransaction $record): ?string => $record->order === null ? null : OrderResource::getUrl('view', ['record' => $record->order->uuid])),
+                TextColumn::make('order_number')->label(__('loyalty.admin.order'))->placeholder('—')
+                    ->state(fn (LoyaltyTransaction $record): ?string => $record->shownOrder()?->number)
+                    ->url(fn (LoyaltyTransaction $record): ?string => ($order = $record->shownOrder()) === null ? null : OrderResource::getUrl('view', ['record' => $order->uuid])),
                 TextColumn::make('return_number')->label(__('loyalty.admin.return'))->placeholder('—'),
                 TextColumn::make('staff_name')->label(__('loyalty.admin.user'))->placeholder('—'),
                 TextColumn::make('comment')->label(__('loyalty.admin.comment'))->placeholder('—')->wrap(),
