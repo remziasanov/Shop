@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -76,6 +77,23 @@ class Customer extends Authenticatable
         static::deleting(function (Customer $customer): void {
             app(CompanyAccountErasure::class)->erase($customer->id, $customer->email);
         });
+    }
+
+    /**
+     * NF-179, CO-10: the hand-over of the companies and the removal of the row are one unit. A failed removal leaves no
+     * account with a company already closed, and a deadlock repeats the whole unit.
+     */
+    public function delete(): ?bool
+    {
+        $erasure = app(CompanyAccountErasure::class);
+        $cartIds = $erasure->cartIds([(int) $this->getKey()]);
+
+        return DB::transaction(function () use ($erasure, $cartIds): ?bool {
+            // NF-180: carts before companies; the cascade would reach them only after the companies are locked.
+            $erasure->lockCarts($cartIds);
+
+            return parent::delete();
+        }, 3);
     }
 
     /**

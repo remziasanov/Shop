@@ -59,6 +59,8 @@ final readonly class ManualOrderData
         public int $points = 0,
         /** CR-08: why a sum above the credit limit is allowed (`credit.override`). */
         public ?string $creditReason = null,
+        /** CO-05: «Покупает как»: a company of the found customer; null = as themselves. */
+        public ?int $companyId = null,
     ) {}
 
     /**

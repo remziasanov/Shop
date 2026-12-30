@@ -26,6 +26,7 @@ use App\Services\Users\PermissionService;
 use App\Services\Variants\VariantLabel;
 use App\Settings\NotificationSettings;
 use App\Support\Money;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -135,7 +136,10 @@ final class AutomationNotices
         return $sent;
     }
 
-    /** AR-06: a paused rule, told once to the owner. */
+    /**
+     * AR-06: a paused rule, told once to the owner: the shop notices that are switched on, and always the bell of the
+     * admin panel for the staff who manage rules.
+     */
     public function paused(AutomationRule $rule, int $cap): void
     {
         try {
@@ -156,6 +160,29 @@ final class AutomationNotices
         } catch (Throwable $e) {
             report($e);
         }
+
+        $this->bell($rule->name, $cap);
+    }
+
+    /** After the commit, as the pause itself: a rolled back pause tells nobody. */
+    private function bell(string $name, int $cap): void
+    {
+        DB::afterCommit(static function () use ($name, $cap): void {
+            try {
+                $permissions = app(PermissionService::class);
+                $staff = User::query()->where('is_active', true)->limit(200)->get()
+                    ->filter(fn (User $user): bool => $permissions->allows($user, 'automation_rules.manage'));
+
+                if ($staff->isNotEmpty()) {
+                    Notification::make()->warning()
+                        ->title(__('automation.notice.paused_title', ['name' => $name]))
+                        ->body(__('automation.notice.paused', ['cap' => $cap]))
+                        ->sendToDatabase($staff);
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     /**

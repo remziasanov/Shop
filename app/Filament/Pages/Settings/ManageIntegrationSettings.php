@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings;
 
 use App\Enums\ApiJournalMode;
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\OrderStatus;
@@ -84,6 +85,7 @@ class ManageIntegrationSettings extends SettingsPage
                     Select::make('exchange_orders_statuses')->label(__('integrations.settings.exchange_orders_statuses'))->multiple()->options(OrderStatus::options()),
                     Toggle::make('exchange_orders_contacts')->label(__('integrations.settings.exchange_orders_contacts'))->helperText(__('integrations.hints.exchange_orders_contacts')),
                     Select::make('exchange_orders_bundles')->label(__('integrations.settings.exchange_orders_bundles'))->options(collect(ExchangeOrdersBundles::cases())->mapWithKeys(fn (ExchangeOrdersBundles $case): array => [$case->value => __('integrations.options.exchange_orders_bundles.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Select::make('exchange_orders_document_total')->label(__('integrations.settings.exchange_orders_document_total'))->options(collect(ExchangeOrdersDocumentTotal::cases())->mapWithKeys(fn (ExchangeOrdersDocumentTotal $case): array => [$case->value => __('integrations.options.exchange_orders_document_total.'.$case->value)])->all())->selectablePlaceholder(false)->required()->helperText(__('integrations.hints.exchange_orders_document_total')),
                     Select::make('exchange_orders_schedule')->label(__('integrations.settings.exchange_orders_schedule'))->options(collect(ExchangeOrdersSchedule::cases())->mapWithKeys(fn (ExchangeOrdersSchedule $case): array => [$case->value => __('integrations.options.exchange_orders_schedule.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     TextInput::make('exchange_orders_keep')->label(__('integrations.settings.exchange_orders_keep'))->integer()->minValue(1)->maxValue(100)->required(),
                     TextInput::make('exchange_notify_after')->label(__('integrations.settings.exchange_notify_after'))->integer()->minValue(1)->maxValue(20)->required(),

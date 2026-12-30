@@ -224,6 +224,10 @@ class QuickOrder extends Component
             $this->dispatch('cart-updated');
         }
 
+        if ($result['units'] !== []) {
+            $this->dispatch('shop-ec', payload: ['action' => 'add', 'products' => $result['units']]);
+        }
+
         if (! $result['more']) {
             $this->adding = false;
             $this->notice = trans_choice('b2b.quick.added', $this->added, ['count' => $this->added]);

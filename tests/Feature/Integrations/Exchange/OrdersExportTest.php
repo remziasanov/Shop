@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ExchangeDirection;
 use App\Enums\ExchangeOrdersBundles;
+use App\Enums\ExchangeOrdersDocumentTotal;
 use App\Enums\ExchangeOrdersFormat;
 use App\Enums\ExchangeOrdersSchedule;
 use App\Enums\ExchangeRunState;
@@ -187,6 +188,20 @@ it('keeps the document equal to the request to the kopeck: discounts, points, ce
         ->and($document['requisites']['Оплачено сертификатом'])->toBe('777.77')
         ->and(array_column($document['lines'], 'sku'))->toBe($mode === ExchangeOrdersBundles::Parts ? ['CUP', 'PART-A', 'PART-B', ''] : ['CUP', 'SET', '']);
 })->with([ExchangeOrdersBundles::Bundle, ExchangeOrdersBundles::Parts]);
+
+it('gives the full total and keeps the certificate off the rows when the setting says so (IX-08)', function (): void {
+    ordersOn(['exchange_orders_format' => ExchangeOrdersFormat::CommerceMl, 'exchange_orders_document_total' => ExchangeOrdersDocumentTotal::Full]);
+    $order = exportedOrder(qty: 3, price: '333.33');
+    $order->forceFill(['certificate_amount' => '777.77', 'gift_certificate_id' => GiftCertificate::factory()->create()->id])->save();
+
+    $body = (string) Storage::disk(ExportManager::DISK)->get((string) exportNow()->file_path);
+    $document = commerceMlDocuments($body)[0];
+
+    expect($document['total'])->toBe('999.99')
+        ->and(array_sum(array_map(fn (array $line): int => Money::fromRubles($line['total']), $document['lines'])))->toBe(99999)
+        ->and($document['requisites']['Оплачено сертификатом'])->toBe('777.77')
+        ->and($body)->not->toContain('<Скидка>');
+});
 
 it('splits an amount by largest remainder (IX-08)', function (): void {
     $amounts = new ExchangeOrdersAmounts;

@@ -77,6 +77,7 @@ it('loads defaults of every settings group after migrations', function () {
         ->and([$marketing->feed_in_stock_only, $marketing->feed_with_photo_only, $marketing->feed_delivery, $marketing->feed_pickup])->each->toBeTrue()
         ->and($marketing->feed_adult_mode)->toBe(FeedAdultMode::Skip)
         ->and($marketing->feed_interval_hours)->toBe(6)
+        ->and($marketing->metrika_price_mode->value)->toBe('buyer')
         ->and([$marketing->metrika_ecommerce, $marketing->metrika_miniapp, $marketing->metrika_require_consent])->each->toBeTrue()
         ->and([$marketing->indexnow_paused_until, $marketing->indexnow_last_response_at, $marketing->indexnow_last_response_code])->each->toBeNull()
         ->and([$marketing->feed_sales_notes, $marketing->feed_company_name, $marketing->indexnow_key, $marketing->llms_intro, $marketing->metrika_counter_id])->each->toBeNull();

@@ -7,6 +7,8 @@ namespace App\Services\Orders;
 use App\Models\Customer;
 use App\Models\CustomerCompany;
 use App\Models\Order;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 
 /**
  * The payer requisites of an order as they were when the order was placed (CX-10, CX-11): a reprinted invoice must not
@@ -14,6 +16,21 @@ use App\Models\Order;
  */
 final class PayerSnapshot
 {
+    /**
+     * CO-05, CX-10: the payer of a request of this buyer: the company they buy for, «no company» for a member buying as
+     * themselves, otherwise their own requisites.
+     *
+     * @return array{company: array{name: string, inn: string, kpp: string|null, ogrn: string|null, legal_address: string}|null}
+     */
+    public static function forBuyer(Customer $customer, ?Membership $company): array
+    {
+        return match (true) {
+            $company !== null => ['company' => $company->requisites()],
+            app(CompanyAccess::class)->participates($customer) => ['company' => null],
+            default => self::for($customer),
+        };
+    }
+
     /**
      * @return array{company: array{name: string, inn: string, kpp: string|null, ogrn: string|null, legal_address: string}|null}
      */

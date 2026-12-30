@@ -12,7 +12,8 @@ use App\Support\Money;
 /**
  * IX-08: the lines of an exported request in kopecks, so that they add up to the document total exactly. The delivery is
  * a line of its own; the promo code, automatic and points discounts keep their share of each line, the manager's
- * discount and the gift certificate are spread over the lines in proportion to what is left of them.
+ * discount and the gift certificate are spread over the lines in proportion to what is left of them. With the full
+ * document total the certificate is not spread: it is a means of payment, told by a requisite of the document.
  *
  * @phpstan-type Line array{sku: string, name: string, unit: string, qty: int, price: int, total: int, discount: int, certificate: int, service: bool}
  */
@@ -20,9 +21,10 @@ final class ExchangeOrdersAmounts
 {
     /**
      * @param  bool  $parts  a bundle as its components
+     * @param  bool  $fullTotal  the total of the request, certificate included
      * @return array{lines: list<Line>, total: int}
      */
-    public function lines(Order $order, bool $parts): array
+    public function lines(Order $order, bool $parts, bool $fullTotal = false): array
     {
         $gross = [];
         $net = [];
@@ -60,7 +62,7 @@ final class ExchangeOrdersAmounts
             $gross[0] -= $other;
         }
 
-        $certificate = min(Money::fromRubles($order->certificate_amount ?? '0'), $target);
+        $certificate = $fullTotal ? 0 : min(Money::fromRubles($order->certificate_amount ?? '0'), $target);
         $paid = $certificate > 0 ? $this->split($certificate, $net) : array_fill(0, count($net), 0);
         $lines = [];
 

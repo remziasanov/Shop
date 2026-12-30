@@ -17,6 +17,7 @@ use App\Services\Cart\CartService;
 use App\Services\Cart\QuickOrderUploads;
 use App\Services\Certificates\CertificatePersonalData;
 use App\Services\Consent\CookieSettings;
+use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Services\Customers\Companies\CompanyInvitationService;
 use App\Services\Customers\CustomerNotificationService;
 use App\Services\Delivery\DeliveryRetention;
@@ -69,11 +70,11 @@ final class Cleanup
 
     /**
      * @param  bool  $exportsOnly  `shop:cleanup --exports`: only the export files and the customer exports
-     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, sign_ins: int, cookie_consents: int, webhook_deliveries: int, api_requests: int, api_idempotency_keys: int, exchange_runs: int, automation_runs: int, quick_order_uploads: int, company_invitations: int, skipped: bool}
+     * @return array{carts: int, imports: int, temp_files: int, exports: int, customer_exports: int, review_files: int, content_files: int, livewire: int, audit_log: int, customer_notifications: int, phone_verifications: int, stock_subscriptions: int, search_misses: int, feed: int, indexnow: int, stock_movements: int, stocktake_files: int, file_cache: int, marketing_messages: int, marketing_consents: int, segment_members: int, mailing_links: int, delivery: int, certificate_recipients: int, sign_ins: int, cookie_consents: int, webhook_deliveries: int, api_requests: int, api_idempotency_keys: int, exchange_runs: int, automation_runs: int, quick_order_uploads: int, company_invitations: int, company_payers: int, skipped: bool}
      */
     public function run(float $deadline, bool $exportsOnly = false): array
     {
-        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'sign_ins' => 0, 'cookie_consents' => 0, 'webhook_deliveries' => 0, 'api_requests' => 0, 'api_idempotency_keys' => 0, 'exchange_runs' => 0, 'automation_runs' => 0, 'quick_order_uploads' => 0, 'company_invitations' => 0, 'skipped' => false];
+        $summary = ['carts' => 0, 'imports' => 0, 'temp_files' => 0, 'exports' => 0, 'customer_exports' => 0, 'review_files' => 0, 'content_files' => 0, 'livewire' => 0, 'audit_log' => 0, 'customer_notifications' => 0, 'phone_verifications' => 0, 'stock_subscriptions' => 0, 'search_misses' => 0, 'feed' => 0, 'indexnow' => 0, 'stock_movements' => 0, 'stocktake_files' => 0, 'file_cache' => 0, 'marketing_messages' => 0, 'marketing_consents' => 0, 'segment_members' => 0, 'mailing_links' => 0, 'delivery' => 0, 'certificate_recipients' => 0, 'sign_ins' => 0, 'cookie_consents' => 0, 'webhook_deliveries' => 0, 'api_requests' => 0, 'api_idempotency_keys' => 0, 'exchange_runs' => 0, 'automation_runs' => 0, 'quick_order_uploads' => 0, 'company_invitations' => 0, 'company_payers' => 0, 'skipped' => false];
 
         $steps = [
             'carts' => fn (): int => $this->carts->clearOld(self::CART_DAYS, $deadline),
@@ -137,6 +138,8 @@ final class Cleanup
             'quick_order_uploads' => fn (): int => app(QuickOrderUploads::class)->purge($deadline),
             // NF-175: company invitations past their 7 days; no query while companies were never on.
             'company_invitations' => fn (): int => app(CompanyInvitationService::class)->purgeExpired($deadline),
+            // CO-10: payer snapshots of closed companies still to anonymize; no query while companies were never on.
+            'company_payers' => fn (): int => app(CompanyAccountErasure::class)->requeuePayerAnonymization($deadline),
             // NF-154: recipients of finished certificates without an account, 180 days later.
             'certificate_recipients' => fn (): int => app(CertificatePersonalData::class)->purgeRecipients($deadline),
         ];

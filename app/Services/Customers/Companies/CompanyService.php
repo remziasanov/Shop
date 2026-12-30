@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Customers\Companies;
 
 use App\Exceptions\CompanyException;
+use App\Models\Cart;
 use App\Models\CompanyMember;
 use App\Models\Customer;
 use App\Models\CustomerCompany;
@@ -73,7 +74,14 @@ final class CompanyService
     /** CO-03: a company with orders is archived, never deleted. */
     public function delete(Customer $actor, int $companyId): void
     {
-        DB::transaction(function () use ($actor, $companyId): void {
+        // Deleting empties the reference in the carts collected for the company; they are locked first, as at a checkout.
+        $cartIds = Cart::query()->where('customer_company_id', $companyId)->pluck('id')->all();
+
+        DB::transaction(function () use ($actor, $companyId, $cartIds): void {
+            if ($cartIds !== []) {
+                Cart::query()->whereKey($cartIds)->orderBy('id')->lockForUpdate()->get(['id']);
+            }
+
             $company = $this->guard->lockManaged($actor, $companyId);
 
             if (Order::withTrashed()->where('customer_company_id', $company->id)->exists()) {

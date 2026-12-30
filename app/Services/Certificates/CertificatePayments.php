@@ -22,6 +22,7 @@ use App\Models\Order;
 use App\Models\OrderChange;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Orders\PaymentLedger;
 use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
@@ -216,10 +217,15 @@ final class CertificatePayments
      *
      * @throws AuthorizationException|CertificateException|SalesException
      */
-    public function detachByStaff(int $orderId, int $expectedVersion, User $actor): Order
+    public function detachByStaff(int $orderId, int $expectedVersion, User $actor, ?string $creditReason = null): Order
     {
-        return DB::transaction(function () use ($orderId, $expectedVersion, $actor): Order {
+        $credit = app(CreditService::class);
+        $owner = $credit->ownerOfOrder($orderId);
+
+        return DB::transaction(function () use ($orderId, $expectedVersion, $actor, $creditReason, $credit, $owner): Order {
+            $credit->lockOwner($owner);
             $order = $this->lockForStaff($orderId, $expectedVersion, $actor);
+            $dueBefore = PaymentSummary::of($order)->remaining();
             $amount = Money::fromRubles($order->certificate_amount);
 
             if ($amount <= 0 || $order->gift_certificate_id === null) {
@@ -229,6 +235,8 @@ final class CertificatePayments
             $certificate = $this->restore($order, $amount, __('certificates.comments.detach', ['number' => $order->number]), $actor->id);
             $this->syncMethod($order);
             $this->saveStaffChange($order, $certificate, $amount, 'certificate_return', AuditAction::CertificateDetachedByStaff, $actor);
+            // CR-08: after the certificate, as at a checkout; what the certificate no longer pays becomes debt.
+            $credit->assertMayGrow($order, $dueBefore, $actor, $creditReason);
 
             return $order;
         }, self::ATTEMPTS);
