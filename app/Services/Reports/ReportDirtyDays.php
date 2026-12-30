@@ -27,7 +27,8 @@ final class ReportDirtyDays
 
     /**
      * Mark the day the request was created on and, once returns have been used, the days its posted returns belong to
-     * (RT-16): one write, one more read.
+     * (RT-16): one write, plus one read of the stored returns mark per request or job (`ReturnsUsedMark`) and, after the
+     * first return, one read of the return days.
      */
     public function markOrder(Order $order): void
     {
