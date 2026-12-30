@@ -40,6 +40,7 @@ use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Settings\DeliverySettings;
 use App\Support\AtomicRateLimiter;
+use Filament\Forms\Components\Select;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -596,3 +597,64 @@ it('offers cash on delivery in the form exactly when the service takes it (SH-07
     expect(app(ShipmentService::class)->takesCod(CarrierCode::Fake))->toBe($on);
     $on ? $page->assertFormFieldVisible('cod') : $page->assertFormFieldHidden('cod');
 })->with([true, false]);
+
+it('takes the pickup point chosen in the form, from the city of the order only (SH-03)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $order = courierOrder($admin);
+    $this->actingAs($admin);
+    $point = PickupPoint::query()->where('code', 'SMR-2')->sole();
+    $elsewhere = PickupPoint::query()->where('code', 'KZN-1')->sole();
+    $data = ['service' => 'pickup', 'declared_value' => '1000', 'cod' => '0'];
+
+    $page = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->mountAction('create_shipment')
+        ->setActionData(['service' => 'pickup'])
+        ->assertFormFieldVisible('pickup_point')
+        ->assertFormFieldExists('pickup_point', fn (Select $field): bool => array_key_exists($point->id, $field->getOptions())
+            && ! array_key_exists($elsewhere->id, $field->getOptions())
+            && array_keys($field->getSearchResults('Садовой')) === [$point->id]);
+
+    $page->setActionData($data + ['pickup_point' => $elsewhere->id])->callMountedAction()->assertHasActionErrors(['pickup_point']);
+    expect(Shipment::query()->count())->toBe(0);
+
+    $page->setActionData($data + ['pickup_point' => $point->id])->callMountedAction()->assertHasNoActionErrors();
+
+    $shipment = Shipment::query()->sole();
+    $row = OrderDelivery::query()->where('order_id', $order->id)->sole();
+    expect($shipment->pickup_point_code)->toBe('SMR-2')->and($shipment->service)->toBe(CarrierService::Pickup)
+        ->and($row->pickup_point_id)->toBe($point->id)
+        ->and($order->refresh()->delivery_address)->toContain($point->address)
+        ->and(OrderChange::query()->where('order_id', $order->id)->where('field', 'pickup_point')->value('new_value'))->toBe($point->address)
+        ->and(app(ShipmentService::class)->buildRequest($shipment)->pickupPointCode)->toBe('SMR-2');
+});
+
+it('reads the problem column of the order list without a query per order (NF-129)', function (): void {
+    shipmentShop();
+    $admin = User::factory()->admin()->create();
+    $problem = function () use ($admin): void {
+        $order = courierOrder($admin);
+        createShipment($order, $admin)->forceFill(['problem' => ShipmentProblem::Unreachable, 'problem_at' => now()])->save();
+    };
+    $queries = function (): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        Livewire::test(ListOrders::class)->assertSee(ShipmentProblem::Unreachable->label());
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    $problem();
+    $this->actingAs($admin);
+    $queries(); // warms the caches of settings and rights
+    $one = $queries();
+
+    foreach (range(1, 3) as $i) {
+        $problem();
+    }
+
+    $this->actingAs($admin);
+    $queries();
+
+    expect($queries())->toBe($one);
+});
