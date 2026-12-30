@@ -159,7 +159,8 @@ final class ManualOrderResolver
     }
 
     /**
-     * CO-05: the company the found customer buys for in this order; the membership is checked as at a checkout.
+     * CO-05: the company the found customer buys for in this order; the membership is checked as at a checkout, under
+     * shared locks of the company and the member row, so a removal or block at the same time waits or is seen.
      *
      * @throws SalesException
      */
@@ -171,7 +172,7 @@ final class ManualOrderResolver
 
         $access = app(CompanyAccess::class);
         $access->flush();
-        $membership = $customer !== null && $access->participates($customer) ? ($access->orderable($customer)[$data->companyId] ?? null) : null;
+        $membership = $customer !== null && $access->participates($customer) ? $access->lockOrderable($customer, $data->companyId) : null;
 
         return $membership ?? throw new SalesException(__('b2b.companies.errors.unavailable'));
     }

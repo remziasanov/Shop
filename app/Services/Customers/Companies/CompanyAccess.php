@@ -102,11 +102,33 @@ final class CompanyAccess
             return null;
         }
 
-        CustomerCompany::query()->whereKey($acting->companyId)->sharedLock()->first();
-        CompanyMember::query()->whereKey($acting->memberId)->sharedLock()->first();
-        $this->memo[$customer->id] = $this->read($customer->id, lock: true);
+        $this->lockMembership($customer, $acting);
 
         return $this->acting($customer);
+    }
+
+    /**
+     * The same for one company the customer may order for, whatever they act for now (a manual order).
+     */
+    public function lockOrderable(Customer $customer, int $companyId): ?Membership
+    {
+        $membership = $this->orderable($customer)[$companyId] ?? null;
+
+        if ($membership === null) {
+            return null;
+        }
+
+        $this->lockMembership($customer, $membership);
+
+        return $this->orderable($customer)[$companyId] ?? null;
+    }
+
+    /** Shared locks of the company and the member row, then the memberships are read again as committed. */
+    private function lockMembership(Customer $customer, Membership $membership): void
+    {
+        CustomerCompany::query()->whereKey($membership->companyId)->sharedLock()->first();
+        CompanyMember::query()->whereKey($membership->memberId)->sharedLock()->first();
+        $this->memo[$customer->id] = $this->read($customer->id, lock: true);
     }
 
     /**

@@ -15,6 +15,7 @@ use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../../Support/order_edit.php';
 require_once __DIR__.'/../../Support/credit.php';
+require_once __DIR__.'/../../Support/manual_order.php';
 
 /*
  * NF-180: the lock order of the B2B operations, with two real processes on MySQL (SQLite ignores FOR UPDATE). The second
@@ -156,3 +157,19 @@ it('grows a deferred order while another one is placed on the same account, with
     expect($output)->toBe('OK')->and(Order::query()->where('credit_account_id', $account->id)->count())->toBe(2)
         ->and(creditFigures($account)->debt)->toBe(180000);
 })->with(['customer', 'company'])->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('makes a manual order for a company wait for the removal of the member, then refuses it (CO-05, CO-08)', function (): void {
+    [$owner, $buyer, $company, $member] = companyWithBuyer();
+    manualOrders();
+    $admin = User::factory()->admin()->create();
+    $product = sellable();
+    leaveTestTransaction($this);
+
+    $output = inTheMiddleOf(
+        fn () => app(CompanyMemberService::class)->remove($owner, $company->id, $member->id),
+        'customer_companies',
+        ['manual-company', (string) $admin->id, (string) $product->id, (string) $buyer->id, (string) $company->id],
+    );
+
+    expect($output)->toBe('REFUSED')->and(Order::query()->count())->toBe(0);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
