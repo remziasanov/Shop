@@ -346,3 +346,29 @@ it('sends no reminder in Telegram when its channel or the switch of the customer
     expect(TelegramMessage::query()->where('status', TelegramMessageStatus::Sent->value)->count())->toBe(0);
     Mail::assertSent(ReviewRequestMail::class, 1);
 })->with(['channel', 'customer']);
+
+it('takes back the refusals of guest orders under the proven contacts only when reminders are switched on (RV-27, D-258)', function (): void {
+    $customer = makeCustomer(['email' => 'anna@example.com', 'phone' => '+79001234567', 'phone_verified_at' => now()]);
+    $telegram = TelegramAccount::factory()->chatStarted()->create(['customer_id' => $customer->id]);
+    $keys = [ReviewKeys::email($customer->email), ReviewKeys::phone($customer->phone), ReviewKeys::telegram($telegram->telegram_user_id), ReviewKeys::phone('+79007654321')];
+
+    foreach ($keys as $key) {
+        ReviewRequestOptout::factory()->create(['email_key' => $key]);
+    }
+
+    app(ReviewRequests::class)->setCustomerChoice($customer->fresh(), true);
+
+    expect(ReviewRequestOptout::query()->pluck('email_key')->all())->toBe([$keys[3]]);
+});
+
+it('keeps the refusals under contacts the account has not proved (D-258)', function (): void {
+    $customer = makeCustomer(['email' => 'anna@example.com', 'phone' => '+79001234567', 'email_verified_at' => null, 'phone_verified_at' => null]);
+
+    foreach ([ReviewKeys::email($customer->email), ReviewKeys::phone($customer->phone)] as $key) {
+        ReviewRequestOptout::factory()->create(['email_key' => $key]);
+    }
+
+    app(ReviewRequests::class)->setCustomerChoice($customer, true);
+
+    expect(ReviewRequestOptout::query()->count())->toBe(2);
+});

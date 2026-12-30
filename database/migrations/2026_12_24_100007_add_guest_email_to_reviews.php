@@ -14,9 +14,12 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('reviews', function (Blueprint $table): void {
-            $table->text('notify_email')->nullable();
-        });
+        // The file was renamed: a database that ran it under the old name already has the column.
+        if (! Schema::hasColumn('reviews', 'notify_email')) {
+            Schema::table('reviews', function (Blueprint $table): void {
+                $table->text('notify_email')->nullable();
+            });
+        }
     }
 
     public function down(): void
