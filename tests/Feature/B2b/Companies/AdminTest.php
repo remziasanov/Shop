@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AuditAction;
 use App\Enums\CompanyMemberStatus;
 use App\Enums\CompanyRole;
+use App\Exceptions\CompanyException;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Companies\Pages\ViewCompany;
@@ -17,9 +18,8 @@ use App\Models\CustomerCompany;
 use App\Models\CustomerGroup;
 use App\Models\Order;
 use App\Models\User;
-use App\Exceptions\CompanyException;
-use App\Services\Customers\Companies\CompanyAdminService;
 use App\Services\B2b\PriceLists\PriceListService;
+use App\Services\Customers\Companies\CompanyAdminService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Livewire\Livewire;
 

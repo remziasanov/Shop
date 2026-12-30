@@ -8,6 +8,7 @@ use App\Filament\Resources\Orders\Pages\CreateOrder;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Orders\OrderEditor;
+use App\Settings\B2bSettings;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../../../Support/manual_order.php';
@@ -67,7 +68,7 @@ it('offers «Покупает как» in the form only to members while compani
 
     Livewire::test(CreateOrder::class)->fillForm(['buyer_mode' => 'existing', 'customer_id' => makeCustomer()->id])->assertFormFieldHidden('company_id');
 
-    $settings = app(App\Settings\B2bSettings::class);
+    $settings = app(B2bSettings::class);
     $settings->companies_enabled = false;
     $settings->save();
     Livewire::test(CreateOrder::class)->fillForm(['buyer_mode' => 'existing', 'customer_id' => $this->buyer->id])->assertFormFieldHidden('company_id');

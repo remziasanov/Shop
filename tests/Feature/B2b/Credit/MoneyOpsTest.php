@@ -10,6 +10,8 @@ use App\Models\AdminAuditEntry;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Certificates\CertificatePayments;
+use App\Services\Orders\CheckoutData;
+use App\Services\Orders\OrderService;
 use App\Services\Orders\PaymentData;
 use App\Services\Orders\PaymentSummary;
 use Illuminate\Support\Facades\DB;
@@ -119,8 +121,8 @@ it('names the method with the days of the locked account, also next to a certifi
         }
     });
 
-    $data = new App\Services\Orders\CheckoutData(...array_merge(get_object_vars(creditCheckoutData()), ['shownCertificate' => 10000]));
-    $order = app(App\Services\Orders\OrderService::class)->createFromCart($cart, $data);
+    $data = new CheckoutData(...array_merge(get_object_vars(creditCheckoutData()), ['shownCertificate' => 10000]));
+    $order = app(OrderService::class)->createFromCart($cart, $data);
 
     expect($changed)->toBeTrue()->and($order->credit_term_days)->toBe(30)
         ->and($order->payment_method)->toContain('30 дней')->not->toContain('14 дней');
