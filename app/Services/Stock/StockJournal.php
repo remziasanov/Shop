@@ -32,6 +32,9 @@ final class StockJournal
 
     private ?StockContext $ambient = null;
 
+    /** @var (Closure(): array<int, string>)|null labels of the ambient context that are not loaded yet */
+    private ?Closure $pendingLabels = null;
+
     public function __construct(
         private readonly VariantLabel $labels,
         private readonly StockActorResolver $actors,
@@ -48,13 +51,13 @@ final class StockJournal
      */
     public function during(StockContext $context, Closure $work): mixed
     {
-        $previous = $this->ambient;
-        $this->ambient = $context;
+        [$previous, $previousLabels] = [$this->ambient, $this->pendingLabels];
+        [$this->ambient, $this->pendingLabels] = [$context, null];
 
         try {
             return $work();
         } finally {
-            $this->ambient = $previous;
+            [$this->ambient, $this->pendingLabels] = [$previous, $previousLabels];
         }
     }
 
@@ -163,13 +166,14 @@ final class StockJournal
     }
 
     /**
-     * Labels of the variants an ambient context is about to change (an import chunk), looked up once.
+     * Labels of the variants an ambient context may change (an import chunk): $loader runs at most once, and only when
+     * a movement of a variant without a known label is written. A chunk that changes no stock asks for nothing.
      *
-     * @param  array<int, string>  $labels  by variant id
+     * @param  Closure(): array<int, string>  $loader  by variant id
      */
-    public function rememberVariantLabels(array $labels): void
+    public function rememberVariantLabelsLazily(Closure $loader): void
     {
-        $this->ambient = $this->ambient?->withVariantLabels($labels);
+        $this->pendingLabels = $this->ambient === null ? null : $loader;
     }
 
     /**
@@ -219,6 +223,16 @@ final class StockJournal
             }
         }
 
-        return $context->variantLabels + $this->labels->forMany($unknown);
+        $known = $context->variantLabels;
+
+        if ($unknown !== [] && $this->pendingLabels !== null) {
+            $loaded = ($this->pendingLabels)();
+            $this->pendingLabels = null;
+            $this->ambient = $this->ambient?->withVariantLabels($loaded);
+            $known += $loaded;
+            $unknown = array_values(array_filter($unknown, fn (ProductVariant $unit): bool => ! isset($known[$unit->id])));
+        }
+
+        return $known + $this->labels->forMany($unknown);
     }
 }

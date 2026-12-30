@@ -38,7 +38,7 @@ final class StocktakeExporter
                 $book->sheet(__('stocktaking.report.tabs.'.$tab), [1 => 18, 2 => 45, 3 => 30]);
 
                 if ($tab === StocktakeReport::TAB_ISSUES) {
-                    $book->header([__('stocktaking.file.sku'), __('stocktaking.file.name'), __('stocktaking.file.issue')]);
+                    $book->header(array_map(fn (string $key): string => __('stocktaking.file.'.$key), ['sku', 'name', 'issue', 'expected', 'fact']));
                 } else {
                     $book->header(array_map(fn (string $key): string => __('stocktaking.file.'.$key), [
                         'sku', 'name', 'variant', 'book', 'in_orders', 'expected', 'fact', 'difference', 'amount',
@@ -50,14 +50,14 @@ final class StocktakeExporter
                         foreach ($items as $item) {
                             /** @var StocktakeItem $item */
                             if ($tab === StocktakeReport::TAB_ISSUES) {
-                                $book->row([$item->sku, $item->name, __('stocktaking.issues.'.$item->issue)]);
+                                $book->row([$item->sku, $item->name, __('stocktaking.issues.'.$item->issue), $this->report->expected($item), $item->counted_qty]);
                             } else {
                                 $difference = $this->report->difference($stocktake, $item);
                                 $cost = $this->report->cost($item);
 
                                 $book->row([
                                     $item->sku,
-                                    $item->name,
+                                    $this->report->isGone($stocktake, $item) ? $item->name.' ('.__('stocktaking.report.gone').')' : $item->name,
                                     $item->variant_label,
                                     $item->book_qty,
                                     $item->in_orders_qty,

@@ -135,7 +135,7 @@ it('separates the rights of a draft and of a start (ML-13, NF-116)', function ()
 });
 
 it('forbids the pages to a person without mailings.view (ML-13)', function (): void {
-    $role = Role::query()->create(['name' => 'Без рассылок', 'code' => 'nomail', 'is_system' => false]);
+    $role = Role::query()->create(['name' => 'Без рассылок', 'code' => 'nomail']);
     $user = User::factory()->create();
     $user->forceFill(['role_id' => $role->id])->save();
     $mailing = draftMailing();

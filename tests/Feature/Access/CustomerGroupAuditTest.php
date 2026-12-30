@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\Access\CustomerGroupService;
+use Illuminate\Support\Arr;
 
 /**
  * RB-12: creating, changing and deleting customer groups, and choosing the group of new customers, reach the journal.
@@ -20,7 +21,7 @@ beforeEach(function (): void {
 });
 
 it('writes a journal entry when a group is created', function (): void {
-    $group = $this->service->save(new CustomerGroup, [...CustomerGroup::factory()->make(['name' => 'Дилеры', 'code' => 'dealers'])->getAttributes()]);
+    $group = $this->service->save(new CustomerGroup, Arr::only(CustomerGroup::factory()->make(['name' => 'Дилеры', 'code' => 'dealers'])->getAttributes(), (new CustomerGroup)->getFillable()));
 
     $entry = AdminAuditEntry::query()->where('action', AuditAction::CustomerGroupCreated->value)->sole();
 

@@ -50,6 +50,7 @@ require_once __DIR__.'/Support/exchange.php';
 require_once __DIR__.'/Support/automation.php';
 require_once __DIR__.'/Support/contracts.php';
 require_once __DIR__.'/Support/quick_order.php';
+require_once __DIR__.'/Support/migrations.php';
 
 // CI runs the suites without a Vite build: storefront pages must not need public/build in tests.
 pest()->extend(TestCase::class)
