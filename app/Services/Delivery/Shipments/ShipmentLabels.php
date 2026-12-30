@@ -16,6 +16,7 @@ use App\Services\Delivery\Carriers\CarrierClient;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\Carriers\Data\LabelFile;
 use App\Services\Delivery\Carriers\Data\ShipmentRef;
+use App\Services\Delivery\Carriers\JournalSubject;
 use App\Services\Delivery\DeliveryFeatures;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -66,7 +67,7 @@ final class ShipmentLabels
         Shipment::query()->whereKey($shipment->id)->update(['label_attempts' => $attempt]);
 
         try {
-            $file = $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->labelCall(new ShipmentRef($shipment->uuid, $shipment->carrier_ref, $shipment->tracking_number)), DeliveryRequestOperation::Label, QuoteMode::Staff);
+            $file = $this->client->send($shipment->carrier, $this->carriers->driver($shipment->carrier)->labelCall(new ShipmentRef($shipment->uuid, $shipment->carrier_ref, $shipment->tracking_number)), DeliveryRequestOperation::Label, QuoteMode::Staff, new JournalSubject($shipment->order_id, $shipment->id));
         } catch (CarrierFailure|CarrierRefusal) {
             $file = null;
         }

@@ -14,6 +14,7 @@ return [
         'failure' => 'Вид сбоя',
         'status' => 'HTTP',
         'duration' => 'Мс',
+        'unknown_codes' => 'Неизвестные статусы',
     ],
     'operation' => [
         'check' => 'Проверка', 'token' => 'Получение токена', 'quote' => 'Расчёт', 'points' => 'Пункты выдачи', 'create' => 'Создание', 'info' => 'Сведения',

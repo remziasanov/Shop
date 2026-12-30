@@ -55,6 +55,8 @@ class DeliveryRequestResource extends Resource
                 TextColumn::make('failure_kind')->label(__('delivery_journal.fields.failure'))->formatStateUsing(fn ($state): string => __('delivery_journal.failure.'.$state->value)),
                 TextColumn::make('http_status')->label(__('delivery_journal.fields.status')),
                 TextColumn::make('duration_ms')->label(__('delivery_journal.fields.duration')),
+                TextColumn::make('unknown_codes')->label(__('delivery_journal.fields.unknown_codes'))
+                    ->formatStateUsing(fn (int $state): string => $state === 0 ? '' : (string) $state),
             ])
             ->filters([
                 SelectFilter::make('carrier')->label(__('delivery_journal.fields.carrier'))->options($carriers),

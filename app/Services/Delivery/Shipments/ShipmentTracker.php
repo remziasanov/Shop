@@ -27,6 +27,7 @@ use App\Services\Delivery\Carriers\CarrierClient;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\Carriers\Data\TrackingEvent;
 use App\Services\Delivery\Carriers\Data\TrackingSnapshot;
+use App\Services\Delivery\Carriers\JournalSubject;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Users\PermissionService;
 use App\Settings\DeliverySettings;
@@ -216,7 +217,7 @@ final class ShipmentTracker
 
         try {
             /** @var list<TrackingSnapshot> $snapshots */
-            $snapshots = $this->client->send($carrier, $this->carriers->driver($carrier)->trackCall($refs), DeliveryRequestOperation::Track, QuoteMode::Staff);
+            $snapshots = $this->client->send($carrier, $this->carriers->driver($carrier)->trackCall($refs), DeliveryRequestOperation::Track, QuoteMode::Staff, count($shipments) === 1 ? new JournalSubject($shipments[0]->order_id, $shipments[0]->id) : null);
         } catch (CarrierFailure $e) {
             // Over the limit nothing was asked: the claim runs out by itself.
             if ($e->sent || $e->kind !== DeliveryFailureKind::Limit) {

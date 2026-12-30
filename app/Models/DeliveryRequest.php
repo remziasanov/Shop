@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $duration_ms
  * @property int|null $order_id
  * @property int|null $shipment_id
+ * @property int $unknown_codes status codes of a tracking answer the driver does not know (TK-03)
  * @property CarbonInterface|null $created_at
  */
 class DeliveryRequest extends Model
@@ -33,7 +34,7 @@ class DeliveryRequest extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['carrier', 'operation', 'outcome', 'failure_kind', 'http_status', 'duration_ms', 'order_id', 'shipment_id'];
+    protected $fillable = ['carrier', 'operation', 'outcome', 'failure_kind', 'http_status', 'duration_ms', 'order_id', 'shipment_id', 'unknown_codes'];
 
     /**
      * @return array<string, string>
@@ -48,6 +49,7 @@ class DeliveryRequest extends Model
             'duration_ms' => 'integer',
             'order_id' => 'integer',
             'shipment_id' => 'integer',
+            'unknown_codes' => 'integer',
         ];
     }
 }
