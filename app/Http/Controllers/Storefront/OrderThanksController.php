@@ -8,6 +8,7 @@ use App\Enums\OrderType;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Storefront\Account\RegisterController;
 use App\Models\Order;
+use App\Models\TelegramAccount;
 use App\Services\Access\ViewerContext;
 use App\Services\Analytics\EcommercePayload;
 use App\Services\Analytics\MetrikaConfig;
@@ -38,6 +39,8 @@ class OrderThanksController extends Controller
         abort_unless(Str::isUuid($uuid), 404);
 
         $order = Order::query()->where('uuid', $uuid)->with('items')->firstOrFail();
+        // The same answer as for an unknown identifier.
+        abort_unless($this->linkOpens($order), 404);
         $request->session()->put(self::SHOWN_KEY, $order->uuid);
 
         return $this->page($order, sendEvents: true);
@@ -52,7 +55,7 @@ class OrderThanksController extends Controller
         $uuid = $request->session()->get(self::SHOWN_KEY);
         $order = is_string($uuid) ? Order::query()->where('uuid', $uuid)->with('items')->first() : null;
 
-        return $order === null
+        return $order === null || ! $this->linkOpens($order)
             ? $this->noStore(response()->view('storefront.order-thanks-generic', ['seo' => $this->seo()]))
             : $this->page($order, sendEvents: false);
     }
@@ -81,6 +84,7 @@ class OrderThanksController extends Controller
 
         // MR-11: the other request of the same checkout (the order and the reservation point at each other), order first.
         $related = $order->related_order_id !== null ? Order::query()->whereKey($order->related_order_id)->with('items')->first() : null;
+        $related = $related !== null && $this->linkOpens($related) ? $related : null;
         $orders = $related === null ? [$order] : collect([$order, $related])->sortBy(fn (Order $request): int => $request->type === OrderType::Order ? 0 : 1)->values()->all();
 
         // TG-08: «Получать статус в Telegram» for all requests of this checkout, only while the bot is connected and
@@ -102,6 +106,30 @@ class OrderThanksController extends Controller
             'offerAccount' => $offerAccount,
             'thanksText' => $text !== null && trim($text) !== '' ? $text : __('storefront_sales.thanks.default_'.$order->type->value),
         ]));
+    }
+
+    /**
+     * SF-47: with a term set (`sales.thanks_link_days`) an older link opens only for the author of the request: signed
+     * in, or in the Mini App of the Telegram account it was placed from or that is linked to the author.
+     */
+    private function linkOpens(Order $order): bool
+    {
+        $days = app(SalesSettings::class)->thanks_link_days;
+
+        if ($days <= 0 || $order->created_at === null || $order->created_at->greaterThanOrEqualTo(now()->subDays($days))) {
+            return true;
+        }
+
+        $customer = app(ViewerContext::class)->customer();
+
+        if ($customer !== null && $order->customer_id === $customer->id) {
+            return true;
+        }
+
+        $accountId = TelegramMode::accountId();
+
+        return $accountId !== null && ($order->telegram_account_id === $accountId
+            || ($order->customer_id !== null && TelegramAccount::query()->whereKey($accountId)->value('customer_id') === $order->customer_id));
     }
 
     /**
