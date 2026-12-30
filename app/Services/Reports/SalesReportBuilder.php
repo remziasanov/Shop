@@ -13,7 +13,6 @@ use App\Enums\ReportSaleMode;
 use App\Enums\ReturnDisposition;
 use App\Enums\StockDocumentStatus;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -123,11 +122,8 @@ final class SalesReportBuilder
         $settings = app(OrderDeskSettings::class);
         $settings->refresh();
 
-        // RT-16: nothing extra is read by a shop that never posted a return.
-        $warehouse = app(WarehouseSettings::class);
-        $warehouse->refresh();
-
-        $this->calculate($day, $settings->report_sale_mode, $warehouse->returns_used_at !== null);
+        // RT-16: one fresh read of the stored mark per recount.
+        $this->calculate($day, $settings->report_sale_mode, app(ReturnsUsedMark::class)->read());
         $this->replace($day);
 
         $this->sales = [];

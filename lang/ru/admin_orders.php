@@ -106,6 +106,7 @@ return [
         'extended' => 'Резерв продлён до :date',
         'extend_failed' => 'Не удалось продлить резерв',
         'print' => 'Печать',
+        'delete_refused' => 'Не удалено заказов: :count. :reason',
         'manager_comment' => 'Комментарий менеджера',
         'manager_comment_saved' => 'Комментарий сохранён',
         'delete' => 'Удалить',

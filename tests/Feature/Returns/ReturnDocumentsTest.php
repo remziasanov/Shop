@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\ExportStatus;
 use App\Enums\ExportType;
+use App\Jobs\ExportReturns;
 use App\Models\Customer;
 use App\Models\Export;
 use App\Services\Customers\CustomerAnonymizer;
@@ -10,6 +12,7 @@ use App\Services\Export\ExportManager;
 use App\Services\Export\OrdersExporter;
 use App\Services\Warehouse\WarehousePdfRenderer;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 require_once __DIR__.'/../../Support/payments.php';
@@ -86,6 +89,27 @@ it('exports the list of returns without the buyer and only with the rights (RT-2
     warehouse(['returns_enabled' => false]);
     expect(returnAdmin()->can('view', Export::query()->find($export->id)))->toBeFalse()
         ->and(fn () => $manager->request(ExportType::Returns, [], returnAdmin()))->toThrow(AuthorizationException::class);
+});
+
+it('builds a list of returns longer than the sync limit in the queue (RT-23)', function (): void {
+    foreach (range(1, 3) as $number) {
+        returned(soldOrder([[sellable(['sku' => 'Q-'.$number]), 1, '100.00']]), [0 => 1]);
+    }
+    config(['shop.export_sync_limit' => 2]);
+    Queue::fake();
+    $manager = app(ExportManager::class);
+
+    $export = $manager->request(ExportType::Returns, [], returnAdmin());
+
+    expect($export->status)->toBe(ExportStatus::Queued)->and($export->file_path)->toBeNull();
+    Queue::assertPushed(ExportReturns::class, fn (ExportReturns $job): bool => $job->exportId === $export->id && $job->timeout <= 40);
+
+    Queue::pushed(ExportReturns::class)->sole()->handle($manager);
+    $export->refresh();
+    $rows = returnsXlsx(Storage::disk('local')->path((string) $export->file_path))[__('returns.export.sheet')];
+
+    expect($export->status)->toBe(ExportStatus::Completed)->and($export->rows)->toBe(3)->and($rows)->toHaveCount(4)
+        ->and(collect($rows)->flatten()->implode('|'))->toContain('Q-1', 'Q-2', 'Q-3');
 });
 
 it('adds the columns to the export of requests only while returns are on (RT-23)', function (bool $on): void {

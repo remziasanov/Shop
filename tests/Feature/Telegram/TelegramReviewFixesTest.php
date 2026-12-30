@@ -14,6 +14,7 @@ use App\Services\Telegram\TelegramBotSetup;
 use App\Services\Telegram\TelegramClient;
 use App\Services\Telegram\TelegramLinkService;
 use App\Settings\TelegramSettings;
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -113,12 +114,11 @@ describe('one linking method (TG-07, TM-04)', function (): void {
     });
 
     it('keeps the link columns out of mass assignment (NF-11)', function (): void {
-        $account = (new TelegramAccount)->fill(['telegram_user_id' => 5, 'customer_id' => 9, 'customer_auth_version' => 3, 'user_id' => 4, 'first_name' => 'Ivan']);
+        foreach (['customer_id' => 9, 'customer_auth_version' => 3, 'user_id' => 4] as $column => $value) {
+            expect(fn () => (new TelegramAccount)->fill(['telegram_user_id' => 5, $column => $value]))->toThrow(MassAssignmentException::class);
+        }
 
-        expect($account->customer_id)->toBeNull()
-            ->and($account->customer_auth_version)->toBeNull()
-            ->and($account->user_id)->toBeNull()
-            ->and($account->first_name)->toBe('Ivan');
+        expect((new TelegramAccount)->fill(['telegram_user_id' => 5, 'first_name' => 'Ivan'])->first_name)->toBe('Ivan');
     });
 });
 

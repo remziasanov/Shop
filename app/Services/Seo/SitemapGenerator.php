@@ -76,7 +76,7 @@ final class SitemapGenerator
         $handle = null;
 
         try {
-            $handle = @fopen(storage_path('framework/sitemap.lock'), 'c');
+            $handle = @fopen((string) config('shop.sitemap_lock_path'), 'c');
 
             // No lock file (read-only storage) means the cache lock alone has to do.
             if ($handle !== false && ! flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {

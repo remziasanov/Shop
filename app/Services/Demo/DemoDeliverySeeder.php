@@ -168,7 +168,7 @@ final class DemoDeliverySeeder
                     ['carrier' => CarrierCode::Fake->value, 'code' => self::POINT_PREFIX.$number],
                     [
                         'type' => PickupPointType::Office, 'name' => 'Демо-пункт '.$number, 'region_code' => $region, 'city' => $city, 'city_key' => CityKey::of($city),
-                        'address' => $street, 'address_key' => PickupPointSearch::normalize($street), 'work_time' => 'Ежедневно 10:00–20:00', 'is_active' => true, 'synced_at' => now(),
+                        'address' => $street, 'address_key' => PickupPointSearch::normalize($street), 'work_time' => 'Ежедневно 10:00–20:00', 'synced_at' => now(),
                     ],
                 );
             }

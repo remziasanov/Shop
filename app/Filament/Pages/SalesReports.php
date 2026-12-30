@@ -18,11 +18,11 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Reports\ReportDirtyDays;
 use App\Services\Reports\ReportPeriod;
+use App\Services\Reports\ReturnsUsedMark;
 use App\Services\Reports\SalesReportQuery;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -201,7 +201,7 @@ class SalesReports extends Page
         $period = $this->reportPeriod();
         $margin = $this->canMargin();
         // RT-16: the returns tiles, columns and tab exist once a return was posted.
-        $returns = app(WarehouseSettings::class)->returns_used_at !== null;
+        $returns = app(ReturnsUsedMark::class)->used();
         $tabs = array_values(array_filter(self::TABS, fn (string $tab): bool => match ($tab) {
             'payments' => $settings->payments_enabled,
             'returns' => $returns,

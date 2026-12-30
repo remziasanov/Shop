@@ -9,7 +9,6 @@ use App\Jobs\RecalculateReportDays;
 use App\Models\Order;
 use App\Models\ReportDay;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -39,7 +38,7 @@ final class ReportDirtyDays
             $days[$order->created_at->copy()->setTimezone($zone)->format('Y-m-d')] = true;
         }
 
-        if (app(WarehouseSettings::class)->returns_used_at !== null) {
+        if (app(ReturnsUsedMark::class)->used()) {
             $posted = DB::table('order_returns')->where('order_id', $order->getKey())
                 ->where('status', StockDocumentStatus::Posted->value)->pluck('posted_at');
 

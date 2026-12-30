@@ -222,7 +222,7 @@ it('holds the sitemap cache lock for sitemap_lock_seconds (D-056)', function () 
 });
 
 it('skips generation when the file guard is held even though the cache lock was dropped (D-056)', function () {
-    $path = storage_path('framework/sitemap.lock');
+    $path = (string) config('shop.sitemap_lock_path');
     $other = fopen($path, 'c');
     expect(flock($other, LOCK_EX | LOCK_NB))->toBeTrue();
 

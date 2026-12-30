@@ -35,6 +35,8 @@ use Illuminate\Support\Facades\Auth;
  */
 final class OrderReturnForm
 {
+    private const SEARCH_LIMIT = 50;
+
     public static function configure(Schema $schema): Schema
     {
         return $schema->columns(1)->components([
@@ -91,6 +93,21 @@ final class OrderReturnForm
                     ->hiddenLabel()
                     ->view('filament.returns.lines')
                     ->viewData(fn (Get $get): array => self::linesData((int) $get('order_id'), (array) $get('lines'))),
+                // RT-05: a position beyond the first MAX_LINES of a long order is found here and added to the list.
+                Select::make('add_line')
+                    ->label(__('returns.form.add_line'))
+                    ->helperText(__('returns.form.add_line_hint'))
+                    ->searchable()
+                    ->native(false)
+                    ->live()
+                    ->dehydrated(false)
+                    ->visible(fn (Get $get): bool => self::linesData((int) $get('order_id'), (array) $get('lines'))['hidden'] > 0)
+                    ->getSearchResultsUsing(fn (string $search, Get $get): array => self::searchHidden((int) $get('order_id'), (array) $get('lines'), $search))
+                    ->getOptionLabelUsing(fn (mixed $value, Get $get): ?string => self::optionLabel((int) $get('order_id'), $value))
+                    ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
+                        $set('lines', self::withLine((int) $get('order_id'), (array) $get('lines'), $state, $get('reason')));
+                        $set('add_line', null);
+                    }),
             ]),
         ]);
     }
@@ -122,13 +139,13 @@ final class OrderReturnForm
                 $room--;
             }
 
-            $lines[] = [
+            $lines[] = $line === null ? self::newLine($state, $default) : [
                 'order_item_id' => $state->item->id,
                 'order_item_component_id' => $state->component?->id,
-                'qty' => $line === null ? 0 : $line->qty,
-                'disposition' => $line !== null ? $line->disposition->value : ($state->gone ? ReturnDisposition::WriteOff->value : ($default ?? ReturnDisposition::Restock->value)),
+                'qty' => $line->qty,
+                'disposition' => $line->disposition->value,
                 // Only a lowered amount is shown; an empty field means «по расчёту».
-                'amount' => $line !== null && $line->amount !== $line->calc_amount ? $line->amount : null,
+                'amount' => $line->amount !== $line->calc_amount ? $line->amount : null,
             ];
         }
 
@@ -139,6 +156,85 @@ final class OrderReturnForm
             'reason_comment' => $return?->reason_comment,
             'delivery_refund' => $return === null || $return->delivery_refund === '0.00' ? null : $return->delivery_refund,
             'lines' => $lines,
+        ];
+    }
+
+    /**
+     * The positions that are not in the form yet, found by article or name.
+     *
+     * @param  array<int|string, mixed>  $lines  the form state
+     * @return array<int|string, string> option label by state key
+     */
+    private static function searchHidden(int $orderId, array $lines, string $search): array
+    {
+        $order = self::order($orderId);
+        $needle = mb_strtolower(trim($search));
+
+        if ($order === null || $needle === '') {
+            return [];
+        }
+
+        $shown = array_flip(array_map(self::keyOfLine(...), $lines));
+        $found = [];
+
+        foreach (self::lineStates($order) as $key => $state) {
+            if ($state->available() === 0 || isset($shown[$key]) || ! str_contains(mb_strtolower($state->sku().' '.$state->name()), $needle)) {
+                continue;
+            }
+
+            $found[$key] = self::title($state);
+
+            if (count($found) === self::SEARCH_LIMIT) {
+                break;
+            }
+        }
+
+        return $found;
+    }
+
+    private static function optionLabel(int $orderId, mixed $key): ?string
+    {
+        $order = self::order($orderId);
+        $state = $order === null || ! is_scalar($key) ? null : (self::lineStates($order)[$key] ?? null);
+
+        return $state === null ? null : self::title($state);
+    }
+
+    private static function title(ReturnLineState $state): string
+    {
+        return $state->sku().' — '.$state->name().' ('.__('returns.form.available', ['count' => $state->available()]).')';
+    }
+
+    /**
+     * The lines with the chosen position added at the end; unchanged for a position that is already there.
+     *
+     * @param  array<int|string, mixed>  $lines
+     * @return array<int|string, mixed>
+     */
+    private static function withLine(int $orderId, array $lines, mixed $key, mixed $reason): array
+    {
+        $order = self::order($orderId);
+        $state = $order === null || ! is_scalar($key) ? null : (self::lineStates($order)[$key] ?? null);
+
+        if ($state === null || $state->available() === 0 || isset(array_flip(array_map(self::keyOfLine(...), $lines))[$key])) {
+            return $lines;
+        }
+
+        $chosen = ReturnReason::tryFrom((string) $reason);
+        $lines[] = self::newLine($state, $chosen === null ? null : app(ReturnService::class)->defaultDisposition($chosen)->value);
+
+        return $lines;
+    }
+
+    /** @return array<string, mixed> a row of the form with nothing to return yet */
+    private static function newLine(ReturnLineState $state, ?string $default): array
+    {
+        return [
+            'order_item_id' => $state->item->id,
+            'order_item_component_id' => $state->component?->id,
+            'qty' => 0,
+            'disposition' => $state->gone ? ReturnDisposition::WriteOff->value : ($default ?? ReturnDisposition::Restock->value),
+            'amount' => null,
         ];
     }
 

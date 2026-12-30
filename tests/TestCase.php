@@ -33,7 +33,7 @@ abstract class TestCase extends BaseTestCase
      * gets its own token with its PID:
      * - `Storage::fake()` writes to `disks/<disk>_test_<token>`; the token is set after the parent's set-up, so the
      *   database, cache prefix and view path of a parallel run keep Laravel's own token;
-     * - the heartbeat, price boundaries and sitemap paths of phpunit.xml get the token as a suffix.
+     * - the heartbeat, price boundaries, sitemap and sitemap lock paths of phpunit.xml get the token as a suffix.
      * What the process created is removed when it ends.
      */
     private function isolateFiles(): void
@@ -47,7 +47,7 @@ abstract class TestCase extends BaseTestCase
 
         $paths = [];
 
-        foreach (['shop.heartbeat_path', 'shop.pricing_boundaries_path', 'shop.sitemap_dir'] as $key) {
+        foreach (['shop.heartbeat_path', 'shop.pricing_boundaries_path', 'shop.sitemap_dir', 'shop.sitemap_lock_path'] as $key) {
             if (is_string($path = config($key))) {
                 config([$key => $paths[] = $path.'_'.$token]);
             }

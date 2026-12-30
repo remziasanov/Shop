@@ -55,7 +55,7 @@ it('creates every table and column of the stage and a factory for every model (N
 });
 
 it('rolls the stage back and forward (NF-155)', function (): void {
-    $this->artisan('migrate:rollback', ['--step' => 42, '--force' => true])->assertSuccessful();
+    $this->artisan('migrate:rollback', ['--step' => migrationStepsFrom('2026_12_30_100001'), '--force' => true])->assertSuccessful();
 
     expect(Schema::hasTable('gift_certificates'))->toBeFalse()->and(Schema::hasTable('loyalty_referrals'))->toBeFalse()
         ->and(Schema::hasColumn('orders', 'certificate_amount'))->toBeFalse()->and(Schema::hasColumn('carts', 'gift_certificate_id'))->toBeFalse()
