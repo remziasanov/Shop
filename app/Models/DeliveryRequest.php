@@ -11,6 +11,7 @@ use Carbon\CarbonInterface;
 use Database\Factories\DeliveryRequestFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * DL-14: one request to a delivery service; no bodies, addresses, names, numbers or keys.
@@ -35,6 +36,14 @@ class DeliveryRequest extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = ['carrier', 'operation', 'outcome', 'failure_kind', 'http_status', 'duration_ms', 'order_id', 'shipment_id', 'unknown_codes'];
+
+    /**
+     * @return BelongsTo<Order, $this>
+     */
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class)->withTrashed();
+    }
 
     /**
      * @return array<string, string>

@@ -57,6 +57,8 @@ class DeliveryRequestResource extends Resource
                 TextColumn::make('duration_ms')->label(__('delivery_journal.fields.duration')),
                 TextColumn::make('unknown_codes')->label(__('delivery_journal.fields.unknown_codes'))
                     ->formatStateUsing(fn (int $state): string => $state === 0 ? '' : (string) $state),
+                TextColumn::make('order.number')->label(__('delivery_journal.fields.order'))->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('shipment_id')->label(__('delivery_journal.fields.shipment'))->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('carrier')->label(__('delivery_journal.fields.carrier'))->options($carriers),
