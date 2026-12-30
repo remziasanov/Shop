@@ -139,6 +139,9 @@ class IntegrationSettings extends Settings
      */
     public ?array $exchange_orders_api_cursor;
 
+    // IX-09: when the position above last moved (ISO 8601). Written by the API only.
+    public ?string $exchange_orders_api_read_at;
+
     // NF-178: without it customer contacts never leave the shop.
     public bool $integrations_policy_ack;
 

@@ -66,7 +66,8 @@ it('gives the file of up to 200 requests and continues by next_since (IX-09, API
 
     // How far the API has been read is kept, and asking again from the start does not move it back.
     $reached = app(IntegrationSettings::class)->refresh()->exchange_orders_api_cursor;
-    expect($reached)->not->toBeNull();
+    expect($reached)->not->toBeNull()
+        ->and(app(IntegrationSettings::class)->exchange_orders_api_read_at)->toBe(now()->toIso8601String());
     apiCall($this, 'GET', 'orders/export?since=2020-01-01', $token)->assertOk();
     expect(app(IntegrationSettings::class)->refresh()->exchange_orders_api_cursor)->toBe($reached);
     ExchangeRun::query()->latest('id')->first()->delete();

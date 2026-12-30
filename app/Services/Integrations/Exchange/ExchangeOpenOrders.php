@@ -29,6 +29,9 @@ final class ExchangeOpenOrders
 {
     private const BATCH = 500;
 
+    /** The position of the API counts only while its receiver is alive: a one-off call stops counting after this. */
+    private const API_POSITION_DAYS = 7;
+
     public function applies(Import $import): bool
     {
         return (bool) ($import->analysis['exchange']['minus_open'] ?? false);
@@ -155,14 +158,17 @@ final class ExchangeOpenOrders
      * The export will still select the request: its kind is exported, and it is either in a status that can still change
      * (the change moves it past the position, whether that status is exported now or only after the change), or in a
      * final exported status after the position. A final request the position has passed by, or in a final status that is
-     * not exported, is never selected. The position is the lesser of those the shop and the API keep
-     * (`exchange_orders_cursor`, `exchange_orders_api_cursor`); a channel that has given nothing does not count.
+     * not exported, is never selected. The position is the lesser of those that count: that of the shop
+     * (`exchange_orders_cursor`) whenever set, that of the API (`exchange_orders_api_cursor`) only while it has moved
+     * within the last {@see API_POSITION_DAYS} days.
      */
     private function carriedLater(Builder $query): void
     {
         $settings = app(IntegrationSettings::class);
         $statuses = $settings->exchange_orders_statuses;
-        $positions = array_values(array_filter([$settings->exchange_orders_cursor, $settings->exchange_orders_api_cursor]));
+        $readAt = $settings->exchange_orders_api_read_at;
+        $apiCounts = $readAt !== null && CarbonImmutable::parse($readAt)->greaterThanOrEqualTo(now()->subDays(self::API_POSITION_DAYS));
+        $positions = array_values(array_filter([$settings->exchange_orders_cursor, $apiCounts ? $settings->exchange_orders_api_cursor : null]));
         $cursor = $positions === [] ? null : min($positions);
         $final = array_values(array_map(
             static fn (OrderStatus $status): string => $status->value,

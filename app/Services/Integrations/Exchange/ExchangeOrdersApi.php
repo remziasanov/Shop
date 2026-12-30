@@ -101,6 +101,7 @@ final class ExchangeOrdersApi
         }
 
         $settings->exchange_orders_api_cursor = $position;
+        $settings->exchange_orders_api_read_at = now()->toIso8601String();
         $settings->save();
     }
 

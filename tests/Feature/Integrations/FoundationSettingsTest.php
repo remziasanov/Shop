@@ -62,6 +62,7 @@ it('has every function switched off and the recommended defaults after an update
         ->and($settings->exchange_orders_bundles->value)->toBe('bundle')
         ->and($settings->exchange_orders_document_total->value)->toBe('net_of_certificate')
         ->and($settings->exchange_orders_api_cursor)->toBeNull()
+        ->and($settings->exchange_orders_api_read_at)->toBeNull()
         ->and($settings->exchange_orders_schedule->value)->toBe('off')
         ->and($settings->exchange_orders_statuses)->not->toContain('new', 'cancelled')->toContain('confirmed', 'completed');
 
