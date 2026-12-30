@@ -180,6 +180,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // NF-02: N+1 problems fail loudly in development and tests, never in production.
         Model::preventLazyLoading(! $this->app->isProduction());
+        // Mass assignment of a guarded attribute (e.g. `stock_qty`) must not be dropped in silence outside production.
+        Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
 
         // `optimize` (every deploy) refills the caches that `optimize:clear` emptied, so no visitor pays for them.
         $this->optimizes(optimize: 'shop:warm-cache', key: 'shop');

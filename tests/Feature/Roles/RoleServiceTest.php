@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Users\PermissionService;
 use App\Services\Users\RoleService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
@@ -109,9 +110,8 @@ describe('role service', function (): void {
     });
 
     it('never mass assigns the system flag or the permission version of a role', function (): void {
-        $role = new Role(['code' => 'mass', 'name' => 'Mass', 'is_system' => true, 'permissions_version' => 99]);
-
-        expect($role->is_system)->toBeNull()->and($role->permissions_version)->toBeNull();
+        expect(fn () => new Role(['code' => 'mass', 'name' => 'Mass', 'is_system' => true]))->toThrow(MassAssignmentException::class)
+            ->and(fn () => new Role(['code' => 'mass', 'name' => 'Mass', 'permissions_version' => 99]))->toThrow(MassAssignmentException::class);
     });
 
     it('lets an administrator grant anything', function (): void {
