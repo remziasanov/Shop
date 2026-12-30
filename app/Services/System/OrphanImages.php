@@ -96,15 +96,17 @@ final class OrphanImages
 
             $query = DB::table($table)->select(['id', ...$columns])->where(function ($query) use ($columns): void {
                 foreach ($columns as $column) {
-                    // Every UUID has dashes; rows without one cannot refer to a generated file.
-                    $query->orWhere($column, 'like', '%-%');
+                    // Every UUID has dashes, written as such, as a HTML entity (`&#45;`) or percent-encoded (`%2D`).
+                    $wrapped = $query->getGrammar()->wrap($column);
+                    $query->orWhere($column, 'like', '%-%')->orWhere($column, 'like', '%&%')
+                        ->orWhereRaw($wrapped." LIKE ? ESCAPE '!'", ['%!%2d%']);
                 }
             });
 
             $finished = $query->chunkById(200, function ($rows) use ($columns, $deadline, &$used): bool {
                 foreach ($rows as $row) {
                     foreach ($columns as $column) {
-                        if (preg_match_all('/'.self::UUID.'/i', rawurldecode((string) $row->{$column}), $matches) > 0) {
+                        if (preg_match_all('/'.self::UUID.'/i', $this->decoded((string) $row->{$column}), $matches) > 0) {
                             foreach ($matches[0] as $uuid) {
                                 $used[strtolower($uuid)] = true;
                             }
@@ -121,5 +123,11 @@ final class OrphanImages
         }
 
         return $used;
+    }
+
+    /** A reference typed into HTML by hand may be written with entities or percent escapes. */
+    private function decoded(string $value): string
+    {
+        return rawurldecode(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 }

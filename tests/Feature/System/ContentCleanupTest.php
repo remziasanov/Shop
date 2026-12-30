@@ -100,6 +100,23 @@ it('deletes the orphans of every writer of the shop (BL-25)', function (): void 
         ->and(Storage::disk('public')->allFiles())->toBe([]);
 });
 
+it('keeps a file referred to with HTML entities or percent escapes only (BL-25)', function (): void {
+    $references = [
+        'a' => fn (string $uuid): string => str_replace('-', '&#45;', $uuid),
+        'b' => fn (string $uuid): string => str_replace('-', '%2D', $uuid),
+        'c' => fn (string $uuid): string => str_replace('-', '%2d', $uuid),
+    ];
+    $files = [];
+
+    foreach ($references as $letter => $write) {
+        $files[$letter] = oldFile('home/'.uid($letter).'-800.webp');
+        Page::factory()->create(['content' => '<img src="/storage/home/'.$write(uid($letter)).'&#45;800.webp">', 'blocks' => null]);
+    }
+
+    expect(app(OrphanImages::class)->purge(microtime(true) + 30))->toBe(0);
+    Storage::disk('public')->assertExists(array_values($files));
+});
+
 it('deletes nothing when the time has run out (BL-25)', function (): void {
     oldFile('home/'.uid('1').'-800.webp');
 
