@@ -5,7 +5,10 @@ declare(strict_types=1);
 use App\Enums\AuditAction;
 use App\Enums\StockDocumentStatus;
 use App\Exceptions\SalesException;
+use App\Filament\Pages\SalesReports;
 use App\Models\AdminAuditEntry;
+use App\Services\Export\SalesReportExporter;
+use App\Services\Reports\ReportDirtyDays;
 use App\Services\Reports\SalesReportBuilder;
 use App\Services\Returns\RefundMark;
 use App\Settings\WarehouseSettings;
@@ -117,4 +120,37 @@ it('reads the stored row once for a report and leaves the settings cache alone (
     expect(dayTotals($day)['returns'])->toBe(1)
         ->and($reads)->toHaveCount(1)
         ->and($loaded)->not->toContain(WarehouseSettings::class);
+});
+
+it('shows returns on the page, in the export and in the marked days from the stored row, not the cache (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $order = soldOrder([[sellable(), 2, '100.00']]);
+    $posted = postReturn(draftReturn($order, [0 => 1], user: $admin), $admin);
+    DB::table('order_returns')->where('id', $posted->id)->update(['posted_at' => '2020-03-05 10:00:00']);
+    $stored = DB::table('settings')->where('group', 'warehouse')->where('name', 'returns_used_at');
+    $payload = $stored->value('payload');
+
+    // A new request with an empty value left in the cache.
+    Cache::flush();
+    app()->forgetInstance(WarehouseSettings::class);
+    $stored->update(['payload' => 'null']);
+    expect(app(WarehouseSettings::class)->returns_used_at)->toBeNull();
+    $stored->update(['payload' => $payload]);
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    app(ReportDirtyDays::class)->markOrder($order->refresh());
+    app(ReportDirtyDays::class)->markOrder($order);
+
+    $reads = array_filter(DB::getQueryLog(), fn (array $q): bool => in_array('returns_used_at', $q['bindings'], true));
+    expect(DB::table('report_days')->where('day', '2020-03-05')->exists())->toBeTrue()->and($reads)->toHaveCount(1);
+    $this->actingAs($admin)->get(SalesReports::getUrl())->assertOk()->assertSee(__('reports.tabs.returns'));
+
+    $path = sys_get_temp_dir().'/'.uniqid('s-', true).'.xlsx';
+    app(SalesReportExporter::class)->export(['from' => now()->format('Y-m-d'), 'to' => now()->format('Y-m-d'), 'margin' => false], $path);
+    $sheets = array_keys(returnsXlsx($path));
+    @unlink($path);
+
+    expect($sheets)->toContain(__('reports.export.sheets.returns'));
 });

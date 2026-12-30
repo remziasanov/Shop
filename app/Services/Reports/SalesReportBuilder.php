@@ -13,7 +13,6 @@ use App\Enums\ReportSaleMode;
 use App\Enums\ReturnDisposition;
 use App\Enums\StockDocumentStatus;
 use App\Settings\OrderDeskSettings;
-use App\Settings\WarehouseSettings;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -123,11 +122,8 @@ final class SalesReportBuilder
         $settings = app(OrderDeskSettings::class);
         $settings->refresh();
 
-        // RT-16: one read of the stored row, never of the settings cache: a posting that commits while this runs could
-        // otherwise leave the old empty value in the cache for good.
-        $used = app(WarehouseSettings::class)->getRepository()->getPropertyPayload(WarehouseSettings::group(), 'returns_used_at');
-
-        $this->calculate($day, $settings->report_sale_mode, $used !== null);
+        // RT-16: one fresh read of the stored mark per recount.
+        $this->calculate($day, $settings->report_sale_mode, app(ReturnsUsedMark::class)->read());
         $this->replace($day);
 
         $this->sales = [];

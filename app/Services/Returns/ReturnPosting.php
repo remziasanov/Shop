@@ -33,6 +33,7 @@ use App\Services\Orders\PaymentNotifier;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Promo\PromoRedemptionService;
 use App\Services\Reports\ReportDirtyDays;
+use App\Services\Reports\ReturnsUsedMark;
 use App\Services\Stock\StockContext;
 use App\Services\Stock\StockQuantity;
 use App\Services\Stock\StockService;
@@ -577,6 +578,9 @@ final class ReturnPosting
             $stored = now()->toDateTimeString();
             $repository->updatePropertiesPayload(WarehouseSettings::group(), ['returns_used_at' => $stored]);
         }
+
+        // Registered first: whatever read the mark in this request reads it again.
+        DB::afterCommit(fn () => app(ReturnsUsedMark::class)->forget());
 
         if ($this->settings->returns_used_at === $stored) {
             return;
