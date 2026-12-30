@@ -564,7 +564,8 @@ it('recalculates the customer when a request is removed for good (SG-06)', funct
 });
 
 it('clears the rows of a build that died while segments are off (SG-06, NF-117)', function (): void {
-    Customer::factory()->count(3)->create();
+    // Explicit ids: MySQL does not reuse the numbers of earlier tests, and one step covers the first thousand.
+    Customer::factory()->count(3)->sequence(['id' => 1], ['id' => 2], ['id' => 3])->create();
     $segment = CustomerSegment::factory()->create(['conditions' => [['type' => 'consent', 'value' => 'none']]]);
     $builder = app(SegmentBuilder::class);
     Queue::fake();
