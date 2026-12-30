@@ -41,8 +41,11 @@ function offStatePage(string $page): string
     );
 }
 
-/** Livewire builds loop keys from a per-process counter and the view path: the same page renders other keys. */
+/**
+ * Livewire builds loop keys from a per-process counter and the view path: the same page renders other keys. Snapshot
+ * values keyed by a row id (`shownTargets`) follow the auto-increment, which MySQL does not reset between tests.
+ */
 function offStateKeys(string $html): string
 {
-    return (string) preg_replace('/wire:key="lw[^"]*"/', 'wire:key="lw"', $html);
+    return (string) preg_replace(['/wire:key="lw[^"]*"/', '/"\d+":/'], ['wire:key="lw"', '"id":'], $html);
 }
