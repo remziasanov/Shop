@@ -183,8 +183,97 @@ document.addEventListener('click', (event) => {
     setTimeout(() => observer.disconnect(), 8000);
 });
 
+/** Focuses the page heading (or the content) where the keyboard would otherwise be left at the top of the document. */
+const focusHeading = () => {
+    const target = document.querySelector('main h1') ?? document.getElementById('content');
+    target?.setAttribute('tabindex', '-1');
+    target?.focus({ preventScroll: true });
+};
+
+/** AX-06: a banner that closes takes its focused button along: the focus moves to the page heading. */
+window.shopLeaveBanner = (banner) => {
+    if (banner?.contains(document.activeElement)) {
+        focusHeading();
+    }
+};
+
 /** The simple cookie banner is gone: so is its skip link. */
-window.addEventListener('shop:consent', () => document.querySelector('[data-cookie-skip]')?.remove());
+window.addEventListener('shop:consent', () => {
+    window.shopLeaveBanner(document.getElementById('cookie-banner'));
+    document.querySelector('[data-cookie-skip]')?.remove();
+});
+
+/**
+ * AX-06: the catalog filters apply by loading the page again. A choice made with the keyboard keeps the focus on the same
+ * control; after a pointer nothing moves.
+ */
+const FILTER_FOCUS = 'shop-filter-focus';
+let byKeyboard = false;
+
+document.addEventListener('keydown', () => (byKeyboard = true), true);
+document.addEventListener('pointerdown', () => (byKeyboard = false), true);
+
+/** A selector that finds the same control of the filter form on the next page. */
+const filterSelector = (control) => {
+    if (control.id) {
+        return `#${CSS.escape(control.id)}`;
+    }
+
+    if (!control.name) {
+        return '#filters-panel [type="submit"]';
+    }
+
+    const value = ['checkbox', 'radio'].includes(control.type) ? `[value="${CSS.escape(control.value)}"]` : '';
+
+    return `#filters-panel [name="${CSS.escape(control.name)}"]${value}`;
+};
+
+document.addEventListener('submit', (event) => {
+    const form = event.target;
+    const control = document.activeElement;
+
+    // The sort select above the grid submits the same form.
+    if (form.id !== 'filters-panel' || !byKeyboard || !(form.contains(control) || control?.id === 'sort-top')) {
+        return;
+    }
+
+    try {
+        window.sessionStorage.setItem(FILTER_FOCUS, JSON.stringify({ path: new URL(form.action).pathname, selector: filterSelector(control) }));
+    } catch (error) {
+        // No storage: the focus stays where the browser puts it.
+    }
+});
+
+const restoreFilterFocus = () => {
+    let saved = null;
+
+    try {
+        saved = JSON.parse(window.sessionStorage.getItem(FILTER_FOCUS));
+        window.sessionStorage.removeItem(FILTER_FOCUS);
+    } catch (error) {
+        return;
+    }
+
+    if (!saved || saved.path !== window.location.pathname || document.activeElement !== document.body) {
+        return;
+    }
+
+    const control = document.querySelector(saved.selector);
+
+    // Attribute filters stand in folded blocks.
+    for (let block = control?.closest('details'); block; block = block.parentElement?.closest('details')) {
+        block.open = true;
+    }
+
+    control?.focus();
+
+    // The control is gone or hidden (a phone keeps the filters in a closed window).
+    if (!control || document.activeElement !== control) {
+        focusHeading();
+    }
+};
+
+document.addEventListener('alpine:initialized', () => setTimeout(restoreFilterFocus, 50));
 
 /** Cycles through the items with the arrow keys; Home and End jump to the ends. */
 const step = (items, key) => {
@@ -204,7 +293,7 @@ document.addEventListener('alpine:init', () => {
         open: false,
 
         items() {
-            return [...this.$root.querySelectorAll('li a, li button')];
+            return [...this.$root.querySelectorAll(':scope li a, :scope li button')];
         },
 
         onKey(event) {
@@ -238,7 +327,8 @@ document.addEventListener('alpine:init', () => {
 
         onKey(event) {
             const parent = this.$root.firstElementChild;
-            const items = [...this.$root.querySelectorAll('ul a')];
+            // Scoped: the category stands in the <ul> of the menu, so a plain 'ul a' would match its own link too.
+            const items = [...this.$root.querySelectorAll(':scope > ul a')];
 
             if (event.key === 'Escape') {
                 parent.focus();
