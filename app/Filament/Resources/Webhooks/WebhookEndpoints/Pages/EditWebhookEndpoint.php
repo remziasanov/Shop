@@ -23,6 +23,11 @@ class EditWebhookEndpoint extends EditRecord
 {
     protected static string $resource = WebhookEndpointResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.webhooks.edit_title');
+    }
+
     /** Not a public property: the secret never enters the Livewire state. */
     private ?string $secretShown = null;
 
@@ -77,6 +82,7 @@ class EditWebhookEndpoint extends EditRecord
                 }),
             WebhookEndpointResource::contactsAction(),
             DeleteAction::make()
+                ->modalHeading(__('integrations.webhooks.delete_title'))
                 ->modalDescription(__('integrations.webhooks.actions.delete_confirm'))
                 ->using(function (WebhookEndpoint $record): bool {
                     $actor = auth()->user();

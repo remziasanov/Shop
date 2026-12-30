@@ -14,6 +14,11 @@ class CreateExchangeSource extends CreateRecord
 {
     protected static string $resource = ExchangeSourceResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.exchange.create_title');
+    }
+
     protected static bool $canCreateAnother = false;
 
     protected function handleRecordCreation(array $data): ExchangeSource

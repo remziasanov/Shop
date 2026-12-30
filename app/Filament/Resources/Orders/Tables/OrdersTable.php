@@ -39,6 +39,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -199,6 +200,10 @@ final class OrdersTable
                 ...(TagControls::enabled() ? ['tags'] : []),
             ]))
             ->searchUsing(fn (Builder $query, string $search) => OrderQuery::search($query, $search))
+            // Twenty-odd filters: two columns in a wider window with its own scroll instead of a page-long list.
+            ->filtersFormColumns(['default' => 1, 'sm' => 2])
+            ->filtersFormWidth(Width::TwoExtraLarge)
+            ->filtersFormMaxHeight('70vh')
             ->filters([
                 SelectFilter::make('type')
                     ->label(__('admin_orders.filters.type'))

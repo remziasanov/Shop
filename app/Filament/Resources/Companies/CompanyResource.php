@@ -34,6 +34,9 @@ class CompanyResource extends Resource
 {
     protected static ?string $model = CustomerCompany::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'companies';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingOffice;
@@ -108,6 +111,7 @@ class CompanyResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('b2b.companies.admin.empty_list'))
             ->columns([
                 TextColumn::make('name')->label(__('account.company.fields.name'))->searchable()->sortable()->wrap(),
                 TextColumn::make('inn')->label(__('account.company.fields.inn'))->searchable()->placeholder('—'),

@@ -46,6 +46,9 @@ class WebhookEndpointResource extends Resource
 
     protected static ?string $model = WebhookEndpoint::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'webhooks';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSignal;
@@ -110,6 +113,7 @@ class WebhookEndpointResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.webhooks.empty_list'))
             ->defaultSort('id')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.webhooks.name'))->searchable(),

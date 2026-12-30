@@ -10,6 +10,8 @@ use App\Enums\TagKind;
 use App\Enums\TagTone;
 use App\Models\AutomationRule;
 use App\Models\Tag;
+use App\Models\User;
+use App\Services\Users\PermissionService;
 
 /**
  * NF-182: something to look at once tags and rules are switched on: three tags of each kind and two switched-off rules.
@@ -40,13 +42,32 @@ final class DemoAutomationSeeder
             [AutomationTrigger::OrderTotalReached, ['types' => [OrderType::Order->value], 'total_from' => '50000.00'], [['type' => 'add_tag', 'tag_id' => (int) $big]]],
         ];
 
+        // AR-08: a rule without an author shows «автор без прав»; an administrator with the rights signs the demo rules.
+        $author = $this->author();
+
         foreach ($rules as $index => [$trigger, $conditions, $actions]) {
-            if (AutomationRule::query()->where('name', self::RULES[$index])->exists()) {
+            $existing = AutomationRule::query()->where('name', self::RULES[$index])->first();
+
+            if ($existing !== null) {
+                // Seeded before the first administrator existed: a later run signs it.
+                if ($existing->created_by_user_id === null && $author !== null) {
+                    $existing->forceFill(['created_by_user_id' => $author->id])->save();
+                }
+
                 continue;
             }
 
-            (new AutomationRule)->forceFill(['name' => self::RULES[$index], 'trigger' => $trigger, 'conditions' => $conditions, 'actions' => $actions, 'is_active' => false, 'position' => $index])->save();
+            (new AutomationRule)->forceFill(['name' => self::RULES[$index], 'trigger' => $trigger, 'conditions' => $conditions, 'actions' => $actions, 'is_active' => false, 'position' => $index, 'created_by_user_id' => $author?->id])->save();
         }
+    }
+
+    /** The first active user who may manage rules and do what the demo rules do; null before there is one. */
+    private function author(): ?User
+    {
+        $permissions = app(PermissionService::class);
+
+        return User::query()->where('is_active', true)->orderBy('id')->get()
+            ->first(fn (User $user): bool => $permissions->allowsAll($user, ['automation_rules.manage', 'orders.update']));
     }
 
     public function fresh(): void

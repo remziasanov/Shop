@@ -32,6 +32,9 @@ class TagResource extends Resource
 {
     protected static ?string $model = Tag::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'tags';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
@@ -86,6 +89,7 @@ class TagResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('automation.tags.empty_list'))
             ->defaultSort('position')
             ->columns([
                 TextColumn::make('name')->label(__('automation.tags.name'))->badge()->color(fn (Tag $record): string => $record->tone->value)->searchable(),
@@ -94,8 +98,9 @@ class TagResource extends Resource
             ])
             ->filters([SelectFilter::make('kind')->label(__('automation.tags.kind'))->options(fn (): array => self::kindOptions())])
             ->recordActions([
-                EditAction::make()->using(fn (Tag $record, array $data): Tag => app(Tags::class)->update(self::actor(), $record, $data)),
+                EditAction::make()->modalHeading(__('automation.tags.edit_title'))->using(fn (Tag $record, array $data): Tag => app(Tags::class)->update(self::actor(), $record, $data)),
                 DeleteAction::make()
+                    ->modalHeading(__('automation.tags.delete_title'))
                     ->modalDescription(__('automation.tags.delete_confirm'))
                     ->using(function (Tag $record): bool {
                         app(Tags::class)->delete(self::actor(), $record);

@@ -17,6 +17,11 @@ class EditApiToken extends EditRecord
 {
     protected static string $resource = ApiTokenResource::class;
 
+    public function getTitle(): string
+    {
+        return __('integrations.api.edit_title');
+    }
+
     /** Not a public property: the value never enters the Livewire state. */
     private ?string $valueShown = null;
 

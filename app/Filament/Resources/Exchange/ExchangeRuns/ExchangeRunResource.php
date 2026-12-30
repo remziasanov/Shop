@@ -28,6 +28,9 @@ class ExchangeRunResource extends Resource
 {
     protected static ?string $model = ExchangeRun::class;
 
+    /** Russian labels are sentence case: «Журнал правил», not «Журнал Правил». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'exchange-journal';
 
     // Reached from the «Обмен» section, not from the menu.
@@ -58,6 +61,7 @@ class ExchangeRunResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->emptyStateHeading(__('integrations.exchange.runs_empty'))
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('started_at')->label(__('integrations.exchange.journal.started'))->dateTime()->sortable(),
