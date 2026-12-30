@@ -131,3 +131,15 @@ it('looks up at most the first variants of a card, the opened one among them', f
 
     expect(substr_count(strtolower($sql), 'union all'))->toBe(BundleUpsell::VARIANTS - 1);
 });
+
+it('shows a bundle without stock while the shop sells on backorder (BN-26)', function (): void {
+    ['bundle' => $set, 'turka' => $turka] = coffeeSet();
+    upsellOn();
+    $set->forceFill(['stock_qty' => 0])->save();
+
+    expect(productHtml($turka))->not->toContain('data-related="in-bundles"');
+
+    sales(['allow_backorder' => true]);
+
+    expect(productHtml($turka))->toContain('data-related="in-bundles"', 'Набор для кофе');
+});
