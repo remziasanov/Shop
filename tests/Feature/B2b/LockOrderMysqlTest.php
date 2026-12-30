@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Enums\CompanyRole;
 use App\Models\Order;
+use App\Models\User;
+use App\Services\Orders\OrderService;
 use App\Services\Customers\Companies\CompanyMemberService;
 use App\Services\Customers\CustomerAnonymizer;
 use Illuminate\Database\DatabaseTransactionsManager;
@@ -12,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../../Support/order_edit.php';
+require_once __DIR__.'/../../Support/credit.php';
 
 /*
  * NF-180: the lock order of the B2B operations, with two real processes on MySQL (SQLite ignores FOR UPDATE). The second
@@ -123,3 +126,33 @@ it('erases a member while the manager removes them, without a deadlock (CO-10)',
 
     expect($output)->toBe('OK')->and($buyer->refresh()->anonymized_at)->not->toBeNull()->and(memberOf($company, $buyer))->toBeNull();
 })->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('grows a deferred order while another one is placed on the same account, without a deadlock (CR-04, CR-08)', function (string $owner): void {
+    sales(['min_order_amount' => 0]);
+    creditOn();
+    $customer = makeCustomer();
+
+    if ($owner === 'company') {
+        companiesOn();
+        $company = companyOf($customer);
+        $account = creditAccount($company, '2000.00');
+        $customer->forceFill(['active_company_id' => $company->id])->save();
+    } else {
+        $account = creditAccount($customer, '2000.00');
+    }
+
+    $order = editableOrder([[sellable(['base_price' => '600.00']), 1]], attributes: ['customer_id' => $customer->id]);
+    $order->forceFill(['credit_account_id' => $account->id, 'credit_term_days' => 14, 'customer_company_id' => $company->id ?? null])->save();
+    $cart = companyCart($customer->refresh(), sellable(['base_price' => '600.00']));
+    User::factory()->admin()->create(['name' => 'Редактор']);
+    leaveTestTransaction($this);
+
+    $output = inTheMiddleOf(
+        fn () => app(OrderService::class)->createFromCart($cart, creditCheckoutData()),
+        'credit_accounts',
+        ['points-edit', (string) $order->id, (string) $order->version, '2'],
+    );
+
+    expect($output)->toBe('OK')->and(Order::query()->where('credit_account_id', $account->id)->count())->toBe(2)
+        ->and(creditFigures($account)->debt)->toBe(180000);
+})->with(['customer', 'company'])->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

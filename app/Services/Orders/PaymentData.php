@@ -19,5 +19,7 @@ final readonly class PaymentData
         public ?string $comment = null,
         public bool $allowOverpayment = false,
         public bool $notify = false,
+        /** CR-08: why a refund may raise a deferred debt above the limit (`credit.override`). */
+        public ?string $creditReason = null,
     ) {}
 }

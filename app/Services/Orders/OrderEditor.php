@@ -367,7 +367,11 @@ final class OrderEditor
      */
     public function apply(int $orderId, int $expectedVersion, EditData $data, User $actor): EditResult
     {
-        return DB::transaction(function () use ($orderId, $expectedVersion, $data, $actor): EditResult {
+        $credit = app(CreditService::class);
+        $owner = $credit->ownerOfOrder($orderId, $data->paymentMethod === CreditService::KEY);
+
+        return DB::transaction(function () use ($orderId, $expectedVersion, $data, $actor, $credit, $owner): EditResult {
+            $credit->lockOwner($owner);
             /** @var Order|null $order */
             $order = Order::query()->whereKey($orderId)->lockForUpdate()->first();
 
@@ -656,6 +660,11 @@ final class OrderEditor
 
     private function storeManual(ManualOrderData $data, User $actor): Order
     {
+        // NF-180: the first lock of a deferred order, before anything is read in this transaction.
+        if ($data->paymentMethod === CreditService::KEY) {
+            app(CreditService::class)->lockOwner(CreditService::owner(null, $data->customerId), newOrder: true);
+        }
+
         $context = $this->manual->resolve($data, $actor);
         $order = $this->manualDraft($data, $context, $actor);
         $viewer = $context->promoViewer();

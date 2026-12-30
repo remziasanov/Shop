@@ -13,6 +13,7 @@ use App\Models\CreditAccount;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Certificates\CertificatePayments;
 use App\Services\Customers\Companies\CompanyAccess;
 use App\Services\Orders\PaymentSummary;
 use App\Services\Sales\PaymentOption;
@@ -73,6 +74,63 @@ final class CreditService
         return app(GeneralSettings::class)->credit_storefront
             && app(B2bSettings::class)->credit_enabled
             && app(OrderDeskSettings::class)->payments_enabled;
+    }
+
+    /**
+     * The owner of a credit account as a row to lock: a company or a customer.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    public static function owner(?int $companyId, ?int $customerId): ?array
+    {
+        return match (true) {
+            $companyId !== null => ['customer_companies', $companyId],
+            $customerId !== null => ['customers', $customerId],
+            default => null,
+        };
+    }
+
+    /**
+     * NF-180: the owner to lock before an operation that may grow the debt of an existing order. Read it outside the
+     * transaction: a plain read inside it would fix the snapshot before the locks are held. `$switching`: the operation
+     * moves the order to deferred payment.
+     *
+     * @return array{0: string, 1: int}|null
+     */
+    public function ownerOfOrder(int $orderId, bool $switching = false): ?array
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        $order = DB::table('orders')->where('id', $orderId)->first(['customer_id', 'customer_company_id', 'credit_account_id']);
+
+        if ($order === null || (! $switching && $order->credit_account_id === null)) {
+            return null;
+        }
+
+        return self::owner(
+            $order->customer_company_id === null ? null : (int) $order->customer_company_id,
+            $order->customer_id === null ? null : (int) $order->customer_id,
+        );
+    }
+
+    /**
+     * NF-180: one order of locks for deferred payment, `owner → order → … → credit account`. A new order (checkout,
+     * manual order) holds the owner exclusively, a change of an existing order shares it, so the two never run over the
+     * same account at once: one would hold its order and want the account, the other the account and want that order.
+     * The first lock of the transaction, after the cart.
+     *
+     * @param  array{0: string, 1: int}|null  $owner
+     */
+    public function lockOwner(?array $owner, bool $newOrder = false): void
+    {
+        if ($owner === null) {
+            return;
+        }
+
+        $query = DB::table($owner[0])->where('id', $owner[1]);
+        ($newOrder ? $query->lockForUpdate() : $query->sharedLock())->first(['id']);
     }
 
     /**
@@ -263,7 +321,8 @@ final class CreditService
      */
     public function assertMayGrow(Order $order, int $dueBefore, User $actor, ?string $reason): void
     {
-        if (! $this->enabled() || $order->credit_account_id === null) {
+        // A cancelled order is no debt.
+        if (! $this->enabled() || $order->credit_account_id === null || $order->status === OrderStatus::Cancelled) {
             return;
         }
 
@@ -411,10 +470,12 @@ final class CreditService
             'credit_overdue_notified_at' => null,
         ]);
 
-        // GC-13: under a certificate the chosen method is kept aside and shown together with it.
+        // The name is written from the locked row, with the same days as `credit_term_days`. GC-13: under a certificate
+        // the chosen method is kept aside and shown together with it.
         if ($order->certificate_payment_method !== null) {
             $order->forceFill(['certificate_payment_method' => self::methodName($account->term_days)]);
-        } elseif (Money::fromRubles($order->certificate_amount ?? '0') === 0) {
+            app(CertificatePayments::class)->syncMethod($order);
+        } else {
             $order->forceFill(['payment_method' => self::methodName($account->term_days)]);
         }
     }

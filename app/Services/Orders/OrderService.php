@@ -230,6 +230,12 @@ final class OrderService
 
                     // CO-05, CO-08: the company is locked before the products; a change of membership stops the checkout.
                     $chosen = $this->companies->acting($this->viewer->customer())?->companyId;
+
+                    // NF-180: a deferred order holds the owner of the account before anything of the order is locked.
+                    if ($data->paymentKey === CreditService::KEY) {
+                        $this->credit->lockOwner(CreditService::owner($chosen, $this->viewer->customer()?->id), newOrder: true);
+                    }
+
                     $company = $this->actingUnderLock();
 
                     if (($company?->companyId) !== $chosen || ($data->shownCompany !== null && $data->shownCompany !== ($company->companyId ?? 0))) {
