@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Orders\Pages;
 
+use App\Enums\CompanyPointsMode;
 use App\Enums\ConsentSource;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderStatus;
@@ -19,6 +20,8 @@ use App\Models\Order;
 use App\Models\Page as ContentPage;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Age\AgeGate;
 use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleChoice;
@@ -39,6 +42,7 @@ use App\Services\Orders\PaymentLedger;
 use App\Services\Sales\CheckoutMethods;
 use App\Services\Sales\DeliveryOption;
 use App\Services\Users\PermissionService;
+use App\Settings\B2bSettings;
 use App\Settings\LegalSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
@@ -112,6 +116,7 @@ class CreateOrder extends Page
         $this->form->fill([
             'buyer_mode' => $this->canSearchCustomers() ? 'existing' : 'new',
             'customer_id' => null,
+            'company_id' => null,
             'address_id' => null,
             'group_id' => null,
             'customer_name' => '',
@@ -203,6 +208,21 @@ class CreateOrder extends Page
                 Text::make(fn (Get $get): string => $this->customerFacts($get('customer_id')))
                     ->visible(fn (Get $get): bool => $this->customer($get('customer_id')) !== null)
                     ->columnSpanFull(),
+                // CO-05: a member may be buying for one of their companies.
+                Select::make('company_id')
+                    ->label(__('order_desk.manual.fields.company'))
+                    ->placeholder(__('b2b.companies.buying_self'))
+                    ->options(fn (Get $get): array => $this->companyOptions($get('buyer_mode'), $get('customer_id')))
+                    ->live()
+                    ->native(false)
+                    ->visible(fn (Get $get): bool => $this->companyOptions($get('buyer_mode'), $get('customer_id')) !== [])
+                    ->afterStateUpdated(function (Get $get, Set $set): void {
+                        // The terms belong to the payer: the choice of the method is made again.
+                        if ($get('payment_method') === CreditService::KEY) {
+                            $set('payment_method', null);
+                        }
+                    })
+                    ->columnSpanFull(),
                 Select::make('group_id')
                     ->label(__('order_desk.manual.fields.group'))
                     ->placeholder(__('order_desk.manual.fields.group_guest'))
@@ -289,7 +309,7 @@ class CreateOrder extends Page
                     ->label(__('loyalty.order.staff_field'))
                     ->helperText(fn (Get $get): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
                     ->numeric()->integer()->minValue(0)
-                    ->visible(fn (Get $get): bool => $this->maySpendPoints($get('buyer_mode'), $get('customer_id'))),
+                    ->visible(fn (Get $get): bool => $this->maySpendPoints($get('buyer_mode'), $get('customer_id'), $get('company_id'))),
                 Text::make(fn (): string => $this->certificateText())
                     ->visible(fn (): bool => $this->certificateId !== null && $this->mayUseCertificates()),
                 Actions::make([$this->addCertificateAction(), $this->removeCertificateAction()])
@@ -336,7 +356,7 @@ class CreateOrder extends Page
                 Select::make('payment_method')
                     ->label(__('admin_orders.view.payment_method'))
                     ->options(fn (Get $get): array => collect($methods->allPayments())->mapWithKeys(fn ($option): array => [$option->key => $option->name])->all()
-                        + $this->creditOption($get('buyer_mode'), $get('customer_id')))
+                        + $this->creditOption($get('buyer_mode'), $get('customer_id'), $get('company_id')))
                     ->live()
                     ->native(false),
                 // CR-08: a sum above the limit needs the right and a reason.
@@ -559,9 +579,10 @@ class CreateOrder extends Page
         return app(CertificateFeatures::class)->enabled() && app(PermissionService::class)->allowsCurrent('gift_certificates.redeem');
     }
 
-    private function maySpendPoints(mixed $buyerMode, mixed $customerId): bool
+    private function maySpendPoints(mixed $buyerMode, mixed $customerId, mixed $companyId): bool
     {
         return $buyerMode === 'existing' && is_numeric($customerId) && app(LoyaltyFeatures::class)->enabled()
+            && (! is_numeric($companyId) || app(B2bSettings::class)->company_points !== CompanyPointsMode::None)
             && app(PermissionService::class)->allowsCurrent('loyalty.spend');
     }
 
@@ -570,7 +591,7 @@ class CreateOrder extends Page
      *
      * @return array<string, string>
      */
-    private function creditOption(mixed $buyerMode, mixed $customerId): array
+    private function creditOption(mixed $buyerMode, mixed $customerId, mixed $companyId): array
     {
         $credit = app(CreditService::class);
 
@@ -578,7 +599,7 @@ class CreateOrder extends Page
             return [];
         }
 
-        $account = $credit->personalAccount((int) $customerId);
+        $account = $credit->accountForBuyer(is_numeric($companyId) ? (int) $companyId : null, (int) $customerId);
 
         return $account === null ? [] : [CreditService::KEY => CreditService::methodName($account->term_days)];
     }
@@ -660,6 +681,7 @@ class CreateOrder extends Page
         }
 
         $customerId = $existing && filled($state['customer_id'] ?? null) ? (int) $state['customer_id'] : null;
+        $companyId = $customerId !== null && filled($state['company_id'] ?? null) ? (int) $state['company_id'] : null;
 
         if ($existing && $customerId === null) {
             $this->fail(__('order_desk.manual.save_failed'), __('order_desk.manual.errors.customer_missing'));
@@ -697,7 +719,8 @@ class CreateOrder extends Page
             pickupPointId: is_numeric($state['delivery_pickup'] ?? null) ? (int) $state['delivery_pickup'] : null,
             certificateId: $this->certificateId,
             creditReason: filled($state['credit_reason'] ?? null) ? (string) $state['credit_reason'] : null,
-            points: $this->maySpendPoints($state['buyer_mode'] ?? null, $customerId) && is_numeric($state['points'] ?? null) ? max(0, (int) $state['points']) : 0,
+            points: $this->maySpendPoints($state['buyer_mode'] ?? null, $customerId, $companyId) && is_numeric($state['points'] ?? null) ? max(0, (int) $state['points']) : 0,
+            companyId: $companyId,
         );
     }
 
@@ -705,10 +728,14 @@ class CreateOrder extends Page
     {
         $customer = $this->customer($id);
         $this->data['address_id'] = null;
+        $this->data['company_id'] = null;
 
         if ($customer === null) {
             return;
         }
+
+        // As at a checkout: the company the customer buys for now is chosen.
+        $this->data['company_id'] = app(CompanyAccess::class)->acting($customer)?->companyId;
 
         $this->data['customer_name'] = $customer->name;
         $this->data['customer_phone'] = (string) $customer->phone;
@@ -718,6 +745,7 @@ class CreateOrder extends Page
     private function clearCustomer(): void
     {
         $this->data['customer_id'] = null;
+        $this->data['company_id'] = null;
         $this->data['address_id'] = null;
         $this->data['group_id'] = null;
     }
@@ -729,6 +757,23 @@ class CreateOrder extends Page
         }
 
         return app(ManualOrderCustomerSearch::class)->find((int) $id);
+    }
+
+    /**
+     * CO-05: the companies the found customer may place orders for; empty while companies are off.
+     *
+     * @return array<int, string>
+     */
+    private function companyOptions(mixed $buyerMode, mixed $customerId): array
+    {
+        $customer = $buyerMode === 'existing' ? $this->customer($customerId) : null;
+        $access = app(CompanyAccess::class);
+
+        if ($customer === null || ! $access->participates($customer)) {
+            return [];
+        }
+
+        return array_map(fn (Membership $membership): string => $membership->name, $access->orderable($customer));
     }
 
     private function customerFacts(mixed $id): string
@@ -757,10 +802,20 @@ class CreateOrder extends Page
         $customer = ($data['buyer_mode'] ?? '') === 'existing' ? $this->customer($data['customer_id'] ?? null) : null;
 
         if ($customer !== null) {
-            return $customer->effectiveGroup()->id;
+            $company = $this->chosenCompany($customer);
+
+            return $company === null ? $customer->effectiveGroup()->id : app(CompanyAccess::class)->group($customer, $company)->id;
         }
 
         return $this->canEditPrices() && filled($data['group_id'] ?? null) ? (int) $data['group_id'] : null;
+    }
+
+    private function chosenCompany(Customer $customer): ?Membership
+    {
+        $id = $this->data['company_id'] ?? null;
+        $access = app(CompanyAccess::class);
+
+        return is_numeric($id) && $access->participates($customer) ? ($access->orderable($customer)[(int) $id] ?? null) : null;
     }
 
     private function listPriceValue(mixed $productId, mixed $variantId, mixed $qty): ?int
@@ -771,6 +826,14 @@ class CreateOrder extends Page
 
         $draft = new Order;
         $draft->customer_group_id = $this->displayGroupId();
+        $customer = ($this->data['buyer_mode'] ?? '') === 'existing' ? $this->customer($this->data['customer_id'] ?? null) : null;
+        $company = $customer === null ? null : $this->chosenCompany($customer);
+
+        if ($company !== null) {
+            // The price list of the company in the placeholders.
+            $draft->customer_id = $customer->id;
+            $draft->customer_company_id = $company->companyId;
+        }
 
         return app(OrderEditor::class)->listPrice($draft, (int) $productId, filled($variantId) ? (int) $variantId : null, max(1, (int) $qty));
     }

@@ -170,15 +170,21 @@ final class CreditService
      */
     public function accountForOrder(Order $order): ?CreditAccount
     {
-        if ($order->customer_company_id !== null) {
+        return $this->accountForBuyer($order->customer_company_id, $order->customer_id);
+    }
+
+    /** The active terms a request of this company, or else of this customer, counts against. */
+    public function accountForBuyer(?int $companyId, ?int $customerId): ?CreditAccount
+    {
+        if ($companyId !== null) {
             if (! app(CompanyAccess::class)->enabled()) {
                 return null;
             }
 
-            return CreditAccount::query()->where('customer_company_id', $order->customer_company_id)->where('is_active', true)->first();
+            return CreditAccount::query()->where('customer_company_id', $companyId)->where('is_active', true)->first();
         }
 
-        return $order->customer_id === null ? null : $this->personalAccount($order->customer_id);
+        return $customerId === null ? null : $this->personalAccount($customerId);
     }
 
     /** The active own terms of a customer. */

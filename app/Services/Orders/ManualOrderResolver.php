@@ -10,6 +10,8 @@ use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\B2b\Credit\CreditService;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Sales\CheckoutMethods;
@@ -47,7 +49,8 @@ final class ManualOrderResolver
         $email = $email === '' ? null : (EmailNormalizer::normalize($email) ?? throw new SalesException(__('order_edit.errors.email_invalid')));
 
         $customer = $this->customer($data, $actor);
-        [$priceGroup, $snapshotGroup] = $this->group($data, $customer, $actor);
+        $company = $this->company($data, $customer);
+        [$priceGroup, $snapshotGroup] = $this->group($data, $customer, $company, $actor);
 
         // DO-07: the consent is mandatory and cannot be switched off (D-240).
         if (! $data->consent) {
@@ -88,7 +91,7 @@ final class ManualOrderResolver
         if ($data->paymentMethod === CreditService::KEY) {
             // CR-08: deferred payment for a buyer with active terms; the limit is checked when the order is written.
             $credit = app(CreditService::class);
-            $account = $customer !== null && $credit->enabled() ? $credit->personalAccount($customer->id) : null;
+            $account = $customer !== null && $credit->enabled() ? $credit->accountForBuyer($company?->companyId, $customer->id) : null;
             $payment = $account === null ? throw new SalesException(__('b2b.credit.errors.no_account')) : CreditService::option($account);
         } elseif ($data->paymentMethod !== null && $data->paymentMethod !== '') {
             foreach ($this->methods->allPayments() as $option) {
@@ -128,6 +131,7 @@ final class ManualOrderResolver
             $source === '' ? null : mb_substr($source, 0, 50),
             $data->consentSource,
             $verified,
+            $company,
         );
     }
 
@@ -155,13 +159,38 @@ final class ManualOrderResolver
     }
 
     /**
+     * CO-05: the company the found customer buys for in this order; the membership is checked as at a checkout.
+     *
+     * @throws SalesException
+     */
+    private function company(ManualOrderData $data, ?Customer $customer): ?Membership
+    {
+        if ($data->companyId === null) {
+            return null;
+        }
+
+        $access = app(CompanyAccess::class);
+        $access->flush();
+        $membership = $customer !== null && $access->participates($customer) ? ($access->orderable($customer)[$data->companyId] ?? null) : null;
+
+        return $membership ?? throw new SalesException(__('b2b.companies.errors.unavailable'));
+    }
+
+    /**
      * @return array{0: CustomerGroup, 1: CustomerGroup|null} the group of the prices and the group of the snapshot
      *
      * @throws SalesException
      * @throws AuthorizationException
      */
-    private function group(ManualOrderData $data, ?Customer $customer, User $actor): array
+    private function group(ManualOrderData $data, ?Customer $customer, ?Membership $company, User $actor): array
     {
+        if ($customer !== null && $company !== null) {
+            // CO-06, CP-03: the group and the price list of the company.
+            $group = app(ContractPrices::class)->applyForOrder(app(CompanyAccess::class)->group($customer, $company), $customer->id, $company->companyId);
+
+            return [$group, $group];
+        }
+
         if ($customer !== null) {
             // CP-05: a manual order is priced with the buyer's price list.
             $group = app(ContractPrices::class)->applyPersonal($customer->effectiveGroup(), $customer);

@@ -600,7 +600,7 @@ final class OrderEditor
         $received = $this->manualPayment($data, $plan, $actor, $certificate);
 
         if ($context->payment?->key === CreditService::KEY && $context->customer !== null
-            && ($account = app(CreditService::class)->personalAccount($context->customer->id)) !== null
+            && ($account = app(CreditService::class)->accountForOrder($order)) !== null
             && ($over = app(CreditService::class)->exceeds($account, null, max(0, $plan->newTotal - $certificate - ($received ?? 0)))) !== null) {
             $plan->warnings[] = $over;
         }
@@ -662,7 +662,7 @@ final class OrderEditor
     {
         // NF-180: the first lock of a deferred order, before anything is read in this transaction.
         if ($data->paymentMethod === CreditService::KEY) {
-            app(CreditService::class)->lockOwner(CreditService::owner(null, $data->customerId), newOrder: true);
+            app(CreditService::class)->lockOwner(CreditService::owner($data->companyId, $data->customerId), newOrder: true);
         }
 
         $context = $this->manual->resolve($data, $actor);
@@ -802,7 +802,8 @@ final class OrderEditor
         $order->customer_id = $context->customer?->id;
         $order->customer_group_id = $context->snapshotGroup?->exists === true ? $context->snapshotGroup->id : null;
         $order->customer_group_name = $context->snapshotGroup?->name;
-        $order->payer_snapshot = $context->customer === null ? null : PayerSnapshot::for($context->customer);
+        $order->customer_company_id = $context->company?->companyId;
+        $order->payer_snapshot = $context->customer === null ? null : PayerSnapshot::forBuyer($context->customer, $context->company);
         $order->payment_method = $context->payment?->name;
         $order->desired_date = $data->desiredDate?->copy()->startOfDay();
         // DO-07: the address of the staff member is not the address of the buyer (D-240).
@@ -922,6 +923,7 @@ final class OrderEditor
             $rests[$index] = max(0, $line->total() - $line->autoDiscount - $line->promoDiscount);
         }
 
+        app(LoyaltyPayments::class)->assertCompanyAllows($order);
         $plan->points = app(LoyaltyPayments::class)->quoteStaff($actor, $order->customer_id, $rests, $plan->promoDiscount, $plan->manualDiscount, $data->points);
         $plan->newTotal = max(0, $plan->newTotal - $plan->points * 100);
         $plan->warnings[] = __('loyalty.order.manual_spend', ['count' => $plan->points]);

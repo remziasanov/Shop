@@ -1673,11 +1673,7 @@ final class OrderService
             $company = $customer->in_companies ? $this->companies->acting($customer) : null;
             $order->customer_company_id = $company?->companyId;
             // CX-10: the payer requisites of the invoice are those of the moment the order is placed.
-            $order->payer_snapshot = match (true) {
-                $company !== null => ['company' => $company->requisites()],
-                $this->companies->participates($customer) => ['company' => null],
-                default => PayerSnapshot::for($customer),
-            };
+            $order->payer_snapshot = PayerSnapshot::forBuyer($customer, $company);
         }
 
         $order->user_agent = $userAgent === null ? null : Str::limit($userAgent, 500, '');

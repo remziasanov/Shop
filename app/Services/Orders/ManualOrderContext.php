@@ -7,6 +7,7 @@ namespace App\Services\Orders;
 use App\Enums\ConsentSource;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Promo\PromoViewer;
 use App\Services\Sales\DeliveryOption;
 use App\Services\Sales\PaymentOption;
@@ -28,6 +29,8 @@ final readonly class ManualOrderContext
         public ?string $source,
         public ?ConsentSource $consentSource,
         public bool $phoneVerified,
+        /** CO-05: the company the staff member places the order for. */
+        public ?Membership $company = null,
     ) {}
 
     /**

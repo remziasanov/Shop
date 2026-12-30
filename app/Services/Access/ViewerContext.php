@@ -244,8 +244,11 @@ final class ViewerContext
         if ($customer !== null) {
             // CO-06: while buying for a company the group is that of the company (NF-176: nothing for others).
             $company = $customer->in_companies ? app(CompanyAccess::class)->acting($customer) : null;
-            $groupId = $company === null ? $customer->customer_group_id : app(CompanyAccess::class)->groupIdFor($customer, $company);
-            $group = $groupId === null ? null : CustomerGroup::query()->withPriceData()->find($groupId);
+            $group = match (true) {
+                $company !== null => app(CompanyAccess::class)->group($customer, $company),
+                $customer->customer_group_id !== null => CustomerGroup::query()->withPriceData()->find($customer->customer_group_id),
+                default => null,
+            };
 
             // CG-16: a deactivated group sends its customers to «Розница».
             // CP-05: with the buyer's contract price list, so that every price of this viewer follows it.

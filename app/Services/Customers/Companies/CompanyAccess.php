@@ -126,6 +126,17 @@ final class CompanyAccess
         return $membership->managerBlocked ? null : $membership->managerGroupId;
     }
 
+    /**
+     * CO-06, CG-16: the group a purchase for the company is priced with; a deactivated group gives «Розница».
+     */
+    public function group(Customer $customer, Membership $membership): CustomerGroup
+    {
+        $id = $this->groupIdFor($customer, $membership);
+        $group = $id === null ? null : CustomerGroup::query()->withPriceData()->find($id);
+
+        return $group !== null && $group->is_active ? $group : CustomerGroup::retail();
+    }
+
     /** CO-05: no points for the orders of companies when the shop chose so. */
     public function pointsBlocked(?Customer $customer): bool
     {
