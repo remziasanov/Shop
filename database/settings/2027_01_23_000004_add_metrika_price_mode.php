@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\Stage36RollbackGuard;
 use Spatie\LaravelSettings\Migrations\SettingsMigration;
 
 /**
@@ -16,6 +17,8 @@ return new class extends SettingsMigration
 
     public function down(): void
     {
+        Stage36RollbackGuard::assertAllowed();
+
         $this->migrator->deleteIfExists('marketing.metrika_price_mode');
     }
 };
