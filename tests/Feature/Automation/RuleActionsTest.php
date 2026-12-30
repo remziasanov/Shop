@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Settings\NotificationSettings;
 use App\Enums\AutomationRunResult;
 use App\Enums\AutomationTrigger;
 use App\Enums\OrderStatus;
@@ -24,6 +23,7 @@ use App\Services\Automation\RuleRunner;
 use App\Services\Orders\OrderService;
 use App\Services\Stock\StockService;
 use App\Settings\IntegrationSettings;
+use App\Settings\NotificationSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;

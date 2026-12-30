@@ -39,10 +39,10 @@ final class QuickOrderAdder
 
     /**
      * Added rows leave the list; a row the cart refused stays with the reason and is not tried again.
+     * `units` are the products of the `add` event (AN-06), only while Metrika e-commerce is on.
      *
      * @param  list<Row>  $rows
-     * @return array{rows: list<Row>, added: int, more: bool, units: list<array<string, string|int>>}  `units`: the
-     *         products of the `add` event (AN-06), only while Metrika e-commerce is on
+     * @return array{rows: list<Row>, added: int, more: bool, units: list<array<string, string|int>>}
      *
      * @throws SalesException in the staff preview
      */
