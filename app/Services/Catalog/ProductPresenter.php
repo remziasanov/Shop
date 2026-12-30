@@ -493,13 +493,13 @@ final class ProductPresenter
     {
         if ($this->closedBundles === null) {
             $hidden = $this->tree->hiddenCategoryIds();
-            $this->closedBundles = $hidden === [] ? [] : DB::table('bundle_items')
+            $ids = $hidden === [] ? [] : DB::table('bundle_items')
                 ->join('products', 'products.id', '=', 'bundle_items.product_id')
                 ->whereIn('products.category_id', $hidden)
                 ->distinct()
                 ->pluck('bundle_items.bundle_id')
-                ->mapWithKeys(fn (mixed $id): array => [(int) $id => true])
                 ->all();
+            $this->closedBundles = array_fill_keys(array_map(intval(...), $ids), true);
         }
 
         return $this->closedBundles;

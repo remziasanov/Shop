@@ -38,7 +38,7 @@ class CheckoutDestinationForm extends CheckoutForm
     /** @var array{region: mixed, city: mixed, postal: mixed} typed by the customer */
     public array $destination = ['region' => '', 'city' => '', 'postal' => ''];
 
-    /** @var array{key: string, price: int, term: string} the price and term the page showed last, only compared (DZ-08) */
+    /** @var array{key: string, price: int, term?: string} the price and term the page showed last, only compared (DZ-08) */
     #[Locked]
     public array $shownDelivery = ['key' => '', 'price' => 0, 'term' => ''];
 

@@ -94,14 +94,16 @@ class ManageHomePage extends SettingsPage
         try {
             parent::save();
         } finally {
-            if (! $this->completed && $this->processedBlocks !== []) {
-                $this->discardProcessed();
-            }
+            $this->discardProcessed();
         }
     }
 
     private function discardProcessed(): void
     {
+        if ($this->completed || $this->processedBlocks === []) {
+            return;
+        }
+
         // From the repository, not the settings object: that one already holds the values being saved.
         $stored = app(HomePageSettings::class)->settingsConfig()->getRepository()->getPropertiesInGroup(HomePageSettings::group());
 
