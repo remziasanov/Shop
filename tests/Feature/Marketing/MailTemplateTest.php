@@ -406,3 +406,12 @@ it('reports code at save and drops an address of another host at output (ET-05, 
 
     expect($html)->not->toContain('href="//')->not->toContain('evil.example')->toContain('/catalog" rel="noopener noreferrer">d</a>');
 });
+
+it('keeps the variables of a line that starts with a typed tag escaped once (ET-05, NF-120)', function (): void {
+    $text = app(TemplateText::class);
+    $html = $text->html("<p>{name}</p>\n> <div>{name}\n\n<https://example.com>", ['name' => 'Анна <Ли> *a*'], ['name']);
+
+    expect(substr_count($html, 'Анна &lt;Ли&gt; *a*'))->toBe(2)
+        ->and($html)->toContain('&lt;p&gt;', '&lt;div&gt;', 'href="https://example.com"')
+        ->not->toContain('&amp;lt;', '\\', '<div>');
+});
