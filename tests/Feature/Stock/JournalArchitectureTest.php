@@ -112,6 +112,9 @@ const STOCK_ALLOWED = [
     'Services/Promo/PromoLinkSaver.php' => [
         '$link->{$key} = $value === \'\' ? null : $value;' => 'a field of a promo link',
     ],
+    'Services/Integrations/Exchange/ExchangePositions.php' => [
+        '$settings->{$name} = $value;' => 'a settings property (the exchange positions)',
+    ],
     'Services/Search/SearchMissRecorder.php' => [
         'if ($this->increment($query) > 0' => 'a private method of the recorder',
         '$this->increment($query);' => 'the same',
