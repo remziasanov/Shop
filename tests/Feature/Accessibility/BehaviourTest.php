@@ -233,8 +233,12 @@ it('walks only the own list of a menu with the arrows (AX-06)', function (): voi
 it('keeps the keyboard focus after the filters reload the page and after a closed cookie banner (AX-06)', function (): void {
     $script = (string) file_get_contents(resource_path('js/a11y.js'));
 
-    expect($script)->toContain("form.id !== 'filters-panel' || !byKeyboard")->toContain("addEventListener('alpine:initialized'")
+    // The modality is taken at the choice itself, not at whatever key comes before the delayed submit.
+    expect($script)->toContain("form.id !== 'filters-panel' || !choiceByKeyboard")
+        ->toContain("addEventListener('change', () => (choiceByKeyboard = byKeyboard), true)")
+        ->toContain('choiceByKeyboard && banner?.contains(document.activeElement)')->toContain("addEventListener('alpine:initialized'")
         ->toContain('window.shopLeaveBanner')
+        ->and((string) file_get_contents(resource_path('css/app.css')))->toContain("#content[tabindex='-1']:focus")
         ->and((string) file_get_contents(resource_path('js/app.js')))->toContain('window.shopLeaveBanner?.(this.$root)');
 
     $this->get('/catalog/odezhda')->assertOk()->assertSee('id="filters-panel"', false);

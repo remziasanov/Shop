@@ -183,6 +183,19 @@ document.addEventListener('click', (event) => {
     setTimeout(() => observer.disconnect(), 8000);
 });
 
+/*
+ * AX-06: whether the latest choice (a click or a changed field) was made with the keyboard. It is taken at the gesture
+ * itself: a key pressed later, while the filters wait to apply or a banner saves, does not turn a mouse choice into a
+ * keyboard one.
+ */
+let byKeyboard = false;
+let choiceByKeyboard = false;
+
+document.addEventListener('keydown', () => (byKeyboard = true), true);
+document.addEventListener('pointerdown', () => (byKeyboard = false), true);
+document.addEventListener('click', () => (choiceByKeyboard = byKeyboard), true);
+document.addEventListener('change', () => (choiceByKeyboard = byKeyboard), true);
+
 /** Focuses the page heading (or the content) where the keyboard would otherwise be left at the top of the document. */
 const focusHeading = () => {
     const target = document.querySelector('main h1') ?? document.getElementById('content');
@@ -190,9 +203,9 @@ const focusHeading = () => {
     target?.focus({ preventScroll: true });
 };
 
-/** AX-06: a banner that closes takes its focused button along: the focus moves to the page heading. */
+/** AX-06: a banner closed from the keyboard takes its focused button along: the focus moves to the page heading. */
 window.shopLeaveBanner = (banner) => {
-    if (banner?.contains(document.activeElement)) {
+    if (choiceByKeyboard && banner?.contains(document.activeElement)) {
         focusHeading();
     }
 };
@@ -208,10 +221,6 @@ window.addEventListener('shop:consent', () => {
  * control; after a pointer nothing moves.
  */
 const FILTER_FOCUS = 'shop-filter-focus';
-let byKeyboard = false;
-
-document.addEventListener('keydown', () => (byKeyboard = true), true);
-document.addEventListener('pointerdown', () => (byKeyboard = false), true);
 
 /** A selector that finds the same control of the filter form on the next page. */
 const filterSelector = (control) => {
@@ -233,7 +242,7 @@ document.addEventListener('submit', (event) => {
     const control = document.activeElement;
 
     // The sort select above the grid submits the same form.
-    if (form.id !== 'filters-panel' || !byKeyboard || !(form.contains(control) || control?.id === 'sort-top')) {
+    if (form.id !== 'filters-panel' || !choiceByKeyboard || !(form.contains(control) || control?.id === 'sort-top')) {
         return;
     }
 
