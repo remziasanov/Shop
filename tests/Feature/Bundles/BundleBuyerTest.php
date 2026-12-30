@@ -152,3 +152,14 @@ it('names the bundles in the bulk deactivation question and reads nothing with b
 
     expect($question())->toBe(__('filament-actions::modal.confirmation'));
 });
+
+it('strikes no sum in the list while a component is in a category switched off for everyone (NF-143)', function (): void {
+    ['bundle' => $bundle, 'turka' => $turka] = coffeeSet();
+    $sum = Money::format(275000);
+    $list = fn (): string => (string) $this->get('/catalog')->assertOk()->getContent();
+
+    expect($list())->toContain($sum);
+    $turka->category->update(['is_active' => false]);
+
+    expect($list())->toContain('Набор для кофе')->not->toContain($sum);
+});

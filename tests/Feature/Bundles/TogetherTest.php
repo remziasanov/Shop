@@ -615,3 +615,34 @@ it('counts a bundle companion at the group prices of its parts as the cart does 
 
     expect(cardOffer($phone, $bundle)['benefit'])->toBe(Money::format(32400))->and(togetherInCart($phone, $bundle))->toBe(32400);
 });
+
+it('hides the offered companion in «С этим покупают» only while a variant with the offer is chosen (BT-04)', function (): void {
+    ['case' => $case] = phoneSet();
+    $colour = optionWith('Цвет', ['красный', 'синий']);
+    $card = variantCard([], $colour);
+    $plain = variantOf($card, [$colour->values[0]], ['stock_qty' => 9, 'base_price' => '1000.00']);
+    $sale = variantOf($card, [$colour->values[1]], ['stock_qty' => 9, 'base_price' => '1000.00', 'compare_at_price' => '1500.00']);
+    DiscountRule::query()->get()->each->delete();
+    togetherRule($card->refresh(), [$case]);
+    ProductRelation::factory()->create(['product_id' => $card->id, 'related_product_id' => $case->id, 'type' => 'bought_together']);
+    $html = fn (ProductVariant $variant): string => (string) $this->get('/product/'.$card->refresh()->slug.'?variant='.$variant->id)->getContent();
+    $section = function (string $page): string {
+        preg_match('/<section[^>]*data-related="bought-together".*?<\/section>/s', $page, $m);
+
+        return $m[0] ?? '';
+    };
+
+    // Offered for the plain one, so hidden there; not offered for the one on sale, so shown.
+    expect($section($html($plain)))->toContain('variant-changed', 'display: none')
+        ->and($section($html($sale)))->toContain('variant-changed')->not->toContain('display: none');
+});
+
+it('counts «Добавить оба» apart from the plain add (BN-26, NF-145)', function (): void {
+    ['phone' => $phone, 'case' => $case] = phoneSet();
+
+    for ($i = 0; $i < 30; $i++) {
+        $this->postJson('/cart/add', ['product_id' => $phone->id]);
+    }
+
+    $this->postJson('/cart/together', ['product_id' => $phone->id, 'companion_id' => $case->id])->assertOk();
+});

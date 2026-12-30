@@ -207,12 +207,31 @@ final class ReviewRequests
         $this->forget([...$this->refusalKeys($order), ReviewKeys::email($customer?->email)]);
     }
 
-    /** The cabinet switch (RV-22); a refusal also covers later orders placed without signing in. */
+    /**
+     * The cabinet switch (RV-22); a refusal also covers later orders placed without signing in. Switching on also takes
+     * back the refusals of the guest orders — but only under the contacts the account has proved (D-258): anyone can
+     * type another person's address or number.
+     */
     public function setCustomerChoice(Customer $customer, bool $on): void
     {
         $customer->forceFill(['review_requests' => $on])->save();
-        $key = ReviewKeys::email($customer->email);
-        $on ? $this->forget([$key]) : $this->remember([$key]);
+
+        // Only a proved address is written or erased, so that «off» and «on» undo each other. An unproved one needs no
+        // key of its own: the account's «off» already answers for guest orders under it.
+        $email = $customer->hasVerifiedEmail() ? ReviewKeys::email($customer->email) : null;
+
+        if (! $on) {
+            $this->remember([$email]);
+
+            return;
+        }
+
+        $telegram = $customer->telegramAccount;
+        $this->forget([
+            $email,
+            $customer->phone_verified_at !== null ? ReviewKeys::phone($customer->phone) : null,
+            $telegram === null ? null : ReviewKeys::telegram($telegram->telegram_user_id),
+        ]);
     }
 
     /**

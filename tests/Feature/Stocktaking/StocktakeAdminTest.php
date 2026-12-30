@@ -139,7 +139,7 @@ it('shows the discrepancies, their sums and the movement after the snapshot (IV-
     expect($report->totals($stocktake))->toBe([
         'surplus_positions' => 1, 'surplus_units' => 2, 'surplus_sum' => 0,
         'shortage_positions' => 1, 'shortage_units' => 3, 'shortage_sum' => 30030,
-        'without_cost' => 1, 'without_cost_percent' => 50, 'uncounted' => 1, 'problem' => 0,
+        'without_cost' => 1, 'without_cost_percent' => 50, 'uncounted' => 1, 'problem' => 0, 'uncounted_gone' => 0,
     ]);
 
     $lines = fn (string $tab): array => $report->query($stocktake, $tab)->orderBy('id')->pluck('sku')->all();

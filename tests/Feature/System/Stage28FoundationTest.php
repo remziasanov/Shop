@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Services\Users\PermissionRegistry;
 use App\Settings\ContentSettings;
 use App\Settings\LoyaltySettings;
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -151,7 +152,9 @@ it('stores articles, rubrics and collections with their factories', function ():
         ->and($collection->rules)->toBe(['brands' => ['Марка']])
         ->and($collection->is_active)->toBeFalse()
         ->and($collection->products)->toHaveCount(1)
-        ->and((new BlogPost(['status' => 'published', 'published_at' => now()]))->status)->toBe(BlogPostStatus::Draft);
+        ->and(fn () => new BlogPost(['status' => 'published']))->toThrow(MassAssignmentException::class)
+        ->and(fn () => new BlogPost(['published_at' => now()]))->toThrow(MassAssignmentException::class)
+        ->and((new BlogPost)->status)->toBe(BlogPostStatus::Draft);
 
     $rubric->delete();
     expect($post->refresh()->rubric_id)->toBeNull();

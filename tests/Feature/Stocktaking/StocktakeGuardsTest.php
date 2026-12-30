@@ -23,12 +23,14 @@ use App\Services\Warehouse\StocktakeReport;
 use App\Services\Warehouse\StocktakeService;
 use App\Services\Warehouse\StocktakeSnapshot;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Exceptions\MethodNotFoundException;
+use Livewire\Features\SupportLifecycleHooks\DirectlyCallingLifecycleHooksNotAllowedException;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -43,6 +45,25 @@ function manyProducts(int $count): void
     Product::factory()->count($count)->inCategory(Category::factory()->create())->create(['stock_qty' => 1]);
 }
 
+/** The public methods the three pages declare in app code: a new one is added here, with what it answers. */
+const STOCKTAKE_PAGE_METHODS = [
+    ViewStocktake::class => ['getTitle', 'mount', 'processStep'],
+    CountStocktake::class => ['getTitle', 'mount', 'scan', 'table'],
+    StocktakeDiscrepancies::class => ['booted', 'getTitle', 'mount', 'showTab', 'table'],
+];
+
+it('declares no public method on the stocktake pages beyond the allowed list (IV-06)', function (string $page): void {
+    $declared = [];
+
+    foreach ((new ReflectionClass($page))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+        if (str_starts_with((string) $method->getFileName(), app_path())) {
+            $declared[] = $method->getName();
+        }
+    }
+
+    expect($declared)->toEqualCanonicalizing(STOCKTAKE_PAGE_METHODS[$page]);
+})->with(array_keys(STOCKTAKE_PAGE_METHODS));
+
 it('lets a blind counter call no method that returns a book figure (IV-06)', function (string $page, string $action): void {
     sellable(['sku' => 'BLIND-1', 'stock_qty' => 7357319]);
     $counter = staffWith(['stocktakes.view', 'stocktakes.create', 'stocktakes.update']);
@@ -55,30 +76,55 @@ it('lets a blind counter call no method that returns a book figure (IV-06)', fun
         expect(fn () => Livewire::test($page, ['record' => $stocktake->id])->call($method))->toThrow(MethodNotFoundException::class);
     }
 
-    // Every public method the browser could call, with nothing and with the id of the line. Filament answers 403 to
-    // the methods it does not expose; whatever does answer must not carry the figure.
+    // The only failures that may happen: a lifecycle method, refused arguments (so the body never ran) and Filament's own error on an unknown filter. Anything else fails the test: nothing is swallowed.
+    $failures = [
+        'mount' => DirectlyCallingLifecycleHooksNotAllowedException::class,
+        'removeTableFilter' => Error::class,
+    ];
     $answered = [];
 
+    // Every public method the browser could call, with nothing and with the id of the line in each required argument.
+    // Filament answers 403 to the methods it does not expose; whatever does answer must not carry the figure.
     foreach ((new ReflectionClass($page))->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
-        if ($method->isStatic() || $method->getNumberOfRequiredParameters() > 1 || str_starts_with($method->getName(), '__')) {
+        $name = $method->getName();
+
+        if ($method->isStatic() || str_starts_with($name, '__')) {
             continue;
         }
 
-        foreach ([[], [(string) $item->id]] as $arguments) {
+        $required = array_fill(0, $method->getNumberOfRequiredParameters(), (string) $item->id);
+
+        foreach (array_unique([$required, [(string) $item->id]], SORT_REGULAR) as $arguments) {
+            $component = Livewire::test($page, ['record' => $stocktake->id]);
+
             try {
-                $component = Livewire::test($page, ['record' => $stocktake->id])->call($method->getName(), ...$arguments);
-                $state = (new ReflectionProperty($component, 'lastState'))->getValue($component);
-            } catch (Throwable) {
+                $component->call($name, ...$arguments);
+            } catch (MethodNotFoundException) {
+                continue;
+            } catch (Throwable $e) {
+                // Arguments refused at the call: a wrong type or a missing one.
+                $refused = ($e instanceof TypeError && str_contains($e->getMessage(), 'BoundMethod.php'))
+                    || ($e instanceof BindingResolutionException && str_starts_with($e->getMessage(), 'Unable to resolve dependency'));
+
+                if (! $refused) {
+                    expect(isset($failures[$name]))->toBeTrue($name.' failed: '.$e->getMessage())
+                        ->and($e)->toBeInstanceOf($failures[$name] ?? Throwable::class);
+                }
+
                 continue;
             }
+
+            $state = (new ReflectionProperty($component, 'lastState'))->getValue($component);
 
             if ($state->getResponse()->getStatusCode() !== 200) {
+                expect($state->getResponse()->getStatusCode())->toBe(403, $name);
+
                 continue;
             }
 
-            $answered[$method->getName()] = true;
+            $answered[$name] = true;
 
-            expect(json_encode($component->effects).json_encode($component->snapshot))->not->toContain('7357319', $method->getName());
+            expect(json_encode($component->effects).json_encode($component->snapshot))->not->toContain('7357319', $name);
         }
     }
 
@@ -262,3 +308,69 @@ it('loads a page of lines with at most 10 queries, however many there are (NF-10
 
     expect($small)->toBeLessThanOrEqual(10)->and($large)->toBe($small);
 })->with(['count' => [CountStocktake::class], 'report' => [StocktakeDiscrepancies::class]]);
+
+it('leaves a unit deleted after the snapshot out of the totals and marks it in the report (IV-08, IV-09)', function (): void {
+    $product = sellable(['stock_qty' => 5]);
+    $size = optionWith('Размер', ['S']);
+    $card = variantCard([], $size);
+    $variant = variantOf($card, [$size->values[0]], ['stock_qty' => 5]);
+    $kept = sellable(['stock_qty' => 5]);
+    // Never counted: one deleted before posting, one after it, one with a file problem.
+    $early = sellable(['stock_qty' => 5]);
+    $late = sellable(['stock_qty' => 5]);
+    $bad = sellable(['stock_qty' => 5]);
+    $stocktake = startStocktake($this->admin, ['uncounted' => 'skip']);
+    stocktakeLine($stocktake, $bad)->forceFill(['issue' => StocktakeFileReader::ISSUE_BAD_QTY])->save();
+    count_($stocktake, $product, 1, $this->admin);
+    count_($stocktake, $variant, 1, $this->admin);
+    count_($stocktake, $kept, 4, $this->admin);
+    $product->delete();
+    $card->delete();
+    $report = app(StocktakeReport::class);
+    $counts = fn (array $totals): array => [$totals['uncounted'], $totals['uncounted_gone'], $totals['problem']];
+    $tabRows = fn (): int => $report->query($stocktake, StocktakeReport::TAB_UNCOUNTED)->count();
+
+    expect($counts($report->totals($stocktake->refresh())))->toBe([2, 0, 1]);
+    $early->delete();
+    expect($counts($report->totals($stocktake)))->toBe([1, 1, 1])->and($tabRows())->toBe(3);
+
+    $totals = $report->totals($stocktake->refresh());
+    expect([$totals['shortage_positions'], $totals['shortage_units']])->toBe([1, 1])
+        ->and($report->withCost($report->query($stocktake, StocktakeReport::TAB_DIFFERENCE))->get()
+            ->map(fn ($item): bool => $report->isGone($stocktake, $item))->sort()->values()->all())->toBe([false, true, true]);
+
+    $this->actingAs($this->admin);
+    Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])
+        ->assertSee(__('stocktaking.report.gone'))
+        ->assertSee(__('stocktaking.report.uncounted_gone'));
+
+    app(StocktakeService::class)->post($stocktake, $this->admin);
+    $posted = $report->totals($stocktake->refresh());
+    expect([$posted['shortage_positions'], $posted['shortage_units']])->toBe([1, 1]);
+
+    // Units deleted after posting stay as they were: the written off difference and the uncounted line.
+    $this->travel(1)->minutes();
+    $kept->delete();
+    $late->delete();
+    $after = $report->totals($stocktake);
+    $line = $report->withCost($report->query($stocktake, StocktakeReport::TAB_UNCOUNTED))->where('stocktake_items.product_id', $late->id)->sole();
+
+    expect($after['shortage_units'])->toBe(1)
+        ->and($counts($after))->toBe([1, 1, 1])
+        ->and($report->isGone($stocktake, $line))->toBeFalse();
+});
+
+it('shows the rows with file problems in the totals, with the fact and the expected quantity (IV-07, IV-08)', function (): void {
+    sellable(['sku' => 'BADQ', 'stock_qty' => 5]);
+    $stocktake = startStocktake($this->admin);
+    DB::table('stocktake_items')->where('stocktake_id', $stocktake->id)->update(['issue' => StocktakeFileReader::ISSUE_BAD_QTY, 'counted_qty' => 3]);
+    $this->actingAs($this->admin);
+
+    Livewire::test(StocktakeDiscrepancies::class, ['record' => $stocktake->id])
+        ->assertSee(__('stocktaking.report.problem'))
+        ->call('showTab', StocktakeReport::TAB_ISSUES)
+        ->assertTableColumnVisible('counted_qty')
+        ->assertTableColumnVisible('expected')
+        ->assertTableColumnStateSet('counted_qty', 3, stocktakeLine($stocktake, Product::query()->sole()))
+        ->assertTableColumnStateSet('expected', 5, stocktakeLine($stocktake, Product::query()->sole()));
+});

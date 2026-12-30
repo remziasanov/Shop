@@ -11,6 +11,7 @@ use App\Services\Catalog\ProductPresenter;
 use App\Services\Catalog\ProductView;
 use App\Services\Pricing\PriceBook;
 use App\Settings\CatalogSettings;
+use App\Settings\SalesSettings;
 use App\Support\Money;
 
 /**
@@ -29,6 +30,7 @@ final class BundleUpsell
         private readonly BundleFeatures $features,
         private readonly CatalogSettings $settings,
         private readonly ProductPresenter $presenter,
+        private readonly SalesSettings $sales,
     ) {}
 
     public function enabled(): bool
@@ -66,7 +68,10 @@ final class BundleUpsell
                 ->whereNull('products.bundle_issue')
                 // BN-56: a bundle with a choice only while the choice works, whatever its cache says.
                 ->when(! $this->features->choiceAllowed(), fn ($query) => $query->where('products.bundle_has_choice', false))
-                ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty'))
+                // «Под заказ» and a shop without stock accounting sell a bundle whatever its cached stock says; the cards
+                // drop what has no way to buy.
+                ->when($this->sales->stock_tracking && ! $this->sales->allow_backorder, fn ($query) => $query
+                    ->where(fn ($query) => $query->whereNull('products.stock_qty')->orWhereColumn('products.stock_qty', '>', 'products.reserved_qty')))
                 // Only a bundle that saves something; the greatest retail benefit of the cached columns first.
                 ->whereColumn('products.bundle_parts_price', '>', 'products.final_price')
                 ->select('products.*')

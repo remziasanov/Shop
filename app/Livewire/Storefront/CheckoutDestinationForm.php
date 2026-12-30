@@ -38,9 +38,9 @@ class CheckoutDestinationForm extends CheckoutForm
     /** @var array{region: mixed, city: mixed, postal: mixed} typed by the customer */
     public array $destination = ['region' => '', 'city' => '', 'postal' => ''];
 
-    /** @var array{key: string, price: int} the delivery price the page showed last, only compared (DZ-08) */
+    /** @var array{key: string, price: int, term?: string} the price and term the page showed last, only compared (DZ-08) */
     #[Locked]
-    public array $shownDelivery = ['key' => '', 'price' => 0];
+    public array $shownDelivery = ['key' => '', 'price' => 0, 'term' => ''];
 
     /** PP-07: another address, another list of points. */
     public function updatedDestination(): void
@@ -140,7 +140,15 @@ class CheckoutDestinationForm extends CheckoutForm
 
     protected function deliveryShown(?DeliveryPrice $quote, int $price): void
     {
-        $this->shownDelivery = $quote !== null && $quote->known() ? ['key' => $this->delivery, 'price' => $price] : ['key' => '', 'price' => 0];
+        $this->shownDelivery = $quote !== null && $quote->known()
+            ? ['key' => $this->delivery, 'price' => $price, 'term' => (string) $quote->term()]
+            : ['key' => '', 'price' => 0, 'term' => ''];
+    }
+
+    protected function shownDeliveryTerm(): ?string
+    {
+        // A page opened before the term was remembered sends none: it is not compared.
+        return $this->shownDelivery['key'] !== '' && $this->shownDelivery['key'] === $this->delivery ? ($this->shownDelivery['term'] ?? null) : null;
     }
 
     /** CA-09: an entry of the address book fills the region and the city when it has them. */

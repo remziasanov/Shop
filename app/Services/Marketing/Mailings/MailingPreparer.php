@@ -90,7 +90,7 @@ final class MailingPreparer
                     self::STEP_SEGMENT => $this->startSegment($mailing, $token),
                     self::STEP_WAIT => $delay = $this->waitForSegment($mailing, $token),
                     self::STEP_RECIPIENTS => $this->insertRecipients($mailing, $token),
-                    self::STEP_CODES => $this->issueCodes($mailing, $token, $deadline),
+                    self::STEP_CODES => $delay = $this->issueCodes($mailing, $token, $deadline),
                     self::STEP_LINKS => $this->createLinks($mailing, $token),
                     default => $this->finish($mailing, $token),
                 };
@@ -262,8 +262,14 @@ final class MailingPreparer
         }, 3);
     }
 
-    private function issueCodes(Mailing $mailing, string $token, float $deadline): void
+    /**
+     * One batch of codes per job.
+     *
+     * @return int|null 0 to go on in a new job, null when the step is over (or the mailing is not ours)
+     */
+    private function issueCodes(Mailing $mailing, string $token, float $deadline): ?int
     {
+        $deadline = min($deadline, microtime(true) + (int) config('shop.mailing_code_seconds'));
         $rows = $mailing->promo_mode !== MailingPromoMode::Personal ? collect() : MarketingMessage::query()
             ->where('mailing_id', $mailing->id)->where('status', MarketingMessageStatus::Queued->value)->whereNull('promo_code_id')
             ->orderBy('id')->limit(self::CODE_BATCH)->get();
@@ -271,7 +277,7 @@ final class MailingPreparer
         if ($rows->isEmpty()) {
             $this->advance($mailing->id, $token, ['step' => self::STEP_LINKS]);
 
-            return;
+            return null;
         }
 
         $spec = $this->codes->spec($mailing);
@@ -294,7 +300,7 @@ final class MailingPreparer
             });
 
             if (! $done) {
-                return;
+                return null;
             }
 
             if (microtime(true) >= $deadline) {
@@ -303,6 +309,8 @@ final class MailingPreparer
         }
 
         $this->advance($mailing->id, $token, []);
+
+        return 0;
     }
 
     private function createLinks(Mailing $mailing, string $token): void

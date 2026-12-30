@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 use App\Enums\PromoFailure;
 use App\Enums\PromoScope;
+use App\Exceptions\CartChangedException;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Category;
 use App\Models\DiscountRuleTarget;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\PromoCode;
+use App\Models\PromoRedemption;
 use App\Services\Cart\CartPricing;
 use App\Services\Cart\CartPricingResult;
 use App\Services\Cart\CartService;
@@ -91,4 +94,24 @@ it('covers subcategories of a category target (DS-04)', function (): void {
 
     $rule->forceFill(['include_subcategories' => false])->save();
     expect(priced($this->product)->autoDiscount())->toBe(0);
+});
+
+it('creates the order the page showed for a guest whose used-up code had already lost (DS-12, PM-10)', function (): void {
+    discountRule(['value' => '20.00', 'min_subtotal' => '1500.00']);
+    PromoCode::factory()->create(['code' => 'ONCE', 'value' => '10', 'per_customer_limit' => 1]);
+    $order = function (int $qty): Order {
+        $cart = Cart::factory()->create();
+        CartItem::factory()->forProduct($this->product, $qty)->create(['cart_id' => $cart->id]);
+        $cart->forceFill(['promo_code' => 'ONCE'])->save();
+
+        return promoCheckout($cart);
+    };
+
+    expect($order->call($this, 1)->promo_discount)->toBe('100.00');
+    $second = $order->call($this, 2);
+
+    expect($second->promo_code)->toBeNull()->and($second->auto_discount)->toBe('400.00')->and($second->total)->toBe('1600.00')
+        ->and(PromoRedemption::query()->count())->toBe(1);
+    // Without the automatic discounts in the way the limit still answers.
+    expect(fn () => $order->call($this, 1))->toThrow(CartChangedException::class, '');
 });

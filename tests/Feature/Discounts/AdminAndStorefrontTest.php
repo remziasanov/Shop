@@ -236,6 +236,20 @@ it('tells the page to send the channel of the installed app only when a rule nee
     Livewire::withCookie('cart', $cart->token)->test(CheckoutForm::class)->assertDontSee("set('channel', 'pwa')", false);
 });
 
+it('creates the order of the installed app when the channel arrives in the same request as submit (DS-17)', function (): void {
+    ['socks' => $socks] = scenario38();
+    discountRule(['value' => '50.00', 'channels' => ['pwa']]);
+    $form = Livewire::withCookie('cart', cartWith($socks)->token)->test(CheckoutForm::class)->assertSee("set('channel', 'pwa')", false);
+    $this->travel(10)->seconds();
+    resetFormGuard();
+
+    // The page script sets the property deferred, so it travels together with the call.
+    fillCheckout($form)->update(calls: [['method' => 'submit', 'params' => [], 'path' => '']], updates: ['channel' => 'pwa']);
+
+    $order = Order::query()->sole();
+    expect($order->channel)->toBe(OrderChannel::Pwa)->and($order->auto_discount)->toBe('125.00')->and($order->total)->toBe('125.00');
+});
+
 it('shows the review request checkbox only while the reminders are on and stores it (RV-27)', function (): void {
     $product = sellable();
     $cart = cartWith($product);

@@ -94,14 +94,7 @@ final class HomeImages
      */
     public function deleteUploads(array $submitted): void
     {
-        $paths = [];
-
-        array_walk_recursive($submitted, function (mixed $value) use (&$paths): void {
-            // Only plain paths inside the temporary directory, whatever the browser sent.
-            if (is_string($value) && self::isTemporaryPath($value)) {
-                $paths[] = $value;
-            }
-        });
+        $paths = $this->uploadPaths($submitted);
 
         if ($paths !== []) {
             $this->filesystems->disk(self::TEMP_DISK)->delete($paths);
@@ -244,6 +237,33 @@ final class HomeImages
         }
 
         return array_values(array_unique($paths));
+    }
+
+    /**
+     * The values of the `*_upload` fields: only those are temporary files of the form, a text that merely looks like a
+     * path is left alone.
+     *
+     * @param  array<int|string, mixed>  $node
+     * @return list<string>
+     */
+    private function uploadPaths(array $node): array
+    {
+        $paths = [];
+
+        foreach ($node as $key => $value) {
+            if (is_string($key) && str_ends_with($key, '_upload')) {
+                // Only plain paths inside the temporary directory, whatever the browser sent.
+                foreach (is_array($value) ? $value : [$value] as $path) {
+                    if (is_string($path) && self::isTemporaryPath($path)) {
+                        $paths[] = $path;
+                    }
+                }
+            } elseif (is_array($value)) {
+                $paths = [...$paths, ...$this->uploadPaths($value)];
+            }
+        }
+
+        return $paths;
     }
 
     private function publicDisk(): Filesystem

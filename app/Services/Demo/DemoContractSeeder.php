@@ -41,8 +41,9 @@ final class DemoContractSeeder
             // 85 % of the base price, in kopecks.
             $price = max(1, intdiv(Money::fromRubles((string) $product->base_price) * 85, 100));
             PriceListItem::query()->firstOrCreate(
-                ['price_list_id' => $list->id, 'product_id' => $product->id, 'variant_key' => 0, 'min_qty' => 1],
-                ['variant_id' => null, 'price' => Money::toRubles($price)],
+                // `variant_key` is derived from `variant_id` by the model when the row is saved.
+                ['price_list_id' => $list->id, 'product_id' => $product->id, 'variant_id' => null, 'min_qty' => 1],
+                ['price' => Money::toRubles($price)],
             );
         }
 
