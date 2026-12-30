@@ -7,6 +7,7 @@ namespace App\Services\Customers;
 use App\Models\Customer;
 use App\Services\Customers\Companies\CompanyAccountErasure;
 use App\Settings\CustomerSettings;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -87,8 +88,12 @@ final class CustomerRetentionService
 
             // Addresses, codes and the other child rows go with the account (foreign keys cascade); the company does not
             // (NF-179), so it is removed here.
-            app(CompanyAccountErasure::class)->eraseMany(array_values($ids->map(intval(...))->all()));
-            $deleted += Customer::query()->whereKey($ids->all())->delete();
+            // One unit, repeated on a deadlock: no account stays with a company that was already closed.
+            $deleted += DB::transaction(function () use ($ids): int {
+                app(CompanyAccountErasure::class)->eraseMany(array_values($ids->map(intval(...))->all()));
+
+                return (int) Customer::query()->whereKey($ids->all())->delete();
+            }, 3);
         } while ($ids->count() === self::CHUNK && ($deadline === null || microtime(true) < $deadline));
 
         return $deleted;
