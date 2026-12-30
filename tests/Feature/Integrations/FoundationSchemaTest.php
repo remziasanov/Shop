@@ -71,7 +71,7 @@ it('creates the 18 tables and the new columns of NF-179', function (): void {
 it('refuses the rollback of the stage before anything is dropped while a company has no customer (NF-179)', function (): void {
     CustomerCompany::factory()->create(['customer_id' => null]);
 
-    expect(fn () => Artisan::call('migrate:rollback', ['--step' => 17, '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
+    expect(fn () => Artisan::call('migrate:rollback', ['--step' => migrationStepsFrom('2027_01_10_000001'), '--force' => true]))->toThrow(RuntimeException::class, 'Cannot roll back stage 36');
 
     expect(Schema::hasColumn('orders', 'customer_company_id'))->toBeTrue()
         ->and(Schema::hasTable('company_members'))->toBeTrue()
