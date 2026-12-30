@@ -30,7 +30,7 @@
                     <li>{{ __('storefront_sales.cart.shortage_line', ['name' => $short->product?->name.($short->variantLabel ? ' ('.$short->variantLabel.')' : ''), 'available' => $short->maxReserveQty, 'qty' => $short->qty]) }}</li>
                 @endforeach
             </ul>
-            <button type="button" wire:click="reduceShortages" data-reduce-shortage class="mt-3 rounded-btn bg-warn-solid px-4 py-2 text-sm font-medium text-on-solid hover:bg-warn-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warn-ink">{{ __('storefront_sales.cart.reduce_to_available') }}</button>
+            <button type="button" wire:click="reduceShortages" data-reduce-shortage class="mt-3 rounded-btn bg-warn-deep px-4 py-2 text-sm font-medium text-on-solid hover:bg-warn-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warn-ink">{{ __('storefront_sales.cart.reduce_to_available') }}</button>
         </div>
     @endif
 
@@ -51,7 +51,7 @@
                         <li>{{ __('storefront_sales.cart.price_changed', ['name' => $line->product?->name.($line->variantLabel ? ' ('.$line->variantLabel.')' : ''), 'old' => \App\Support\Money::format($line->priceAtAdd), 'new' => \App\Support\Money::format($line->currentPrice)]) }}</li>
                     @endforeach
                 </ul>
-                <button type="button" wire:click="acknowledge" class="mt-3 rounded-btn bg-warn-solid px-4 py-2 text-sm font-medium text-on-solid hover:bg-warn-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warn-ink">{{ __('storefront_sales.cart.understood') }}</button>
+                <button type="button" wire:click="acknowledge" class="mt-3 rounded-btn bg-warn-deep px-4 py-2 text-sm font-medium text-on-solid hover:bg-warn-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warn-ink">{{ __('storefront_sales.cart.understood') }}</button>
             </div>
         @endif
 
