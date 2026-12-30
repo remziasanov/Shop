@@ -10,7 +10,9 @@ use App\Enums\StocktakeUncounted;
 use App\Models\Stocktake;
 use App\Models\StocktakeItem;
 use App\Support\Money;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +44,57 @@ final class StocktakeReport
     {
         $query->where(fn (Builder $issue) => $issue->whereNull('issue')
             ->orWhere(fn (Builder $warning) => $warning->where('issue', '!=', StocktakeFileReader::ISSUE_BAD_QTY)->whereNotNull('counted_qty')));
+    }
+
+    /**
+     * Lines of units that are still in the catalogue: posting never writes a unit deleted since the snapshot (a variant
+     * removed, a soft-deleted card or variant), so it stays out of the totals. A difference already applied counts even
+     * if the unit was deleted afterwards, so a posted report reads as it was posted.
+     *
+     * @param  Builder<StocktakeItem>  $query
+     */
+    private function whereNotGone(Builder $query, Stocktake $stocktake): void
+    {
+        $postedAt = $stocktake->status === StocktakeStatus::Posted ? $stocktake->posted_at : null;
+        $deleted = function (string $table, string $column) use ($postedAt): Closure {
+            return fn (QueryBuilder $sub) => $sub->from($table)->whereColumn($table.'.id', 'stocktake_items.'.$column)
+                ->whereNotNull($table.'.deleted_at')
+                ->when($postedAt !== null, fn (QueryBuilder $before) => $before->where($table.'.deleted_at', '<=', $postedAt));
+        };
+
+        $query->where(fn (Builder $line) => $line
+            ->where(fn (Builder $applied) => $applied->whereNotNull('stocktake_items.posted_delta')->where('stocktake_items.posted_delta', '!=', 0))
+            ->orWhere(fn (Builder $alive) => $alive
+                ->whereNotNull('stocktake_items.product_id')
+                ->where(fn (Builder $unit) => $unit->whereNotNull('stocktake_items.variant_id')->orWhereNull('stocktake_items.variant_label'))
+                ->whereNotExists($deleted('products', 'product_id'))
+                ->whereNotExists($deleted('product_variants', 'variant_id'))));
+    }
+
+    /**
+     * The same rule for a line of {@see withCost()}, without a query.
+     */
+    public function isGone(Stocktake $stocktake, StocktakeItem $item): bool
+    {
+        if ($item->book_qty === null || ($item->posted_delta !== null && $item->posted_delta !== 0)) {
+            return false;
+        }
+
+        if ($item->product_id === null || ($item->variant_id === null && $item->variant_label !== null)) {
+            return true;
+        }
+
+        $postedAt = $stocktake->status === StocktakeStatus::Posted ? $stocktake->posted_at?->format('Y-m-d H:i:s') : null;
+
+        foreach (['product_deleted_at', 'variant_deleted_at'] as $column) {
+            $deletedAt = $item->getAttribute($column);
+
+            if (is_string($deletedAt) && ($postedAt === null || $deletedAt <= $postedAt)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isBlocked(StocktakeItem $item): bool
@@ -86,7 +139,8 @@ final class StocktakeReport
     }
 
     /**
-     * Adds `unit_cost` to the lines: the purchase price of the variant, else of its card.
+     * Adds `unit_cost` to the lines (the purchase price of the variant, else of its card) and when the card or the
+     * variant was deleted, for {@see isGone()}.
      *
      * @param  Builder<StocktakeItem>  $query
      * @return Builder<StocktakeItem>
@@ -95,7 +149,9 @@ final class StocktakeReport
     {
         return $query->select('stocktake_items.*')->selectRaw(
             'coalesce((select cost_price from product_variants where product_variants.id = stocktake_items.variant_id), '
-            .'(select cost_price from products where products.id = stocktake_items.product_id)) as unit_cost',
+            .'(select cost_price from products where products.id = stocktake_items.product_id)) as unit_cost, '
+            .'(select deleted_at from products where products.id = stocktake_items.product_id) as product_deleted_at, '
+            .'(select deleted_at from product_variants where product_variants.id = stocktake_items.variant_id) as variant_deleted_at',
         );
     }
 
@@ -232,6 +288,7 @@ final class StocktakeReport
         $totals = ['surplus_positions' => 0, 'surplus_units' => 0, 'surplus_sum' => 0, 'shortage_positions' => 0, 'shortage_units' => 0, 'shortage_sum' => 0, 'without_cost' => 0];
 
         $this->query($stocktake, self::TAB_DIFFERENCE)
+            ->tap(fn (Builder $query) => $this->whereNotGone($query, $stocktake))
             ->leftJoin('product_variants as v', 'v.id', '=', 'stocktake_items.variant_id')
             ->leftJoin('products as p', 'p.id', '=', 'stocktake_items.product_id')
             ->select(['stocktake_items.id', 'book_qty', 'in_orders_qty', 'counted_qty', DB::raw('coalesce(v.cost_price, p.cost_price) as unit_cost')])
@@ -254,7 +311,9 @@ final class StocktakeReport
         $positions = $totals['surplus_positions'] + $totals['shortage_positions'];
         $totals['without_cost_percent'] = $positions === 0 ? 0 : intdiv($totals['without_cost'] * 100 + intdiv($positions, 2), $positions);
         // One query: uncounted lines, and lines that will not be posted because of the file (see whereNotBlocked()).
-        $counts = DB::table('stocktake_items')->where('stocktake_id', $stocktake->id)->whereNotNull('book_qty')
+        $counts = StocktakeItem::query()->where('stocktake_items.stocktake_id', $stocktake->id)->whereNotNull('book_qty')
+            ->tap(fn (Builder $query) => $this->whereNotGone($query, $stocktake))
+            ->toBase()
             ->selectRaw(
                 'coalesce(sum(case when counted_qty is null and issue is null then 1 else 0 end), 0) as uncounted, '
                 .'coalesce(sum(case when issue is not null and (issue = ? or counted_qty is null) then 1 else 0 end), 0) as problem',

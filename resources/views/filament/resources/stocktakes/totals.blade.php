@@ -8,6 +8,9 @@
             </div>
         @endforeach
         <div><div class="text-sm">{{ __('stocktaking.report.uncounted') }}</div><strong>{{ $totals['uncounted'] }}</strong></div>
+        @if ($totals['problem'] > 0)
+            <div><div class="text-sm">{{ __('stocktaking.report.problem') }}</div><strong>{{ $totals['problem'] }}</strong></div>
+        @endif
         <div><div class="text-sm">{{ __('stocktaking.report.without_cost') }}</div><strong>{{ $totals['without_cost_percent'] }}%</strong></div>
     </div>
 </x-filament::section>

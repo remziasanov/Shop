@@ -101,6 +101,7 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
                     ->label(__('stocktaking.fields.product'))
                     ->description(fn (StocktakeItem $record): string => implode(' · ', array_filter([
                         $record->sku, $record->variant_label,
+                        $report->isGone($this->stocktake(), $record) ? __('stocktaking.report.gone') : null,
                         $this->ordersChanged($record) ? __('stocktaking.orders_changed.row') : null,
                     ])))
                     ->wrap(),
@@ -108,9 +109,9 @@ class StocktakeDiscrepancies extends StocktakePage implements HasTable
                     ->formatStateUsing(fn (string $state): string => __('stocktaking.issues.'.$state)),
                 TextColumn::make('book_qty')->label(__('stocktaking.fields.book'))->alignEnd()->visible(fn (): bool => ! $isIssues())->visibleFrom('md'),
                 TextColumn::make('in_orders_qty')->label(__('stocktaking.fields.in_orders'))->alignEnd()->visible(fn (): bool => ! $isIssues())->visibleFrom('md'),
-                TextColumn::make('expected')->label(__('stocktaking.fields.expected'))->alignEnd()->visible(fn (): bool => ! $isIssues())
+                TextColumn::make('expected')->label(__('stocktaking.fields.expected'))->alignEnd()->placeholder('—')
                     ->state(fn (StocktakeItem $record): ?int => $report->expected($record)),
-                TextColumn::make('counted_qty')->label(__('stocktaking.fields.fact'))->alignEnd()->placeholder('—')->visible(fn (): bool => ! $isIssues()),
+                TextColumn::make('counted_qty')->label(__('stocktaking.fields.fact'))->alignEnd()->placeholder('—'),
                 TextColumn::make('difference')->label(__('stocktaking.fields.difference'))->alignEnd()->placeholder('—')->visible(fn (): bool => ! $isIssues())
                     ->state(fn (StocktakeItem $record): ?string => ($d = $report->difference($this->stocktake(), $record)) === null ? null : sprintf('%+d', $d))
                     ->color(function (StocktakeItem $record) use ($report): ?string {
