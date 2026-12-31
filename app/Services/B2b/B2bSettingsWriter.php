@@ -23,7 +23,7 @@ final class B2bSettingsWriter extends Stage36SettingsWriter
 {
     public const SWITCHES = ['contract_prices_enabled', 'companies_enabled', 'credit_enabled', 'quick_order_enabled'];
 
-    public const BOOLEANS = ['company_invites_need_approval', 'credit_block_overdue', 'credit_reminders', 'credit_staff_digest', 'quick_order_guests', 'quick_order_in_header'];
+    public const BOOLEANS = ['company_invites_need_approval', 'company_order_limit_manual', 'credit_block_overdue', 'credit_reminders', 'credit_staff_digest', 'quick_order_guests', 'quick_order_in_header'];
 
     public const NUMBERS = [
         'contract_expiry_notice_days' => [0, 365],

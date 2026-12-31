@@ -100,7 +100,10 @@ final class ReturnActions
             ->color('danger')
             ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Posted && Gate::allows('post', $record))
             ->modalHeading(fn (OrderReturn $record): string => __('returns.actions.cancel_heading', ['number' => $record->number]))
-            ->modalDescription(__('returns.actions.cancel_description'))
+            ->modalDescription(fn (OrderReturn $record): string => implode(' ', array_filter([
+                __('returns.actions.cancel_description'),
+                app(ReturnService::class)->creditWarning($record),
+            ])))
             ->fillForm(fn (OrderReturn $record): array => ['version' => $record->refresh()->version])
             ->schema([Hidden::make('version'), Textarea::make('reason')->label(__('returns.fields.cancel_reason'))->required()->maxLength(500)])
             ->action(function (OrderReturn $record, array $data): void {

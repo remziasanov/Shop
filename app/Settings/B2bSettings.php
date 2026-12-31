@@ -50,6 +50,9 @@ class B2bSettings extends Settings
     // CO-07: for the whole shop.
     public int $company_invites_per_day;
 
+    // CO-08: the limit of a buyer also refuses orders staff place for the company.
+    public bool $company_order_limit_manual;
+
     // CR-01.
     public bool $credit_enabled;
 

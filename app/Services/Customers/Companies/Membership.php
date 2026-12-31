@@ -6,6 +6,7 @@ namespace App\Services\Customers\Companies;
 
 use App\Enums\CompanyRole;
 use App\Services\Orders\PayerSnapshot;
+use App\Support\Money;
 
 /**
  * One active membership of a customer with the figures of its company, as {@see CompanyAccess} read them.
@@ -42,6 +43,18 @@ final class Membership
     public function mayOrder(): bool
     {
         return $this->usable() && $this->role->mayOrder();
+    }
+
+    /** CO-08: the limit (kopecks) a sum of one order is above; only a buyer has one. Null when it fits. */
+    public function exceededLimit(int $sum): ?int
+    {
+        if ($this->role !== CompanyRole::Buyer || $this->orderLimit === null) {
+            return null;
+        }
+
+        $limit = Money::fromRubles($this->orderLimit);
+
+        return $sum > $limit ? $limit : null;
     }
 
     /** CO-04: every order of the company, not only the own ones. */

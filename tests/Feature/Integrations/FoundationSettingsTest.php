@@ -68,10 +68,10 @@ it('has every function switched off and the recommended defaults after an update
 
     expect(collect($b2b)->only(['contract_expiry_notice_days', 'companies_per_customer', 'company_members_max', 'company_invites_need_approval', 'company_invites_per_day',
         'credit_block_overdue', 'credit_reminders', 'credit_remind_before_days', 'credit_staff_digest', 'quick_order_groups', 'quick_order_guests', 'quick_order_in_header',
-        'quick_order_max_lines', 'quick_order_file_rows', 'quick_order_cart_lines'])->all())->toEqual([
+        'quick_order_max_lines', 'quick_order_file_rows', 'quick_order_cart_lines', 'company_order_limit_manual'])->all())->toEqual([
             'contract_expiry_notice_days' => 14, 'companies_per_customer' => 5, 'company_members_max' => 20, 'company_invites_need_approval' => false, 'company_invites_per_day' => 100,
             'credit_block_overdue' => true, 'credit_reminders' => false, 'credit_remind_before_days' => 3, 'credit_staff_digest' => false, 'quick_order_groups' => [], 'quick_order_guests' => false, 'quick_order_in_header' => false,
-            'quick_order_max_lines' => 200, 'quick_order_file_rows' => 500, 'quick_order_cart_lines' => 200,
+            'quick_order_max_lines' => 200, 'quick_order_file_rows' => 500, 'quick_order_cart_lines' => 200, 'company_order_limit_manual' => false,
         ]);
     expect(app(B2bSettings::class)->contract_price_mode)->toBe(ContractPriceMode::Fixed)
         ->and(app(B2bSettings::class)->company_group_source->value)->toBe('owner')
