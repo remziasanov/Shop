@@ -83,7 +83,7 @@ it('refuses the rollback of the stage before anything is dropped while a company
         ->and(Schema::hasIndex('orders', ['type', 'updated_at', 'id']))->toBeTrue();
 
     // The newest migrations are rolled back first: a refused rollback must not delete their settings either.
-    foreach (['integrations.exchange_orders_document_total', 'integrations.exchange_orders_api_cursor', 'integrations.exchange_orders_api_read_at', 'marketing.metrika_price_mode', 'sales.thanks_link_days'] as $setting) {
+    foreach (['integrations.exchange_orders_document_total', 'integrations.exchange_orders_api_cursor', 'integrations.exchange_orders_api_read_at', 'marketing.metrika_price_mode', 'sales.thanks_link_days', 'b2b.company_order_limit_manual'] as $setting) {
         [$group, $name] = explode('.', $setting);
         expect(DB::table('settings')->where('group', $group)->where('name', $name)->exists())->toBeTrue($setting);
     }

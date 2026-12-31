@@ -9,7 +9,6 @@ use App\Enums\AuditAction;
 use App\Enums\CarrierCode;
 use App\Enums\CarrierService;
 use App\Enums\CheckoutChoice;
-use App\Enums\CompanyRole;
 use App\Enums\DeliveryKind;
 use App\Enums\OrderChangeKind;
 use App\Enums\OrderChannel;
@@ -1563,14 +1562,10 @@ final class OrderService
      */
     private function assertWithinCompanyLimit(?Membership $company, array $orders): void
     {
-        if ($company === null || $company->orderLimit === null || $company->role !== CompanyRole::Buyer) {
-            return;
-        }
-
-        $limit = Money::fromRubles($company->orderLimit);
         $sum = array_sum(array_map(fn (Order $order): int => Money::fromRubles((string) ($order->total ?? '0')), $orders));
+        $limit = $company?->exceededLimit($sum);
 
-        if ($sum > $limit) {
+        if ($limit !== null) {
             throw new SalesException(__('b2b.companies.checkout.over_limit', ['limit' => Money::format($limit)]));
         }
     }

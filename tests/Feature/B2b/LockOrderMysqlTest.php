@@ -3,19 +3,24 @@
 declare(strict_types=1);
 
 use App\Enums\CompanyRole;
+use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Customers\Companies\CompanyMemberService;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Orders\OrderService;
+use App\Services\Returns\ReturnService;
 use Illuminate\Database\DatabaseTransactionsManager;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../../Support/order_edit.php';
 require_once __DIR__.'/../../Support/credit.php';
 require_once __DIR__.'/../../Support/manual_order.php';
+require_once __DIR__.'/../../Support/returns.php';
 
 /*
  * NF-180: the lock order of the B2B operations, with two real processes on MySQL (SQLite ignores FOR UPDATE). The second
@@ -157,6 +162,35 @@ it('grows a deferred order while another one is placed on the same account, with
     expect($output)->toBe('OK')->and(Order::query()->where('credit_account_id', $account->id)->count())->toBe(2)
         ->and(creditFigures($account)->debt)->toBe(180000);
 })->with(['customer', 'company'])->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('cancels a posted return while another order is placed on the same account, without a deadlock (RT-09, CR-08)', function (): void {
+    sales(['min_order_amount' => 0]);
+    returnsOn();
+    creditOn();
+    $customer = makeCustomer();
+    $account = creditAccount($customer, '2000.00');
+    $order = placeOnCredit($customer, sellable(['base_price' => '600.00']));
+    $order->forceFill(['status' => OrderStatus::Completed, 'completed_at' => now()])->save();
+    $return = returned($order->refresh(), [0 => 1]);
+    $cart = companyCart($customer->refresh(), sellable(['base_price' => '600.00']));
+    $cart->items()->where('qty', '>', 1)->delete();
+    $poster = staffWith(['orders.view', 'returns.view', 'returns.post']);
+    leaveTestTransaction($this);
+    // A deadlock is retried (ATTEMPTS), so a rolled back attempt of either side is what tells it.
+    $rolledBack = 0;
+    Event::listen(TransactionRolledBack::class, function () use (&$rolledBack): void {
+        $rolledBack++;
+    });
+
+    $output = inTheMiddleOf(
+        fn () => app(ReturnService::class)->cancel($return->id, 'Ошибка', $return->version, $poster),
+        'order_returns',
+        ['credit-checkout-traced', (string) $cart->id, (string) $customer->id],
+    );
+
+    expect($output)->toBe('OK')->and($rolledBack)->toBe(0)
+        ->and(creditFigures($account)->debt)->toBe(120000);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
 
 it('makes a manual order for a company wait for the removal of the member, then refuses it (CO-05, CO-08)', function (): void {
     [$owner, $buyer, $company, $member] = companyWithBuyer();
