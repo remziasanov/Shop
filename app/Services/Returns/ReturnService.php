@@ -183,9 +183,14 @@ final class ReturnService
     public function creditWarning(OrderReturn $return): ?string
     {
         $credit = app(CreditService::class);
+
+        if (! $credit->enabled()) {
+            return null;
+        }
+
         $order = $return->order;
 
-        if (! $credit->enabled() || $order->credit_account_id === null || $order->status === OrderStatus::Cancelled) {
+        if ($order->credit_account_id === null || $order->status === OrderStatus::Cancelled) {
             return null;
         }
 
