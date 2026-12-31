@@ -90,7 +90,7 @@ class WarehouseSettings extends Settings
 
     public string $returns_statement_footer;
 
-    /** RT-16: set by the first posted return, never cleared. */
+    /** RT-16: set by the first posted return, never cleared. Locked: `save()` does not write it. */
     public ?string $returns_used_at;
 
     public static function group(): string
