@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\OrderStatus;
+use App\Enums\StockDocumentStatus;
 use App\Models\CreditAccount;
 use App\Models\Order;
 use App\Services\B2b\Credit\CreditService;
@@ -9,6 +11,9 @@ use App\Services\Orders\OrderService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
+
+require_once __DIR__.'/../../../Support/returns.php';
+require_once __DIR__.'/../../../Support/credit.php';
 
 /*
  * NF-180: real parallelism (two processes, two MySQL connections). SQLite ignores FOR UPDATE, so these run on MySQL
@@ -135,3 +140,34 @@ it('counts the debt only after the lock of the account, at the checkout and in t
     expect($child->getOutput())->toBe('REFUSED')
         ->and(creditFigures($account)->debt)->toBe(60000);
 })->with(['checkout', 'editor'])->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');
+
+it('counts the debt after the lock of the account when a posted return is cancelled (RT-09, CR-08, NF-180)', function (): void {
+    returnsOn();
+    creditOn();
+    $customer = makeCustomer();
+    $account = creditAccount($customer, '1000.00');
+    $order = placeOnCredit($customer, sellable(['base_price' => '600.00']));
+    $order->forceFill(['status' => OrderStatus::Completed, 'completed_at' => now()])->save();
+    $return = returned($order->refresh(), [0 => 1]);
+    $poster = staffWith(['orders.view', 'returns.view', 'returns.post']);
+
+    DB::commit();
+    $this->committedFixtures = true;
+
+    DB::beginTransaction();
+    CreditAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
+
+    $child = creditWorker('points-return-cancel', (string) $return->id, (string) $return->version, (string) $poster->id);
+    usleep(2_000_000);
+    expect($child->isRunning())->toBeTrue();
+
+    Order::factory()->create(['total' => '900.00', 'items_total' => '900.00'])
+        ->forceFill(['credit_account_id' => $account->id, 'credit_term_days' => 14, 'payment_due_at' => now()->addDays(14)])->save();
+
+    DB::commit();
+    $child->wait();
+
+    expect($child->getOutput())->toContain('REFUSED')
+        ->and($return->refresh()->status)->toBe(StockDocumentStatus::Posted)
+        ->and(creditFigures($account)->debt)->toBe(90000);
+})->skip(fn () => DB::getDriverName() !== 'mysql', 'FOR UPDATE needs MySQL');

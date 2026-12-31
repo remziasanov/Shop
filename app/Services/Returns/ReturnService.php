@@ -4,15 +4,20 @@ declare(strict_types=1);
 
 namespace App\Services\Returns;
 
+use App\Enums\OrderStatus;
 use App\Enums\ReturnDisposition;
 use App\Enums\ReturnReason;
 use App\Exceptions\ReturnException;
+use App\Exceptions\SalesException;
 use App\Exceptions\StaleDocumentException;
 use App\Exceptions\StockOperationException;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
+use App\Services\Orders\PaymentSummary;
 use App\Settings\WarehouseSettings;
+use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 
 /**
@@ -164,11 +169,33 @@ final class ReturnService
      * RT-09: undoes a posted return made by mistake: the goods put back to stock are taken again (all or nothing), the
      * summaries are recalculated. A promo code released by the return is not taken back.
      *
-     * @throws ReturnException|StaleDocumentException|StockOperationException|AuthorizationException
+     * @throws ReturnException|StaleDocumentException|StockOperationException|SalesException|AuthorizationException
      */
     public function cancel(int $returnId, string $reason, int $version, User $user): OrderReturn
     {
         return $this->posting->cancel($returnId, $reason, $version, $user);
+    }
+
+    /**
+     * CR-08: what cancelling a posted return would exceed the credit limit by, for the confirmation; null when nothing.
+     * The cancellation checks it again under lock.
+     */
+    public function creditWarning(OrderReturn $return): ?string
+    {
+        $credit = app(CreditService::class);
+        $order = $return->order;
+
+        if (! $credit->enabled() || $order->credit_account_id === null || $order->status === OrderStatus::Cancelled) {
+            return null;
+        }
+
+        $account = $order->creditAccount;
+        $summary = PaymentSummary::of($order);
+        // The goods are owed again, what the return put on the certificate pays for them again.
+        $due = max(0, Money::fromRubles((string) ($order->total ?? '0')) - ($summary->returned - Money::fromRubles($return->refund_amount))
+            - $summary->certificate - Money::fromRubles($return->certificate_refund ?? '0') - $summary->paid);
+
+        return $account === null || $due <= $summary->remaining() ? null : $credit->exceeds($account, $order->id, $due);
     }
 
     /**
