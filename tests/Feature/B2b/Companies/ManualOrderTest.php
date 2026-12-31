@@ -103,12 +103,12 @@ it('writes nothing about a personal manual order or without a subscription (CO-1
     Mail::assertNotSent(CompanyOrderMail::class);
 });
 
-it('queues nothing for a manual order while companies are off (CO-11, NF-173)', function (): void {
+it('refuses a company while companies are off and queues nothing about it (CO-11, NF-173)', function (): void {
     companiesOn(['companies_enabled' => false]);
     Queue::fake();
 
-    createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id]), $this->admin);
-
+    expect(fn () => createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id, 'companyId' => $this->company->id]), $this->admin))
+        ->toThrow(SalesException::class, __('b2b.companies.errors.unavailable'));
     Queue::assertNotPushed(SendCompanyOrderNotices::class);
 });
 
