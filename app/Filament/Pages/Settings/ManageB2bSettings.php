@@ -61,6 +61,7 @@ class ManageB2bSettings extends SettingsPage
                     TextInput::make('company_members_max')->label(__('b2b.settings.company_members_max'))->integer()->minValue(1)->maxValue(200)->required(),
                     Select::make('company_group_source')->label(__('b2b.settings.company_group_source'))->options(collect(CompanyGroupSource::cases())->mapWithKeys(fn (CompanyGroupSource $case): array => [$case->value => __('b2b.options.company_group_source.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     Select::make('company_points')->label(__('b2b.settings.company_points'))->options(collect(CompanyPointsMode::cases())->mapWithKeys(fn (CompanyPointsMode $case): array => [$case->value => __('b2b.options.company_points.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Toggle::make('company_order_limit_manual')->label(__('b2b.settings.company_order_limit_manual'))->helperText(__('b2b.hints.company_order_limit_manual')),
                     Toggle::make('company_invites_need_approval')->label(__('b2b.settings.company_invites_need_approval'))->helperText(__('b2b.hints.company_invites_need_approval')),
                     TextInput::make('company_invites_per_day')->label(__('b2b.settings.company_invites_per_day'))->integer()->minValue(1)->maxValue(10000)->required(),
                 ]),

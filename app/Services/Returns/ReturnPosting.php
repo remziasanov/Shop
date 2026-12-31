@@ -15,6 +15,7 @@ use App\Enums\StockMovementReason;
 use App\Events\OrderChangedForReports;
 use App\Exceptions\CertificateException;
 use App\Exceptions\ReturnException;
+use App\Exceptions\SalesException;
 use App\Exceptions\StaleDocumentException;
 use App\Exceptions\StockOperationException;
 use App\Models\Order;
@@ -24,6 +25,7 @@ use App\Models\OrderItemComponent;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
 use App\Models\User;
+use App\Services\B2b\Credit\CreditService;
 use App\Services\Certificates\CertificatePayments;
 use App\Services\Certificates\CertificateSplit;
 use App\Services\Loyalty\LoyaltyPayments;
@@ -53,6 +55,9 @@ use Throwable;
  * Posting and cancelling a return and marking its refund (RT-06…RT-13): one transaction each, in the lock order of
  * NF-110: the order, the return, the products, the variants, the promo code. The status of the order, `completed_at` and
  * the status history are never touched (D-280).
+ *
+ * Cancelling a return can grow the debt of a deferred order, so it takes the owner of the credit account before the
+ * order and the account last (NF-180).
  *
  * MySQL reads a transaction from the snapshot of its first plain read, so every write transaction starts with a locking
  * read of the order; the id of the order of a return is looked up before the transaction.
@@ -260,9 +265,10 @@ final class ReturnPosting
 
     /**
      * RT-09: undoes a posted return made by mistake: the goods put back to stock are taken again (all or nothing), the
-     * summaries are recalculated. A promo code released by the return is not taken back.
+     * summaries are recalculated. A promo code released by the return is not taken back. CR-08: a deferred debt that
+     * grows above the limit needs `credit.override`; the reason of the cancellation is the reason of the override.
      *
-     * @throws ReturnException|StaleDocumentException|StockOperationException|AuthorizationException
+     * @throws ReturnException|StaleDocumentException|StockOperationException|SalesException|AuthorizationException
      */
     public function cancel(int $returnId, string $reason, int $version, User $user): OrderReturn
     {
@@ -273,8 +279,11 @@ final class ReturnPosting
         }
 
         $orderId = $this->orderIdOf($returnId);
+        $credit = app(CreditService::class);
+        $owner = $credit->ownerOfOrder($orderId);
 
-        return DB::transaction(function () use ($orderId, $returnId, $reason, $version, $user): OrderReturn {
+        return DB::transaction(function () use ($orderId, $returnId, $reason, $version, $user, $credit, $owner): OrderReturn {
+            $credit->lockOwner($owner);
             $order = $this->lockOrder($orderId);
             $return = $this->lockReturn($returnId);
             $this->authorize($user, 'post', $return);
@@ -308,6 +317,7 @@ final class ReturnPosting
                 'version' => $return->version + 1,
             ])->save();
 
+            $dueBefore = PaymentSummary::of($order)->remaining();
             $previous = $order->returned_amount;
             $this->summarise($order);
 
@@ -338,6 +348,9 @@ final class ReturnPosting
                 ['returned_amount', $previous, $order->returned_amount, null],
             ]);
             $this->audit->record(AuditAction::OrderReturnCancelled, $user, $return, $this->auditData($return, $order, $lines));
+
+            // CR-08, NF-180: the credit account is the last lock; a refusal rolls the whole cancellation back.
+            $credit->assertMayGrow($order, $dueBefore, $user, $reason);
 
             DB::afterCommit(function () use ($order, $return): void {
                 $this->afterChange($order);
