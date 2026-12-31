@@ -567,7 +567,8 @@ final class ReturnPosting
      * RT-16: sets `returns_used_at` once, inside the transaction of the posting. It is decided by the stored row, never
      * by the settings object or its cache: a posting that was rolled back (refused, or a deadlock retry) leaves no trace
      * in either, because both are touched after commit only. The one row is written past `Settings::save()`, which would
-     * also store switches a caller changed only in memory.
+     * also store switches a caller changed only in memory. The property is locked, so no `save()` ever writes it back
+     * (a stale settings object cannot clear the mark); the repository write below ignores the lock.
      */
     private function markReturnsUsed(): void
     {
