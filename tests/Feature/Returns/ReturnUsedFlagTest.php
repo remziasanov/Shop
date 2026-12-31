@@ -6,9 +6,11 @@ use App\Enums\AuditAction;
 use App\Enums\StockDocumentStatus;
 use App\Exceptions\SalesException;
 use App\Filament\Pages\SalesReports;
+use App\Filament\Pages\Settings\ManageWarehouseSettings;
 use App\Models\AdminAuditEntry;
 use App\Services\Export\SalesReportExporter;
 use App\Services\Reports\ReportDirtyDays;
+use App\Services\Reports\ReturnsUsedMark;
 use App\Services\Reports\SalesReportBuilder;
 use App\Services\Returns\RefundMark;
 use App\Settings\WarehouseSettings;
@@ -16,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Livewire\Livewire;
 use Spatie\LaravelSettings\Events\SettingsLoaded;
 
 require_once __DIR__.'/../../Support/payments.php';
@@ -153,4 +156,66 @@ it('shows returns on the page, in the export and in the marked days from the sto
     @unlink($path);
 
     expect($sheets)->toContain(__('reports.export.sheets.returns'));
+});
+
+/** The object a request holds when it read the settings before the first posting. */
+function staleWarehouseSettings(): WarehouseSettings
+{
+    app()->forgetInstance(WarehouseSettings::class);
+    $stale = app(WarehouseSettings::class);
+    expect($stale->returns_used_at)->toBeNull();
+    app()->forgetInstance(WarehouseSettings::class);
+
+    return $stale;
+}
+
+it('keeps the mark when settings loaded before the first posting are saved (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $draft = draftReturn(soldOrder([[sellable(), 2, '100.00']]), [0 => 1], user: $admin);
+    $stale = staleWarehouseSettings();
+    postReturn($draft, $admin);
+    $mark = returnsUsedStored();
+
+    $stale->returns_warn_days = 30;
+    $stale->save();
+    app()->forgetScopedInstances();
+
+    expect($mark)->not->toBeNull()
+        ->and(returnsUsedStored())->toBe($mark)
+        ->and($stale->returns_used_at)->toBe($mark)
+        ->and(app(ReturnsUsedMark::class)->used())->toBeTrue()
+        ->and(app(WarehouseSettings::class)->returns_warn_days)->toBe(30)
+        // The save refreshed the settings cache with the stored value.
+        ->and(app(WarehouseSettings::class)->returns_used_at)->toBe($mark)
+        ->and(returnsUsedAfterDeploy())->toBe($mark);
+});
+
+it('keeps the mark when the settings page saves an object loaded before the first posting (RT-16)', function (): void {
+    $admin = returnAdmin();
+    $draft = draftReturn(soldOrder([[sellable(), 2, '100.00']]), [0 => 1], user: $admin);
+    $stale = staleWarehouseSettings();
+    $this->actingAs($admin);
+    $page = Livewire::test(ManageWarehouseSettings::class);
+    postReturn($draft, $admin);
+    $mark = returnsUsedStored();
+    app()->instance(WarehouseSettings::class, $stale);
+
+    $page->fillForm(['returns_warn_days' => 45])->call('save')->assertHasNoFormErrors();
+
+    expect($mark)->not->toBeNull()
+        ->and($stale->returns_warn_days)->toBe(45)
+        ->and(returnsUsedStored())->toBe($mark);
+});
+
+it('locks the mark by its settings migration and unlocks it on the way down (RT-16, NF-10)', function (): void {
+    $locked = fn (): bool => (bool) DB::table('settings')->where('group', 'warehouse')->where('name', 'returns_used_at')->value('locked');
+    $migration = require database_path('settings/2027_01_26_000001_lock_returns_used_at.php');
+    expect($locked())->toBeTrue();
+
+    $migration->down();
+    expect($locked())->toBeFalse();
+
+    $migration->up();
+    expect($locked())->toBeTrue()
+        ->and(DB::table('settings')->where('group', 'warehouse')->where('locked', true)->count())->toBe(1);
 });
