@@ -24,6 +24,7 @@ use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
 use App\Jobs\SendCompanyOrderNotices;
 use App\Jobs\SendMailNotification;
+use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
 use App\Models\Order;
@@ -43,6 +44,8 @@ use App\Services\Automation\AutomationDispatcher;
 use App\Services\B2b\Credit\CreditService;
 use App\Services\Bundles\BundleChoice;
 use App\Services\Certificates\CertificatePayments;
+use App\Services\Customers\Companies\CompanyAccess;
+use App\Services\Customers\Companies\Membership;
 use App\Services\Customers\CustomerAnonymizer;
 use App\Services\Customers\EmailNormalizer;
 use App\Services\Discounts\AutoDiscounts;
@@ -69,6 +72,7 @@ use App\Services\Stock\StockService;
 use App\Services\Users\AuditLogger;
 use App\Services\Users\PermissionService;
 use App\Services\Variants\OrderItemSnapshot;
+use App\Settings\B2bSettings;
 use App\Settings\NotificationSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
@@ -180,6 +184,7 @@ final class OrderEditor
         $this->finish($order, $plan);
         $this->planCertificate($order, $data, $plan, $actor, warn: true);
         $this->warnCredit($order, $plan);
+        $this->checkGrownOrderLimit($order, $plan);
 
         if ($plan->points !== $plan->oldPoints) {
             $plan->warnings[] = __('loyalty.order.editor_change', ['old' => $plan->oldPoints, 'new' => $plan->points]).($plan->points < $plan->oldPoints
@@ -284,6 +289,7 @@ final class OrderEditor
         $plan = $this->build($order, $data, $actor, true);
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan);
+        $this->checkBuyerLimit($this->buyerMembership($inquiry->customer_company_id, $inquiry->customer_id), $plan->newTotal, $plan);
 
         return $plan;
     }
@@ -390,6 +396,8 @@ final class OrderEditor
             if (! $plan->hasChanges()) {
                 return new EditResult($order, false, null, $plan->oldTotal, $plan->oldTotal);
             }
+
+            $this->checkGrownOrderLimit($order, $plan, saving: true);
 
             $this->bundles->lock($plan);
             $plan->effects = $this->stock->applyItemChanges($order, $plan->stockChanges, $this->stockContext($actor, $plan));
@@ -531,13 +539,14 @@ final class OrderEditor
             // AN-16: the order keeps the traffic source of the inquiry.
             $order->forceFill($locked->only(TrafficSource::COLUMNS));
 
-            $this->storeNewOrder($order, $data, $actor, function (EditPlan $plan) use ($locked): void {
+            $plan = $this->storeNewOrder($order, $data, $actor, function (EditPlan $plan) use ($locked): void {
                 // PV-13 (г): the confirmation of the inquiry carries over only while the form still holds the confirmed number.
                 $newPhone = (string) ($plan->orderFields['customer_phone'] ?? '');
                 $plan->orderFields['phone_verified'] = $locked->phone_verified
                     && $newPhone !== ''
                     && $newPhone === (PhoneNormalizer::normalize((string) $locked->customer_phone) ?? $locked->customer_phone);
             });
+            $this->checkBuyerLimit($this->buyerMembership($order->customer_company_id, $order->customer_id), $plan->newTotal);
 
             $from = $locked->status;
             $locked->status = OrderStatus::Closed;
@@ -609,6 +618,7 @@ final class OrderEditor
         $plan->effects = $this->stock->previewItemChanges($order, $plan->stockChanges);
         $this->finish($order, $plan, $this->mayEditPrices($actor));
         $plan->warnings = [...$plan->warnings, ...$this->manualWarnings($plan, $context)];
+        $this->checkBuyerLimit($context->company, $plan->newTotal, $plan);
 
         return $plan;
     }
@@ -712,6 +722,9 @@ final class OrderEditor
             $points = app(LoyaltyPayments::class)->manual($order, $data->points, $actor);
             $plan->newTotal = Money::fromRubles((string) $order->total);
         }
+
+        // CO-08: on the sum as created, with the membership read under lock; refused only when the shop chose so.
+        $this->checkBuyerLimit($context->company, $plan->newTotal);
 
         // GC-18: the certificate after the promo code (D-345).
         if ($data->certificateId !== null) {
@@ -1136,6 +1149,53 @@ final class OrderEditor
         }
 
         return $warnings;
+    }
+
+    /**
+     * The membership behind an order of a company; nothing is read for a personal order or with companies off.
+     */
+    private function buyerMembership(?int $companyId, ?int $customerId): ?Membership
+    {
+        $access = app(CompanyAccess::class);
+
+        if ($companyId === null || $customerId === null || ! $access->enabled()) {
+            return null;
+        }
+
+        $customer = Customer::query()->find($customerId);
+
+        return $customer === null ? null : $access->membership($customer, $companyId);
+    }
+
+    /** CO-08 for an existing order: only a change that raises the total is concerned. */
+    private function checkGrownOrderLimit(Order $order, EditPlan $plan, bool $saving = false): void
+    {
+        if ($plan->newTotal > $plan->oldTotal) {
+            $this->checkBuyerLimit($this->buyerMembership($order->customer_company_id, $order->customer_id), $plan->newTotal, $saving ? null : $plan);
+        }
+    }
+
+    /**
+     * CO-08 for the orders of staff: with the setting on a sum above the limit of the buyer is refused, off it is only
+     * a warning of the preview (`$plan`).
+     *
+     * @throws SalesException
+     */
+    private function checkBuyerLimit(?Membership $company, int $sum, ?EditPlan $plan = null): void
+    {
+        $limit = $company?->exceededLimit($sum);
+
+        if ($limit === null) {
+            return;
+        }
+
+        if (app(B2bSettings::class)->company_order_limit_manual) {
+            throw new SalesException(__('b2b.companies.staff_limit.refused', ['limit' => Money::format($limit)]));
+        }
+
+        if ($plan !== null) {
+            $plan->warnings[] = __('b2b.companies.staff_limit.warning', ['limit' => Money::format($limit)]);
+        }
     }
 
     /**

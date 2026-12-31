@@ -10,8 +10,11 @@ use App\Mail\CompanyOrderMail;
 use App\Models\CustomerGroup;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Orders\EditData;
+use App\Services\Orders\EditItem;
 use App\Services\Orders\OrderEditor;
 use App\Settings\B2bSettings;
+use App\Support\Money;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -108,3 +111,94 @@ it('queues nothing for a manual order while companies are off (CO-11, NF-173)', 
 
     Queue::assertNotPushed(SendCompanyOrderNotices::class);
 });
+
+/** Makes the buyer's limit of one order; the price of the company is 900 ₽ a piece. */
+function buyerLimit(object $test, ?string $limit, bool $strict = false): array
+{
+    memberOf($test->company, $test->buyer)->update(['order_limit' => $limit]);
+    companiesOn(['company_order_limit_manual' => $strict]);
+
+    return ['customerId' => $test->buyer->id, 'companyId' => $test->company->id];
+}
+
+it('only warns about a sum above the buyer limit while the setting is off (CO-08)', function (): void {
+    $data = manualData([manualItem($this->product, 2)], buyerLimit($this, '1000.00'));
+    $warning = __('b2b.companies.staff_limit.warning', ['limit' => Money::format(100000)]);
+
+    expect(app(OrderEditor::class)->previewManual($data, $this->admin)->warnings)->toContain($warning)
+        ->and(createManual($data, $this->admin)->total)->toBe('1800.00');
+});
+
+it('refuses a manual order above the buyer limit with the setting on and creates nothing (CO-08)', function (): void {
+    $data = manualData([manualItem($this->product, 2)], buyerLimit($this, '1000.00', strict: true));
+    $message = __('b2b.companies.staff_limit.refused', ['limit' => Money::format(100000)]);
+    $stock = $this->product->refresh()->stock_qty;
+
+    expect(fn () => app(OrderEditor::class)->previewManual($data, $this->admin))->toThrow(SalesException::class, $message)
+        ->and(fn () => createManual($data, $this->admin))->toThrow(SalesException::class, $message);
+    expect(Order::query()->count())->toBe(0)->and($this->product->refresh()->stock_qty)->toBe($stock);
+
+    // Up to the limit, a sum goes through.
+    expect(createManual(manualData([manualItem($this->product)], buyerLimit($this, '900.00', strict: true)), $this->admin)->total)->toBe('900.00');
+});
+
+it('never limits a head of the company or a buyer without a limit (CO-08)', function (): void {
+    memberOf($this->company, $this->manager)->update(['order_limit' => '100.00']);
+    buyerLimit($this, null, strict: true);
+
+    createManual(manualData([manualItem($this->product, 2)], ['customerId' => $this->buyer->id, 'companyId' => $this->company->id]), $this->admin);
+    createManual(manualData([manualItem($this->product, 2)], ['customerId' => $this->manager->id, 'companyId' => $this->company->id]), $this->admin);
+
+    expect(Order::query()->count())->toBe(2);
+});
+
+it('keeps the limit when the editor raises the total, not when it lowers it (CO-08)', function (bool $strict): void {
+    $order = createManual(manualData([manualItem($this->product, 3)], buyerLimit($this, null)), $this->admin);
+    buyerLimit($this, '1000.00', $strict);
+    $item = $order->items->first();
+    $edit = fn (int $qty): EditData => new EditData(
+        [new EditItem($item->id, $this->product->id, null, $qty, 90000)],
+        $order->customer_name, $order->customer_phone, $order->customer_email, $order->delivery_method, null, 0, 0, null, null, false,
+    );
+    $editor = app(OrderEditor::class);
+    $version = fn (): int => (int) $order->refresh()->version;
+
+    // Already above the limit: a smaller sum is not an issue.
+    $editor->apply($order->id, $version(), $edit(2), $this->admin);
+    expect($order->refresh()->total)->toBe('1800.00');
+
+    $warnings = fn (): array => $editor->preview($order->id, $edit(4), $this->admin)->warnings;
+    $save = fn () => $editor->apply($order->id, $version(), $edit(4), $this->admin);
+
+    if ($strict) {
+        $message = __('b2b.companies.staff_limit.refused', ['limit' => Money::format(100000)]);
+        expect($warnings)->toThrow(SalesException::class, $message)->and($save)->toThrow(SalesException::class, $message)
+            ->and($order->refresh()->total)->toBe('1800.00');
+    } else {
+        expect($warnings())->toContain(__('b2b.companies.staff_limit.warning', ['limit' => Money::format(100000)]));
+        $save();
+        expect($order->refresh()->total)->toBe('3600.00');
+    }
+})->with([false, true]);
+
+it('keeps the limit for an order made from an inquiry of a buyer (CO-08)', function (bool $strict): void {
+    buyerLimit($this, '1000.00', $strict);
+    $inquiry = Order::factory()->inquiry()->create(['customer_id' => $this->buyer->id, 'customer_company_id' => $this->company->id]);
+    $form = new EditData(
+        [new EditItem(null, $this->product->id, null, 2)],
+        $inquiry->customer_name, $inquiry->customer_phone, $inquiry->customer_email, 'Самовывоз', null, 0, 0, null, null, false,
+    );
+    $editor = app(OrderEditor::class);
+    $create = fn () => $editor->createFromInquiry($inquiry->refresh(), (int) $inquiry->version, $form, $this->admin);
+
+    if ($strict) {
+        $message = __('b2b.companies.staff_limit.refused', ['limit' => Money::format(100000)]);
+        expect(fn () => $editor->previewNewOrder($inquiry->refresh(), $form, $this->admin))->toThrow(SalesException::class, $message)
+            ->and($create)->toThrow(SalesException::class, $message)
+            ->and(Order::query()->count())->toBe(1);
+    } else {
+        expect($editor->previewNewOrder($inquiry->refresh(), $form, $this->admin)->warnings)
+            ->toContain(__('b2b.companies.staff_limit.warning', ['limit' => Money::format(100000)]))
+            ->and($create()->customer_company_id)->toBe($this->company->id);
+    }
+})->with([false, true]);
