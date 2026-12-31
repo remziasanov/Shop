@@ -22,6 +22,7 @@ use App\Events\OrderItemsChanged;
 use App\Exceptions\CertificateException;
 use App\Exceptions\ConcurrentEditException;
 use App\Exceptions\SalesException;
+use App\Jobs\SendCompanyOrderNotices;
 use App\Jobs\SendMailNotification;
 use App\Models\CustomerGroup;
 use App\Models\DiscountRule;
@@ -766,6 +767,16 @@ final class OrderEditor
                 app(ManualOrderNotifier::class)->announce($order, $notify);
             } catch (Throwable $e) {
                 report($e);
+            }
+
+            // CO-11: `OrderCreated` is not dispatched for these (D-239). The letter follows the subscription of the
+            // managers of the company, not «Уведомить покупателя».
+            if ($order->customer_company_id !== null) {
+                try {
+                    SendCompanyOrderNotices::dispatch($order->id);
+                } catch (Throwable $e) {
+                    report($e);
+                }
             }
         });
 

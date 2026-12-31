@@ -5,10 +5,15 @@ declare(strict_types=1);
 use App\Enums\CompanyRole;
 use App\Exceptions\SalesException;
 use App\Filament\Resources\Orders\Pages\CreateOrder;
+use App\Jobs\SendCompanyOrderNotices;
+use App\Mail\CompanyOrderMail;
 use App\Models\CustomerGroup;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\Orders\OrderEditor;
 use App\Settings\B2bSettings;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 require_once __DIR__.'/../../../Support/manual_order.php';
@@ -74,4 +79,32 @@ it('offers «Покупает как» in the form only to members while compani
     Livewire::test(CreateOrder::class)->fillForm(['buyer_mode' => 'existing', 'customer_id' => $this->buyer->id])->assertFormFieldHidden('company_id');
     expect(fn () => app(OrderEditor::class)->previewManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id, 'companyId' => $this->company->id]), $this->admin))
         ->toThrow(SalesException::class);
+});
+
+it('writes to the subscribed head about a manual order of a buyer, whatever «Уведомить покупателя» says (CO-11)', function (bool $notify): void {
+    Mail::fake();
+    memberOf($this->company, $this->manager)->update(['notify_on_orders' => true]);
+
+    $order = createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id, 'companyId' => $this->company->id, 'notifyCustomer' => $notify]), $this->admin);
+
+    Mail::assertSent(CompanyOrderMail::class, fn (CompanyOrderMail $mail): bool => $mail->hasTo($this->manager->email) && $mail->number === $order->number);
+    Mail::assertSentTimes(CompanyOrderMail::class, 1);
+})->with([true, false]);
+
+it('writes nothing about a personal manual order or without a subscription (CO-11)', function (): void {
+    Mail::fake();
+    createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id, 'companyId' => $this->company->id]), $this->admin);
+    memberOf($this->company, $this->manager)->update(['notify_on_orders' => true]);
+    createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id]), $this->admin);
+
+    Mail::assertNotSent(CompanyOrderMail::class);
+});
+
+it('queues nothing for a manual order while companies are off (CO-11, NF-173)', function (): void {
+    companiesOn(['companies_enabled' => false]);
+    Queue::fake();
+
+    createManual(manualData([manualItem($this->product)], ['customerId' => $this->buyer->id]), $this->admin);
+
+    Queue::assertNotPushed(SendCompanyOrderNotices::class);
 });
