@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Child process of ParallelStockMysqlTest: one stock or variant operation in its own PHP process and its own database
- * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | api-put <token> <idempotencyKey> <sku> <stock> | exchange-check <sourceId> | manual-company <userId> <productId> <customerId> <companyId> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | credit-checkout <cartId> <customerId> | credit-switch <orderId> <userId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
+ * connection. Usage: php parallel_worker.php deduct <orderId> | hide <variantId> | checkout <cartId> | edit <orderId> <version> <qty> | manual <userId> <productId> <qty> | manual-bundle <userId> <bundleId> <cardId> <variantId> | pay <orderId> <version> <userId> | number 0 | mailings 0 | reengage 0 | post <receiptId> <version> <userId> | stocktake-post <stocktakeId> <userId> | stocktake-chunk <stocktakeId> | return <returnId> <orderVersion> <version> <userId> | certificate-debit <certificateId> <kopecks> | certificate-issue <userId> <kopecks> | certificate-expire 0 0 | certificate-checkout <cartId> <shownKopecks> | certificate-adjust <certificateId> <kopecks> <userId> <version> | points-checkout <cartId> <shownPoints> <customerId> | points-adjust <customerId> <points> <userId> | points-cancel <orderId> <userId> | points-return <returnId> <orderVersion> <version> <userId> | points-edit <orderId> <version> <qty> | points-loyalty 0 | points-anonymize <customerId> | points-return-cancel <returnId> <version> <userId> | api-stock <tokenId> <sku> <stock> | api-put <token> <idempotencyKey> <sku> <stock> | exchange-check <sourceId> | manual-company <userId> <productId> <customerId> <companyId> | company-accept <customerId> <token> | company-demote <companyId> <memberId> <customerId> | company-checkout <cartId> <customerId> | credit-checkout <cartId> <customerId> | credit-checkout-traced <cartId> <customerId> | credit-switch <orderId> <userId> | automation <ruleId> <orderId> <trigger> <key> | staff-login <userId> | staff-recovery <userId> <code> (both with a shared file cache in SECURITY_CACHE_DIR); the points-* ones but the first two tell the attempts that were rolled back | complete <orderId> <userId>. Prints OK, INSUFFICIENT, CONFLICT (an order edit with a stale version), EXHAUSTED (a promo code ran out, 22.8) or REFUSED (the rules of a document).
  */
 
 use App\Enums\AutomationTrigger;
@@ -100,7 +100,7 @@ if (is_string($shared = getenv('SECURITY_CACHE_DIR')) && $shared !== '') {
 $extra = array_slice($argv, 3);
 
 // A deadlock would be retried silently (NF-152): these actions tell that an attempt was rolled back.
-if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize', 'points-return-cancel', 'company-checkout'], true)) {
+if (in_array($action, ['points-cancel', 'points-return', 'points-edit', 'points-loyalty', 'points-anonymize', 'points-return-cancel', 'company-checkout', 'credit-checkout-traced'], true)) {
     Event::listen(TransactionRolledBack::class, function (): void {
         echo 'ROLLBACK ';
     });
@@ -139,7 +139,8 @@ try {
         // company-demote <companyId> <memberId> <customerId>: a manager gives up the own role (CO-04, NF-180).
         'company-demote' => app(CompanyMemberService::class)->update(Customer::query()->findOrFail((int) $extra[1]), (int) $id, (int) $extra[0], ['role' => CompanyRole::Buyer]),
         // credit-checkout <cartId> <customerId>: a checkout on deferred payment at the limit (CR-04, NF-180).
-        'credit-checkout' => (function () use ($id, $extra): void {
+        // credit-checkout-traced: the same, telling the attempts that were rolled back.
+        'credit-checkout', 'credit-checkout-traced' => (function () use ($id, $extra): void {
             Auth::guard('customer')->setUser(Customer::query()->findOrFail((int) $extra[0]));
             request()->setLaravelSession(app('session.store'));
             app(ViewerContext::class)->actingAs(null);
