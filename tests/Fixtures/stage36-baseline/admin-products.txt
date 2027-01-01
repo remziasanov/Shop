@@ -40,8 +40,8 @@ button type=button
 button type=button
 Сбросить
 Категория (с подкатегориями)
-filament::loading.label
-filament::loading.label
+Загрузка…
+Загрузка…
 Активность
 select
 -
@@ -71,8 +71,8 @@ select
 Унаследовано от категории
 Любое ограничение
 Метки
-filament::loading.label
-filament::loading.label
+Загрузка…
+Загрузка…
 button type=button
 С модификациями
 button type=button
@@ -84,8 +84,8 @@ input type=text
 Цена до, ₽
 input type=text
 Бренд
-filament::loading.label
-filament::loading.label
+Загрузка…
+Загрузка…
 Удаленные записи
 select
 Без удаленных записей
