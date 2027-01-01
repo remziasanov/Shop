@@ -95,10 +95,17 @@ it('gives every entry texts, an existing right and texts for its conditions (NF-
         .file_get_contents(resource_path('views/filament/pages/feature-overview.blade.php'))
         .file_get_contents(app_path('Services/Help/Feature.php'));
 
-    foreach (['page', 'status'] as $group) {
-        foreach (array_keys(trans('help_features.'.$group)) as $key) {
-            // Some keys are built from a state: «'help_features.page.'.($on ? 'on' : 'off')».
-            expect(str_contains($code, "help_features.{$group}.{$key}") || str_contains($code, "'{$key}'") || preg_match("/'{$key}_list'|'_list'/", $code) === 1)->toBeTrue("help_features.{$group}.{$key}");
+    // Keys built from a state, e.g. «'help_features.page.'.($on ? 'on' : 'off')»; every other key is written out.
+    $dynamic = [
+        'page' => ['on', 'off', 'blocked', 'met', 'unmet'],
+        'status' => ['on', 'off', 'blocked', 'on_list', 'off_list'],
+    ];
+
+    foreach ($dynamic as $group => $built) {
+        expect(array_diff($built, array_keys(trans('help_features.'.$group))))->toBe([]);
+
+        foreach (array_diff(array_keys(trans('help_features.'.$group)), $built) as $key) {
+            expect(preg_match("/help_features\.{$group}\.{$key}(?![a-z_])/", $code))->toBe(1, "help_features.{$group}.{$key}");
         }
     }
 
