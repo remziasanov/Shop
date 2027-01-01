@@ -31,7 +31,7 @@ return [
         'name' => '«:name»',
         'needs' => 'Нужно: :list',
         'note' => 'Учтите: :list',
-        'needs_named' => '«:name» — нужно: :list',
+        'needs_named' => ':name — нужно: :list',
     ],
 
     'areas' => [

@@ -275,3 +275,14 @@ it('hides the status lines while the hints are off (HN-01)', function () {
         ->assertDontSee(__('help_features.status.off'))
         ->assertDontSee(__('integrations.state.no_endpoints'));
 });
+
+it('puts a title that carries its own quotes into the status line once', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+
+    foreach (glob(app_path('Filament/Pages/Settings/Manage*.php')) as $file) {
+        $page = 'App\\Filament\\Pages\\Settings\\'.basename($file, '.php');
+        $html = (string) $this->get($page::getUrl())->assertOk()->getContent();
+
+        expect($html)->not->toContain('««')->not->toContain('»»');
+    }
+});

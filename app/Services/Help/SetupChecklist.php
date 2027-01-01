@@ -244,8 +244,11 @@ final class SetupChecklist
     {
         $methods = [];
 
+        $checkout = app(CheckoutMethods::class);
+
         foreach (app(SalesSettings::class)->delivery_methods as $method) {
-            if (! ($method['is_active'] ?? false)) {
+            // What the buyer is offered: a zones or carrier row whose function is off is hidden at checkout (DL-06).
+            if (! ($method['is_active'] ?? false) || ! $checkout->offers($method)) {
                 continue;
             }
 

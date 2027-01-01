@@ -171,7 +171,7 @@ it('says what is switched on in the delivery and payment steps', function (): vo
 
 it('names how zones and carrier methods are priced instead of calling them free', function (): void {
     actingAs($admin = checklistAdmin());
-    deliverySettings(['zones_enabled' => true, 'carriers_enabled' => true]);
+    connectedCarriers(['zones_enabled' => true]);
     sales(['delivery_methods' => [
         ['code' => 'fix', 'name' => 'Курьер', 'price' => 30000, 'free_from' => 500000, 'is_active' => true],
         ['code' => 'zones', 'name' => 'По зонам', 'kind' => 'zones', 'price' => 0, 'free_from' => 300000, 'is_active' => true],
@@ -186,6 +186,22 @@ it('names how zones and carrier methods are priced instead of calling them free'
         ->toContain('«СДЭК» — по расчёту службы доставки.')
         ->not->toContain('СДЭК» — бесплатно')
         ->not->toContain('По зонам» — бесплатно');
+});
+
+it('lists only the methods the checkout offers, not a zones row whose function is off (DL-06)', function (): void {
+    actingAs($admin = checklistAdmin());
+    sales(['delivery_methods' => [
+        ['code' => 'fix', 'name' => 'Курьер', 'price' => 30000, 'free_from' => 500000, 'is_active' => true],
+        ['code' => 'zones', 'name' => 'По зонам', 'kind' => 'zones', 'price' => 0, 'free_from' => null, 'is_active' => true],
+    ]]);
+    $text = fn (): string => collect(app(SetupChecklist::class)->state($admin)->steps)
+        ->firstWhere(fn (array $row): bool => $row['step']->key === 'delivery_methods')['step']->text();
+
+    expect($text())->toContain('«Курьер»')->not->toContain('По зонам');
+
+    deliverySettings(['zones_enabled' => true]);
+
+    expect($text())->toContain('«По зонам» — по зонам доставки');
 });
 
 it('lets nobody tick a step that is not among their own', function (): void {

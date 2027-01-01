@@ -53,7 +53,7 @@ final class FeatureStatus
         } else {
             foreach (['on' => true, 'off' => false] as $state => $on) {
                 $names = array_map(
-                    fn (Feature $f): string => __('help_features.status.name', ['name' => $f->title()]),
+                    fn (Feature $f): string => self::quoted($f->title()),
                     array_filter($features, fn (Feature $f): bool => $f->isOn() === $on),
                 );
 
@@ -64,7 +64,7 @@ final class FeatureStatus
 
             foreach ($features as $feature) {
                 if ($feature->unmet() !== []) {
-                    $parts[] = __('help_features.status.needs_named', ['name' => $feature->title(), 'list' => self::list($feature->unmet())]).'.';
+                    $parts[] = __('help_features.status.needs_named', ['name' => self::quoted($feature->title()), 'list' => self::list($feature->unmet())]).'.';
                 }
             }
         }
@@ -119,5 +119,18 @@ final class FeatureStatus
     private static function list(array $dependencies): string
     {
         return implode('; ', array_map(fn (FeatureDependency $d): string => $d->text(), $dependencies));
+    }
+
+    /**
+     * A title in quotes, once: «С этим покупают» already carries its own; quotes inside a title become the inner kind
+     * («Правила „если — то“»), as Russian typography nests them.
+     */
+    private static function quoted(string $title): string
+    {
+        if (str_starts_with($title, '«') && str_ends_with($title, '»') && mb_substr_count($title, '«') === 1) {
+            return $title;
+        }
+
+        return __('help_features.status.name', ['name' => strtr($title, ['«' => '„', '»' => '“'])]);
     }
 }
