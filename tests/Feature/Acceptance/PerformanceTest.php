@@ -120,7 +120,12 @@ it('keeps storefront CSS and JS within 150 KB gzipped, Livewire included (NF-03)
     $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
     $total = strlen((string) gzencode((string) file_get_contents($livewire), 9));
 
-    foreach ($manifest as $entry) {
+    foreach ($manifest as $source => $entry) {
+        // The admin panel theme (D-428) is not loaded by the storefront.
+        if (str_starts_with((string) $source, 'resources/css/filament/')) {
+            continue;
+        }
+
         foreach (array_merge([$entry['file']], $entry['css'] ?? []) as $file) {
             if (preg_match('/\.(css|js)$/', $file) === 1 && is_file(public_path('build/'.$file))) {
                 $total += strlen((string) gzencode((string) file_get_contents(public_path('build/'.$file)), 9));
