@@ -61,7 +61,7 @@ return [
     ],
 
     'settings' => [
-        'title' => 'Отзывы',
+        'title' => 'Отзывы: настройки',
         'tabs' => [
             'general' => 'Общее',
             'publishing' => 'Публикация',

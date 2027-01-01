@@ -33,11 +33,10 @@ function menuLabels(): array
 it('gives every menu item a name of its own (NF-189)', function (): void {
     $labels = menuLabels();
 
-    // «Рассылки» and «Отзывы» name a section and its settings page in two menu groups; D-429 did not list them (D-432).
     $duplicates = array_keys(array_filter(array_count_values($labels), fn (int $count): bool => $count > 1));
 
-    expect(array_values(array_diff($duplicates, ['Рассылки', 'Отзывы'])))->toBe([])
-        ->and($labels)->toContain('Главная', 'Главная страница', 'Автоскидки', 'Автоскидки: настройки', 'Подтверждение телефона', 'Журнал подтверждений телефона');
+    expect($duplicates)->toBe([])
+        ->and($labels)->toContain('Главная', 'Главная страница', 'Автоскидки', 'Автоскидки: настройки', 'Подтверждение телефона', 'Журнал подтверждений телефона', 'Отзывы', 'Отзывы: настройки', 'Рассылки', 'Рассылки: настройки');
 });
 
 it('writes the second word of a menu item in lower case (NF-189)', function (): void {
