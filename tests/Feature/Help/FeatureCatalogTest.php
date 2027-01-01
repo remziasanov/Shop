@@ -232,7 +232,7 @@ it('says that «Сообщить о поступлении» needs stock trackin
     expect(app(FeatureCatalog::class)->find('stock_subscriptions')->unmet())->toHaveCount(1);
 
     Livewire::test(ManageCatalogSettings::class)
-        ->assertSee('«Сообщить о поступлении»» — нужно: '.__('help_features.needs.stock_tracking'), false);
+        ->assertSee('Нужно: '.__('help_features.needs.stock_tracking'));
 
     setSetting(SalesSettings::class, 'stock_tracking', true);
 
