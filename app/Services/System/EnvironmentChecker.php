@@ -18,6 +18,7 @@ use App\Enums\ImportStatus;
 use App\Enums\PcntlState;
 use App\Enums\ReviewStatus;
 use App\Enums\StocktakeStatus;
+use App\Jobs\SendOrderNotifications;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BlogPost;
@@ -55,12 +56,14 @@ use App\Services\Loyalty\LoyaltyAudit;
 use App\Services\Loyalty\LoyaltyFeatures;
 use App\Services\Loyalty\ReferralFeatures;
 use App\Services\Marketing\MarketingMailer;
+use App\Services\Notifications\TelegramNotifier;
 use App\Services\PhoneVerification\PhoneVerificationDoctor;
 use App\Services\Pricing\ContractPrices;
 use App\Services\Promo\AttemptScope;
 use App\Services\Promo\PromoAttemptGuard;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowQueue;
+use App\Services\Telegram\Staff\StaffOrderNotifier;
 use App\Services\Telegram\TelegramDoctor;
 use App\Services\Users\TwoFactorOverview;
 use App\Services\Variants\SkuGuard;
@@ -73,6 +76,7 @@ use App\Settings\IntegrationSettings;
 use App\Settings\LegalSettings;
 use App\Settings\LoyaltySettings;
 use App\Settings\MarketingSettings;
+use App\Settings\NotificationSettings;
 use App\Settings\OrderDeskSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SecuritySettings;
@@ -197,6 +201,7 @@ class EnvironmentChecker
             'queue_pending' => fn () => $this->queuePending(),
             'queue_failed' => fn () => $this->queueFailed(),
             'scheduler' => fn () => $this->scheduler(),
+            'order_notifications' => fn () => $this->orderNotifications(),
             'upload_max_filesize' => fn () => $this->uploadLimit('upload_max_filesize'),
             'post_max_size' => fn () => $this->uploadLimit('post_max_size'),
             'memory_limit' => fn () => $this->memoryLimit(),
@@ -1296,6 +1301,41 @@ class EnvironmentChecker
         return $this->result('low_stock_digest', CheckStatus::Ok, $settings->low_stock_digest_sent_on === null
             ? __('system.values.never')
             : Carbon::parse($settings->low_stock_digest_sent_on)->format('d.m.Y'));
+    }
+
+    /**
+     * HN-04: whether anybody learns about a new order: the shop's e-mail addresses, the Telegram work chat or a personal
+     * message of a staff member (the channels of {@see SendOrderNotifications}).
+     */
+    public function orderNotificationsReach(): bool
+    {
+        $settings = app(NotificationSettings::class);
+
+        return ($settings->notify_shop_email && array_filter($settings->notify_emails) !== [])
+            || (app(TelegramNotifier::class)->isEnabled() && $settings->notify_shop_telegram)
+            || app(StaffOrderNotifier::class)->personalRecipients()->isNotEmpty();
+    }
+
+    /** HN-02: the three mail rows of this report are all «OK». */
+    public function mailReady(): bool
+    {
+        foreach ([$this->mailMailer(), $this->mailFrom(), $this->mailHost()] as $row) {
+            if ($row->status !== CheckStatus::Ok) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function orderNotifications(): CheckResult
+    {
+        $reached = $this->orderNotificationsReach();
+
+        return new CheckResult('order_notifications', __('help.doctor.label'),
+            $reached ? CheckStatus::Ok : CheckStatus::Warning,
+            $reached ? __('help.doctor.ok') : __('help.doctor.nobody'),
+            $reached ? null : __('help.doctor.hint'));
     }
 
     private function scheduler(): CheckResult

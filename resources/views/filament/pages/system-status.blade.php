@@ -26,7 +26,12 @@
                             </td>
                             <td class="px-3 py-2">{{ $result->label }}</td>
                             <td class="px-3 py-2">{{ $result->value }}</td>
-                            <td class="px-3 py-2 text-gray-500 dark:text-gray-400">{{ $result->hint }}</td>
+                            <td class="px-3 py-2 text-gray-500 dark:text-gray-400">
+                                {{ $result->hint }}
+                                @if ($result->key === 'order_notifications' && $result->hint !== null && \App\Filament\Pages\Settings\ManageNotificationSettings::canAccess())
+                                    <a href="{{ \App\Filament\Pages\Settings\ManageNotificationSettings::getUrl() }}" class="font-medium text-primary-600 hover:underline dark:text-primary-400">{{ __('help.doctor.open') }}</a>
+                                @endif
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
