@@ -42,7 +42,7 @@ const MANDATORY_HINTS = [
 ];
 
 /** @return list<class-string<SettingsPage>> */
-function settingsPageClasses(): array
+function settingsFormPageClasses(): array
 {
     return array_values(array_map(
         fn (string $file): string => 'App\\Filament\\Pages\\Settings\\'.basename($file, '.php'),
@@ -110,7 +110,7 @@ function settingsFieldHints(): array
 {
     $result = [];
 
-    foreach (settingsPageClasses() as $page) {
+    foreach (settingsFormPageClasses() as $page) {
         $fields = [];
         $form = Livewire::test($page)->instance()->getSchema('form');
         walkFields($form->getComponents(withActions: false, withHidden: true), '', $fields);
@@ -157,7 +157,7 @@ it('keeps the list of exceptions short and real (NF-187)', function (): void {
 });
 
 it('takes every hint of a settings page from the translations', function (): void {
-    foreach (settingsPageClasses() as $page) {
+    foreach (settingsFormPageClasses() as $page) {
         $html = Livewire::test($page)->html();
 
         expect($html)->not->toMatch('/\b[a-z_]+\.hints\.[a-z_.]+/');
