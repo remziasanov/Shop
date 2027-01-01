@@ -14,6 +14,7 @@ use App\Settings\AppearanceSettings;
 use App\Settings\ContentSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
+use App\Settings\HelpSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\LegalSettings;
 use App\Settings\MarketingSettings;
@@ -102,6 +103,12 @@ it('loads defaults of every settings group after migrations', function () {
         ->and([$content->blog_title, $content->collections_title])->toBe(['Блог', 'Подборки'])
         ->and([$content->blog_per_page, $content->blog_related_count, $content->blog_rss_count, $content->collections_index_min_products])->toBe([12, 3, 20, 1])
         ->and([$content->blog_intro, $content->blog_default_author, $content->blog_meta_title, $content->collections_meta_title])->each->toBeNull();
+
+    // HN-01, D-429: the hints and the checklist are on after the update, nothing is ticked or hidden.
+    $help = app(HelpSettings::class);
+    expect([$help->hints_enabled, $help->checklist_enabled])->each->toBeTrue()
+        ->and($help->checklist_checked)->toBe([])
+        ->and($help->checklist_hidden)->toBeFalse();
 });
 
 it('mentions visit statistics in the default cookie banner but keeps an edited text (NF-78)', function () {
