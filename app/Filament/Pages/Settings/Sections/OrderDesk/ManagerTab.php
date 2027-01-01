@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
@@ -24,6 +25,7 @@ final class ManagerTab
             ->label(__('order_desk.tabs.manager'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('manager_field'),
                 Toggle::make('manager_field_enabled')
                     ->label(__('order_desk.fields.manager_field_enabled'))
                     ->helperText(__('order_desk.hints.manager_field_enabled')),

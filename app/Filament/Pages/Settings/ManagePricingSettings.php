@@ -8,6 +8,7 @@ use App\Enums\RoundingDirection;
 use App\Enums\RoundingScope;
 use App\Enums\RoundingStep;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Pricing\PriceRuleRecalculator;
 use App\Settings\PricingSettings;
 use BackedEnum;
@@ -70,6 +71,7 @@ class ManagePricingSettings extends SettingsPage
                     Toggle::make('group_prices_rounding')
                         ->label(__('admin_group_prices.settings.group_prices_rounding'))
                         ->helperText(__('admin_group_prices.settings.group_prices_rounding_hint')),
+                    FeatureStatus::make('tier_hint'),
                     Toggle::make('tier_hint_enabled')
                         ->label(__('admin_group_prices.settings.tier_hint_enabled'))
                         ->helperText(__('admin_group_prices.settings.tier_hint_enabled_hint'))

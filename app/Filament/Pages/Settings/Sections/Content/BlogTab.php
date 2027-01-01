@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Content;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -26,6 +27,7 @@ final class BlogTab
             ->label(__('blocks.settings.tabs.blog'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('blog'),
                 Toggle::make('blog_enabled')
                     ->label(__('blocks.settings.fields.blog_enabled'))
                     ->helperText(__('blocks.settings.hints.blog_enabled')),

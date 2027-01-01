@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Concerns;
 
+use App\Filament\Support\FeatureStatus;
 use App\Services\Settings\Stage36Functions;
 use Filament\Forms\Components\Toggle;
-use Filament\Schemas\Components\Text;
 
 /**
- * Stage 36 settings pages: a function switch with its state above the fields; a function whose part is not merged yet is
- * disabled with an explanation (NF-173).
+ * Stage 36 settings pages: a function switch, disabled with an explanation while its part is not merged yet (NF-173). The
+ * state line above the fields is {@see FeatureStatus} (HN-06).
  */
 trait ShowsStage36Functions
 {
@@ -22,16 +22,6 @@ trait ShowsStage36Functions
             ->label(__($page.'.settings.'.$name))
             ->disabled(! $available)
             ->helperText($available ? __($page.'.hints.'.$name) : __($page.'.hints.'.$name).' '.__('integrations.unavailable'));
-    }
-
-    /**
-     * «Функция выключена» / «включена», above the fields of a tab.
-     *
-     * @param  list<string>  $missing  what else the function lacks
-     */
-    protected function stateLine(bool $on, array $missing = []): Text
-    {
-        return Text::make(implode(' ', [__($on ? 'integrations.state.on' : 'integrations.state.off'), ...$missing]))->color($on ? 'success' : 'gray');
     }
 
     /**

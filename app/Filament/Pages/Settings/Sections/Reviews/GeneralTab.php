@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Reviews;
 
 use App\Enums\ReviewAuthorMode;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -27,6 +28,7 @@ final class GeneralTab
             ->label(__('reviews.settings.tabs.general'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('reviews'),
                 Toggle::make('enabled')
                     ->label(__('reviews.settings.fields.enabled'))
                     ->helperText(__('reviews.settings.hints.enabled')),

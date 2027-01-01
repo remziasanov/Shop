@@ -7,6 +7,7 @@ namespace App\Filament\Pages\Settings;
 use App\Enums\BundleChoiceBase;
 use App\Enums\FeedBuildTrigger;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Bundles\BundleAggregator;
 use App\Services\Bundles\BundleFeatures;
 use App\Services\Catalog\CatalogVersion;
@@ -92,6 +93,7 @@ class ManageCatalogSettings extends SettingsPage
                     // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
                     // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
                     Section::make(__('shop.settings.catalog.sections.features'))->schema([
+                        FeatureStatus::make(['wishlist', 'bought_together', 'auto_similar', 'recently_viewed', 'cart_related', 'search_layout_fix']),
                         Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
                         Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled')),
                         Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled')),
@@ -102,6 +104,7 @@ class ManageCatalogSettings extends SettingsPage
                     ])->columns(2),
                     // BS-11: «Сообщить о поступлении».
                     Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
+                        FeatureStatus::make('stock_subscriptions'),
                         Toggle::make('stock_subscriptions_enabled')
                             ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
                             ->columnSpanFull(),
@@ -119,6 +122,7 @@ class ManageCatalogSettings extends SettingsPage
                 ]),
                 // BN-01, NF-138: everything here is off after an update.
                 Tab::make(__('bundles.settings.tab'))->schema([
+                    FeatureStatus::make('bundles'),
                     Toggle::make('bundles_enabled')
                         ->label(__('bundles.settings.enabled'))
                         ->disabled(! BundleFeatures::switchAvailable())
@@ -137,6 +141,7 @@ class ManageCatalogSettings extends SettingsPage
                         ->helperText(__('bundles.settings.feed_hint')),
                     // BN-56, NF-159: off after an update; the switch is locked until part 2 of 3.6.1.
                     Section::make(__('bundles.choice.settings.section'))->schema([
+                        FeatureStatus::make('bundle_choice'),
                         Toggle::make('bundle_choice_enabled')
                             ->label(__('bundles.choice.settings.enabled'))
                             ->helperText(__('bundles.choice.settings.enabled_hint'))
@@ -164,6 +169,7 @@ class ManageCatalogSettings extends SettingsPage
                     ]),
                     // BT-01, BT-04: «Купите вместе» also needs the automatic discounts; their state is shown here.
                     Section::make(__('bundles.settings.together_section'))->schema([
+                        FeatureStatus::make('together'),
                         Toggle::make('together_enabled')
                             ->label(__('bundles.settings.together'))
                             ->helperText(fn (): HtmlString => new HtmlString(

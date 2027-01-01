@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Marketing;
 
 use App\Enums\MetrikaPriceMode;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Analytics\MetrikaConfig;
 use App\Services\Consent\ConsentState;
 use App\Settings\LegalSettings;
@@ -43,6 +44,7 @@ final class MetrikaTab
                     ->color('warning')
                     ->visible(fn (): bool => ! app(LegalSettings::class)->cookie_banner_enabled)
                     ->columnSpanFull(),
+                FeatureStatus::make('metrika'),
                 Toggle::make('metrika_enabled')->label(__('analytics.fields.metrika_enabled'))->live(),
                 TextInput::make('metrika_counter_id')
                     ->label(__('analytics.fields.metrika_counter_id'))

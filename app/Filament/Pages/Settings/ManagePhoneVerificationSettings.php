@@ -13,6 +13,7 @@ use App\Exceptions\PhoneProviderFailure;
 use App\Exceptions\PhoneProviderRefusal;
 use App\Exceptions\PhoneVerificationException;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Support\FeatureStatus;
 use App\Models\User;
 use App\Services\PhoneVerification\BalanceMonitor;
 use App\Services\PhoneVerification\PhoneVerificationService;
@@ -67,6 +68,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
 
         return $schema->components([
             Section::make(__('phone_verification.admin.sections.connection'))->schema([
+                FeatureStatus::make('phone_verification'),
                 Toggle::make('enabled')->label(__('phone_verification.admin.fields.enabled')),
                 Select::make('driver')
                     ->label(__('phone_verification.admin.fields.driver'))

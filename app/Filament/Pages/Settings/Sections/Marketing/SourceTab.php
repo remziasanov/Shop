@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Marketing;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
@@ -24,6 +25,7 @@ final class SourceTab
             ->label(__('marketing.tabs.source'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('source'),
                 Toggle::make('source_enabled')
                     ->label(__('analytics.fields.source_enabled'))
                     ->helperText(__('analytics.hints.source_enabled')),

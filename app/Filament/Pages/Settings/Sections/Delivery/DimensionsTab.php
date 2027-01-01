@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Delivery;
 
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Delivery\DeliveryFeatures;
 use App\Services\Delivery\DimensionSummary;
 use App\Services\Delivery\Measure;
@@ -43,6 +44,7 @@ final class DimensionsTab
             ->hidden(! self::isLive())
             ->columns(['default' => 1, 'md' => 3])
             ->schema([
+                FeatureStatus::make('dimensions'),
                 Toggle::make('dimensions_enabled')
                     ->label(__('delivery_settings.fields.dimensions_enabled'))
                     ->helperText(__('delivery_settings.hints.dimensions_enabled'))

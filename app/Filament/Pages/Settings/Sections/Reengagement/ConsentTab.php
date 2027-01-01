@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Reengagement;
 
+use App\Filament\Support\FeatureStatus;
 use App\Models\Page;
 use App\Services\Marketing\ConsentSummary;
 use Filament\Forms\Components\CheckboxList;
@@ -32,6 +33,7 @@ final class ConsentTab
             ->label(__('reengagement.settings.tabs.consent'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('consent'),
                 Toggle::make('consent_enabled')
                     ->label(__('reengagement.settings.fields.consent_enabled'))
                     ->helperText(__('reengagement.settings.hints.consent_enabled'))

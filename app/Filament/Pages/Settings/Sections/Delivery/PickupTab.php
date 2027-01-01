@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings\Sections\Delivery;
 
 use App\Enums\CarrierCode;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\PickupSync;
 use App\Services\Delivery\SyncReport;
@@ -44,6 +45,7 @@ final class PickupTab
             ->label(__('delivery_settings.tabs.pickup'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('pickup'),
                 Toggle::make('pickup_enabled')
                     ->label(__('delivery_settings.fields.pickup_enabled'))
                     ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.match (true) {

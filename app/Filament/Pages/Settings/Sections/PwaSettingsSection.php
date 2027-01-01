@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections;
 
 use App\Exceptions\ImageProcessingException;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Media\AppIconGenerator;
 use App\Services\Pwa\PwaService;
 use App\Settings\AppearanceSettings;
@@ -36,6 +37,7 @@ final class PwaSettingsSection
         return Section::make(__('pwa.admin.section'))
             ->description(__('pwa.admin.section_description'))
             ->schema([
+                FeatureStatus::make('pwa'),
                 Toggle::make('pwa_enabled')
                     ->label(__('pwa.admin.enabled'))
                     // MB-21: no icon, no app. A disabled field is not sent, so keep it in the state (mutate() resets it).

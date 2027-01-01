@@ -14,6 +14,7 @@ use App\Enums\OrderType;
 use App\Enums\SignInIpMode;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Concerns\ShowsStage36Functions;
+use App\Filament\Support\FeatureStatus;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Integrations\IntegrationSettingsWriter;
@@ -48,19 +49,17 @@ class ManageIntegrationSettings extends SettingsPage
 
     public function form(Schema $schema): Schema
     {
-        $settings = app(IntegrationSettings::class);
-
         return $schema->components([
             Tabs::make('integrations')->tabs([
                 Tab::make(__('integrations.tabs.webhooks'))->schema([
-                    // NF-173: what the function still lacks.
-                    $this->stateLine($settings->webhooks_enabled, WebhookEndpoint::query()->where('is_active', true)->whereNull('disabled_at')->exists() ? [] : [__('integrations.state.no_endpoints')]),
+                    // NF-173, HN-06: what the function still lacks.
+                    FeatureStatus::make('webhooks', fn (): array => WebhookEndpoint::query()->where('is_active', true)->whereNull('disabled_at')->exists() ? [] : [__('integrations.state.no_endpoints')]),
                     $this->functionToggle('webhooks_enabled', 'integrations'),
                     TextInput::make('webhook_disable_after_hours')->label(__('integrations.settings.webhook_disable_after_hours'))->integer()->minValue(1)->maxValue(720)->required(),
                     TextInput::make('webhook_journal_days')->label(__('integrations.settings.webhook_journal_days'))->integer()->minValue(1)->maxValue(365)->required(),
                 ]),
                 Tab::make(__('integrations.tabs.api'))->schema([
-                    $this->stateLine($settings->api_enabled),
+                    FeatureStatus::make('api'),
                     $this->functionToggle('api_enabled', 'integrations'),
                     Select::make('api_token_days')->label(__('integrations.settings.api_token_days'))->options(collect(IntegrationSettingsWriter::API_TOKEN_DAYS)->mapWithKeys(fn (int $days): array => [$days => __('integrations.options.api_token_days.'.$days)])->all())->selectablePlaceholder(false)->required(),
                     TextInput::make('api_rate_per_minute')->label(__('integrations.settings.api_rate_per_minute'))->integer()->minValue(2)->maxValue(600)->required(),
@@ -70,7 +69,7 @@ class ManageIntegrationSettings extends SettingsPage
                     Select::make('api_ip_mode')->label(__('integrations.settings.api_ip_mode'))->options(collect(SignInIpMode::cases())->mapWithKeys(fn (SignInIpMode $case): array => [$case->value => __('integrations.options.api_ip_mode.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                 ]),
                 Tab::make(__('integrations.tabs.exchange'))->schema([
-                    $this->stateLine($settings->exchange_enabled, $settings->integrations_policy_ack ? [] : [__('integrations.state.no_policy')]),
+                    FeatureStatus::make(['exchange', 'exchange_import', 'exchange_orders']),
                     $this->functionToggle('exchange_enabled', 'integrations'),
                     $this->functionToggle('exchange_import_enabled', 'integrations'),
                     TextInput::make('exchange_max_mb')->label(__('integrations.settings.exchange_max_mb'))->integer()->minValue(1)->maxValue(200)->required(),
@@ -92,7 +91,7 @@ class ManageIntegrationSettings extends SettingsPage
                     TextInput::make('exchange_journal_days')->label(__('integrations.settings.exchange_journal_days'))->integer()->minValue(1)->maxValue(365)->required(),
                 ]),
                 Tab::make(__('integrations.tabs.automation'))->schema([
-                    $this->stateLine($settings->tags_enabled || $settings->automation_enabled),
+                    FeatureStatus::make(['tags', 'automation']),
                     $this->functionToggle('tags_enabled', 'integrations'),
                     $this->functionToggle('automation_enabled', 'integrations'),
                     TextInput::make('automation_hourly_cap')->label(__('integrations.settings.automation_hourly_cap'))->integer()->minValue(1)->maxValue(10000)->required(),
