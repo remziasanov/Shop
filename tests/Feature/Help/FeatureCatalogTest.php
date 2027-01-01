@@ -16,6 +16,7 @@ use App\Settings\CatalogSettings;
 use App\Settings\DeliverySettings;
 use App\Settings\HelpSettings;
 use App\Settings\ReviewSettings;
+use App\Settings\SalesSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Livewire\Livewire;
@@ -221,6 +222,21 @@ it('shows the state of a function above its fields and follows the setting (HN-0
     setSetting(ReviewSettings::class, 'enabled', true);
 
     Livewire::test(ManageReviewSettings::class)->assertSee(__('help_features.status.on'));
+});
+
+it('says that «Сообщить о поступлении» needs stock tracking', function () {
+    $this->actingAs(User::factory()->admin()->create());
+    setSetting(CatalogSettings::class, 'stock_subscriptions_enabled', true);
+    setSetting(SalesSettings::class, 'stock_tracking', false);
+
+    expect(app(FeatureCatalog::class)->find('stock_subscriptions')->unmet())->toHaveCount(1);
+
+    Livewire::test(ManageCatalogSettings::class)
+        ->assertSee('«Сообщить о поступлении»» — нужно: '.__('help_features.needs.stock_tracking'), false);
+
+    setSetting(SalesSettings::class, 'stock_tracking', true);
+
+    expect(app(FeatureCatalog::class)->find('stock_subscriptions')->unmet())->toBe([]);
 });
 
 it('names what the function still needs (HN-06)', function () {

@@ -211,6 +211,7 @@ final class FeatureCatalog
             $tabbed('search_layout_fix', 'search_layout_fix_enabled', $general),
             $tabbed('stock_subscriptions', 'stock_subscriptions_enabled', $general, [
                 $this->need('no_backorder', fn (): bool => ! app(SalesSettings::class)->allow_backorder),
+                $this->need('stock_tracking', fn (): bool => app(SalesSettings::class)->stock_tracking),
             ]),
             $tabbed('bundles', 'bundles_enabled', $bundles),
             $tabbed('bundle_choice', 'bundle_choice_enabled', $bundles, [$bundlesOn]),
