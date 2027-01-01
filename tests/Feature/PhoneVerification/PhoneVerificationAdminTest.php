@@ -53,7 +53,7 @@ describe('badge and filter', function (): void {
     });
 });
 
-describe('journal «Подтверждения телефона»', function (): void {
+describe('journal «Журнал подтверждений телефона»', function (): void {
     it('opens only with settings.phone_verification.view', function (): void {
         $this->actingAs(User::factory()->manager()->create());
         expect(PhoneVerificationJournal::canAccess())->toBeFalse();
@@ -63,7 +63,7 @@ describe('journal «Подтверждения телефона»', function ():
 
         $this->actingAs(staffWith(['settings.phone_verification.view']));
         expect(PhoneVerificationJournal::canAccess())->toBeTrue();
-        $this->get(PhoneVerificationJournal::getUrl())->assertOk()->assertSee('Подтверждения телефона');
+        $this->get(PhoneVerificationJournal::getUrl())->assertOk()->assertSee('Журнал подтверждений телефона');
 
         $this->actingAs(User::factory()->manager()->create());
         $this->get(PhoneVerificationJournal::getUrl())->assertForbidden();

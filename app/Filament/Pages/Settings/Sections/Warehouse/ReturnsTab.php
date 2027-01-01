@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
 use App\Enums\ReturnDisposition;
 use App\Enums\ReturnReason;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -31,6 +32,7 @@ final class ReturnsTab
             ->label(__('warehouse.settings.tabs.returns'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('returns'),
                 Toggle::make('returns_enabled')
                     ->label(__('warehouse.settings.fields.returns_enabled'))
                     ->helperText(__('warehouse.settings.hints.returns_enabled')),
@@ -42,6 +44,7 @@ final class ReturnsTab
                     ->columns(['default' => 1, 'md' => 2])
                     ->schema(array_map(fn (ReturnReason $reason): Select => Select::make('returns_dispositions.'.$reason->value)
                         ->label($reason->label())
+                        ->helperText(__('warehouse.settings.hints.returns_disposition'))
                         ->options(ReturnDisposition::options())
                         ->required()
                         ->selectablePlaceholder(false)

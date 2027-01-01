@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
+use App\Filament\Support\FeatureStatus;
 use App\Services\Orders\ShippingCarriers;
 use App\Services\Orders\TrackingLink;
 use Closure;
@@ -35,7 +36,8 @@ final class TrackingTab
             ->label(__('order_desk.tabs.tracking'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('tracking_enabled')->label(__('order_desk.fields.tracking_enabled')),
+                FeatureStatus::make('tracking_numbers'),
+                Toggle::make('tracking_enabled')->label(__('order_desk.fields.tracking_enabled'))->helperText(__('order_desk.hints.tracking_enabled')),
                 Toggle::make('tracking_required')->label(__('order_desk.fields.tracking_required')),
                 Toggle::make('tracking_notify_shipped')->label(__('order_desk.fields.tracking_notify_shipped')),
                 Repeater::make('shipping_carriers')

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
 
@@ -24,7 +25,8 @@ final class PaymentTab
             ->label(__('order_desk.tabs.payments'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('payments_enabled')->label(__('order_desk.fields.payments_enabled')),
+                FeatureStatus::make('payments'),
+                Toggle::make('payments_enabled')->label(__('order_desk.fields.payments_enabled'))->helperText(__('order_desk.hints.payments_enabled')),
                 Toggle::make('payment_notify_paid')->label(__('order_desk.fields.payment_notify_paid')),
                 Toggle::make('payment_notify_partial')->label(__('order_desk.fields.payment_notify_partial')),
                 Toggle::make('payment_notify_refund')->label(__('order_desk.fields.payment_notify_refund')),

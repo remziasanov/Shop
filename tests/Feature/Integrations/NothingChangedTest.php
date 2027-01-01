@@ -19,11 +19,13 @@ it('looks, costs and prices as on main while everything is off (NF-173, NF-176)'
     foreach ($snapshot as $name => $content) {
         $expected = (string) file_get_contents($directory.'/'.$name.'.txt');
 
-        // The one known difference: the two settings pages the functions are switched on at (WH-01 hides the sections
-        // of the functions until they were switched on once, but not their settings).
+        // The known differences: the two settings pages the functions are switched on at (WH-01 hides the sections
+        // of the functions until they were switched on once, but not their settings), and the two stage 37 pages of
+        // the admin hints, which are on after the update by the owner's decision D-429 («Что можно включить»,
+        // «Подсказки»). The texts stage 37 corrected (NF-189: «История цен», «Загрузка…») are written into the fixtures.
         if ($name === 'admin-menu') {
             $added = array_values(array_diff(explode("\n", $content), explode("\n", $expected)));
-            expect($added)->toBe(['a href=/admin/manage-b2b-settings', 'a href=/admin/manage-integration-settings']);
+            expect($added)->toBe(['a href=/admin/features', 'a href=/admin/manage-b2b-settings', 'a href=/admin/manage-integration-settings', 'a href=/admin/manage-help-settings']);
             $content = implode("\n", array_values(array_diff(explode("\n", $content), $added)));
         }
 

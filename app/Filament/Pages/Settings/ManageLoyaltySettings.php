@@ -69,7 +69,7 @@ class ManageLoyaltySettings extends SettingsPage
             TextEntry::make('points_state')
                 ->hiddenLabel()
                 ->state(fn (): string => __(app(LoyaltyFeatures::class)->enabled() ? 'loyalty.settings.on' : 'loyalty.settings.off')),
-            $toggle('points_enabled'),
+            $toggle('points_enabled')->helperText(__('loyalty.settings.hints.points_enabled')),
             TextInput::make('points_accrual_percent')
                 ->label(__('loyalty.settings.fields.points_accrual_percent'))
                 ->required()->inputMode('decimal')->rule('numeric')->rule('min:0.1')->rule('max:50')->rule('decimal:0,2'),
@@ -113,7 +113,7 @@ class ManageLoyaltySettings extends SettingsPage
             TextEntry::make('referral_state')
                 ->hiddenLabel()
                 ->state(fn (): string => $this->referralState()),
-            Toggle::make('referral_enabled')->label(__('loyalty.settings.fields.referral_enabled')),
+            Toggle::make('referral_enabled')->label(__('loyalty.settings.fields.referral_enabled'))->helperText(__('loyalty.settings.hints.referral_enabled')),
             $number('referral_referrer_points', 0, 10000),
             $number('referral_friend_points', 0, 10000),
             $number('referral_min_order', 0, 10000000),
@@ -123,6 +123,7 @@ class ManageLoyaltySettings extends SettingsPage
             $number('referral_total_limit', 0, 100000),
             Select::make('referral_suspicious')
                 ->label(__('loyalty.settings.fields.referral_suspicious'))
+                ->helperText(__('loyalty.settings.hints.referral_suspicious'))
                 ->options(ReferralSuspicious::options())
                 ->required()
                 ->selectablePlaceholder(false),
@@ -167,6 +168,7 @@ class ManageLoyaltySettings extends SettingsPage
                 ->state(fn (): string => __($locked ? 'certificates.settings.locked' : (app(CertificateFeatures::class)->enabled() ? 'certificates.settings.on' : 'certificates.settings.off'))),
             Toggle::make('certificates_enabled')
                 ->label(__('certificates.settings.enabled'))
+                ->helperText(__('certificates.settings.hints.certificates_enabled'))
                 ->disabled($locked),
             TextInput::make('certificate_max_amount')
                 ->label(__('certificates.settings.max_amount'))
@@ -183,6 +185,7 @@ class ManageLoyaltySettings extends SettingsPage
                 ->numeric()->integer()->required()->minValue(0)->maxValue(100000000),
             Select::make('certificate_refund_mode')
                 ->label(__('certificates.settings.refund_mode'))
+                ->helperText(__('certificates.settings.hints.certificate_refund_mode'))
                 ->options(CertificateRefundMode::options())
                 ->required()
                 ->selectablePlaceholder(false),

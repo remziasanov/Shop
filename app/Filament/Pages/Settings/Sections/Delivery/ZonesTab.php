@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Delivery;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -24,6 +25,7 @@ final class ZonesTab
             ->label(__('delivery_settings.tabs.zones'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('zones'),
                 Toggle::make('zones_enabled')
                     ->label(__('delivery_settings.fields.zones_enabled'))
                     ->helperText(__('delivery_settings.hints.zones_enabled')),

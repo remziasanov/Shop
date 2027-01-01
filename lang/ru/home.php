@@ -5,7 +5,7 @@ declare(strict_types=1);
 return [
 
     'admin' => [
-        'title' => 'Главная',
+        'title' => 'Главная страница',
         'add_block' => 'Добавить блок',
         'add_slide' => 'Добавить слайд',
         'add_item' => 'Добавить пункт',

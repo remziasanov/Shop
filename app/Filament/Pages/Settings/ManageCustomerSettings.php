@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings;
 
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Support\FeatureStatus;
 use App\Models\CustomerGroup;
 use App\Services\Access\CustomerGroupService;
 use App\Settings\CustomerSettings;
@@ -38,6 +39,7 @@ class ManageCustomerSettings extends SettingsPage
     {
         return $schema->components([
             Section::make(__('account.settings.sections.registration'))->schema([
+                FeatureStatus::make('registration'),
                 Toggle::make('registration_enabled')
                     ->label(__('account.settings.fields.registration_enabled'))
                     ->helperText(__('account.settings.hints.registration_enabled')),

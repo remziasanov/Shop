@@ -1,7 +1,7 @@
 a href=/admin/price-history
-История Цен
+История цен
 Список
-История Цен
+История цен
 input type=hidden
 button type=button
 0

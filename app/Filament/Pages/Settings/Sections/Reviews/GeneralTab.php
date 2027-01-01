@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Reviews;
 
 use App\Enums\ReviewAuthorMode;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -27,11 +28,13 @@ final class GeneralTab
             ->label(__('reviews.settings.tabs.general'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('reviews'),
                 Toggle::make('enabled')
                     ->label(__('reviews.settings.fields.enabled'))
                     ->helperText(__('reviews.settings.hints.enabled')),
                 Select::make('author_mode')
                     ->label(__('reviews.settings.fields.author_mode'))
+                    ->helperText(__('reviews.settings.hints.author_mode'))
                     ->options(ReviewAuthorMode::options())
                     ->required()
                     ->native(false),
@@ -45,7 +48,8 @@ final class GeneralTab
                 Toggle::make('photos_first')
                     ->label(__('reviews.settings.fields.photos_first')),
                 Toggle::make('json_ld_enabled')
-                    ->label(__('reviews.settings.fields.json_ld_enabled')),
+                    ->label(__('reviews.settings.fields.json_ld_enabled'))
+                    ->helperText(__('reviews.settings.hints.json_ld_enabled')),
                 TextInput::make('json_ld_min_reviews')
                     ->label(__('reviews.settings.fields.json_ld_min_reviews'))
                     ->numeric()->integer()->minValue(1)->maxValue(1000)->required(),

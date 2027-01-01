@@ -51,19 +51,23 @@ class ManageSeoSettings extends SettingsPage
                 ->schema([
                     TextInput::make('product_title_template')
                         ->label(__('shop.settings.seo.fields.product_title_template'))
+                        ->helperText(__('shop.settings.seo.hints.product_title_template'))
                         ->required()
                         ->maxLength(255),
                     Textarea::make('product_description_template')
                         ->label(__('shop.settings.seo.fields.product_description_template'))
+                        ->helperText(__('shop.settings.seo.hints.product_description_template'))
                         ->required()
                         ->rows(2)
                         ->maxLength(500),
                     TextInput::make('category_title_template')
                         ->label(__('shop.settings.seo.fields.category_title_template'))
+                        ->helperText(__('shop.settings.seo.hints.category_title_template'))
                         ->required()
                         ->maxLength(255),
                     Textarea::make('category_description_template')
                         ->label(__('shop.settings.seo.fields.category_description_template'))
+                        ->helperText(__('shop.settings.seo.hints.category_description_template'))
                         ->required()
                         ->rows(2)
                         ->maxLength(500),
@@ -103,11 +107,13 @@ class ManageSeoSettings extends SettingsPage
                     ->columnSpanFull(),
                 Textarea::make('head_code')
                     ->label(__('shop.settings.seo.fields.head_code'))
+                    ->helperText(__('shop.settings.seo.hints.head_code'))
                     ->rows(4)
                     ->maxLength(10000)
                     ->extraInputAttributes(['class' => 'font-mono']),
                 Textarea::make('body_code')
                     ->label(__('shop.settings.seo.fields.body_code'))
+                    ->helperText(__('shop.settings.seo.hints.body_code'))
                     ->rows(4)
                     ->maxLength(10000)
                     ->extraInputAttributes(['class' => 'font-mono']),

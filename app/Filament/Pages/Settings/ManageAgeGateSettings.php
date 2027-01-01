@@ -9,6 +9,7 @@ use App\Enums\AgeRestriction;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Resources\Categories\CategoryResource;
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Age\AgeRestrictionResolver;
 use App\Settings\AgeGateSettings;
 use BackedEnum;
@@ -45,8 +46,10 @@ class ManageAgeGateSettings extends SettingsPage
             Section::make(__('age_gate.settings.sections.behaviour'))
                 ->description(__('age_gate.settings.good_faith'))
                 ->schema([
+                    FeatureStatus::make('age_gate'),
                     Toggle::make('enabled')
-                        ->label(__('age_gate.settings.fields.enabled')),
+                        ->label(__('age_gate.settings.fields.enabled'))
+                        ->helperText(__('age_gate.settings.hints.enabled')),
                     Select::make('mode')
                         ->label(__('age_gate.settings.fields.mode'))
                         ->helperText(__('age_gate.settings.hints.mode'))

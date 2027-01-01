@@ -24,6 +24,8 @@ class DeliveryZoneResource extends Resource
 {
     protected static ?string $model = DeliveryZone::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMapPin;
 
     protected static ?int $navigationSort = 45;

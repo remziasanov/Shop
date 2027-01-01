@@ -9,6 +9,7 @@ use App\Settings\ContentSettings;
 use App\Settings\CustomerSettings;
 use App\Settings\DiscountSettings;
 use App\Settings\GeneralSettings;
+use App\Settings\HelpSettings;
 use App\Settings\HomePageSettings;
 use App\Settings\IntegrationSettings;
 use App\Settings\LegalSettings;
@@ -59,6 +60,7 @@ return [
         SecuritySettings::class,
         IntegrationSettings::class,
         B2bSettings::class,
+        HelpSettings::class,
     ],
 
     /*

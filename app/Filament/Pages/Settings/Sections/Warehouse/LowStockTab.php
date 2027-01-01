@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
@@ -32,6 +33,7 @@ final class LowStockTab
             ->label(__('warehouse.settings.tabs.low_stock'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('low_stock'),
                 Toggle::make('low_stock_enabled')
                     ->label(__('warehouse.settings.fields.low_stock_enabled'))
                     ->helperText(__('warehouse.settings.hints.low_stock_enabled')),
@@ -50,6 +52,7 @@ final class LowStockTab
                     ->rule('max:'.self::MAX_RECIPIENTS),
                 Select::make('low_stock_hour')
                     ->label(__('warehouse.settings.fields.low_stock_hour'))
+                    ->helperText(__('warehouse.settings.hints.low_stock_hour'))
                     ->options($hours)
                     ->native(false)
                     ->selectablePlaceholder(false)

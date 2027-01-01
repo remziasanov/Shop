@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Reengagement;
 
+use App\Filament\Support\FeatureStatus;
 use App\Settings\ReengagementSettings;
 use Carbon\CarbonImmutable;
 use Filament\Forms\Components\Toggle;
@@ -26,6 +27,7 @@ final class SegmentsTab
             ->label(__('reengagement.settings.tabs.segments'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('segments'),
                 Toggle::make('segments_enabled')
                     ->label(__('reengagement.settings.fields.segments_enabled'))
                     ->helperText(__('reengagement.settings.hints.segments_enabled')),

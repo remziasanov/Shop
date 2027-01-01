@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
 use App\Filament\Pages\Settings\ManageOrderDeskSettings;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Admin\TableViewPresets;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Toggle;
@@ -28,6 +29,7 @@ final class ViewsTab
             ->label(__('order_desk.tabs.views'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('saved_views'),
                 Toggle::make('saved_views_enabled')
                     ->label(__('order_desk.fields.saved_views_enabled'))
                     ->helperText(__('order_desk.hints.saved_views_enabled')),

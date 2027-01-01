@@ -55,26 +55,32 @@ class ManageSalesSettings extends SettingsPage
             Section::make(__('shop.settings.sales.sections.mode'))->schema([
                 Select::make('default_mode')
                     ->label(__('shop.settings.sales.fields.default_mode'))
+                    ->helperText(__('shop.settings.sales.hints.default_mode'))
                     ->options(SalesMode::options())
                     ->required()
                     ->native(false),
                 Toggle::make('stock_tracking')
-                    ->label(__('shop.settings.sales.fields.stock_tracking')),
+                    ->label(__('shop.settings.sales.fields.stock_tracking'))
+                    ->helperText(__('shop.settings.sales.hints.stock_tracking')),
                 Toggle::make('allow_backorder')
-                    ->label(__('shop.settings.sales.fields.allow_backorder')),
+                    ->label(__('shop.settings.sales.fields.allow_backorder'))
+                    ->helperText(__('shop.settings.sales.hints.allow_backorder')),
                 Select::make('stock_display')
                     ->label(__('shop.settings.sales.fields.stock_display'))
+                    ->helperText(__('shop.settings.sales.hints.stock_display'))
                     ->options(StockDisplay::options())
                     ->required()
                     ->native(false),
                 TextInput::make('low_stock_threshold')
                     ->label(__('shop.settings.sales.fields.low_stock_threshold'))
+                    ->helperText(__('shop.settings.sales.hints.low_stock_threshold'))
                     ->numeric()
                     ->integer()
                     ->minValue(1)
                     ->required(),
                 TextInput::make('reservation_hours')
                     ->label(__('shop.settings.sales.fields.reservation_hours'))
+                    ->helperText(__('shop.settings.sales.hints.reservation_hours'))
                     ->numeric()
                     ->integer()
                     ->minValue(1)
@@ -85,6 +91,7 @@ class ManageSalesSettings extends SettingsPage
                     ->helperText(__('shop.settings.sales.fields.reservation_via_cart_help')),
                 TextInput::make('reservation_max_items')
                     ->label(__('shop.settings.sales.fields.reservation_max_items'))
+                    ->helperText(__('shop.settings.sales.hints.reservation_max_items'))
                     ->numeric()
                     ->integer()
                     ->minValue(1)
@@ -92,6 +99,7 @@ class ManageSalesSettings extends SettingsPage
                     ->required(),
                 TextInput::make('min_order_amount')
                     ->label(__('shop.settings.sales.fields.min_order_amount'))
+                    ->helperText(__('shop.settings.sales.hints.min_order_amount'))
                     ->inputMode('decimal')
                     ->rule(new RublesAmount)
                     ->suffix('₽')
@@ -109,10 +117,12 @@ class ManageSalesSettings extends SettingsPage
                             ->maxLength(255),
                         TextInput::make('description')
                             ->label(__('shop.settings.sales.fields.method_description'))
+                            ->helperText(__('shop.settings.sales.hints.delivery_description'))
                             ->maxLength(1000),
                         // DZ-02: hidden while zones are off; the stored kind of the row is kept on save.
                         Select::make('kind')
                             ->label(__('delivery.admin.method_kind'))
+                            ->helperText(__('shop.settings.sales.hints.kind'))
                             ->options(fn (Get $get): array => self::kindOptions($get))
                             ->default(DeliveryKind::Fixed->value)
                             ->formatStateUsing(fn (?string $state): string => $state ?? DeliveryKind::Fixed->value)
@@ -129,22 +139,26 @@ class ManageSalesSettings extends SettingsPage
                             ->visible(fn (Get $get): bool => ! self::isZonesRow($get) && ! self::isCarrierRow($get)),
                         Select::make('zone_miss')
                             ->label(__('delivery.admin.zone_miss'))
+                            ->helperText(__('shop.settings.sales.hints.zone_miss'))
                             ->options(ZoneMiss::options())
                             ->formatStateUsing(fn (?string $state): string => $state ?? ZoneMiss::Hide->value)
                             ->selectablePlaceholder(false)
                             ->visible(fn (Get $get): bool => self::isZonesRow($get)),
                         TextInput::make('free_from')
                             ->label(__('shop.settings.sales.fields.free_from'))
+                            ->helperText(__('shop.settings.sales.hints.free_from'))
                             ->inputMode('decimal')
                             ->rule(new RublesAmount)
                             ->suffix('₽'),
                         ...self::carrierFields(),
                         Toggle::make('requires_address')
                             ->label(__('shop.settings.sales.fields.requires_address'))
+                            ->helperText(__('shop.settings.sales.hints.requires_address'))
                             // DL-06: the kind of the service decides it for a carrier method.
                             ->visible(fn (Get $get): bool => ! self::isCarrierRow($get)),
                         Toggle::make('is_active')
                             ->label(__('shop.settings.sales.fields.is_active'))
+                            ->helperText(__('shop.settings.sales.hints.delivery_active'))
                             ->default(true),
                     ])
                     ->columns(2)
@@ -164,9 +178,11 @@ class ManageSalesSettings extends SettingsPage
                             ->maxLength(255),
                         TextInput::make('description')
                             ->label(__('shop.settings.sales.fields.method_description'))
+                            ->helperText(__('shop.settings.sales.hints.payment_description'))
                             ->maxLength(1000),
                         Toggle::make('is_active')
                             ->label(__('shop.settings.sales.fields.is_active'))
+                            ->helperText(__('shop.settings.sales.hints.payment_active'))
                             ->default(true),
                     ])
                     ->columns(2)
@@ -177,16 +193,19 @@ class ManageSalesSettings extends SettingsPage
             Section::make(__('shop.settings.sales.sections.numbering'))->schema([
                 TextInput::make('order_prefix')
                     ->label(__('shop.settings.sales.fields.order_prefix'))
+                    ->helperText(__('shop.settings.sales.hints.order_prefix'))
                     ->required()
                     ->maxLength(5)
                     ->alphaNum(),
                 TextInput::make('reservation_prefix')
                     ->label(__('shop.settings.sales.fields.reservation_prefix'))
+                    ->helperText(__('shop.settings.sales.hints.reservation_prefix'))
                     ->required()
                     ->maxLength(5)
                     ->alphaNum(),
                 TextInput::make('inquiry_prefix')
                     ->label(__('shop.settings.sales.fields.inquiry_prefix'))
+                    ->helperText(__('shop.settings.sales.hints.inquiry_prefix'))
                     ->required()
                     ->maxLength(5)
                     ->alphaNum(),
@@ -200,14 +219,17 @@ class ManageSalesSettings extends SettingsPage
             Section::make(__('shop.settings.sales.sections.thanks'))->schema([
                 Textarea::make('thanks_order_text')
                     ->label(__('shop.settings.sales.fields.thanks_order_text'))
+                    ->helperText(__('shop.settings.sales.hints.thanks_order_text'))
                     ->rows(2)
                     ->maxLength(2000),
                 Textarea::make('thanks_reservation_text')
                     ->label(__('shop.settings.sales.fields.thanks_reservation_text'))
+                    ->helperText(__('shop.settings.sales.hints.thanks_reservation_text'))
                     ->rows(2)
                     ->maxLength(2000),
                 Textarea::make('thanks_inquiry_text')
                     ->label(__('shop.settings.sales.fields.thanks_inquiry_text'))
+                    ->helperText(__('shop.settings.sales.hints.thanks_inquiry_text'))
                     ->rows(2)
                     ->maxLength(2000),
                 TextInput::make('thanks_link_days')
@@ -318,6 +340,7 @@ class ManageSalesSettings extends SettingsPage
         return [
             Select::make('carrier')
                 ->label(__('delivery.admin.carrier'))
+                ->helperText(__('shop.settings.sales.hints.carrier'))
                 ->options(function (Get $get): array {
                     $options = [];
 
@@ -334,6 +357,7 @@ class ManageSalesSettings extends SettingsPage
                 ->visible($visible),
             Select::make('carrier_service')
                 ->label(__('delivery.admin.carrier_service'))
+                ->helperText(__('shop.settings.sales.hints.carrier_service'))
                 ->options(fn (): array => CarrierService::options())
                 ->required()
                 ->visible($visible),
@@ -359,6 +383,7 @@ class ManageSalesSettings extends SettingsPage
             $money('price_max'),
             Select::make('round_to')
                 ->label(__('delivery.admin.round_to'))
+                ->helperText(__('shop.settings.sales.hints.round_to'))
                 ->options(fn (): array => array_combine(CarrierRule::ROUND_TO, CarrierRule::ROUND_TO))
                 ->formatStateUsing(fn (mixed $state): int => (int) ($state ?? CarrierRule::DEFAULT_ROUND))
                 ->selectablePlaceholder(false)

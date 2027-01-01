@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings\Sections\Delivery;
 
 use App\Enums\CarrierCheckResult;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Delivery\Hints\AddressHints;
 use App\Settings\DeliverySettings;
 use Carbon\CarbonImmutable;
@@ -35,6 +36,7 @@ final class HintsTab
             ->label(__('delivery_settings.tabs.hints'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('address_hints'),
                 Toggle::make('address_hints_enabled')
                     ->label(__('delivery_settings.fields.address_hints_enabled'))
                     ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.($checked() && $get('policy_updated') ? 'address_hints_enabled' : 'needs_key_check')))

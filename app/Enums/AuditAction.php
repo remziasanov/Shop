@@ -201,6 +201,8 @@ enum AuditAction: string
     case StaffSessionsEnded = 'staff.sessions_ended';
     /** CK-16: the mode or the texts of the cookie banner; no texts in the entry. */
     case CookieSettingsChanged = 'cookies.settings_changed';
+    /** HN-01, HN-03: «Настройки → Подсказки» and the marks of the checklist. */
+    case HelpSettingsChanged = 'help.settings_changed';
 
     public function label(): string
     {

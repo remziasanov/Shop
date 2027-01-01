@@ -78,6 +78,10 @@ return [
             'price' => '1 290 ₽',
             'buy' => 'Купить',
         ],
+        'hints' => [
+            'font_display' => 'Шрифт заголовков на сайте. Пусто — как в выбранной теме.',
+            'font_body' => 'Шрифт обычного текста на сайте. Пусто — как в выбранной теме.',
+        ],
     ],
 
     // D-210: overlay of the theme preview over the gallery.

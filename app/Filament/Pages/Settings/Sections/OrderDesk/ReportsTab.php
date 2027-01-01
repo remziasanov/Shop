@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings\Sections\OrderDesk;
 
 use App\Enums\AuditAction;
 use App\Enums\ReportSaleMode;
+use App\Filament\Support\FeatureStatus;
 use App\Jobs\AssignOrderManagers;
 use App\Jobs\BackfillOrderItemCosts;
 use App\Services\Reports\ReportDirtyDays;
@@ -39,7 +40,8 @@ final class ReportsTab
             ->label(__('order_desk.tabs.reports'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('reports_enabled')->label(__('order_desk.fields.reports_enabled')),
+                FeatureStatus::make('reports'),
+                Toggle::make('reports_enabled')->label(__('order_desk.fields.reports_enabled'))->helperText(__('order_desk.hints.reports_enabled')),
                 Select::make('report_sale_mode')
                     ->label(__('order_desk.fields.report_sale_mode'))
                     ->helperText(__('order_desk.hints.report_sale_mode'))

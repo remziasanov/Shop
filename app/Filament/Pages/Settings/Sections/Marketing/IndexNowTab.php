@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings\Sections\Marketing;
 
 use App\Enums\AuditAction;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Seo\IndexNowClient;
 use App\Services\Seo\IndexNowKey;
 use App\Services\Seo\IndexNowQueue;
@@ -53,7 +54,8 @@ final class IndexNowTab
                         ->modalDescription(__('indexnow.state.new_key_confirm'))
                         ->action(fn (ManageMarketingSettings $livewire) => self::newKey($livewire)),
                 ])->key('indexnowActions'),
-                Toggle::make('indexnow_enabled')->label(__('indexnow.fields.indexnow_enabled')),
+                FeatureStatus::make('indexnow'),
+                Toggle::make('indexnow_enabled')->label(__('indexnow.fields.indexnow_enabled'))->helperText(__('indexnow.hints.indexnow_enabled')),
                 // Read only and never saved from the form: the key is created by the service.
                 TextInput::make('indexnow_key')
                     ->label(__('indexnow.fields.indexnow_key'))

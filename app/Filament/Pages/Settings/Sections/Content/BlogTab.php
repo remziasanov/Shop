@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Content;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -26,6 +27,7 @@ final class BlogTab
             ->label(__('blocks.settings.tabs.blog'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('blog'),
                 Toggle::make('blog_enabled')
                     ->label(__('blocks.settings.fields.blog_enabled'))
                     ->helperText(__('blocks.settings.hints.blog_enabled')),
@@ -40,7 +42,7 @@ final class BlogTab
                 TextInput::make('blog_related_count')
                     ->label(__('blocks.settings.fields.blog_related_count'))
                     ->numeric()->integer()->minValue(0)->maxValue(6)->required(),
-                Toggle::make('blog_rss_enabled')->label(__('blocks.settings.fields.blog_rss_enabled')),
+                Toggle::make('blog_rss_enabled')->label(__('blocks.settings.fields.blog_rss_enabled'))->helperText(__('blocks.settings.hints.blog_rss_enabled')),
                 TextInput::make('blog_rss_count')
                     ->label(__('blocks.settings.fields.blog_rss_count'))
                     ->numeric()->integer()->minValue(5)->maxValue(50)->required(),

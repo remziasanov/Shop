@@ -20,6 +20,7 @@ use App\Filament\Widgets\RequestsChartWidget;
 use App\Filament\Widgets\RequestsStatsWidget;
 use App\Filament\Widgets\ReviewsPendingWidget;
 use App\Filament\Widgets\SalesStatsWidget;
+use App\Filament\Widgets\SetupChecklistWidget;
 use App\Filament\Widgets\WholesaleApplicationsWidget;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -72,6 +73,7 @@ class Dashboard extends BaseDashboard
     public function getWidgets(): array
     {
         return [
+            SetupChecklistWidget::class,
             CronWarningWidget::class,
             CertificateGuessWidget::class,
             MarketingPauseWidget::class,

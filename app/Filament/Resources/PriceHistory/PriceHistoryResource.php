@@ -37,6 +37,8 @@ class PriceHistoryResource extends Resource
 {
     protected static ?string $model = PriceHistory::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
     protected static ?string $slug = 'price-history';

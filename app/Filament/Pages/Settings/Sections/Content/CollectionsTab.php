@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Content;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -26,11 +27,12 @@ final class CollectionsTab
             ->label(__('blocks.settings.tabs.collections'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('collections'),
                 Toggle::make('collections_enabled')
                     ->label(__('blocks.settings.fields.collections_enabled'))
                     ->helperText(__('blocks.settings.hints.collections_enabled')),
                 TextInput::make('collections_title')->label(__('blocks.settings.fields.collections_title'))->required()->maxLength(100),
-                Toggle::make('collections_index_enabled')->label(__('blocks.settings.fields.collections_index_enabled')),
+                Toggle::make('collections_index_enabled')->label(__('blocks.settings.fields.collections_index_enabled'))->helperText(__('blocks.settings.hints.collections_index_enabled')),
                 TextInput::make('collections_index_min_products')
                     ->label(__('blocks.settings.fields.collections_index_min_products'))
                     ->numeric()->integer()->minValue(1)->maxValue(100)->required(),

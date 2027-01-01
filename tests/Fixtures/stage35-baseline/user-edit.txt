@@ -13,8 +13,8 @@ Email
 input type=email
 Роль
 *
-filament::loading.label
-filament::loading.label
+Загрузка…
+Загрузка…
 Выберите вариант.
 button type=button
 Активен

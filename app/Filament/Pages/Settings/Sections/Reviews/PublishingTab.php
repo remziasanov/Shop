@@ -30,6 +30,7 @@ final class PublishingTab
             ->schema([
                 Select::make('publish_mode')
                     ->label(__('reviews.settings.fields.publish_mode'))
+                    ->helperText(__('reviews.settings.hints.publish_mode'))
                     ->options(ReviewPublishMode::options())
                     ->required()
                     ->native(false),
