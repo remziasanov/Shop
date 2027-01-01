@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Help;
 
+use App\Enums\DeliveryKind;
 use App\Filament\Pages\Settings\ManageGeneralSettings;
 use App\Filament\Pages\Settings\ManageLegalSettings;
 use App\Filament\Pages\Settings\ManageNotificationSettings;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Services\Content\DefaultPageTemplates;
 use App\Services\Content\LegalPageStatus;
 use App\Services\Notifications\TelegramNotifier;
+use App\Services\Sales\CheckoutMethods;
 use App\Services\System\EnvironmentChecker;
 use App\Services\System\Heartbeat;
 use App\Services\Telegram\TelegramBotSetup;
@@ -239,10 +241,16 @@ final class SetupChecklist
             }
 
             $price = (int) ($method['price'] ?? 0);
-            $text = '«'.$method['name'].'» — '.($price === 0 ? __('help.free') : Money::format($price));
+            $kind = CheckoutMethods::kindOf($method);
+            // Only a fixed row has a price of its own: the others take it from the zone tariff or the carrier answer.
+            $text = '«'.$method['name'].'» — '.match ($kind) {
+                DeliveryKind::Fixed => $price === 0 ? __('help.free') : Money::format($price),
+                DeliveryKind::Zones => __('help.by_zones'),
+                DeliveryKind::Carrier => __('help.by_carrier'),
+            };
             $freeFrom = (int) ($method['free_from'] ?? 0);
 
-            if ($price > 0 && $freeFrom > 0) {
+            if ($freeFrom > 0 && ($kind !== DeliveryKind::Fixed || $price > 0)) {
                 $text .= ', '.__('help.free_from', ['sum' => Money::format($freeFrom)]);
             }
 

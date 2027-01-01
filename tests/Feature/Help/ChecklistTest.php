@@ -28,6 +28,8 @@ use Livewire\Livewire;
 use function Pest\Laravel\actingAs;
 
 require_once __DIR__.'/../../Support/help.php';
+require_once __DIR__.'/../../Support/sales.php';
+require_once __DIR__.'/../../Support/delivery.php';
 
 beforeEach(function (): void {
     Cache::flush();
@@ -146,6 +148,25 @@ it('says what is switched on in the delivery and payment steps', function (): vo
         ->toContain('«Курьерская доставка» — 300')
         ->toContain('бесплатно от 5')
         ->and($texts['payment_methods'])->toContain('«Наличными при получении»');
+});
+
+it('names how zones and carrier methods are priced instead of calling them free', function (): void {
+    actingAs($admin = checklistAdmin());
+    deliverySettings(['zones_enabled' => true, 'carriers_enabled' => true]);
+    sales(['delivery_methods' => [
+        ['code' => 'fix', 'name' => 'Курьер', 'price' => 30000, 'free_from' => 500000, 'is_active' => true],
+        ['code' => 'zones', 'name' => 'По зонам', 'kind' => 'zones', 'price' => 0, 'free_from' => 300000, 'is_active' => true],
+        carrierRow('door', 'СДЭК', 'courier'),
+    ]]);
+
+    $text = collect(app(SetupChecklist::class)->state($admin)->steps)
+        ->firstWhere(fn (array $row): bool => $row['step']->key === 'delivery_methods')['step']->text();
+
+    expect($text)->toContain('«Курьер» — 300')
+        ->toContain('«По зонам» — по зонам доставки, бесплатно от 3')
+        ->toContain('«СДЭК» — по расчёту службы доставки.')
+        ->not->toContain('СДЭК» — бесплатно')
+        ->not->toContain('По зонам» — бесплатно');
 });
 
 it('shows nothing to a manager and to roles without settings rights', function (): void {

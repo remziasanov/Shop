@@ -32,6 +32,8 @@ return [
 
     'free' => 'бесплатно',
     'free_from' => 'бесплатно от :sum',
+    'by_zones' => 'по зонам доставки',
+    'by_carrier' => 'по расчёту службы доставки',
 
     'steps' => [
         'order_notifications' => [
