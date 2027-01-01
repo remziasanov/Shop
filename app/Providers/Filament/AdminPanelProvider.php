@@ -9,6 +9,7 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\MySecurity;
 use App\Filament\Pages\MyTelegram;
+use App\Filament\Support\PageHelp;
 use App\Filament\Support\TwoFactorGraceBanner;
 use App\Http\Middleware\EnsureStaffSecurity;
 use App\Livewire\Admin\PriceRecalcBanner;
@@ -88,6 +89,8 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => Blade::render('@livewire($banner)', ['banner' => PriceRecalcBanner::class]))
             // TF-07: the setup term of the second step (empty when it is off).
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): string => TwoFactorGraceBanner::render())
+            // HN-07: «Как это работает» above the content of the settings pages.
+            ->renderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (array $scopes): string => PageHelp::render($scopes))
             // D-212: reload once when a tab left open during a deploy gets a 404 from its first Livewire update.
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('shared.livewire-reload-guard')->render())
             ->middleware([
