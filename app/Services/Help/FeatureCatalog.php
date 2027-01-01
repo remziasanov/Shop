@@ -122,7 +122,7 @@ final class FeatureCatalog
     {
         $features = [];
 
-        foreach ([...$this->sales(), ...$this->delivery(), ...$this->catalog(), ...$this->warehouse(), ...$this->prices(), ...$this->marketing(), ...$this->content(), ...$this->integrations(), ...$this->telegram(), ...$this->security()] as $feature) {
+        foreach ([...$this->sales(), ...$this->deliveryFeatures(), ...$this->catalog(), ...$this->warehouse(), ...$this->prices(), ...$this->marketing(), ...$this->content(), ...$this->integrations(), ...$this->telegram(), ...$this->security()] as $feature) {
             $features[$feature->key] = $feature;
         }
 
@@ -163,7 +163,7 @@ final class FeatureCatalog
     }
 
     /** @return list<Feature> */
-    private function delivery(): array
+    private function deliveryFeatures(): array
     {
         $page = ManageDeliverySettings::class;
         $carriers = $this->need('carriers', fn (): bool => app(DeliveryFeatures::class)->carriers());
