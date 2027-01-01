@@ -27,7 +27,7 @@ function settingsPageClasses(): array
     return $pages;
 }
 
-function hintsOn(bool $on): void
+function pageHintsOn(bool $on): void
 {
     $settings = app(HelpSettings::class);
     $settings->hints_enabled = $on;
@@ -76,7 +76,7 @@ it('is a keyboard button that remembers the state in the browser (NF-186)', func
 });
 
 it('disappears while the hints are off (HN-01)', function () {
-    hintsOn(false);
+    pageHintsOn(false);
 
     foreach (settingsPageClasses() as $page) {
         $this->get($page::getUrl())->assertOk()->assertDontSee('data-page-help', false);
@@ -96,10 +96,10 @@ it('adds no query to a settings page (NF-184)', function () {
 
     foreach (settingsPageClasses() as $page) {
         $url = $page::getUrl();
-        hintsOn(false);
+        pageHintsOn(false);
         $this->get($url);
         $off = $count($url);
-        hintsOn(true);
+        pageHintsOn(true);
         $this->get($url);
 
         // «Интеграции» asks whether a webhook address exists for its status line, as it did before stage 37 (NF-173);
