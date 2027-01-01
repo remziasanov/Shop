@@ -118,3 +118,11 @@ it('names every catalog function that is off after install (HN-07)', function ()
     expect(array_keys($off))->toEqualCanonicalizing(['bundles', 'bundle_choice', 'together'])
         ->and($text)->toContain('Комплекты (и выбор модификации в них) и «Купите вместе»');
 });
+
+it('has a collapsed block hidden before Alpine starts (no flash on load)', function () {
+    $html = $this->get(ManageGeneralSettings::getUrl())->getContent();
+    preg_match('/<section[^>]*data-page-help="general".*?<\/section>/s', $html, $block);
+
+    expect($block[0] ?? '')->toMatch('/x-data="\{\s*open: \(\(\) => \{ try \{ return window\.localStorage/')
+        ->toMatch('/<ul[^>]*x-cloak/');
+});

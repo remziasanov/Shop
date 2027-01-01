@@ -1,14 +1,12 @@
-{{-- HN-07: «Как это работает». The collapsed state is kept in the browser only; no request is sent. --}}
+{{-- HN-07: «Как это работает». The collapsed state is kept in the browser only; no request is sent. It is read before
+     the first render, and x-cloak hides the parts that depend on it until then, so a collapsed block does not flash. --}}
 <section
     wire:ignore
     data-page-help="{{ $id }}"
     class="rounded-xl bg-white p-4 text-sm shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10"
     x-data="{
-        open: true,
+        open: (() => { try { return window.localStorage.getItem(@js('shop.page-help.'.$id)) !== 'closed' } catch (e) { return true } })(),
         key: @js('shop.page-help.'.$id),
-        init() {
-            try { this.open = window.localStorage.getItem(this.key) !== 'closed' } catch (e) {}
-        },
         toggle() {
             this.open = ! this.open
             try { window.localStorage.setItem(this.key, this.open ? 'open' : 'closed') } catch (e) {}
@@ -25,11 +23,11 @@
             x-on:click="toggle()"
         >
             <span>{{ __('help_pages.title') }}</span>
-            <span class="text-gray-500 dark:text-gray-400" aria-hidden="true" x-text="open ? '−' : '+'">−</span>
+            <span class="text-gray-500 dark:text-gray-400" aria-hidden="true" x-cloak x-text="open ? '−' : '+'">−</span>
         </button>
     </h2>
 
-    <ul id="page-help-{{ $id }}" class="mt-2 list-disc space-y-1 ps-5 text-gray-700 dark:text-gray-300" x-show="open">
+    <ul id="page-help-{{ $id }}" class="mt-2 list-disc space-y-1 ps-5 text-gray-700 dark:text-gray-300" x-show="open" x-cloak>
         @foreach ($lines as $line)
             <li>{{ $line }}</li>
         @endforeach
