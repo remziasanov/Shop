@@ -5,7 +5,10 @@ declare(strict_types=1);
 use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Pages\Settings\ManageGeneralSettings;
 use App\Filament\Pages\Settings\ManageIntegrationSettings;
+use App\Enums\FeatureArea;
 use App\Models\User;
+use App\Services\Help\Feature;
+use App\Services\Help\FeatureCatalog;
 use App\Settings\HelpSettings;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
@@ -106,4 +109,12 @@ it('adds no query to a settings page (NF-184)', function () {
         // with the hints off even that query is gone.
         expect($count($url))->toBe($off + ($page === ManageIntegrationSettings::class ? 1 : 0), $page);
     }
+});
+
+it('names every catalog function that is off after install (HN-07)', function () {
+    $off = array_filter(app(FeatureCatalog::class)->all(), fn (Feature $f): bool => $f->area === FeatureArea::Catalog && ! $f->isOn());
+    $text = implode(' ', trans('help_pages.catalog.intro'));
+
+    expect(array_keys($off))->toEqualCanonicalizing(['bundles', 'bundle_choice', 'together'])
+        ->and($text)->toContain('Комплекты (и выбор модификации в них) и «Купите вместе»');
 });
