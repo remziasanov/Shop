@@ -1,0 +1,13 @@
+/*
+ * Admin panel theme (D-428). Filament's prebuilt stylesheet has only the classes Filament itself uses, so the
+ * panel is compiled with the shop's own templates as sources. The Filament import starts with
+ * `source(none)`: everything that renders inside the panel must be listed here.
+ * Resolving the import needs vendor/ (composer install before npm run build).
+ */
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament';
+@source '../../../../app/Livewire/Admin';
+@source '../../../../resources/views/filament';
+@source '../../../../resources/views/livewire/admin';
+@source '../../../../resources/views/shared';
