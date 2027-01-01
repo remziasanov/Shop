@@ -30,8 +30,8 @@ it('lets admin and manager open the page and keeps it away from inactive staff',
     expect(ManageHomePage::canAccess())->toBeFalse();
 });
 
-it('is in the content navigation group with the label «Главная»', function () {
-    expect(ManageHomePage::getNavigationLabel())->toBe('Главная')
+it('is in the content navigation group with the label «Главная страница» (NF-189)', function () {
+    expect(ManageHomePage::getNavigationLabel())->toBe('Главная страница')
         ->and((string) ManageHomePage::getNavigationGroup())->toBe('Контент');
 });
 
