@@ -2,10 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\FeatureArea;
 use App\Filament\Concerns\HasPageHelp;
+use App\Filament\Pages\Settings\FeatureOverview;
 use App\Filament\Pages\Settings\ManageGeneralSettings;
 use App\Filament\Pages\Settings\ManageIntegrationSettings;
-use App\Enums\FeatureArea;
 use App\Models\User;
 use App\Services\Help\Feature;
 use App\Services\Help\FeatureCatalog;
@@ -125,4 +126,10 @@ it('has a collapsed block hidden before Alpine starts (no flash on load)', funct
 
     expect($block[0] ?? '')->toMatch('/x-data="\{\s*open: \(\(\) => \{ try \{ return window\.localStorage/')
         ->toMatch('/<ul[^>]*x-cloak/');
+});
+
+it('does not repeat the intro of «Что можно включить» in its block (HN-07)', function () {
+    $this->get(FeatureOverview::getUrl())
+        ->assertSee(__('help_features.page.intro'))
+        ->assertDontSee('Здесь ничего не меняется');
 });
