@@ -105,6 +105,7 @@ return [
             'brands' => 'Бренды',
             'attributes' => 'Характеристики',
             'attribute' => 'Характеристика',
+            'attribute_add' => 'Добавить характеристику',
             'values' => 'Значения',
             'price_from' => 'Цена от, ₽',
             'price_to' => 'Цена до, ₽',

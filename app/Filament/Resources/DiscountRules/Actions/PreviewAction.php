@@ -57,6 +57,7 @@ final class PreviewAction
             ->schema([
                 Repeater::make('items')
                     ->label(__('discounts.preview.items'))
+                    ->addActionLabel(__('discounts.preview.add'))
                     ->columns(3)
                     ->defaultItems(1)
                     ->schema([

@@ -133,3 +133,11 @@ it('shows the link of a sample number with «Проверить» and requests n
     $page->callAction(TestAction::make('check_template')->schemaComponent("shipping_carriers.{$key}.url_template"), ['number' => 'AB 123456'])
         ->assertNotified(__('order_desk.tracking.check_result'));
 });
+
+it('names the add button of the services «Добавить службу доставки» (TR-02)', function (): void {
+    tracking();
+
+    Livewire::test(ManageOrderDeskSettings::class)
+        ->assertSee('Добавить службу доставки')
+        ->assertDontSee('Добавить к службы доставки');
+});

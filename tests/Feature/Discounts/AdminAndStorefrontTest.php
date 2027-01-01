@@ -198,6 +198,14 @@ it('previews a sample cart with the reasons, both variants and the unsaved rule,
     Livewire::test(ListDiscountRules::class)->mountAction('preview')->assertActionMounted('preview')->assertMountedActionModalSee('Пробная корзина');
 });
 
+it('names the add button of the sample cart «Добавить товар», not Filament\'s «Добавить к …» (DS-24)', function (): void {
+    actingAs(User::factory()->admin()->create());
+
+    Livewire::test(ListDiscountRules::class)->mountAction('preview')
+        ->assertMountedActionModalSee('Добавить товар')
+        ->assertMountedActionModalDontSee('Добавить к');
+});
+
 it('opens the settings page with the switch and the floor (DS-01, DS-11)', function (): void {
     actingAs(User::factory()->admin()->create());
 

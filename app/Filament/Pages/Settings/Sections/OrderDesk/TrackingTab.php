@@ -40,6 +40,7 @@ final class TrackingTab
                 Toggle::make('tracking_notify_shipped')->label(__('order_desk.fields.tracking_notify_shipped')),
                 Repeater::make('shipping_carriers')
                     ->label(__('order_desk.fields.shipping_carriers'))
+                    ->addActionLabel(__('order_desk.fields.shipping_carrier_add'))
                     ->maxItems(20)
                     ->reorderable()
                     ->schema([

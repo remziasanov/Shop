@@ -167,6 +167,14 @@ it('builds the footer: menu, contacts, social links, requisites and legal links 
         ->assertSee('© '.now()->year);
 });
 
+it('titles the footer menu for the buyer, not by its admin name (SF-02)', function () {
+    MenuItem::factory()->footer()->create(['label' => 'Пункт подвала', 'url' => '/catalog']);
+
+    $this->get('/')->assertOk()
+        ->assertSee('<h2 id="footer-menu" class="font-body font-semibold">Покупателям</h2>', false)
+        ->assertDontSee('Меню подвала');
+});
+
 it('hides legal links of inactive pages and refreshes the cached menus on changes (NF-04)', function () {
     $legal = app(LegalSettings::class);
     $page = Page::find($legal->privacy_page_id);
