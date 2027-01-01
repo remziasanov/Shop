@@ -27,6 +27,9 @@ class PriceRuleResource extends Resource
 {
     protected static ?string $model = PriceRule::class;
 
+    /** NF-189: «Правила цен», not «Правила Цен». */
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedReceiptPercent;
 
     protected static ?string $recordTitleAttribute = 'name';

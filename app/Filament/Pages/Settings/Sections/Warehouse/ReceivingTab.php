@@ -36,6 +36,7 @@ final class ReceivingTab
                     ->helperText(__('warehouse.settings.hints.receiving_update_costs')),
                 Select::make('receiving_cost_mode')
                     ->label(__('warehouse.settings.fields.receiving_cost_mode'))
+                    ->helperText(__('warehouse.settings.hints.receiving_cost_mode'))
                     ->options(ReceivingCostMode::options())
                     ->native(false)
                     ->selectablePlaceholder(false)

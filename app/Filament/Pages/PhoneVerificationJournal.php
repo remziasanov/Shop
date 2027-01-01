@@ -65,6 +65,9 @@ class PhoneVerificationJournal extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            // NF-189: the empty state reads «Не найдено подтверждений телефона».
+            ->modelLabel(__('phone_verification.journal.model'))
+            ->pluralModelLabel(__('phone_verification.journal.plural'))
             ->query(PhoneVerification::query()->where('created_at', '>=', now()->subDays(self::DAYS)->startOfDay()))
             ->defaultSort('id', 'desc')
             ->columns([

@@ -55,7 +55,7 @@ final class IndexNowTab
                         ->action(fn (ManageMarketingSettings $livewire) => self::newKey($livewire)),
                 ])->key('indexnowActions'),
                 FeatureStatus::make('indexnow'),
-                Toggle::make('indexnow_enabled')->label(__('indexnow.fields.indexnow_enabled')),
+                Toggle::make('indexnow_enabled')->label(__('indexnow.fields.indexnow_enabled'))->helperText(__('indexnow.hints.indexnow_enabled')),
                 // Read only and never saved from the form: the key is created by the service.
                 TextInput::make('indexnow_key')
                     ->label(__('indexnow.fields.indexnow_key'))

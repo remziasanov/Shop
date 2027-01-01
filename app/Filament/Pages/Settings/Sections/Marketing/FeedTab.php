@@ -61,9 +61,10 @@ final class FeedTab
                         ->action(fn (ManageMarketingSettings $livewire) => self::buildNow($livewire)),
                 ])->key('feedActions')->columnSpanFull(),
                 FeatureStatus::make('feed'),
-                Toggle::make('feed_enabled')->label(__('feed.fields.feed_enabled'))->columnSpanFull(),
+                Toggle::make('feed_enabled')->label(__('feed.fields.feed_enabled'))->helperText(__('feed.hints.feed_enabled'))->columnSpanFull(),
                 Select::make('feed_category_mode')
                     ->label(__('feed.fields.feed_category_mode'))
+                    ->helperText(__('feed.hints.feed_category_mode'))
                     ->options(FeedCategoryMode::options())
                     ->required()->native(false)->live(),
                 Select::make('feed_category_ids')
@@ -76,10 +77,12 @@ final class FeedTab
                 Toggle::make('feed_with_photo_only')->label(__('feed.fields.feed_with_photo_only')),
                 Select::make('feed_adult_mode')
                     ->label(__('feed.fields.feed_adult_mode'))
+                    ->helperText(__('feed.hints.feed_adult_mode'))
                     ->options(FeedAdultMode::options())
                     ->required()->native(false),
                 Select::make('feed_interval_hours')
                     ->label(__('feed.fields.feed_interval_hours'))
+                    ->helperText(__('feed.hints.feed_interval_hours'))
                     ->options(collect([1, 3, 6, 12, 24])
                         ->mapWithKeys(fn (int $hours): array => [$hours => __('feed.interval', ['hours' => $hours])])
                         ->all())

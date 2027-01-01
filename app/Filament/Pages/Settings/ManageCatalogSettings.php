@@ -94,19 +94,20 @@ class ManageCatalogSettings extends SettingsPage
                     // value is kept: a hidden field is not saved); the part that builds the feature removes its `->hidden()`.
                     Section::make(__('shop.settings.catalog.sections.features'))->schema([
                         FeatureStatus::make(['wishlist', 'bought_together', 'auto_similar', 'recently_viewed', 'cart_related', 'search_layout_fix']),
-                        Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled')),
-                        Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled')),
-                        Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled')),
-                        Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled')),
-                        Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled')),
+                        Toggle::make('wishlist_enabled')->label(__('shop.settings.catalog.fields.wishlist_enabled'))->helperText(__('shop.settings.catalog.hints.wishlist_enabled')),
+                        Toggle::make('bought_together_enabled')->label(__('shop.settings.catalog.fields.bought_together_enabled'))->helperText(__('shop.settings.catalog.hints.bought_together_enabled')),
+                        Toggle::make('auto_similar_enabled')->label(__('shop.settings.catalog.fields.auto_similar_enabled'))->helperText(__('shop.settings.catalog.hints.auto_similar_enabled')),
+                        Toggle::make('recently_viewed_enabled')->label(__('shop.settings.catalog.fields.recently_viewed_enabled'))->helperText(__('shop.settings.catalog.hints.recently_viewed_enabled')),
+                        Toggle::make('cart_related_enabled')->label(__('shop.settings.catalog.fields.cart_related_enabled'))->helperText(__('shop.settings.catalog.hints.cart_related_enabled')),
                         // Stage 24, part D (search) unhides it.
-                        Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled')),
+                        Toggle::make('search_layout_fix_enabled')->label(__('shop.settings.catalog.fields.search_layout_fix_enabled'))->helperText(__('shop.settings.catalog.hints.search_layout_fix_enabled')),
                     ])->columns(2),
                     // BS-11: «Сообщить о поступлении».
                     Section::make(__('shop.settings.catalog.sections.back_in_stock'))->schema([
                         FeatureStatus::make('stock_subscriptions'),
                         Toggle::make('stock_subscriptions_enabled')
                             ->label(__('shop.settings.catalog.fields.stock_subscriptions_enabled'))
+                            ->helperText(__('shop.settings.catalog.hints.stock_subscriptions_enabled'))
                             ->columnSpanFull(),
                         TextInput::make('stock_subscription_threshold')
                             ->label(__('shop.settings.catalog.fields.stock_subscription_threshold'))
@@ -125,6 +126,7 @@ class ManageCatalogSettings extends SettingsPage
                     FeatureStatus::make('bundles'),
                     Toggle::make('bundles_enabled')
                         ->label(__('bundles.settings.enabled'))
+                        ->helperText(__('bundles.settings.hints.bundles_enabled'))
                         ->disabled(! BundleFeatures::switchAvailable())
                         ->live(),
                     TextInput::make('bundle_max_items')
@@ -148,6 +150,7 @@ class ManageCatalogSettings extends SettingsPage
                             ->disabled(fn (Get $get): bool => ! BundleFeatures::choiceSwitchAvailable() || ! $get('bundles_enabled')),
                         Select::make('bundle_choice_price_base')
                             ->label(__('bundles.choice.settings.price_base'))
+                            ->helperText(__('bundles.choice.settings.hints.bundle_choice_price_base'))
                             ->options(BundleChoiceBase::options())
                             ->selectablePlaceholder(false)
                             ->native(false)

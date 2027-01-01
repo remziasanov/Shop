@@ -32,6 +32,8 @@ class GiftCertificateBatchResource extends Resource
 {
     protected static ?string $model = GiftCertificateBatch::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'certificate-batches';
 
     protected static bool $shouldRegisterNavigation = false;

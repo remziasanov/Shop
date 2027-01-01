@@ -29,11 +29,13 @@ final class DataTab
             ->schema([
                 Select::make('author_name_format')
                     ->label(__('reviews.settings.fields.author_name_format'))
+                    ->helperText(__('reviews.settings.hints.author_name_format'))
                     ->options(ReviewNameFormat::options())
                     ->required()
                     ->native(false),
                 Select::make('on_account_deletion')
                     ->label(__('reviews.settings.fields.on_account_deletion'))
+                    ->helperText(__('reviews.settings.hints.on_account_deletion'))
                     ->options(ReviewOnAccountDeletion::options())
                     ->required()
                     ->native(false),

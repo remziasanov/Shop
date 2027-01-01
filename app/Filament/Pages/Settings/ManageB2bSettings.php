@@ -49,7 +49,7 @@ class ManageB2bSettings extends SettingsPage
                 Tab::make(__('b2b.tabs.contract_prices'))->schema([
                     FeatureStatus::make('contract_prices'),
                     $this->functionToggle('contract_prices_enabled', 'b2b'),
-                    Select::make('contract_price_mode')->label(__('b2b.settings.contract_price_mode'))->options(collect(ContractPriceMode::cases())->mapWithKeys(fn (ContractPriceMode $case): array => [$case->value => __('b2b.options.contract_price_mode.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Select::make('contract_price_mode')->label(__('b2b.settings.contract_price_mode'))->helperText(__('b2b.hints.contract_price_mode'))->options(collect(ContractPriceMode::cases())->mapWithKeys(fn (ContractPriceMode $case): array => [$case->value => __('b2b.options.contract_price_mode.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     TextInput::make('contract_expiry_notice_days')->label(__('b2b.settings.contract_expiry_notice_days'))->integer()->minValue(0)->maxValue(365)->required(),
                 ]),
                 Tab::make(__('b2b.tabs.companies'))->schema([
@@ -57,8 +57,8 @@ class ManageB2bSettings extends SettingsPage
                     $this->functionToggle('companies_enabled', 'b2b'),
                     TextInput::make('companies_per_customer')->label(__('b2b.settings.companies_per_customer'))->integer()->minValue(1)->maxValue(50)->required(),
                     TextInput::make('company_members_max')->label(__('b2b.settings.company_members_max'))->integer()->minValue(1)->maxValue(200)->required(),
-                    Select::make('company_group_source')->label(__('b2b.settings.company_group_source'))->options(collect(CompanyGroupSource::cases())->mapWithKeys(fn (CompanyGroupSource $case): array => [$case->value => __('b2b.options.company_group_source.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
-                    Select::make('company_points')->label(__('b2b.settings.company_points'))->options(collect(CompanyPointsMode::cases())->mapWithKeys(fn (CompanyPointsMode $case): array => [$case->value => __('b2b.options.company_points.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Select::make('company_group_source')->label(__('b2b.settings.company_group_source'))->helperText(__('b2b.hints.company_group_source'))->options(collect(CompanyGroupSource::cases())->mapWithKeys(fn (CompanyGroupSource $case): array => [$case->value => __('b2b.options.company_group_source.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Select::make('company_points')->label(__('b2b.settings.company_points'))->helperText(__('b2b.hints.company_points'))->options(collect(CompanyPointsMode::cases())->mapWithKeys(fn (CompanyPointsMode $case): array => [$case->value => __('b2b.options.company_points.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     Toggle::make('company_order_limit_manual')->label(__('b2b.settings.company_order_limit_manual'))->helperText(__('b2b.hints.company_order_limit_manual')),
                     Toggle::make('company_invites_need_approval')->label(__('b2b.settings.company_invites_need_approval'))->helperText(__('b2b.hints.company_invites_need_approval')),
                     TextInput::make('company_invites_per_day')->label(__('b2b.settings.company_invites_per_day'))->integer()->minValue(1)->maxValue(10000)->required(),
@@ -66,7 +66,7 @@ class ManageB2bSettings extends SettingsPage
                 Tab::make(__('b2b.tabs.credit'))->schema([
                     FeatureStatus::make('credit'),
                     $this->functionToggle('credit_enabled', 'b2b'),
-                    Select::make('credit_due_from')->label(__('b2b.settings.credit_due_from'))->options(collect(CreditDueFrom::cases())->mapWithKeys(fn (CreditDueFrom $case): array => [$case->value => __('b2b.options.credit_due_from.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
+                    Select::make('credit_due_from')->label(__('b2b.settings.credit_due_from'))->helperText(__('b2b.hints.credit_due_from'))->options(collect(CreditDueFrom::cases())->mapWithKeys(fn (CreditDueFrom $case): array => [$case->value => __('b2b.options.credit_due_from.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     Toggle::make('credit_block_overdue')->label(__('b2b.settings.credit_block_overdue'))->helperText(__('b2b.hints.credit_block_overdue')),
                     Toggle::make('credit_reminders')->label(__('b2b.settings.credit_reminders'))->helperText(__('b2b.hints.credit_reminders')),
                     TextInput::make('credit_remind_before_days')->label(__('b2b.settings.credit_remind_before_days'))->integer()->minValue(1)->maxValue(60)->required(),

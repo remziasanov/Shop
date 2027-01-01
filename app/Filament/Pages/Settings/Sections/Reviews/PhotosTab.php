@@ -25,7 +25,8 @@ final class PhotosTab
             ->hidden(! self::isLive())
             ->schema([
                 Toggle::make('photos_enabled')
-                    ->label(__('reviews.settings.fields.photos_enabled')),
+                    ->label(__('reviews.settings.fields.photos_enabled'))
+                    ->helperText(__('reviews.settings.hints.photos_enabled')),
             ]);
     }
 }

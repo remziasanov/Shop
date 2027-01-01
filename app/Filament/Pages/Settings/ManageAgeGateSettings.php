@@ -48,7 +48,8 @@ class ManageAgeGateSettings extends SettingsPage
                 ->schema([
                     FeatureStatus::make('age_gate'),
                     Toggle::make('enabled')
-                        ->label(__('age_gate.settings.fields.enabled')),
+                        ->label(__('age_gate.settings.fields.enabled'))
+                        ->helperText(__('age_gate.settings.hints.enabled')),
                     Select::make('mode')
                         ->label(__('age_gate.settings.fields.mode'))
                         ->helperText(__('age_gate.settings.hints.mode'))

@@ -69,9 +69,10 @@ class ManagePhoneVerificationSettings extends SettingsPage
         return $schema->components([
             Section::make(__('phone_verification.admin.sections.connection'))->schema([
                 FeatureStatus::make('phone_verification'),
-                Toggle::make('enabled')->label(__('phone_verification.admin.fields.enabled')),
+                Toggle::make('enabled')->label(__('phone_verification.admin.fields.enabled'))->helperText(__('phone_verification.admin.hints.enabled')),
                 Select::make('driver')
                     ->label(__('phone_verification.admin.fields.driver'))
+                    ->helperText(__('phone_verification.admin.hints.driver'))
                     ->options(fn (): array => PhoneVerificationDriver::options())
                     ->required()
                     ->native(false)
@@ -127,6 +128,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
             Section::make(__('phone_verification.admin.sections.methods'))->schema([
                 Select::make('mode')
                     ->label(__('phone_verification.admin.fields.mode'))
+                    ->helperText(__('phone_verification.admin.hints.mode'))
                     ->options(PhoneVerificationMode::options())
                     ->required()
                     ->native(false)
@@ -158,6 +160,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
             Section::make(__('phone_verification.admin.sections.scenarios'))->schema([
                 Select::make('registration')
                     ->label(__('phone_verification.admin.fields.registration'))
+                    ->helperText(__('phone_verification.admin.hints.registration'))
                     ->options(PhoneVerificationRegistrationMode::options())
                     ->required()
                     ->native(false),
@@ -165,6 +168,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
                 Toggle::make('wholesale')->label(__('phone_verification.admin.fields.wholesale')),
                 Select::make('guest_checkout')
                     ->label(__('phone_verification.admin.fields.guest_checkout'))
+                    ->helperText(__('phone_verification.admin.hints.guest_checkout'))
                     ->options(PhoneVerificationGuestScope::options())
                     ->required()
                     ->native(false)
@@ -188,6 +192,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
                     ->numeric()->integer()->minValue(0)->maxValue(100000)->required(),
                 Select::make('on_daily_limit')
                     ->label(__('phone_verification.admin.fields.on_daily_limit'))
+                    ->helperText(__('phone_verification.admin.hints.on_daily_limit'))
                     ->options(PhoneVerificationBehavior::options())
                     ->required()
                     ->native(false),

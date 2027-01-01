@@ -40,7 +40,7 @@ final class AbandonedCartTab
                     ->label(__('reengagement.settings.fields.abandoned_cart_enabled'))
                     // SB-01: not without the consent switch.
                     ->disabled(fn (Get $get): bool => ! $get('consent_enabled'))
-                    ->helperText(fn (Get $get): string => $get('consent_enabled') ? '' : __('reengagement.settings.hints.needs_consent')),
+                    ->helperText(fn (Get $get): string => __('reengagement.settings.hints.'.($get('consent_enabled') ? 'abandoned_cart_enabled' : 'needs_consent'))),
                 Toggle::make('abandoned_cart_email')->label(__('mail_templates.fields.channel_email')),
                 Toggle::make('abandoned_cart_telegram')->label(__('mail_templates.fields.channel_telegram')),
                 self::number('abandoned_cart_delay_hours', 1, 72),
@@ -48,9 +48,10 @@ final class AbandonedCartTab
                 self::number('abandoned_cart_interval_days', 1, 90),
                 Toggle::make('abandoned_cart_single_channel')->label(__('mail_templates.fields.abandoned_cart_single_channel')),
                 Fieldset::make(__('mail_templates.fields.promo'))->schema([
-                    Toggle::make('abandoned_cart_promo_enabled')->label(__('mail_templates.fields.abandoned_cart_promo_enabled'))->live()->columnSpanFull(),
+                    Toggle::make('abandoned_cart_promo_enabled')->label(__('mail_templates.fields.abandoned_cart_promo_enabled'))->helperText(__('mail_templates.hints.abandoned_cart_promo_enabled'))->live()->columnSpanFull(),
                     Select::make('abandoned_cart_promo_type')
                         ->label(__('mail_templates.fields.promo_type'))
+                        ->helperText(__('mail_templates.hints.promo_type'))
                         ->options([PromoType::Percent->value => PromoType::Percent->label(), PromoType::Fixed->value => PromoType::Fixed->label()])
                         ->required()->live(),
                     TextInput::make('abandoned_cart_promo_value')

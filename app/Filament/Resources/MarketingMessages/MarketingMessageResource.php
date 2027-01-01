@@ -28,6 +28,8 @@ class MarketingMessageResource extends Resource
 {
     protected static ?string $model = MarketingMessage::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPaperAirplane;
 
     protected static ?string $slug = 'marketing-messages';

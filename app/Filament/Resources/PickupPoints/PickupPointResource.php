@@ -29,6 +29,8 @@ class PickupPointResource extends Resource
 {
     protected static ?string $model = PickupPoint::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
 
     protected static ?int $navigationSort = 46;
