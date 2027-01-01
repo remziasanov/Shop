@@ -44,16 +44,19 @@ class ManagePricingSettings extends SettingsPage
         return $schema->components([
             Select::make('rounding_step')
                 ->label(__('shop.settings.pricing.fields.rounding_step'))
+                ->helperText(__('shop.settings.pricing.hints.rounding_step'))
                 ->options(RoundingStep::options())
                 ->required()
                 ->native(false),
             Select::make('rounding_direction')
                 ->label(__('shop.settings.pricing.fields.rounding_direction'))
+                ->helperText(__('shop.settings.pricing.hints.rounding_direction'))
                 ->options(RoundingDirection::options())
                 ->required()
                 ->native(false),
             Select::make('rounding_scope')
                 ->label(__('shop.settings.pricing.fields.rounding_scope'))
+                ->helperText(__('shop.settings.pricing.hints.rounding_scope'))
                 ->options(RoundingScope::options())
                 ->required()
                 ->native(false),
@@ -61,9 +64,11 @@ class ManagePricingSettings extends SettingsPage
                 ->label(__('shop.settings.pricing.fields.psychological_price'))
                 ->helperText(__('shop.settings.pricing.hints.psychological_price')),
             Toggle::make('show_old_price')
-                ->label(__('shop.settings.pricing.fields.show_old_price')),
+                ->label(__('shop.settings.pricing.fields.show_old_price'))
+                ->helperText(__('shop.settings.pricing.hints.show_old_price')),
             Toggle::make('show_discount_percent')
-                ->label(__('shop.settings.pricing.fields.show_discount_percent')),
+                ->label(__('shop.settings.pricing.fields.show_discount_percent'))
+                ->helperText(__('shop.settings.pricing.hints.show_discount_percent')),
             // GP-19: customer group prices.
             Section::make(__('admin_group_prices.settings.section'))
                 ->schema([

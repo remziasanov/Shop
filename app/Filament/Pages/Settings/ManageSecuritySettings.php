@@ -51,6 +51,7 @@ class ManageSecuritySettings extends SettingsPage
                     Toggle::make('two_factor_enabled')->label(__('security.settings.two_factor_enabled'))->helperText(__('security.settings.two_factor_hint')),
                     Select::make('two_factor_required_for')
                         ->label(__('security.settings.required_for'))
+                        ->helperText(__('security.hints.two_factor_required_for'))
                         ->options(array_combine(array_column(StaffTwoFactorScope::cases(), 'value'), array_map(fn (StaffTwoFactorScope $s): string => $s->label(), StaffTwoFactorScope::cases())))
                         ->selectablePlaceholder(false)
                         ->required(),
@@ -61,12 +62,13 @@ class ManageSecuritySettings extends SettingsPage
                     Toggle::make('sign_in_journal_enabled')->label(__('security.settings.journal_enabled'))->helperText(__('security.settings.journal_hint')),
                     Select::make('sign_in_ip_mode')
                         ->label(__('security.settings.ip_mode'))
+                        ->helperText(__('security.hints.sign_in_ip_mode'))
                         ->options(array_combine(array_column(SignInIpMode::cases(), 'value'), array_map(fn (SignInIpMode $m): string => $m->label(), SignInIpMode::cases())))
                         ->selectablePlaceholder(false)
                         ->required(),
                     TextInput::make('sign_in_retention_days')->label(__('security.settings.retention_days'))->integer()->minValue(30)->maxValue(365)->required(),
                     Toggle::make('new_device_notice')->label(__('security.settings.new_device_notice'))->helperText(__('security.settings.new_device_hint')),
-                    Toggle::make('lockout_enabled')->label(__('security.settings.lockout_enabled')),
+                    Toggle::make('lockout_enabled')->label(__('security.settings.lockout_enabled'))->helperText(__('security.hints.lockout_enabled')),
                     TextInput::make('lockout_attempts')->label(__('security.settings.lockout_attempts'))->integer()->minValue(5)->maxValue(50)->required(),
                     TextInput::make('lockout_minutes')->label(__('security.settings.lockout_minutes'))->integer()->minValue(5)->maxValue(120)->required(),
                     Toggle::make('lockout_by_network')->label(__('security.settings.lockout_by_network'))->helperText(__('security.settings.lockout_by_network_hint')),

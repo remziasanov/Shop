@@ -24,7 +24,7 @@ final class PaymentTab
             ->label(__('order_desk.tabs.payments'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('payments_enabled')->label(__('order_desk.fields.payments_enabled')),
+                Toggle::make('payments_enabled')->label(__('order_desk.fields.payments_enabled'))->helperText(__('order_desk.hints.payments_enabled')),
                 Toggle::make('payment_notify_paid')->label(__('order_desk.fields.payment_notify_paid')),
                 Toggle::make('payment_notify_partial')->label(__('order_desk.fields.payment_notify_partial')),
                 Toggle::make('payment_notify_refund')->label(__('order_desk.fields.payment_notify_refund')),

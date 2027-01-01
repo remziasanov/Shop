@@ -43,7 +43,7 @@ final class MetrikaTab
                     ->color('warning')
                     ->visible(fn (): bool => ! app(LegalSettings::class)->cookie_banner_enabled)
                     ->columnSpanFull(),
-                Toggle::make('metrika_enabled')->label(__('analytics.fields.metrika_enabled'))->live(),
+                Toggle::make('metrika_enabled')->label(__('analytics.fields.metrika_enabled'))->helperText(__('analytics.hints.metrika_enabled'))->live(),
                 TextInput::make('metrika_counter_id')
                     ->label(__('analytics.fields.metrika_counter_id'))
                     ->helperText(__('analytics.hints.metrika_counter_id'))

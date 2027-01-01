@@ -50,6 +50,7 @@ final class LowStockTab
                     ->rule('max:'.self::MAX_RECIPIENTS),
                 Select::make('low_stock_hour')
                     ->label(__('warehouse.settings.fields.low_stock_hour'))
+                    ->helperText(__('warehouse.settings.hints.low_stock_hour'))
                     ->options($hours)
                     ->native(false)
                     ->selectablePlaceholder(false)

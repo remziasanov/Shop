@@ -51,11 +51,13 @@ class ManageLegalSettings extends SettingsPage
                 ->columnSpanFull(),
             Select::make('privacy_page_id')
                 ->label(__('shop.settings.legal.fields.privacy_page_id'))
+                ->helperText(__('shop.settings.legal.hints.privacy_page_id'))
                 ->options(fn (): array => Page::query()->orderBy('title')->pluck('title', 'id')->all())
                 ->searchable()
                 ->native(false),
             Select::make('consent_page_id')
                 ->label(__('shop.settings.legal.fields.consent_page_id'))
+                ->helperText(__('shop.settings.legal.hints.consent_page_id'))
                 ->options(fn (): array => Page::query()->orderBy('title')->pluck('title', 'id')->all())
                 ->searchable()
                 ->native(false),
@@ -128,6 +130,7 @@ class ManageLegalSettings extends SettingsPage
                     ->columnSpanFull(),
                 Toggle::make('cookie_banner_enabled')
                     ->label(__('shop.settings.legal.fields.cookie_banner_enabled'))
+                    ->helperText(__('shop.settings.legal.hints.cookie_banner_enabled'))
                     ->columnSpanFull(),
                 Select::make('cookie_mode')
                     ->label(__('cookies.admin.mode'))

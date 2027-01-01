@@ -42,6 +42,7 @@ final class ReturnsTab
                     ->columns(['default' => 1, 'md' => 2])
                     ->schema(array_map(fn (ReturnReason $reason): Select => Select::make('returns_dispositions.'.$reason->value)
                         ->label($reason->label())
+                        ->helperText(__('warehouse.settings.hints.returns_disposition'))
                         ->options(ReturnDisposition::options())
                         ->required()
                         ->selectablePlaceholder(false)

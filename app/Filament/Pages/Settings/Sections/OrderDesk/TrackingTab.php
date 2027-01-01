@@ -35,7 +35,7 @@ final class TrackingTab
             ->label(__('order_desk.tabs.tracking'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('tracking_enabled')->label(__('order_desk.fields.tracking_enabled')),
+                Toggle::make('tracking_enabled')->label(__('order_desk.fields.tracking_enabled'))->helperText(__('order_desk.hints.tracking_enabled')),
                 Toggle::make('tracking_required')->label(__('order_desk.fields.tracking_required')),
                 Toggle::make('tracking_notify_shipped')->label(__('order_desk.fields.tracking_notify_shipped')),
                 Repeater::make('shipping_carriers')

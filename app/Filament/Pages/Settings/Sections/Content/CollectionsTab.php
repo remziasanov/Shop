@@ -30,7 +30,7 @@ final class CollectionsTab
                     ->label(__('blocks.settings.fields.collections_enabled'))
                     ->helperText(__('blocks.settings.hints.collections_enabled')),
                 TextInput::make('collections_title')->label(__('blocks.settings.fields.collections_title'))->required()->maxLength(100),
-                Toggle::make('collections_index_enabled')->label(__('blocks.settings.fields.collections_index_enabled')),
+                Toggle::make('collections_index_enabled')->label(__('blocks.settings.fields.collections_index_enabled'))->helperText(__('blocks.settings.hints.collections_index_enabled')),
                 TextInput::make('collections_index_min_products')
                     ->label(__('blocks.settings.fields.collections_index_min_products'))
                     ->numeric()->integer()->minValue(1)->maxValue(100)->required(),

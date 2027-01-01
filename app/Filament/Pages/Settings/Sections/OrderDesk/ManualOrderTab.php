@@ -29,7 +29,7 @@ final class ManualOrderTab
             ->label(__('order_desk.tabs.manual_order'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('manual_order_enabled')->label(__('order_desk.fields.manual_order_enabled')),
+                Toggle::make('manual_order_enabled')->label(__('order_desk.fields.manual_order_enabled'))->helperText(__('order_desk.hints.manual_order_enabled')),
                 TagsInput::make('manual_order_sources')
                     ->label(__('order_desk.fields.manual_order_sources'))
                     ->helperText(__('order_desk.hints.manual_order_sources'))
@@ -42,6 +42,7 @@ final class ManualOrderTab
                     ->maxLength(2000),
                 Select::make('manual_order_status')
                     ->label(__('order_desk.fields.manual_order_status'))
+                    ->helperText(__('order_desk.hints.manual_order_status'))
                     ->options([
                         OrderStatus::New->value => OrderStatus::New->label(OrderType::Order),
                         OrderStatus::Confirmed->value => OrderStatus::Confirmed->label(OrderType::Order),

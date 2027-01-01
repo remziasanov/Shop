@@ -93,11 +93,12 @@ final class CarriersTab
                 ->visible($driver->status()->needsAcceptance()),
             Select::make($config('environment'))
                 ->label(__('delivery_settings.fields.environment'))
+                ->helperText(__('delivery_settings.hints.environment'))
                 ->options(array_combine(array_column(ShipmentEnvironment::cases(), 'value'), array_map(fn (ShipmentEnvironment $e): string => __('delivery_settings.environment.'.$e->value), ShipmentEnvironment::cases())))
                 ->formatStateUsing(fn (?string $state): string => $state ?? ShipmentEnvironment::Test->value)
                 ->selectablePlaceholder(false),
             ...$keys,
-            Select::make($config('origin_region'))->label(__('delivery_settings.fields.origin_region'))->options(fn (): array => Regions::options())->searchable()->native(false),
+            Select::make($config('origin_region'))->label(__('delivery_settings.fields.origin_region'))->helperText(__('delivery_settings.hints.origin_region'))->options(fn (): array => Regions::options())->searchable()->native(false),
             TextInput::make($config('origin_city'))->label(__('delivery_settings.fields.origin_city'))->maxLength(100),
             TextInput::make($config('origin_postal'))->label(__('delivery_settings.fields.origin_postal'))->regex('/^\d{6}$/'),
             TextInput::make($config('origin_point_code'))->label(__('delivery_settings.fields.origin_point_code'))->maxLength(64),
@@ -108,6 +109,7 @@ final class CarriersTab
             TextInput::make($config('max_side_mm'))->label(__('delivery_settings.fields.max_side_mm'))->integer()->minValue(1)->maxValue(20_000),
             Select::make($config('declared_value'))
                 ->label(__('delivery_settings.fields.declared_value'))
+                ->helperText(__('delivery_settings.hints.declared_value'))
                 ->options(array_combine(array_column(DeclaredValue::cases(), 'value'), array_map(fn (DeclaredValue $v): string => __('delivery_settings.declared.'.$v->value), DeclaredValue::cases())))
                 ->formatStateUsing(fn (?string $state): string => $state ?? DeclaredValue::Items->value)
                 ->selectablePlaceholder(false),

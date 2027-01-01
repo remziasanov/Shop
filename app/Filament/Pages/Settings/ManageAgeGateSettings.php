@@ -46,7 +46,8 @@ class ManageAgeGateSettings extends SettingsPage
                 ->description(__('age_gate.settings.good_faith'))
                 ->schema([
                     Toggle::make('enabled')
-                        ->label(__('age_gate.settings.fields.enabled')),
+                        ->label(__('age_gate.settings.fields.enabled'))
+                        ->helperText(__('age_gate.settings.hints.enabled')),
                     Select::make('mode')
                         ->label(__('age_gate.settings.fields.mode'))
                         ->helperText(__('age_gate.settings.hints.mode'))

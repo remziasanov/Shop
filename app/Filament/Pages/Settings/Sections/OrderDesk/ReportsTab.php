@@ -39,7 +39,7 @@ final class ReportsTab
             ->label(__('order_desk.tabs.reports'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('reports_enabled')->label(__('order_desk.fields.reports_enabled')),
+                Toggle::make('reports_enabled')->label(__('order_desk.fields.reports_enabled'))->helperText(__('order_desk.hints.reports_enabled')),
                 Select::make('report_sale_mode')
                     ->label(__('order_desk.fields.report_sale_mode'))
                     ->helperText(__('order_desk.hints.report_sale_mode'))

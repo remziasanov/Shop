@@ -86,12 +86,14 @@ class ManageAppearanceSettings extends SettingsPage
                     ),
                     Select::make('ov_fonts.display')
                         ->label(__('themes.admin.font_display'))
+                        ->helperText(__('themes.admin.hints.font_display'))
                         ->options(fn (): array => array_combine(array_keys(app(FontRegistry::class)->all()), array_keys(app(FontRegistry::class)->all())))
                         ->placeholder(__('themes.admin.font_as_theme'))
                         ->searchable()
                         ->native(false),
                     Select::make('ov_fonts.body')
                         ->label(__('themes.admin.font_body'))
+                        ->helperText(__('themes.admin.hints.font_body'))
                         ->options(fn (): array => array_combine(array_keys(app(FontRegistry::class)->bodyChoices()), array_keys(app(FontRegistry::class)->bodyChoices())))
                         ->placeholder(__('themes.admin.font_as_theme'))
                         ->searchable()
@@ -102,11 +104,13 @@ class ManageAppearanceSettings extends SettingsPage
                 ->columnSpanFull(),
             Select::make('grid_columns')
                 ->label(__('shop.settings.appearance.fields.grid_columns'))
+                ->helperText(__('shop.settings.appearance.hints.grid_columns'))
                 ->options([3 => '3', 4 => '4'])
                 ->required()
                 ->native(false),
             Select::make('mobile_columns')
                 ->label(__('shop.settings.appearance.fields.mobile_columns'))
+                ->helperText(__('shop.settings.appearance.hints.mobile_columns'))
                 ->options([1 => '1', 2 => '2'])
                 ->required()
                 ->native(false),

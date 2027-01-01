@@ -44,7 +44,7 @@ final class ChainsTab
                     ->label(__('reengagement.settings.fields.chains_enabled'))
                     // SB-01: not without the consent switch.
                     ->disabled(fn (Get $get): bool => ! $get('consent_enabled'))
-                    ->helperText(fn (Get $get): string => $get('consent_enabled') ? '' : __('reengagement.settings.hints.needs_consent')),
+                    ->helperText(fn (Get $get): string => __('reengagement.settings.hints.'.($get('consent_enabled') ? 'chains_enabled' : 'needs_consent'))),
                 self::number('chains_per_day', 1, 5000),
                 self::chain(TriggerChain::Welcome, [self::number('welcome_delay_hours', 0, 72)]),
                 self::chain(TriggerChain::Winback, [
@@ -55,6 +55,7 @@ final class ChainsTab
                     self::number('repeat_days', 7, 365),
                     Select::make('repeat_category_ids')
                         ->label(__('mail_templates.fields.repeat_category_ids'))
+                        ->helperText(__('mail_templates.hints.repeat_category_ids'))
                         ->multiple()->searchable()->preload()
                         ->options(fn (): array => Category::query()->orderBy('name')->pluck('name', 'id')->all()),
                 ]),
@@ -72,16 +73,18 @@ final class ChainsTab
         $shared = fn (Get $get): bool => $get($path.'promo_mode') === MailingPromoMode::Shared->value;
 
         return Fieldset::make($chain->label())->schema([
-            Toggle::make('chain_'.$chain->value.'_enabled')->label(__('mail_templates.fields.chain_enabled'))->columnSpanFull(),
+            Toggle::make('chain_'.$chain->value.'_enabled')->label(__('mail_templates.fields.chain_enabled'))->helperText(__('mail_templates.hints.chain_enabled'))->columnSpanFull(),
             Toggle::make($path.'email')->label(__('mail_templates.fields.channel_email')),
             Toggle::make($path.'telegram')->label(__('mail_templates.fields.channel_telegram')),
             ...$own,
             Select::make($path.'segment_id')
                 ->label(__('mail_templates.fields.segment_id'))
+                ->helperText(__('mail_templates.hints.segment_id'))
                 ->options(fn (): array => CustomerSegment::query()->orderBy('name')->pluck('name', 'id')->all())
                 ->visible(fn (Get $get): bool => (bool) $get('segments_enabled')),
             Select::make($path.'promo_mode')
                 ->label(__('mail_templates.fields.promo_mode'))
+                ->helperText(__('mail_templates.hints.promo_mode'))
                 ->options([
                     MailingPromoMode::None->value => __('mail_templates.promo_modes.none'),
                     MailingPromoMode::Shared->value => __('mail_templates.promo_modes.shared'),
@@ -89,6 +92,7 @@ final class ChainsTab
                 ])->required()->live(),
             Select::make($path.'promo_code_id')
                 ->label(__('mail_templates.fields.promo_code_id'))
+                ->helperText(__('mail_templates.hints.promo_code_id'))
                 ->searchable()
                 ->options(fn (): array => PromoCode::query()->whereNull('customer_id')->whereNull('batch_id')->orderBy('code')->limit(500)->pluck('code', 'id')->all())
                 ->visible($shared)->required($shared)->live(),
@@ -100,6 +104,7 @@ final class ChainsTab
                 }),
             Select::make($path.'promo_type')
                 ->label(__('mail_templates.fields.promo_type'))
+                ->helperText(__('mail_templates.hints.promo_type'))
                 ->options([PromoType::Percent->value => PromoType::Percent->label(), PromoType::Fixed->value => PromoType::Fixed->label()])
                 ->visible($personal)->required($personal)->live(),
             TextInput::make($path.'promo_value')

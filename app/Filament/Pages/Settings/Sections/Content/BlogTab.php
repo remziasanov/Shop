@@ -40,7 +40,7 @@ final class BlogTab
                 TextInput::make('blog_related_count')
                     ->label(__('blocks.settings.fields.blog_related_count'))
                     ->numeric()->integer()->minValue(0)->maxValue(6)->required(),
-                Toggle::make('blog_rss_enabled')->label(__('blocks.settings.fields.blog_rss_enabled')),
+                Toggle::make('blog_rss_enabled')->label(__('blocks.settings.fields.blog_rss_enabled'))->helperText(__('blocks.settings.hints.blog_rss_enabled')),
                 TextInput::make('blog_rss_count')
                     ->label(__('blocks.settings.fields.blog_rss_count'))
                     ->numeric()->integer()->minValue(5)->maxValue(50)->required(),

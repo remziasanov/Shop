@@ -131,13 +131,14 @@ class ManageTelegramSettings extends SettingsPage
                     ->maxLength(1000),
             ])->columns(1),
             Section::make(__('telegram.admin.sections.features'))->schema([
-                Toggle::make('miniapp_enabled')->label(__('telegram.admin.fields.miniapp_enabled')),
-                Toggle::make('autologin_enabled')->label(__('telegram.admin.fields.autologin_enabled')),
-                Toggle::make('customer_notifications_enabled')->label(__('telegram.admin.fields.customer_notifications_enabled')),
-                Toggle::make('work_chat_buttons_enabled')->label(__('telegram.admin.fields.work_chat_buttons_enabled')),
-                Toggle::make('staff_workplace_enabled')->label(__('telegram.admin.fields.staff_workplace_enabled')),
+                Toggle::make('miniapp_enabled')->label(__('telegram.admin.fields.miniapp_enabled'))->helperText(__('telegram.admin.hints.miniapp_enabled')),
+                Toggle::make('autologin_enabled')->label(__('telegram.admin.fields.autologin_enabled'))->helperText(__('telegram.admin.hints.autologin_enabled')),
+                Toggle::make('customer_notifications_enabled')->label(__('telegram.admin.fields.customer_notifications_enabled'))->helperText(__('telegram.admin.hints.customer_notifications_enabled')),
+                Toggle::make('work_chat_buttons_enabled')->label(__('telegram.admin.fields.work_chat_buttons_enabled'))->helperText(__('telegram.admin.hints.work_chat_buttons_enabled')),
+                Toggle::make('staff_workplace_enabled')->label(__('telegram.admin.fields.staff_workplace_enabled'))->helperText(__('telegram.admin.hints.staff_workplace_enabled')),
                 Select::make('miniapp_colors')
                     ->label(__('telegram.admin.fields.miniapp_colors'))
+                    ->helperText(__('telegram.admin.hints.miniapp_colors'))
                     ->options([
                         'shop' => __('telegram.admin.colors.shop'),
                         'telegram' => __('telegram.admin.colors.telegram'),

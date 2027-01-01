@@ -25,7 +25,7 @@ final class SearchTab
             ->label(__('marketing.tabs.search'))
             ->hidden(! self::isLive())
             ->schema([
-                Toggle::make('llms_enabled')->label(__('marketing.search.fields.llms_enabled')),
+                Toggle::make('llms_enabled')->label(__('marketing.search.fields.llms_enabled'))->helperText(__('marketing.search.hints.llms_enabled')),
                 Textarea::make('llms_intro')
                     ->label(__('marketing.search.fields.llms_intro'))
                     ->helperText(__('marketing.search.hints.llms_intro'))
