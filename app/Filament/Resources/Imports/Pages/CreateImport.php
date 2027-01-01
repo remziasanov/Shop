@@ -357,8 +357,8 @@ class CreateImport extends Page
     }
 
     /**
-     * Text of one preview cell: the normalized value in the units of the file (rubles, kg, cm), or the raw cell text
-     * when the value was rejected.
+     * Text of one preview cell: the normalized value in display units (rubles, grams or kilograms, centimetres), or
+     * the raw cell text when the value was rejected.
      *
      * @param  array<string, mixed>  $row
      */
@@ -382,8 +382,16 @@ class CreateImport extends Page
             return $this->formatPriceColumn($field, $priceColumn, $row);
         }
 
+        $measure = ImportField::tryFrom($field)?->isMeasure() === true;
+
+        // `values.dimensions` is one triple for the whole row, filled from the side columns or from «Габариты»: an empty
+        // measure cell stays empty instead of showing what another column gave.
+        if ($measure && trim((string) ($row['raw'][$field] ?? '')) === '') {
+            return '';
+        }
+
         // A measure column never falls back to `values`: `values.dimensions` is millimetres or false, not the cell.
-        $normalized = ImportField::tryFrom($field)?->isMeasure() === true ? null : ($row['values'][$field] ?? null);
+        $normalized = $measure ? null : ($row['values'][$field] ?? null);
         $value = $this->formatUnits($field, $row['values'] ?? []) ?? $normalized ?? $row['raw'][$field] ?? null;
 
         return match (true) {
@@ -433,14 +441,21 @@ class CreateImport extends Page
     }
 
     /**
-     * A customer group or price list column: its value is an entry of `values.group_prices`; a rejected cell has no
-     * entry and keeps its text only in the row errors.
+     * A customer group or price list column: its value is an entry of `values.group_prices`; a rejected cell shows the
+     * text kept in the row error (it has no entry, or a GP-14 tier has one).
      *
      * @param  array{code: string, qty: int, list: bool}  $target
      * @param  array<string, mixed>  $row
      */
     private function formatPriceColumn(string $field, array $target, array $row): string
     {
+        // A rejected cell keeps its text, also a tier that passed parsing but broke GP-14 (it still has a `set` entry).
+        foreach ($row['errors'] ?? [] as $error) {
+            if (($error['field'] ?? '') === $field) {
+                return (string) ($error['value'] ?? '');
+            }
+        }
+
         foreach ($row['values']['group_prices'] ?? [] as $entry) {
             if ($entry['code'] === $target['code'] && $entry['qty'] === $target['qty'] && ($entry['list'] ?? false) === $target['list']) {
                 return match ($entry['op']) {
@@ -448,12 +463,6 @@ class CreateImport extends Page
                     'delete' => __('admin_group_prices.import.delete_marker'),
                     default => '',
                 };
-            }
-        }
-
-        foreach ($row['errors'] ?? [] as $error) {
-            if (($error['field'] ?? '') === $field) {
-                return (string) ($error['value'] ?? '');
             }
         }
 

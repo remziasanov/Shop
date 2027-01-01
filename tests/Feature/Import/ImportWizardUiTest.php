@@ -404,3 +404,34 @@ it('shows price list cells of the check step in rubles (CP-11)', function (): vo
     expect($cells[2]['pl:acme'])->toBe(Money::format(129050))
         ->and($cells[3]['pl:acme'])->toBe('xyz');
 });
+
+it('keeps an empty measure cell of the check step empty when another column gave the sizes (WD-06)', function (): void {
+    deliverySettings(['dimensions_enabled' => true]);
+    actingAs(User::factory()->admin()->create());
+
+    $cells = previewCells([
+        ['Артикул', 'Название', 'Длина', 'Ширина', 'Высота', 'Габариты', 'Вес'],
+        ['E-1', 'Стол', '10', '20', '30', '', ''],
+        ['E-2', 'Стул', '', '', '', '10x20x30', '0,5'],
+    ]);
+
+    expect($cells[2]['length'])->toBe(__('delivery.units.cm', ['value' => '10']))
+        ->and($cells[2]['dimensions'])->toBe('')
+        ->and($cells[2]['weight'])->toBe('')
+        ->and($cells[3]['length'])->toBe('')
+        ->and($cells[3]['width'])->toBe('')
+        ->and($cells[3]['height'])->toBe('')
+        ->and($cells[3]['dimensions'])->toBe('10 × 20 × 30 см');
+});
+
+it('keeps the text of a group tier rejected because its price grows with the quantity (GP-14, GP-15)', function (): void {
+    actingAs(User::factory()->admin()->create());
+
+    $cells = previewCells([
+        ['Артикул', 'Название', 'Цена', 'Цена: opt', 'Цена: opt от 10'],
+        ['T-1', 'Стол', '2000', '1800', '1900'],
+    ]);
+
+    expect($cells[2]['gp:opt'])->toBe(Money::format(180000))
+        ->and($cells[2]['gp:opt:10'])->toBe('1900');
+});
