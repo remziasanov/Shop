@@ -9,6 +9,7 @@ use App\Enums\MailTemplateKey;
 use App\Enums\MarketingMessageKind;
 use App\Enums\PromoType;
 use App\Enums\TriggerChain;
+use App\Filament\Support\FeatureStatus;
 use App\Models\Category;
 use App\Models\CustomerSegment;
 use App\Models\PromoCode;
@@ -40,6 +41,7 @@ final class ChainsTab
             ->label(__('reengagement.settings.tabs.chains'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('chains'),
                 Toggle::make('chains_enabled')
                     ->label(__('reengagement.settings.fields.chains_enabled'))
                     // SB-01: not without the consent switch.

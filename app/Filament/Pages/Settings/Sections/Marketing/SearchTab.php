@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Marketing;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -25,6 +26,7 @@ final class SearchTab
             ->label(__('marketing.tabs.search'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('llms'),
                 Toggle::make('llms_enabled')->label(__('marketing.search.fields.llms_enabled')),
                 Textarea::make('llms_intro')
                     ->label(__('marketing.search.fields.llms_intro'))

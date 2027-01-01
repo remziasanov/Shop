@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Reengagement;
 
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -28,6 +29,7 @@ final class MailingsTab
             ->label(__('reengagement.settings.tabs.mailings'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('mailings'),
                 Toggle::make('mailings_enabled')
                     ->label(__('reengagement.settings.fields.mailings_enabled'))
                     // SB-01: not without the consent switch.

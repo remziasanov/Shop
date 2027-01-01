@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Delivery;
 
+use App\Filament\Support\FeatureStatus;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Settings\OrderDeskSettings;
 use Filament\Forms\Components\TextInput;
@@ -47,6 +48,7 @@ final class ShipmentsTab
             ->label(__('delivery_settings.tabs.shipments'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make(['shipments', 'auto_tracking']),
                 $switch('shipments_enabled', 'policy_updated'),
                 $switch('tracking_enabled'),
                 $flag('track_manual'),

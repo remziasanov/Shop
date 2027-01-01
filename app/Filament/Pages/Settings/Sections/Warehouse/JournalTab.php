@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
+use App\Filament\Support\FeatureStatus;
 use App\Services\Stock\StockJournalPruner;
 use App\Settings\WarehouseSettings;
 use Closure;
@@ -37,6 +38,7 @@ final class JournalTab
             ->label(__('warehouse.settings.tabs.journal'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('stock_journal'),
                 Toggle::make('journal_enabled')
                     ->label(__('warehouse.settings.fields.journal_enabled'))
                     ->helperText(__('warehouse.settings.hints.journal_enabled')),

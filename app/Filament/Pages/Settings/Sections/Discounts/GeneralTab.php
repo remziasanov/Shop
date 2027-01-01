@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Discounts;
 
 use App\Enums\DiscountFloor;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -26,6 +27,7 @@ final class GeneralTab
             ->label(__('discounts.settings.tabs.general'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('auto_discounts'),
                 Toggle::make('enabled')
                     ->label(__('discounts.settings.fields.enabled'))
                     ->helperText(__('discounts.settings.hints.enabled')),

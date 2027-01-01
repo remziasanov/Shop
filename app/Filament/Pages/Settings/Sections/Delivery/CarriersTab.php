@@ -8,6 +8,7 @@ use App\Enums\CarrierCode;
 use App\Enums\DeclaredValue;
 use App\Enums\ShipmentEnvironment;
 use App\Filament\Pages\Settings\ManageDeliverySettings;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Delivery\Carriers\CarrierBreaker;
 use App\Services\Delivery\Carriers\CarrierManager;
 use App\Services\Delivery\Regions;
@@ -44,6 +45,7 @@ final class CarriersTab
             ->label(__('delivery_settings.tabs.carriers'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('carriers'),
                 Toggle::make('carriers_enabled')
                     ->label(__('delivery_settings.fields.carriers_enabled'))
                     ->helperText(fn (Get $get): string => __('delivery_settings.hints.'.match (true) {

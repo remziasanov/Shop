@@ -9,6 +9,7 @@ use App\Enums\FeedAdultMode;
 use App\Enums\FeedBuildTrigger;
 use App\Enums\FeedCategoryMode;
 use App\Filament\Pages\Settings\ManageMarketingSettings;
+use App\Filament\Support\FeatureStatus;
 use App\Models\FeedBuild;
 use App\Services\Catalog\CategoryTree;
 use App\Services\Feeds\FeedEligibility;
@@ -59,6 +60,7 @@ final class FeedTab
                         ->disabled(fn (): bool => app(YmlFeedBuilder::class)->running() !== null)
                         ->action(fn (ManageMarketingSettings $livewire) => self::buildNow($livewire)),
                 ])->key('feedActions')->columnSpanFull(),
+                FeatureStatus::make('feed'),
                 Toggle::make('feed_enabled')->label(__('feed.fields.feed_enabled'))->columnSpanFull(),
                 Select::make('feed_category_mode')
                     ->label(__('feed.fields.feed_category_mode'))

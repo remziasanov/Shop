@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Reviews;
 
 use App\Enums\ReviewRequestConsent;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -27,6 +28,7 @@ final class ReminderTab
             ->label(__('reviews.settings.tabs.reminder'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('review_requests'),
                 Toggle::make('requests_enabled')
                     ->label(__('reviews.settings.fields.requests_enabled')),
                 TextInput::make('request_days')

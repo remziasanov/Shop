@@ -19,6 +19,8 @@ use UnitEnum;
  */
 trait AdminOnlySettingsPage
 {
+    use HasPageHelp;
+
     /**
      * Opening the page needs the view or the update right of the page.
      */

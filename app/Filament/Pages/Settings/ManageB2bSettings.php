@@ -10,11 +10,11 @@ use App\Enums\ContractPriceMode;
 use App\Enums\CreditDueFrom;
 use App\Filament\Concerns\AdminOnlySettingsPage;
 use App\Filament\Concerns\ShowsStage36Functions;
+use App\Filament\Support\FeatureStatus;
 use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Services\B2b\B2bSettingsWriter;
 use App\Settings\B2bSettings;
-use App\Settings\OrderDeskSettings;
 use BackedEnum;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -44,18 +44,16 @@ class ManageB2bSettings extends SettingsPage
 
     public function form(Schema $schema): Schema
     {
-        $settings = app(B2bSettings::class);
-
         return $schema->components([
             Tabs::make('b2b')->tabs([
                 Tab::make(__('b2b.tabs.contract_prices'))->schema([
-                    $this->stateLine($settings->contract_prices_enabled),
+                    FeatureStatus::make('contract_prices'),
                     $this->functionToggle('contract_prices_enabled', 'b2b'),
                     Select::make('contract_price_mode')->label(__('b2b.settings.contract_price_mode'))->options(collect(ContractPriceMode::cases())->mapWithKeys(fn (ContractPriceMode $case): array => [$case->value => __('b2b.options.contract_price_mode.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     TextInput::make('contract_expiry_notice_days')->label(__('b2b.settings.contract_expiry_notice_days'))->integer()->minValue(0)->maxValue(365)->required(),
                 ]),
                 Tab::make(__('b2b.tabs.companies'))->schema([
-                    $this->stateLine($settings->companies_enabled),
+                    FeatureStatus::make('companies'),
                     $this->functionToggle('companies_enabled', 'b2b'),
                     TextInput::make('companies_per_customer')->label(__('b2b.settings.companies_per_customer'))->integer()->minValue(1)->maxValue(50)->required(),
                     TextInput::make('company_members_max')->label(__('b2b.settings.company_members_max'))->integer()->minValue(1)->maxValue(200)->required(),
@@ -66,7 +64,7 @@ class ManageB2bSettings extends SettingsPage
                     TextInput::make('company_invites_per_day')->label(__('b2b.settings.company_invites_per_day'))->integer()->minValue(1)->maxValue(10000)->required(),
                 ]),
                 Tab::make(__('b2b.tabs.credit'))->schema([
-                    $this->stateLine($settings->credit_enabled, app(OrderDeskSettings::class)->payments_enabled ? [] : [__('b2b.errors.payments_required')]),
+                    FeatureStatus::make('credit'),
                     $this->functionToggle('credit_enabled', 'b2b'),
                     Select::make('credit_due_from')->label(__('b2b.settings.credit_due_from'))->options(collect(CreditDueFrom::cases())->mapWithKeys(fn (CreditDueFrom $case): array => [$case->value => __('b2b.options.credit_due_from.'.$case->value)])->all())->selectablePlaceholder(false)->required(),
                     Toggle::make('credit_block_overdue')->label(__('b2b.settings.credit_block_overdue'))->helperText(__('b2b.hints.credit_block_overdue')),
@@ -75,7 +73,7 @@ class ManageB2bSettings extends SettingsPage
                     Toggle::make('credit_staff_digest')->label(__('b2b.settings.credit_staff_digest'))->helperText(__('b2b.hints.credit_staff_digest')),
                 ]),
                 Tab::make(__('b2b.tabs.quick_order'))->schema([
-                    $this->stateLine($settings->quick_order_enabled),
+                    FeatureStatus::make('quick_order'),
                     $this->functionToggle('quick_order_enabled', 'b2b'),
                     Select::make('quick_order_groups')->label(__('b2b.settings.quick_order_groups'))->helperText(__('b2b.hints.quick_order_groups'))->multiple()->options(fn (): array => CustomerGroup::query()->orderBy('name')->pluck('name', 'id')->all()),
                     Toggle::make('quick_order_guests')->label(__('b2b.settings.quick_order_guests'))->helperText(__('b2b.hints.quick_order_guests')),

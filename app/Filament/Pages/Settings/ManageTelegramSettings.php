@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Settings;
 
 use App\Enums\CustomerTelegramEvent;
 use App\Filament\Concerns\AdminOnlySettingsPage;
+use App\Filament\Support\FeatureStatus;
 use App\Services\Telegram\TelegramBotSetup;
 use App\Settings\TelegramSettings;
 use BackedEnum;
@@ -65,6 +66,7 @@ class ManageTelegramSettings extends SettingsPage
 
         return $schema->components([
             Section::make(__('telegram.admin.sections.connection'))->schema([
+                FeatureStatus::make('work_chat'),
                 View::make('filament.settings.telegram-state')
                     ->viewData(fn (): array => $this->stateData())
                     ->columnSpanFull(),
@@ -131,6 +133,7 @@ class ManageTelegramSettings extends SettingsPage
                     ->maxLength(1000),
             ])->columns(1),
             Section::make(__('telegram.admin.sections.features'))->schema([
+                FeatureStatus::make(['miniapp', 'customer_telegram', 'work_chat_buttons', 'staff_workplace']),
                 Toggle::make('miniapp_enabled')->label(__('telegram.admin.fields.miniapp_enabled')),
                 Toggle::make('autologin_enabled')->label(__('telegram.admin.fields.autologin_enabled')),
                 Toggle::make('customer_notifications_enabled')->label(__('telegram.admin.fields.customer_notifications_enabled')),

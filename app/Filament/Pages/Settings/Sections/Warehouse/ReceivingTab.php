@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Settings\Sections\Warehouse;
 
 use App\Enums\ReceivingCostMode;
+use App\Filament\Support\FeatureStatus;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -26,6 +27,7 @@ final class ReceivingTab
             ->label(__('warehouse.settings.tabs.receiving'))
             ->hidden(! self::isLive())
             ->schema([
+                FeatureStatus::make('receiving'),
                 Toggle::make('receiving_enabled')
                     ->label(__('warehouse.settings.fields.receiving_enabled'))
                     ->helperText(__('warehouse.settings.hints.receiving_enabled')),
