@@ -35,11 +35,11 @@
                                 @if ($editable && $row['step']->manual)
                                     @if ($row['done'])
                                         <x-filament::button color="gray" size="sm" wire:click="uncheck('{{ $row['step']->key }}')">
-                                            {{ __('help.checklist.uncheck') }}
+                                            {{ __('help.checklist.uncheck') }}<span class="sr-only">: {{ $row['step']->title() }}</span>
                                         </x-filament::button>
                                     @else
                                         <x-filament::button size="sm" wire:click="check('{{ $row['step']->key }}')">
-                                            {{ __('help.checklist.check') }}
+                                            {{ __('help.checklist.check') }}<span class="sr-only">: {{ $row['step']->title() }}</span>
                                         </x-filament::button>
                                     @endif
                                 @endif

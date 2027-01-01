@@ -202,6 +202,22 @@ it('lets nobody tick a step that is not among their own', function (): void {
     expect(app(HelpSettings::class)->checklist_checked)->toBe(['delivery_methods']);
 });
 
+it('names the step in the tick buttons for screen readers', function (): void {
+    actingAs(checklistAdmin());
+    $hidden = fn (string $key): string => '<span class="sr-only">: '.__('help.steps.'.$key.'.title').'</span>';
+
+    $html = Livewire::test(SetupChecklistWidget::class)->html();
+    preg_match_all('/<button[^>]*wire:click="check\(\'(\w+)\'\)".*?<\/button>/s', $html, $buttons, PREG_SET_ORDER);
+    expect($buttons)->toHaveCount(2);
+    foreach ($buttons as $button) {
+        expect($button[0])->toContain($hidden($button[1]));
+    }
+
+    $html = Livewire::test(SetupChecklistWidget::class)->call('check', 'delivery_methods')->html();
+    preg_match('/<button[^>]*wire:click="uncheck\(\'delivery_methods\'\)".*?<\/button>/s', $html, $button);
+    expect($button[0] ?? '')->toContain($hidden('delivery_methods'));
+});
+
 it('shows nothing to a manager and to roles without settings rights', function (): void {
     actingAs($manager = User::factory()->manager()->create());
 
