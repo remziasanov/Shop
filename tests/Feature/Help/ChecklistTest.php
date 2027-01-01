@@ -169,6 +169,20 @@ it('names how zones and carrier methods are priced instead of calling them free'
         ->not->toContain('По зонам» — бесплатно');
 });
 
+it('lets nobody tick a step that is not among their own', function (): void {
+    actingAs(staffWith(['dashboard.view', 'settings.help.update', 'settings.general.update']));
+
+    Livewire::test(SetupChecklistWidget::class)->call('check', 'delivery_methods')->assertForbidden();
+    expect(app(HelpSettings::class)->checklist_checked)->toBe([]);
+
+    $help = app(HelpSettings::class);
+    $help->checklist_checked = ['delivery_methods'];
+    $help->save();
+
+    Livewire::test(SetupChecklistWidget::class)->call('uncheck', 'delivery_methods')->assertForbidden();
+    expect(app(HelpSettings::class)->checklist_checked)->toBe(['delivery_methods']);
+});
+
 it('shows nothing to a manager and to roles without settings rights', function (): void {
     actingAs($manager = User::factory()->manager()->create());
 

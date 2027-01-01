@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Help\ChecklistState;
 use App\Services\Help\ChecklistWriter;
 use App\Services\Help\SetupChecklist;
+use App\Services\Help\SetupStep;
 use App\Services\Users\PermissionService;
 use Filament\Widgets\Widget;
 
@@ -34,12 +35,12 @@ class SetupChecklistWidget extends Widget
 
     public function check(string $step): void
     {
-        $this->change(fn (ChecklistWriter $writer) => $writer->check($step));
+        $this->change(fn (ChecklistWriter $writer) => $writer->check($step), $step);
     }
 
     public function uncheck(string $step): void
     {
-        $this->change(fn (ChecklistWriter $writer) => $writer->uncheck($step));
+        $this->change(fn (ChecklistWriter $writer) => $writer->uncheck($step), $step);
     }
 
     public function hide(): void
@@ -58,6 +59,16 @@ class SetupChecklistWidget extends Widget
     private static function mayEdit(): bool
     {
         return app(PermissionService::class)->allowsCurrent('settings.help.update');
+    }
+
+    private static function isOwnStep(string $step): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User && in_array($step, array_map(
+            fn (SetupStep $own): string => $own->key,
+            app(SetupChecklist::class)->visibleSteps($user),
+        ), true);
     }
 
     private static function state(): ?ChecklistState
@@ -80,10 +91,11 @@ class SetupChecklistWidget extends Widget
 
     /**
      * @param  \Closure(ChecklistWriter): void  $change
+     * @param  string|null  $step  a step being ticked or unticked: it must be one of the person's own (D-430)
      */
-    private function change(\Closure $change): void
+    private function change(\Closure $change, ?string $step = null): void
     {
-        abort_unless(self::mayEdit(), 403);
+        abort_unless(self::mayEdit() && ($step === null || self::isOwnStep($step)), 403);
 
         $change(app(ChecklistWriter::class));
 
