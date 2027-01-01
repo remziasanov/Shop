@@ -19,6 +19,10 @@ function helpDynamicKeys(): array
         if ($step->manual) {
             $keys[] = 'help.steps.'.$step->key.'.text_none';
         }
+
+        if ($step->key === 'delivery_methods') {
+            $keys[] = 'help.steps.delivery_methods.text_hidden';
+        }
     }
 
     return $keys;

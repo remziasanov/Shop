@@ -243,12 +243,19 @@ final class SetupChecklist
     private function deliveryText(): array
     {
         $methods = [];
+        $hidden = 0;
 
         $checkout = app(CheckoutMethods::class);
 
         foreach (app(SalesSettings::class)->delivery_methods as $method) {
+            if (! ($method['is_active'] ?? false)) {
+                continue;
+            }
+
             // What the buyer is offered: a zones or carrier row whose function is off is hidden at checkout (DL-06).
-            if (! ($method['is_active'] ?? false) || ! $checkout->offers($method)) {
+            if (! $checkout->offers($method)) {
+                $hidden++;
+
                 continue;
             }
 
@@ -269,7 +276,11 @@ final class SetupChecklist
             $methods[] = $text;
         }
 
-        return $methods === [] ? ['text_none', []] : ['text', ['methods' => implode('; ', $methods)]];
+        return match (true) {
+            $methods !== [] => ['text', ['methods' => implode('; ', $methods)]],
+            $hidden > 0 => ['text_hidden', []],
+            default => ['text_none', []],
+        };
     }
 
     /**

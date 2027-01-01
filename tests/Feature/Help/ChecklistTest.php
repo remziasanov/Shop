@@ -204,6 +204,18 @@ it('lists only the methods the checkout offers, not a zones row whose function i
     expect($text())->toContain('«По зонам» — по зонам доставки');
 });
 
+it('says the active methods are hidden when the checkout offers none of them (DL-06)', function (): void {
+    actingAs($admin = checklistAdmin());
+    sales(['delivery_methods' => [
+        ['code' => 'zones', 'name' => 'По зонам', 'kind' => 'zones', 'price' => 0, 'free_from' => null, 'is_active' => true],
+    ]]);
+
+    $text = collect(app(SetupChecklist::class)->state($admin)->steps)
+        ->firstWhere(fn (array $row): bool => $row['step']->key === 'delivery_methods')['step']->text();
+
+    expect($text)->toBe(__('help.steps.delivery_methods.text_hidden'))->not->toContain('не включён ни один');
+});
+
 it('lets nobody tick a step that is not among their own', function (): void {
     actingAs(staffWith(['dashboard.view', 'settings.help.update', 'settings.general.update']));
 
