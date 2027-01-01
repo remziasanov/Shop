@@ -18,6 +18,7 @@ use App\Models\CustomerGroup;
 use App\Models\Import;
 use App\Models\PriceList;
 use App\Models\User;
+use App\Services\Delivery\Measure;
 use App\Services\Import\ColumnMapper;
 use App\Services\Import\ImportAnalyzer;
 use App\Services\Import\ImportOptions;
@@ -28,6 +29,7 @@ use App\Services\Integrations\Exchange\ExchangeFeatures;
 use App\Services\Integrations\Exchange\ExchangeImports;
 use App\Services\Integrations\Exchange\ExchangeSources;
 use App\Services\Pricing\ContractPrices;
+use App\Support\Money;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
@@ -355,7 +357,8 @@ class CreateImport extends Page
     }
 
     /**
-     * Text of one preview cell: the normalized value, or the raw cell text when the value was rejected.
+     * Text of one preview cell: the normalized value in the units of the file (rubles, kg, cm), or the raw cell text
+     * when the value was rejected.
      *
      * @param  array<string, mixed>  $row
      */
@@ -373,7 +376,15 @@ class CreateImport extends Page
             return implode('; ', $parts);
         }
 
-        $value = $row['values'][$field] ?? $row['raw'][$field] ?? null;
+        $priceColumn = ImportField::priceColumnTarget($field);
+
+        if ($priceColumn !== null) {
+            return $this->formatPriceColumn($field, $priceColumn, $row);
+        }
+
+        // A measure column never falls back to `values`: `values.dimensions` is millimetres or false, not the cell.
+        $normalized = ImportField::tryFrom($field)?->isMeasure() === true ? null : ($row['values'][$field] ?? null);
+        $value = $this->formatUnits($field, $row['values'] ?? []) ?? $normalized ?? $row['raw'][$field] ?? null;
 
         return match (true) {
             $value === null => '',
@@ -382,6 +393,71 @@ class CreateImport extends Page
             is_scalar($value) => (string) $value,
             default => '',
         };
+    }
+
+    /**
+     * Prices are analysed in kopecks and measures in grams and millimetres (under `weight_g` and `dimensions`). Null
+     * means there is nothing to convert: another column, or a rejected or erased value.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function formatUnits(string $field, array $values): ?string
+    {
+        $column = ImportField::tryFrom($field);
+
+        if (in_array($column, [ImportField::Price, ImportField::CostPrice, ImportField::OldPrice], true)) {
+            return is_int($values[$field] ?? null) ? Money::format($values[$field]) : null;
+        }
+
+        if ($column === ImportField::Weight) {
+            return is_int($values['weight_g'] ?? null) ? Measure::formatWeight($values['weight_g']) : null;
+        }
+
+        if ($column === null || ! $column->isMeasure() || ! is_array($values['dimensions'] ?? null)) {
+            return null;
+        }
+
+        [$length, $width, $height] = $values['dimensions'];
+
+        if ($column === ImportField::Dimensions) {
+            return Measure::formatDimensions($length, $width, $height);
+        }
+
+        $side = match ($column) {
+            ImportField::Length => $length,
+            ImportField::Width => $width,
+            default => $height,
+        };
+
+        return __('delivery.units.cm', ['value' => str_replace('.', ',', (string) Measure::cmFromMm($side))]);
+    }
+
+    /**
+     * A customer group or price list column: its value is an entry of `values.group_prices`; a rejected cell has no
+     * entry and keeps its text only in the row errors.
+     *
+     * @param  array{code: string, qty: int, list: bool}  $target
+     * @param  array<string, mixed>  $row
+     */
+    private function formatPriceColumn(string $field, array $target, array $row): string
+    {
+        foreach ($row['values']['group_prices'] ?? [] as $entry) {
+            if ($entry['code'] === $target['code'] && $entry['qty'] === $target['qty'] && ($entry['list'] ?? false) === $target['list']) {
+                return match ($entry['op']) {
+                    'set' => Money::format($entry['price']),
+                    'delete' => __('admin_group_prices.import.delete_marker'),
+                    default => '',
+                };
+            }
+        }
+
+        foreach ($row['errors'] ?? [] as $error) {
+            if (($error['field'] ?? '') === $field) {
+                return (string) ($error['value'] ?? '');
+            }
+        }
+
+        return '';
     }
 
     public function analysisIsStuck(Import $import): bool
