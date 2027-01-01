@@ -129,6 +129,25 @@ it('wants the three information pages published without the template text', func
     expect(checklistDone('info_pages', $admin))->toBeFalse();
 });
 
+it('does not count an information page with no text as published', function (?string $content): void {
+    actingAs($admin = checklistAdmin());
+    completeShop();
+    Page::query()->where('slug', 'kontakty')->update(['content' => $content]);
+    Cache::flush();
+
+    expect(checklistDone('info_pages', $admin))->toBeFalse();
+})->with([null, '', '<p></p>', "<p>&nbsp;</p>\n<p><br></p>"]);
+
+it('counts an information page that is only a picture', function (): void {
+    actingAs($admin = checklistAdmin());
+    completeShop();
+    Page::query()->where('slug', 'kontakty')->update(['content' => '<p><img src="/map.png" alt="Схема"></p>']);
+    Cache::flush();
+    app()->forgetInstance(HelpSettings::class);
+
+    expect(app(SetupChecklist::class)->state($admin))->toBeNull();
+});
+
 it('fails the mail step when the mail rows of the system check fail', function (): void {
     actingAs($admin = checklistAdmin());
     config(['mail.from.address' => '']);

@@ -219,13 +219,22 @@ final class SetupChecklist
 
     private function infoPagesPublished(): bool
     {
-        return Page::query()
+        $contents = Page::query()
             ->whereIn('slug', self::INFO_PAGE_SLUGS)
             ->where('is_active', true)
-            ->where(function ($query): void {
-                $query->whereNull('content')->orWhere('content', 'not like', '%'.DefaultPageTemplates::MARKER.'%');
-            })
-            ->count() === count(self::INFO_PAGE_SLUGS);
+            ->pluck('content');
+
+        return $contents->count() === count(self::INFO_PAGE_SLUGS)
+            && $contents->every(fn (?string $content): bool => $this->isWritten((string) $content));
+    }
+
+    /** Own text (or a picture or video) instead of the template draft; empty paragraphs of the editor do not count. */
+    private function isWritten(string $content): bool
+    {
+        $visible = html_entity_decode(strip_tags($content, ['img', 'video', 'iframe']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return ! str_contains($content, DefaultPageTemplates::MARKER)
+            && preg_replace('/[\s\x{00A0}]+/u', '', $visible) !== '';
     }
 
     /**
