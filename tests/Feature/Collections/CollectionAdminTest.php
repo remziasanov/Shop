@@ -388,3 +388,10 @@ it('does not list products for a group that could not open the collection (CL-06
 
     expect($page->get('rulesPreview'))->toBe(['Группа не увидит подборку (нет раздела: '.StorefrontSection::Featured->label().').']);
 });
+
+it('names the add button of the characteristic rules «Добавить характеристику» (CL-04)', function (): void {
+    Livewire::test(CreateCollection::class)
+        ->fillForm(['mode' => 'rules'])
+        ->assertSee('Добавить характеристику')
+        ->assertDontSee('Добавить к характеристики');
+});

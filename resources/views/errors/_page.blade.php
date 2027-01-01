@@ -47,6 +47,6 @@
         @endif
     </main>
 
-    <footer class="border-t border-line py-6 text-center text-sm text-muted">&copy; {{ date('Y') }} {{ $shop }}</footer>
+    <footer class="border-t border-line py-6 text-center text-sm text-muted">&copy; {{ now()->year }} {{ $shop }}</footer>
 </body>
 </html>

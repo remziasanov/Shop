@@ -67,6 +67,8 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Blue,
             ])
+            // D-428: own theme, so the utilities of the shop's admin templates are compiled (built by Vite in CI).
+            ->viteTheme('resources/css/filament/admin/theme.css')
             // Order of groups per AD-03.
             ->navigationGroups([
                 __('shop.navigation.sales'),

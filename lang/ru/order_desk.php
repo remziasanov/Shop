@@ -57,6 +57,7 @@ return [
         'tracking_required' => 'Требовать трек-номер при отправке',
         'tracking_notify_shipped' => 'Сообщать покупателю об отправке',
         'shipping_carriers' => 'Службы доставки',
+        'shipping_carrier_add' => 'Добавить службу доставки',
         'carrier_code' => 'Код',
         'carrier_name' => 'Название',
         'carrier_url_template' => 'Шаблон ссылки отслеживания',

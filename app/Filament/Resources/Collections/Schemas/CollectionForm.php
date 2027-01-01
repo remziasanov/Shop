@@ -197,6 +197,7 @@ final class CollectionForm
                     ->getOptionLabelsUsing(fn (array $values): array => self::brandOptions(fn (Builder $query) => $query->whereIn('brand', $values))),
                 Repeater::make('rule_attributes')
                     ->label(__('collections.admin.fields.attributes'))
+                    ->addActionLabel(__('collections.admin.fields.attribute_add'))
                     ->maxItems(3)
                     ->defaultItems(0)
                     ->columns(['default' => 1, 'md' => 2])
