@@ -174,3 +174,8 @@ it('keeps a hint under the switches whose text depends on another setting (HN-08
     expect($fields['ManageReengagementSettings.abandoned_cart_enabled'])->toBeTrue()
         ->and($fields['ManageReengagementSettings.chains_enabled'])->toBeTrue();
 });
+
+it('says the same about the Mini App and the referral in the hints and in the function catalog', function (): void {
+    expect(__('telegram.admin.hints.miniapp_enabled'))->toContain('токен бота')->not->toContain('подключённый бот')
+        ->and(__('loyalty.admin.hints.referral_enabled'))->toContain(__('help_features.needs.phone_for_referral'));
+});
