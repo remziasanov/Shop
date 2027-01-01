@@ -20,6 +20,8 @@ class DeliveryRequestResource extends Resource
 {
     protected static ?string $model = DeliveryRequest::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $slug = 'delivery-journal';
 
     protected static bool $shouldRegisterNavigation = false;

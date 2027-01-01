@@ -34,6 +34,8 @@ class PromoCodeBatchResource extends Resource
 {
     protected static ?string $model = PromoCodeBatch::class;
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedQueueList;
 
     protected static ?string $recordTitleAttribute = 'name';
