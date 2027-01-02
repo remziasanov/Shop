@@ -355,7 +355,7 @@ final class ProductForm
     {
         $measure = app(ItemMeasures::class)->for($record instanceof Product ? $record : null);
 
-        return __('delivery.fields.in_use.'.$measure->weightSource->value, [
+        return __('delivery.hints.weight_g.'.$measure->weightSource->value, [
             'weight' => Measure::formatWeight($measure->weightG),
             'category' => (string) $measure->weightCategory,
         ]);

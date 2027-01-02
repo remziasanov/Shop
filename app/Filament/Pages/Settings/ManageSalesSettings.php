@@ -361,7 +361,7 @@ class ManageSalesSettings extends SettingsPage
                 ->options(fn (): array => CarrierService::options())
                 ->required()
                 ->visible($visible),
-            $money('fallback_price')->helperText(__('delivery.admin.fallback_price_hint')),
+            $money('fallback_price')->helperText(__('delivery.hints.fallback_price')),
             TextInput::make('fallback_term')
                 ->label(__('delivery.admin.fallback_term'))
                 ->maxLength(60)

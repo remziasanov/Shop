@@ -342,7 +342,7 @@ class EditOrderContents extends Page
                             ->hintAction($this->calculateDeliveryAction()),
                         Toggle::make('delivery_confirm')
                             ->label(__('delivery.editor.confirm'))
-                            ->helperText(__('delivery.editor.confirm_hint'))
+                            ->helperText(__('delivery.hints.delivery_confirm'))
                             ->visible(fn (): bool => $this->unconfirmedDelivery())
                             ->columnSpanFull(),
                         Textarea::make('delivery_address')
