@@ -357,7 +357,7 @@ class EditOrderContents extends Page
                     ->schema([
                         TextInput::make('manual_discount')
                             ->label(__('order_edit.fields.manual_discount'))
-                            ->helperText($canPrices ? __('order_edit.page.discount_help') : __('order_edit.page.discount_forbidden'))
+                            ->helperText($canPrices ? __('order_edit.hints.manual_discount') : __('order_edit.hints.manual_discount_forbidden'))
                             ->numeric()
                             ->minValue(0)
                             ->step('0.01')
@@ -367,7 +367,7 @@ class EditOrderContents extends Page
                         // DS-19: only the rules that are already on the order.
                         Toggle::make('auto_discounts')
                             ->label(__('order_edit.page.auto_discounts'))
-                            ->helperText(__('order_edit.page.auto_discounts_help'))
+                            ->helperText(__('order_edit.hints.auto_discounts'))
                             ->visible($hasRules)
                             ->disabled(! $canPrices),
                         // GC-20: offered only for an order with a usable certificate and to who may debit it; off by default.
@@ -403,7 +403,7 @@ class EditOrderContents extends Page
                         Textarea::make('manager_comment')->label(__('admin_orders.view.manager_comment'))->rows(2)->maxLength(5000),
                         Toggle::make('notify')
                             ->label(__('order_edit.page.notify'))
-                            ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.page.notify_no_email')),
+                            ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.hints.notify')),
                     ]),
             ]);
     }
