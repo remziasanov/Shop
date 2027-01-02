@@ -177,11 +177,11 @@ class ManageLoyaltySettings extends SettingsPage
                 ->maxValue(CertificateFeatures::MAX_AMOUNT_LIMIT_RUBLES),
             TextInput::make('certificate_default_days')
                 ->label(__('certificates.settings.default_days'))
-                ->helperText(__('certificates.settings.default_days_hint'))
+                ->helperText(__('certificates.settings.hints.certificate_default_days'))
                 ->numeric()->integer()->required()->minValue(0)->maxValue(3650),
             TextInput::make('certificate_daily_issue_limit')
                 ->label(__('certificates.settings.daily_limit'))
-                ->helperText(__('certificates.settings.daily_limit_hint'))
+                ->helperText(__('certificates.settings.hints.certificate_daily_issue_limit'))
                 ->numeric()->integer()->required()->minValue(0)->maxValue(100000000),
             Select::make('certificate_refund_mode')
                 ->label(__('certificates.settings.refund_mode'))
