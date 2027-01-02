@@ -43,20 +43,20 @@ final class PwaSettingsSection
                     // MB-21: no icon, no app. A disabled field is not sent, so keep it in the state (mutate() resets it).
                     ->disabled(fn (Get $get): bool => ! self::hasIcon($get('pwa_icon')))
                     ->dehydrated()
-                    ->helperText(fn (Get $get): string => self::hasIcon($get('pwa_icon')) ? __('pwa.admin.enabled_help') : __('pwa.admin.enable_needs_icon')),
+                    ->helperText(fn (Get $get): string => self::hasIcon($get('pwa_icon')) ? __('pwa.hints.pwa_enabled') : __('pwa.hints.pwa_enabled_needs_icon')),
                 TextInput::make('pwa_name')
                     ->label(__('pwa.admin.name'))
-                    ->helperText(__('pwa.admin.name_help'))
+                    ->helperText(__('pwa.hints.pwa_name'))
                     ->maxLength(100)
                     ->live(onBlur: true),
                 TextInput::make('pwa_short_name')
                     ->label(__('pwa.admin.short_name'))
-                    ->helperText(__('pwa.admin.short_name_help'))
+                    ->helperText(__('pwa.hints.pwa_short_name'))
                     ->maxLength(PwaService::SHORT_NAME_MAX)
                     ->live(onBlur: true),
                 FileUpload::make('pwa_icon')
                     ->label(__('pwa.admin.icon'))
-                    ->helperText(__('pwa.admin.icon_help'))
+                    ->helperText(__('pwa.hints.pwa_icon'))
                     ->disk('public')
                     ->directory('settings')
                     ->visibility('public')
@@ -90,14 +90,14 @@ final class PwaSettingsSection
                     ->validationMessages(['regex' => __('shop.settings.appearance.errors.color_format')]),
                 ColorPicker::make('pwa_background_color')
                     ->label(__('pwa.admin.background_color'))
-                    ->helperText(__('pwa.admin.background_help'))
+                    ->helperText(__('pwa.hints.pwa_background_color'))
                     ->required()
                     ->regex(self::HEX_COLOR_PATTERN)
                     ->validationMessages(['regex' => __('shop.settings.appearance.errors.color_format')])
                     ->live(onBlur: true),
                 Toggle::make('pwa_install_hint')
                     ->label(__('pwa.admin.install_hint'))
-                    ->helperText(__('pwa.admin.install_hint_help')),
+                    ->helperText(__('pwa.hints.pwa_install_hint')),
                 View::make('filament.settings.pwa-preview')
                     ->viewData(fn (Get $get): array => ['preview' => self::preview($get)])
                     ->columnSpanFull(),
