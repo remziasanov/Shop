@@ -508,7 +508,7 @@ final class ProductForm
 
         return Repeater::make('typed_specs')
             ->label(__('admin_products.fields.attributes'))
-            ->helperText(__('admin_attributes.product.hint'))
+            ->helperText(__('admin_attributes.hints.typed_specs'))
             ->schema([
                 Select::make('attribute_id')
                     ->label(__('admin_attributes.product.attribute'))
@@ -532,7 +532,7 @@ final class ProductForm
                     }),
                 TagsInput::make('list')
                     ->label(__('admin_attributes.product.values'))
-                    ->helperText(__('admin_attributes.product.values_hint'))
+                    ->helperText(__('admin_attributes.hints.list'))
                     ->suggestions(fn (Get $get): array => $editor->valueSuggestions($get('attribute_id')))
                     ->visible(fn (Get $get): bool => $editor->typeOf($get('attribute_id')) === AttributeType::List),
                 TextInput::make('number')

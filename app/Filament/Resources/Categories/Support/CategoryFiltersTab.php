@@ -56,7 +56,7 @@ final class CategoryFiltersTab
     {
         return Repeater::make('filters')
             ->label(__('admin_attributes.category.filters'))
-            ->helperText(fn (): string => __('admin_attributes.category.filters_hint', ['max' => app(CatalogSettings::class)->filters_max_per_category]))
+            ->helperText(fn (): string => __('admin_attributes.hints.filters', ['max' => app(CatalogSettings::class)->filters_max_per_category]))
             ->schema([
                 // FL-05, VR-19: a characteristic or an option with the flag «использовать как фильтр».
                 Select::make('source')

@@ -79,7 +79,7 @@ class AttributeResource extends Resource
                 ->maxLength(150),
             TextInput::make('slug')
                 ->label(__('admin_attributes.fields.slug'))
-                ->helperText(__('admin_attributes.fields.slug_hint'))
+                ->helperText(__('admin_attributes.hints.slug'))
                 ->maxLength(180),
             // FL-01: the type cannot change while products have values.
             Select::make('type')
@@ -92,26 +92,26 @@ class AttributeResource extends Resource
                 ->disabled(fn (?Attribute $record): bool => self::typeLocked($record))
                 ->helperText(fn (?Attribute $record): string => self::typeLocked($record)
                     ? AttributeException::typeLocked(self::usage($record))->getMessage()
-                    : __('admin_attributes.fields.type_hint')),
+                    : __('admin_attributes.hints.type')),
             TextInput::make('unit')
                 ->label(__('admin_attributes.fields.unit'))
-                ->helperText(__('admin_attributes.fields.unit_hint'))
+                ->helperText(__('admin_attributes.hints.unit'))
                 ->maxLength(20)
                 ->visible(fn (Get $get): bool => (string) $get('type') === AttributeType::Number->value),
             TextInput::make('sort_order')
                 ->label(__('admin_attributes.fields.sort_order'))
-                ->helperText(__('admin_attributes.fields.sort_order_hint'))
+                ->helperText(__('admin_attributes.hints.sort_order'))
                 ->numeric()
                 ->integer()
                 ->minValue(-1_000_000)
                 ->maxValue(1_000_000),
             Toggle::make('is_filterable')
                 ->label(__('admin_attributes.fields.is_filterable'))
-                ->helperText(__('admin_attributes.fields.is_filterable_hint'))
+                ->helperText(__('admin_attributes.hints.is_filterable'))
                 ->default(true),
             Toggle::make('index_single_value')
                 ->label(__('admin_attributes.fields.index_single_value'))
-                ->helperText(__('admin_attributes.fields.index_single_value_hint'))
+                ->helperText(__('admin_attributes.hints.index_single_value'))
                 ->default(false)
                 ->visible(fn (Get $get): bool => (string) $get('type') === AttributeType::List->value),
             Toggle::make('is_active')
