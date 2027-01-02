@@ -160,7 +160,7 @@ it('fails the deploy job when BEGET_KNOWN_HOSTS is empty and never runs ssh-keys
 it('warns next to settings.seo.update that the right equals administrator rights (S3-6)', function (): void {
     $this->actingAs(User::factory()->admin()->create());
 
-    $this->get(adminPath('/roles/create'))->assertOk()->assertSee(__('roles.form.script_right_seo'), false);
+    $this->get(adminPath('/roles/create'))->assertOk()->assertSee(__('roles.hints.script_right_seo'), false);
 });
 
 // 8. Query exceptions.
