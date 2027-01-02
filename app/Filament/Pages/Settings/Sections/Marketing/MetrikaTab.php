@@ -67,7 +67,7 @@ final class MetrikaTab
                 // CK-08: in the banner mode with categories the counter always waits for the consent; the stored value stays.
                 Toggle::make('metrika_require_consent')
                     ->label(__('analytics.fields.metrika_require_consent'))
-                    ->helperText(fn (): ?string => app(ConsentState::class)->choiceMode() ? __('cookies.metrika.consent_forced') : null)
+                    ->helperText(fn (): ?string => app(ConsentState::class)->choiceMode() ? __('cookies.hints.metrika_require_consent') : null)
                     ->disabled(fn (): bool => app(ConsentState::class)->choiceMode())
                     ->formatStateUsing(fn (mixed $state): bool => app(ConsentState::class)->choiceMode() || (bool) $state),
                 Section::make(__('analytics.policy.heading'))

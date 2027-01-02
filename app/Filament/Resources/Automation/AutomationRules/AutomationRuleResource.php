@@ -387,7 +387,7 @@ class AutomationRuleResource extends Resource
                 ->visible($is(AutomationAction::SendWebhook)),
             Textarea::make('text')
                 ->label(__('automation.fields.text'))
-                ->helperText(__('automation.fields.text_hint'))
+                ->helperText(__('automation.hints.text'))
                 ->maxLength(AutomationRules::MAX_TEXT)
                 ->rows(2)
                 ->visible($is(...$notify)),

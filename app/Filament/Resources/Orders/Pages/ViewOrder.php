@@ -207,7 +207,7 @@ class ViewOrder extends ViewRecord
                     ->native(false),
                 DateTimePicker::make('reserved_until')
                     ->label(__('admin_orders.actions.reserved_until'))
-                    ->helperText(__('admin_orders.actions.reserved_until_help'))
+                    ->helperText(__('admin_orders.hints.reserved_until'))
                     ->seconds(false)
                     ->minDate(now())
                     ->visible(fn (Get $get): bool => $this->record->type === OrderType::Reservation
@@ -228,7 +228,7 @@ class ViewOrder extends ViewRecord
                 ...$this->trackingFields(fn (Get $get): bool => $get('status') === OrderStatus::Shipped->value, required: fn (): bool => $this->desk()->tracking_required),
                 Textarea::make('comment')
                     ->label(__('admin_orders.actions.comment'))
-                    ->helperText(__('admin_orders.actions.comment_help'))
+                    ->helperText(__('admin_orders.hints.comment'))
                     ->maxLength(1000)
                     ->rows(3),
             ])

@@ -307,7 +307,7 @@ class CreateOrder extends Page
                 // LP-17: the points of the chosen customer.
                 TextInput::make('points')
                     ->label(__('loyalty.order.staff_field'))
-                    ->helperText(fn (Get $get): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
+                    ->helperText(fn (Get $get): string => __('loyalty.hints.order_points', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
                     ->numeric()->integer()->minValue(0)
                     ->visible(fn (Get $get): bool => $this->maySpendPoints($get('buyer_mode'), $get('customer_id'), $get('company_id'))),
                 Text::make(fn (): string => $this->certificateText())

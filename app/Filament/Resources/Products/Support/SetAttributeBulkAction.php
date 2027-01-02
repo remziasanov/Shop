@@ -62,7 +62,7 @@ class SetAttributeBulkAction extends BulkAction
                     ->live(),
                 TagsInput::make('list')
                     ->label(__('admin_attributes.product.values'))
-                    ->helperText(__('admin_attributes.product.values_hint'))
+                    ->helperText(__('admin_attributes.hints.list'))
                     ->suggestions(fn (Get $get): array => $editor->valueSuggestions($get('attribute_id')))
                     ->visible(fn (Get $get): bool => $editor->typeOf($get('attribute_id')) === AttributeType::List),
                 TextInput::make('number')

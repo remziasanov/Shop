@@ -32,8 +32,8 @@ final class RoleForm
      * rights (staff browse the storefront in the origin of the admin panel); D-205.
      */
     private const SCRIPT_RIGHT_HINTS = [
-        'settings.seo' => 'roles.form.script_right_seo',
-        'html_block' => 'roles.form.script_right_html',
+        'settings.seo' => 'roles.hints.script_right_seo',
+        'html_block' => 'roles.hints.script_right_html',
     ];
 
     private static function secondStepRequired(Role $role): bool
@@ -59,7 +59,7 @@ final class RoleForm
                     ->maxLength(255),
                 TextInput::make('code')
                     ->label(__('roles.fields.code'))
-                    ->helperText(__('roles.form.code_hint'))
+                    ->helperText(__('roles.hints.code'))
                     ->required()
                     ->minLength(2)
                     ->maxLength(32)

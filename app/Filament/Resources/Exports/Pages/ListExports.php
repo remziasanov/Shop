@@ -125,7 +125,7 @@ class ListExports extends ListRecords
             ->schema([
                 Select::make('category_id')
                     ->label(__('export.form.category'))
-                    ->helperText(__('export.form.category_help'))
+                    ->helperText(__('export.hints.category_id'))
                     ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
                     ->placeholder(__('export.form.category_placeholder'))
                     ->searchable()

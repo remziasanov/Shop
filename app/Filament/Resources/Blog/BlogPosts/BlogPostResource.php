@@ -105,7 +105,7 @@ class BlogPostResource extends Resource
                         ->required()->maxLength(200),
                     TextInput::make('slug')
                         ->label(__('blog.admin.fields.slug'))
-                        ->helperText(__('blog.admin.fields.slug_hint'))
+                        ->helperText(__('blog.hints.slug'))
                         ->regex('/^[a-z0-9]+(?:-[a-z0-9]+)*$/')
                         ->unique(ignoreRecord: true)
                         ->maxLength(240),
@@ -116,7 +116,7 @@ class BlogPostResource extends Resource
                         ->native(false),
                     Textarea::make('excerpt')
                         ->label(__('blog.admin.fields.excerpt'))
-                        ->helperText(__('blog.admin.fields.excerpt_hint'))
+                        ->helperText(__('blog.hints.excerpt'))
                         ->rows(3)->maxLength(BlogPostSaver::MAX_EXCERPT),
                     ImageEntry::make('cover_current')
                         ->label(__('blog.admin.fields.cover_current'))
@@ -128,7 +128,7 @@ class BlogPostResource extends Resource
                         ->visible(fn (?BlogPost $record): bool => filled($record?->cover_path)),
                     FileUpload::make('new_cover')
                         ->label(__('blog.admin.fields.cover'))
-                        ->helperText(__('blog.admin.fields.cover_hint'))
+                        ->helperText(__('blog.hints.new_cover'))
                         ->disk(HomeImages::TEMP_DISK)
                         ->directory(HomeImages::TEMP_DIRECTORY)
                         ->visibility('private')
@@ -141,7 +141,7 @@ class BlogPostResource extends Resource
                         ->fileAttachments(false),
                     TextInput::make('author_name')
                         ->label(__('blog.admin.fields.author'))
-                        ->helperText(__('blog.admin.fields.author_hint'))
+                        ->helperText(__('blog.hints.author_name'))
                         ->maxLength(100),
                 ]),
                 Tab::make(__('blog.admin.tabs.blocks'))->schema([
@@ -156,10 +156,10 @@ class BlogPostResource extends Resource
                         ->native(false)
                         ->required(fn (): bool => self::canPublish())
                         ->disabled(fn (): bool => ! self::canPublish())
-                        ->helperText(fn (): ?string => self::canPublish() ? null : __('blog.admin.fields.publish_right')),
+                        ->helperText(fn (): ?string => self::canPublish() ? null : __('blog.hints.status')),
                     DateTimePicker::make('published_at')
                         ->label(__('blog.admin.fields.published_at'))
-                        ->helperText(__('blog.admin.fields.published_at_hint'))
+                        ->helperText(__('blog.hints.published_at'))
                         ->seconds(false)
                         ->disabled(fn (): bool => ! self::canPublish()),
                     Select::make('related_ids')

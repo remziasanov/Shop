@@ -96,7 +96,7 @@ class CategoryResource extends Resource
                             ->maxLength(255),
                         TextInput::make('slug')
                             ->label(__('admin_categories.fields.slug'))
-                            ->helperText(__('admin_categories.fields.slug_hint'))
+                            ->helperText(__('admin_categories.hints.slug'))
                             ->maxLength(240),
                         Select::make('parent_id')
                             ->label(__('admin_categories.fields.parent'))
@@ -128,7 +128,7 @@ class CategoryResource extends Resource
                             ->default(true),
                         TextInput::make('sort_order')
                             ->label(__('admin_categories.fields.sort_order'))
-                            ->helperText(__('admin_categories.fields.sort_order_hint'))
+                            ->helperText(__('admin_categories.hints.sort_order'))
                             ->numeric()
                             ->integer()
                             ->minValue(-1_000_000)
@@ -150,7 +150,7 @@ class CategoryResource extends Resource
                             ->visible(fn (?Category $record): bool => filled($record?->image_path)),
                         FileUpload::make('new_image')
                             ->label(__('admin_categories.fields.image'))
-                            ->helperText(__('admin_categories.fields.image_hint'))
+                            ->helperText(__('admin_categories.hints.new_image'))
                             ->image()
                             ->disk(CategoryImageImporter::TEMP_DISK)
                             ->directory(CategoryImageImporter::TEMP_DIRECTORY)

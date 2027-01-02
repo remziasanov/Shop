@@ -341,7 +341,7 @@ class VariantsRelationManager extends RelationManager
 
         $fields[] = TextInput::make('template')
             ->label(__('admin_variants.generator.template'))
-            ->helperText(__('admin_variants.generator.template_hint'))
+            ->helperText(__('admin_variants.hints.template'))
             ->default(CombinationGenerator::DEFAULT_TEMPLATE)
             ->maxLength(100)
             ->live(onBlur: true)
@@ -469,7 +469,7 @@ class VariantsRelationManager extends RelationManager
                     ->maxLength(100),
                 TextInput::make('stock_qty')
                     ->label(__('admin_variants.variants.columns.stock'))
-                    ->helperText(__('admin_variants.variants.stock_hint'))
+                    ->helperText(__('admin_variants.hints.stock_qty'))
                     ->numeric()->integer()->minValue(0)->maxValue(2_000_000_000),
                 $this->thresholdField(),
             ])
@@ -644,7 +644,7 @@ class VariantsRelationManager extends RelationManager
             ->schema([
                 TextInput::make('stock_qty')
                     ->label(__('admin_variants.variants.columns.stock'))
-                    ->helperText(__('admin_variants.variants.stock_hint'))
+                    ->helperText(__('admin_variants.hints.stock_qty'))
                     ->numeric()->integer()->minValue(0)->maxValue(2_000_000_000),
             ])
             ->chunkSelectedRecords(VariantService::CHUNK_SIZE)
@@ -687,7 +687,7 @@ class VariantsRelationManager extends RelationManager
     {
         return TextInput::make('low_stock_threshold')
             ->label(__('admin_variants.variants.columns.low_stock_threshold'))
-            ->helperText(fn (): string => __('admin_variants.variants.threshold_hint', ['value' => $this->inheritedThreshold()]))
+            ->helperText(fn (): string => __('admin_variants.hints.low_stock_threshold', ['value' => $this->inheritedThreshold()]))
             ->numeric()->integer()->minValue(0)->maxValue(1_000_000)
             ->visible(fn (): bool => app(WarehouseSettings::class)->low_stock_enabled);
     }
@@ -714,7 +714,7 @@ class VariantsRelationManager extends RelationManager
                     ->selectablePlaceholder(false),
                 TextInput::make('price')
                     ->label(__('admin_variants.bulk.price'))
-                    ->helperText(__('admin_variants.bulk.price_hint'))
+                    ->helperText(__('admin_variants.hints.price'))
                     ->inputMode('decimal')
                     ->rules([new RublesAmount])
                     ->maxLength(20),

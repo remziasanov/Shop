@@ -48,7 +48,7 @@ final class RelatedProductsEditor
         foreach (ProductRelationType::cases() as $type) {
             $components[] = Repeater::make(self::field($type))
                 ->label($type->label())
-                ->helperText(__('related.admin.'.$type->value.'_hint', ['limit' => ProductRelationService::LIMIT]))
+                ->helperText(__('related.hints.'.self::field($type), ['limit' => ProductRelationService::LIMIT]))
                 ->schema([
                     Select::make('product_id')
                         ->label(__('related.admin.product'))
@@ -67,7 +67,7 @@ final class RelatedProductsEditor
 
         $components[] = Toggle::make(self::BOTH_WAYS)
             ->label(__('related.admin.both_ways'))
-            ->helperText(__('related.admin.both_ways_hint'))
+            ->helperText(__('related.hints.related_both_ways'))
             ->default(false);
 
         return $components;

@@ -40,7 +40,7 @@ class BundleDiscountBulkAction extends BulkAction
             ->schema([
                 TextInput::make('percent')
                     ->label(__('bundles.admin.discount_percent'))
-                    ->helperText(__('bundles.admin.bulk_discount_hint'))
+                    ->helperText(__('bundles.hints.percent'))
                     ->required()
                     ->maxLength(6)
                     ->regex('/^\d{1,2}([.,]\d{1,2})?$/'),

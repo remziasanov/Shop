@@ -81,16 +81,16 @@ class ManageTelegramSettings extends SettingsPage
                     ->revealable(false)
                     ->autocomplete(false)
                     ->maxLength(255)
-                    ->helperText(__('telegram.admin.fields.bot_token_help'))
+                    ->helperText(__('telegram.admin.hints.bot_token'))
                     ->dehydrated(false)
                     ->visible(fn (Get $get): bool => ! $this->tokenIsSet() || (bool) $get('change_token')),
                 TextInput::make('work_chat_id')
                     ->label(__('telegram.admin.fields.work_chat_id'))
-                    ->helperText(__('telegram.admin.fields.work_chat_id_help'))
+                    ->helperText(__('telegram.admin.hints.work_chat_id'))
                     ->maxLength(64),
                 Toggle::make('enabled')
                     ->label(__('telegram.admin.fields.enabled'))
-                    ->helperText(__('telegram.admin.fields.enabled_help')),
+                    ->helperText(__('telegram.admin.hints.enabled')),
                 Actions::make([
                     Action::make('connectBot')
                         ->label(__('telegram.admin.actions.connect'))
@@ -124,12 +124,12 @@ class ManageTelegramSettings extends SettingsPage
                     ->maxLength(32),
                 Textarea::make('welcome_text')
                     ->label(__('telegram.admin.fields.welcome_text'))
-                    ->helperText(__('telegram.admin.fields.default_text_help'))
+                    ->helperText(__('telegram.admin.hints.default_text'))
                     ->rows(3)
                     ->maxLength(1000),
                 Textarea::make('help_text')
                     ->label(__('telegram.admin.fields.help_text'))
-                    ->helperText(__('telegram.admin.fields.default_text_help'))
+                    ->helperText(__('telegram.admin.hints.default_text'))
                     ->rows(3)
                     ->maxLength(1000),
             ])->columns(1),
@@ -151,7 +151,7 @@ class ManageTelegramSettings extends SettingsPage
                     ->native(false),
                 TextInput::make('initdata_ttl_customer')
                     ->label(__('telegram.admin.fields.initdata_ttl_customer'))
-                    ->helperText(__('telegram.admin.fields.initdata_ttl_help'))
+                    ->helperText(__('telegram.admin.hints.initdata_ttl_customer'))
                     ->numeric()->integer()->minValue(60)->maxValue(86400)->required()->suffix(__('telegram.admin.seconds')),
                 TextInput::make('initdata_ttl_staff')
                     ->label(__('telegram.admin.fields.initdata_ttl_staff'))
@@ -164,7 +164,7 @@ class ManageTelegramSettings extends SettingsPage
                     fn (CustomerTelegramEvent $event): Toggle => Toggle::make($event->settingName())
                         ->label($event->label())
                         ->visible(fn (): bool => $event->featureEnabled())
-                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.admin.export_ready_help') : null),
+                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.hints.export_ready') : null),
                     CustomerTelegramEvent::cases(),
                 ))
                 ->columns(2),

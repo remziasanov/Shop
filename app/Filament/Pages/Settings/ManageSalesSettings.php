@@ -88,7 +88,7 @@ class ManageSalesSettings extends SettingsPage
                     ->required(),
                 Toggle::make('reservation_via_cart')
                     ->label(__('shop.settings.sales.fields.reservation_via_cart'))
-                    ->helperText(__('shop.settings.sales.fields.reservation_via_cart_help')),
+                    ->helperText(__('shop.settings.sales.hints.reservation_via_cart')),
                 TextInput::make('reservation_max_items')
                     ->label(__('shop.settings.sales.fields.reservation_max_items'))
                     ->helperText(__('shop.settings.sales.hints.reservation_max_items'))
@@ -214,7 +214,7 @@ class ManageSalesSettings extends SettingsPage
             Section::make(__('promo_admin.settings.section'))->schema([
                 Toggle::make('promo_release_on_cancel')
                     ->label(__('promo_admin.settings.release_on_cancel'))
-                    ->helperText(__('promo_admin.settings.release_on_cancel_hint')),
+                    ->helperText(__('promo_admin.hints.promo_release_on_cancel')),
             ]),
             Section::make(__('shop.settings.sales.sections.thanks'))->schema([
                 Textarea::make('thanks_order_text')
@@ -234,7 +234,7 @@ class ManageSalesSettings extends SettingsPage
                     ->maxLength(2000),
                 TextInput::make('thanks_link_days')
                     ->label(__('shop.settings.sales.fields.thanks_link_days'))
-                    ->helperText(__('shop.settings.sales.fields.thanks_link_days_hint'))
+                    ->helperText(__('shop.settings.sales.hints.thanks_link_days'))
                     ->numeric()
                     ->integer()
                     ->required()
@@ -361,7 +361,7 @@ class ManageSalesSettings extends SettingsPage
                 ->options(fn (): array => CarrierService::options())
                 ->required()
                 ->visible($visible),
-            $money('fallback_price')->helperText(__('delivery.admin.fallback_price_hint')),
+            $money('fallback_price')->helperText(__('delivery.hints.fallback_price')),
             TextInput::make('fallback_term')
                 ->label(__('delivery.admin.fallback_term'))
                 ->maxLength(60)

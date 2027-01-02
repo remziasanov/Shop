@@ -136,7 +136,7 @@ class CreateImport extends Page
             ->components([
                 FileUpload::make('file')
                     ->label(__('import_ui.file.file'))
-                    ->helperText(__('import_ui.file.file_help').' '.$wizard->limitsHint())
+                    ->helperText(__('import_ui.hints.file').' '.$wizard->limitsHint())
                     ->disk(ImportWizard::DISK)
                     ->directory(ImportWizard::UPLOAD_DIRECTORY)
                     ->visibility('private')
@@ -156,7 +156,7 @@ class CreateImport extends Page
                 Hidden::make('original_name'),
                 Radio::make('media_source')
                     ->label(__('import_ui.file.photos_source'))
-                    ->helperText(__('import_ui.file.photos_source_help'))
+                    ->helperText(__('import_ui.hints.media_source'))
                     ->options([
                         MediaSource::None->value => __('import_ui.file.source_none'),
                         MediaSource::Zip->value => __('import_ui.file.source_zip'),
@@ -167,7 +167,7 @@ class CreateImport extends Page
                     ->required(),
                 FileUpload::make('media_zip')
                     ->label(__('import_ui.file.zip'))
-                    ->helperText(__('import_ui.file.zip_help').' '.$wizard->limitsHint())
+                    ->helperText(__('import_ui.hints.media_zip').' '.$wizard->limitsHint())
                     ->disk(ImportWizard::DISK)
                     ->directory(ImportWizard::UPLOAD_DIRECTORY)
                     ->visibility('private')
@@ -185,7 +185,7 @@ class CreateImport extends Page
                     ->required(fn (Get $get): bool => $get('media_source') === MediaSource::Zip->value),
                 Select::make('media_server_entry')
                     ->label(__('import_ui.file.server_entry'))
-                    ->helperText(fn (): string => __('import_ui.file.server_entry_help').($wizard->serverMediaEntries() === [] ? ' '.__('import_ui.file.server_entry_empty') : ''))
+                    ->helperText(fn (): string => __('import_ui.hints.media_server_entry').($wizard->serverMediaEntries() === [] ? ' '.__('import_ui.hints.media_server_entry_empty') : ''))
                     ->options(fn (): array => $wizard->serverMediaEntries())
                     ->native(false)
                     ->visible(fn (Get $get): bool => $get('media_source') === MediaSource::ServerDir->value)

@@ -60,15 +60,15 @@ class ValuesRelationManager extends RelationManager
                 ->maxLength(150),
             TextInput::make('slug')
                 ->label(__('admin_variants.values.slug'))
-                ->helperText(__('admin_variants.values.slug_hint'))
+                ->helperText(__('admin_variants.hints.values.slug'))
                 ->maxLength(150),
             ColorPicker::make('hex')
                 ->label(__('admin_variants.values.hex'))
-                ->helperText(__('admin_variants.values.hex_hint'))
+                ->helperText(__('admin_variants.hints.hex'))
                 ->visible(fn (): bool => $this->type()->display_type === OptionDisplayType::Color),
             FileUpload::make('swatch')
                 ->label(__('admin_variants.values.swatch'))
-                ->helperText(__('admin_variants.values.swatch_hint', ['size' => PhotoUpload::effectiveMaxLabel()]))
+                ->helperText(__('admin_variants.hints.swatch', ['size' => PhotoUpload::effectiveMaxLabel()]))
                 ->image()
                 ->maxSize(intdiv(PhotoUpload::effectiveMaxBytes(), 1024))
                 ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])

@@ -101,7 +101,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
                     ->revealable(false)
                     ->autocomplete(false)
                     ->maxLength(255)
-                    ->helperText(__('phone_verification.admin.fields.credentials_help'))
+                    ->helperText(__('phone_verification.admin.hints.provider_api_key'))
                     ->dehydrated(false)
                     ->visible(fn (Get $get): bool => ! $this->credentialsAreSet() || (bool) $get('change_credentials')),
                 Actions::make([
@@ -135,13 +135,13 @@ class ManagePhoneVerificationSettings extends SettingsPage
                     ->live(),
                 TextInput::make('sms_sender')
                     ->label(__('phone_verification.admin.fields.sms_sender'))
-                    ->helperText(__('phone_verification.admin.fields.sms_sender_help'))
+                    ->helperText(__('phone_verification.admin.hints.sms_sender'))
                     ->regex('/^[A-Za-z0-9.\- ]{1,11}$/')
                     ->maxLength(11)
                     ->visible(fn (Get $get): bool => $get('mode') !== PhoneVerificationMode::FlashCall->value),
                 Textarea::make('sms_template')
                     ->label(__('phone_verification.admin.fields.sms_template'))
-                    ->helperText(fn (Get $get): string => __('phone_verification.admin.fields.sms_template_help').' '.__('phone_verification.admin.fields.sms_template_preview', [
+                    ->helperText(fn (Get $get): string => __('phone_verification.admin.hints.sms_template').' '.__('phone_verification.admin.hints.sms_template_preview', [
                         'text' => SmsTemplate::render((string) $get('sms_template'), '1234', ShopName::get()),
                     ]))
                     ->required()
@@ -175,7 +175,7 @@ class ManagePhoneVerificationSettings extends SettingsPage
                     ->live(),
                 TextInput::make('guest_checkout_min_amount')
                     ->label(__('phone_verification.admin.fields.guest_checkout_min_amount'))
-                    ->helperText(__('phone_verification.admin.fields.guest_checkout_min_amount_help'))
+                    ->helperText(__('phone_verification.admin.hints.guest_checkout_min_amount'))
                     ->rule($money)
                     ->required()
                     ->visible(fn (Get $get): bool => $get('guest_checkout') === PhoneVerificationGuestScope::OrdersOver->value),
@@ -183,12 +183,12 @@ class ManagePhoneVerificationSettings extends SettingsPage
             Section::make(__('phone_verification.admin.sections.protection'))->schema([
                 TagsInput::make('allowed_prefixes')
                     ->label(__('phone_verification.admin.fields.allowed_prefixes'))
-                    ->helperText(__('phone_verification.admin.fields.allowed_prefixes_help'))
+                    ->helperText(__('phone_verification.admin.hints.allowed_prefixes'))
                     ->required()
                     ->nestedRecursiveRules(['regex:/^\+7\d{0,9}$/']),
                 TextInput::make('daily_limit')
                     ->label(__('phone_verification.admin.fields.daily_limit'))
-                    ->helperText(__('phone_verification.admin.fields.daily_limit_help'))
+                    ->helperText(__('phone_verification.admin.hints.daily_limit'))
                     ->numeric()->integer()->minValue(0)->maxValue(100000)->required(),
                 Select::make('on_daily_limit')
                     ->label(__('phone_verification.admin.fields.on_daily_limit'))
@@ -198,13 +198,13 @@ class ManagePhoneVerificationSettings extends SettingsPage
                     ->native(false),
                 Select::make('on_provider_failure')
                     ->label(__('phone_verification.admin.fields.on_provider_failure'))
-                    ->helperText(__('phone_verification.admin.fields.on_provider_failure_help'))
+                    ->helperText(__('phone_verification.admin.hints.on_provider_failure'))
                     ->options(PhoneVerificationBehavior::options())
                     ->required()
                     ->native(false),
                 TextInput::make('balance_threshold')
                     ->label(__('phone_verification.admin.fields.balance_threshold'))
-                    ->helperText(__('phone_verification.admin.fields.balance_threshold_help'))
+                    ->helperText(__('phone_verification.admin.hints.balance_threshold'))
                     ->rule($money)
                     ->required(),
                 TextInput::make('code_ttl_minutes')

@@ -65,8 +65,8 @@ class BulkPriceChangeAction extends BulkAction
                         TextInput::make('value')
                             ->label(__('admin_pricing.bulk.value'))
                             ->helperText(fn (Get $get): string => BulkPriceOperation::tryFrom((string) $get('operation'))?->isPercent() === false
-                                ? __('admin_pricing.rules.fields.value_hint_rubles')
-                                : __('admin_pricing.rules.fields.value_hint_percent'))
+                                ? __('admin_pricing.hints.value_rubles')
+                                : __('admin_pricing.hints.value_percent'))
                             ->suffix(fn (Get $get): string => BulkPriceOperation::tryFrom((string) $get('operation'))?->isPercent() === false ? Money::CURRENCY_SIGN : '%')
                             ->inputMode('decimal')
                             ->required()

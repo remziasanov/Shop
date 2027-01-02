@@ -55,7 +55,7 @@ final class PhotoUpload
             ->directory(ProductPhotoImporter::TEMP_DIRECTORY)
             ->visibility('private')
             ->storeFileNamesIn('file_names')
-            ->helperText(__('admin_products.photos.helper', [
+            ->helperText(__('admin_products.hints.new_photos', [
                 'max' => ImageProcessor::MAX_PER_PRODUCT,
                 'size' => self::effectiveMaxLabel(),
             ]));

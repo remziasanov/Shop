@@ -249,7 +249,7 @@ trait ShipmentActions
         return [
             Select::make('carrier')->label(__('shipments.fields.carrier'))->options(fn (): array => app(ShipmentService::class)->creatingCarriers())->required()->live()->native(false),
             Select::make('service')->label(__('shipments.fields.service'))->options(array_combine(array_column(CarrierService::cases(), 'value'), array_map(fn (CarrierService $s): string => $s->label(), CarrierService::cases())))->required()->live()->native(false),
-            TextInput::make('tariff')->label(__('shipments.fields.tariff'))->helperText(__('shipments.fields.tariff_hint'))->maxLength(40),
+            TextInput::make('tariff')->label(__('shipments.fields.tariff'))->helperText(__('shipments.hints.tariff'))->maxLength(40),
             Select::make('region')->label(__('shipments.fields.region'))->options(fn (): array => Regions::options())->searchable()->native(false)->live()->visible($types),
             TextInput::make('city')->label(__('shipments.fields.city'))->maxLength(Destination::MAX_CITY)->live(onBlur: true)->visible($types),
             TextInput::make('postal')->label(__('shipments.fields.postal'))->maxLength(6)->visible($types),
@@ -263,7 +263,7 @@ trait ShipmentActions
                 ->getOptionLabelUsing(fn (mixed $value): ?string => is_numeric($value) ? PickupPoint::query()->find((int) $value)?->address : null)
                 ->visible($pickup),
             TextInput::make('weight')->label(__('shipments.fields.weight'))->required()
-                ->helperText(fn (): ?string => app(ShipmentService::class)->parcel($order)->estimated ? __('shipments.fields.weight_estimated') : null),
+                ->helperText(fn (): ?string => app(ShipmentService::class)->parcel($order)->estimated ? __('shipments.hints.weight') : null),
             TextInput::make('length')->label(__('shipments.fields.length'))->required(),
             TextInput::make('width')->label(__('shipments.fields.width'))->required(),
             TextInput::make('height')->label(__('shipments.fields.height'))->required(),
@@ -283,7 +283,7 @@ trait ShipmentActions
                 return __('shipments.fields.recipient').': '.implode(', ', array_filter([$order->customer_name, $order->customer_phone, $email]));
             }),
             Textarea::make('comment')->label(__('shipments.fields.comment'))->maxLength(ShipmentService::COMMENT_LENGTH)->rows(2),
-            Checkbox::make('notify')->label(__('shipments.fields.notify'))->helperText(__('shipments.fields.notify_hint')),
+            Checkbox::make('notify')->label(__('shipments.fields.notify'))->helperText(__('shipments.hints.notify')),
             Actions::make([
                 Action::make('quote_shipment')
                     ->label(__('shipments.actions.quote'))

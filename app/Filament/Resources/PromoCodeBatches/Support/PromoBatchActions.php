@@ -55,13 +55,13 @@ final class PromoBatchActions
                             ->columnSpanFull(),
                         TextInput::make('prefix')
                             ->label(__('promo_admin.batches.fields.prefix'))
-                            ->helperText(__('promo_admin.batches.fields.prefix_hint'))
+                            ->helperText(__('promo_admin.hints.prefix'))
                             ->maxLength(PromoBatchService::MAX_PREFIX)
                             ->regex('/^[A-Za-z0-9-]*$/')
                             ->validationMessages(['regex' => __('promo.errors.prefix_invalid')]),
                         TextInput::make('count')
                             ->label(__('promo_admin.batches.fields.count'))
-                            ->helperText(__('promo_admin.batches.fields.count_hint', ['max' => PromoBatchService::MAX_COUNT]))
+                            ->helperText(__('promo_admin.hints.count', ['max' => PromoBatchService::MAX_COUNT]))
                             ->numeric()
                             ->integer()
                             ->minValue(1)
@@ -70,7 +70,7 @@ final class PromoBatchActions
                             ->required(),
                         TextInput::make('code_length')
                             ->label(__('promo_admin.batches.fields.code_length'))
-                            ->helperText(__('promo_admin.batches.fields.code_length_hint', ['min' => PromoBatchService::MIN_LENGTH, 'max' => PromoBatchService::MAX_LENGTH]))
+                            ->helperText(__('promo_admin.hints.code_length', ['min' => PromoBatchService::MIN_LENGTH, 'max' => PromoBatchService::MAX_LENGTH]))
                             ->numeric()
                             ->integer()
                             ->minValue(PromoBatchService::MIN_LENGTH)

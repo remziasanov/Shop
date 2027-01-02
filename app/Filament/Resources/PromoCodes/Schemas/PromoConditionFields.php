@@ -65,8 +65,8 @@ final class PromoConditionFields
                     TextInput::make('value')
                         ->label(__('promo_admin.codes.fields.value'))
                         ->helperText(fn (Get $get): string => match (PromoType::tryFrom((string) $get('type'))) {
-                            PromoType::Percent => __('promo_admin.codes.fields.value_percent'),
-                            PromoType::Fixed => __('promo_admin.codes.fields.value_fixed'),
+                            PromoType::Percent => __('promo_admin.hints.value_percent'),
+                            PromoType::Fixed => __('promo_admin.hints.value_fixed'),
                             default => '',
                         })
                         ->suffix(fn (Get $get): string => PromoType::tryFrom((string) $get('type')) === PromoType::Fixed ? Money::CURRENCY_SIGN : '%')
@@ -126,7 +126,7 @@ final class PromoConditionFields
                     ->visible(fn (Get $get): bool => $get('scope') === PromoScope::Products->value),
                 TagsInput::make('brands')
                     ->label(__('promo_admin.codes.fields.brands'))
-                    ->helperText(__('promo_admin.codes.fields.brands_hint'))
+                    ->helperText(__('promo_admin.hints.brands'))
                     ->suggestions(fn (): array => self::brands())
                     ->required()
                     ->visible(fn (Get $get): bool => $get('scope') === PromoScope::Brands->value),
@@ -138,7 +138,7 @@ final class PromoConditionFields
         $fields = [
             TextInput::make('min_order_amount')
                 ->label(__('promo_admin.codes.fields.min_order_amount'))
-                ->helperText(__('promo_admin.codes.fields.min_order_amount_hint'))
+                ->helperText(__('promo_admin.hints.min_order_amount'))
                 ->inputMode('decimal')
                 ->suffix(Money::CURRENCY_SIGN)
                 ->rule(new RublesAmount),
@@ -154,14 +154,14 @@ final class PromoConditionFields
         if ($withLimits) {
             $fields[] = TextInput::make('usage_limit')
                 ->label(__('promo_admin.codes.fields.usage_limit'))
-                ->helperText(__('promo_admin.codes.fields.limit_hint'))
+                ->helperText(__('promo_admin.hints.limit'))
                 ->numeric()
                 ->integer()
                 ->minValue(1)
                 ->maxValue(1_000_000_000);
             $fields[] = TextInput::make('per_customer_limit')
                 ->label(__('promo_admin.codes.fields.per_customer_limit'))
-                ->helperText(__('promo_admin.codes.fields.limit_hint'))
+                ->helperText(__('promo_admin.hints.limit'))
                 ->numeric()
                 ->integer()
                 ->minValue(1)
@@ -170,13 +170,13 @@ final class PromoConditionFields
 
         $fields[] = Toggle::make('only_registered')
             ->label(__('promo_admin.codes.fields.only_registered'))
-            ->helperText(__('promo_admin.codes.fields.only_registered_hint'))
+            ->helperText(__('promo_admin.hints.only_registered'))
             ->default(false);
 
         // SG-10: shown while segments are on; a hidden field is not saved, so a restriction stays.
         $fields[] = Select::make('segment_id')
             ->label(__('promo_admin.codes.fields.segment'))
-            ->helperText(__('promo_admin.codes.fields.segment_hint'))
+            ->helperText(__('promo_admin.hints.segment_id'))
             ->options(fn (): array => app(SegmentMembers::class)->options())
             ->placeholder(__('promo_admin.codes.fields.segment_any'))
             ->searchable()
@@ -194,7 +194,7 @@ final class PromoConditionFields
             ->schema([
                 CheckboxList::make('group_ids')
                     ->label(__('promo_admin.codes.fields.groups'))
-                    ->helperText(__('promo_admin.codes.fields.groups_hint'))
+                    ->helperText(__('promo_admin.hints.group_ids'))
                     ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                     ->default(fn (): array => PromoCode::defaultGroupIds())
                     ->columns(['default' => 1, 'md' => 3])
@@ -214,7 +214,7 @@ final class PromoConditionFields
                     ->live(),
                 Toggle::make('stackable_with_promotions')
                     ->label(__('promo_admin.codes.fields.stackable_with_promotions'))
-                    ->helperText(__('promo_admin.codes.fields.stackable_hint'))
+                    ->helperText(__('promo_admin.hints.stackable_with_promotions'))
                     ->default(false)
                     ->visible(fn (Get $get): bool => (bool) $get('applies_to_discounted')),
             ]);

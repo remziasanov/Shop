@@ -250,8 +250,8 @@ final class CertificateActions
             ->fillForm(fn (GiftCertificate $record): array => ['version' => $record->version])
             ->schema([
                 Hidden::make('version'),
-                TextInput::make('amount')->label(__('certificates.fields.adjust_amount'))->helperText(__('certificates.fields.adjust_hint'))->required()->regex('/^-?\d+([.,]\d{1,2})?$/'),
-                Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.fields.reason_hint'))->required()->maxLength(255)->rows(2),
+                TextInput::make('amount')->label(__('certificates.fields.adjust_amount'))->helperText(__('certificates.hints.amount'))->required()->regex('/^-?\d+([.,]\d{1,2})?$/'),
+                Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.hints.reason'))->required()->maxLength(255)->rows(2),
             ])
             ->action(function (GiftCertificate $record, array $data): void {
                 abort_unless(Gate::allows('adjust', $record), 403);
@@ -322,7 +322,7 @@ final class CertificateActions
             ->fillForm(fn (GiftCertificate $record): array => ['version' => $record->version])
             ->schema([
                 Hidden::make('version'),
-                Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.fields.reason_hint'))->required()->maxLength(255)->rows(2),
+                Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.hints.reason'))->required()->maxLength(255)->rows(2),
             ])
             ->action(function (GiftCertificate $record, array $data) use ($ability, $run): void {
                 abort_unless(Gate::allows($ability, $record), 403);
@@ -368,11 +368,11 @@ final class CertificateActions
 
         $fields = [
             Select::make('basis')->label(__('certificates.fields.basis'))->options($options)->required()->live(),
-            Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.fields.reason_hint'))->required()->maxLength(255)->rows(2),
+            Textarea::make('reason')->label(__('certificates.fields.reason'))->helperText(__('certificates.hints.reason'))->required()->maxLength(255)->rows(2),
         ];
 
         if ($withSale) {
-            $fields[] = TextInput::make('sale_amount')->label(__('certificates.fields.sale_amount'))->helperText(__('certificates.fields.sale_warning'))
+            $fields[] = TextInput::make('sale_amount')->label(__('certificates.fields.sale_amount'))->helperText(__('certificates.hints.sale_amount'))
                 ->regex('/^\d+([.,]\d{1,2})?$/')->required()->visible($paid);
             $fields[] = TextInput::make('sale_document')->label(__('certificates.fields.sale_document'))->maxLength(100)->required()->visible($paid);
         }
@@ -384,7 +384,7 @@ final class CertificateActions
     {
         return Select::make('customer_id')
             ->label(__('certificates.fields.customer'))
-            ->helperText(__('certificates.fields.customer_hint'))
+            ->helperText(__('certificates.hints.customer_id'))
             ->visible(fn (): bool => self::mayPickCustomer())
             ->searchable()
             ->getSearchResultsUsing(fn (string $search): array => self::mayPickCustomer()

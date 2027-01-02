@@ -136,7 +136,7 @@ class ManageLegalSettings extends SettingsPage
                     ->columnSpanFull(),
                 Select::make('cookie_mode')
                     ->label(__('cookies.admin.mode'))
-                    ->helperText(__('cookies.admin.mode_hint'))
+                    ->helperText(__('cookies.hints.cookie_mode'))
                     ->options(array_combine(array_column(CookieBannerMode::cases(), 'value'), array_map(fn (CookieBannerMode $mode): string => $mode->label(), CookieBannerMode::cases())))
                     ->selectablePlaceholder(false)
                     ->required()
@@ -156,12 +156,12 @@ class ManageLegalSettings extends SettingsPage
                     ->minValue(CookieSettings::CHOICE_DAYS_MIN)->maxValue(CookieSettings::CHOICE_DAYS_MAX)->required()->visible($choice),
                 TagsInput::make('cookie_cleanup_names')
                     ->label(__('cookies.admin.cleanup_names'))
-                    ->helperText(__('cookies.admin.cleanup_names_hint'))
+                    ->helperText(__('cookies.hints.cookie_cleanup_names'))
                     ->nestedRecursiveRules(['regex:'.CookieSettings::CLEANUP_NAME_PATTERN])
                     ->rules(['max:'.CookieSettings::CLEANUP_NAMES_MAX])
                     ->visible($choice)
                     ->columnSpanFull(),
-                Toggle::make('cookie_journal_enabled')->label(__('cookies.admin.journal'))->helperText(__('cookies.admin.journal_hint'))->visible($choice)->live(),
+                Toggle::make('cookie_journal_enabled')->label(__('cookies.admin.journal'))->helperText(__('cookies.hints.cookie_journal_enabled'))->visible($choice)->live(),
                 TextInput::make('cookie_journal_days')->label(__('cookies.admin.journal_days'))->integer()
                     ->minValue(CookieSettings::JOURNAL_DAYS_MIN)->maxValue(CookieSettings::JOURNAL_DAYS_MAX)->required()->visible($choice),
                 Text::make(fn (): HtmlString => new HtmlString('<a class="fi-link underline" target="_blank" rel="noopener" href="'.e(route('admin.cookie-banner.preview')).'">'.e(__('cookies.admin.preview')).'</a>'))

@@ -20,13 +20,13 @@ final class AgeHint
         $level = $described['level'];
 
         if ($level === null) {
-            return __('age_gate.hint.none');
+            return __('age_gate.hints.age_restriction_none');
         }
 
         if ($described['source'] === 'category' && $described['category'] !== null) {
-            return __('age_gate.hint.from_category', ['level' => $level->badge(), 'category' => $described['category']->name]);
+            return __('age_gate.hints.age_restriction_from_category', ['level' => $level->badge(), 'category' => $described['category']->name]);
         }
 
-        return __($forCategory ? 'age_gate.hint.own_category' : 'age_gate.hint.own', ['level' => $level->badge()]);
+        return __($forCategory ? 'age_gate.hints.age_restriction_own_category' : 'age_gate.hints.age_restriction_own', ['level' => $level->badge()]);
     }
 }
