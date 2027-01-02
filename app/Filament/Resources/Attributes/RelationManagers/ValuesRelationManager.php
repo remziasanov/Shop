@@ -176,6 +176,7 @@ class ValuesRelationManager extends RelationManager
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.catalog.attribute_value_delete'))
             ->visible(fn (): bool => $this->canManage())
             ->action(function (AttributeValue $record): void {
                 abort_unless($this->canManage(), 403);

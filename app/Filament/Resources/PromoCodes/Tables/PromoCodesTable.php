@@ -111,7 +111,7 @@ final class PromoCodesTable
                 EditAction::make(),
                 self::duplicateAction(),
                 self::deactivateAction(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.promo.code_delete')),
             ])
             ->defaultSort('id', 'desc')
             ->recordUrl(fn (PromoCode $record): string => PromoCodeResource::getUrl(PromoCodeResource::canEdit($record) ? 'edit' : 'view', ['record' => $record]));

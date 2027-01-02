@@ -101,6 +101,7 @@ final class ReviewActions
             ->label(__('reviews.admin.actions.remove_reply'))
             ->color('gray')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.reviews.remove_reply'))
             ->visible(fn (Review $record): bool => $record->reply !== null && Gate::allows('reply', $record))
             ->action(fn (Review $record) => self::run(fn (ReviewModeration $moderation, User $actor) => $moderation->removeReply($record, $actor)));
     }
@@ -111,6 +112,7 @@ final class ReviewActions
             ->label(__('reviews.admin.actions.delete_photo'))
             ->icon(Heroicon::OutlinedPhoto)
             ->color('gray')
+            ->modalDescription(__('help_actions.reviews.delete_photo'))
             ->visible(fn (Review $record): bool => $record->photos->isNotEmpty() && Gate::allows('moderate', $record))
             ->schema([
                 Select::make('photo')
@@ -136,6 +138,7 @@ final class ReviewActions
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.reviews.delete'))
             ->visible(fn (Review $record): bool => Gate::allows('delete', $record))
             ->action(fn (Review $record) => self::run(fn (ReviewModeration $moderation, User $actor) => $moderation->delete($record, $actor)));
     }

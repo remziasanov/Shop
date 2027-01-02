@@ -9,10 +9,12 @@ use App\Filament\Resources\Collections\Pages\EditCollection;
 use App\Filament\Resources\Collections\Pages\ListCollections;
 use App\Filament\Resources\Collections\Schemas\CollectionForm;
 use App\Filament\Resources\Collections\Tables\CollectionsTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Collection;
 use App\Settings\ContentSettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -63,7 +65,7 @@ class CollectionResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return CollectionsTable::configure($table);
+        return EmptyState::apply(CollectionsTable::configure($table), 'collections', [CreateAction::make()]);
     }
 
     public static function getPages(): array

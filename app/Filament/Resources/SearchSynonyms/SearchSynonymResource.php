@@ -9,9 +9,11 @@ use App\Filament\Pages\SearchCluster;
 use App\Filament\Resources\SearchSynonyms\Pages\CreateSearchSynonym;
 use App\Filament\Resources\SearchSynonyms\Pages\EditSearchSynonym;
 use App\Filament\Resources\SearchSynonyms\Pages\ListSearchSynonyms;
+use App\Filament\Support\EmptyState;
 use App\Models\SearchSynonym;
 use App\Services\Search\SearchSynonymService;
 use Closure;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -80,7 +82,7 @@ class SearchSynonymResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'search_synonyms', [CreateAction::make()])
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('words')
@@ -106,7 +108,7 @@ class SearchSynonymResource extends Resource
                 self::deleteAction(),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make()->after(fn (Collection $records) => $records->each(
+                DeleteBulkAction::make()->modalDescription(__('help_actions.catalog.synonym_delete_many'))->after(fn (Collection $records) => $records->each(
                     fn (SearchSynonym $record) => app(SearchSynonymService::class)->record(AuditAction::SearchSynonymDeleted, $record),
                 )),
             ]);
@@ -114,7 +116,7 @@ class SearchSynonymResource extends Resource
 
     public static function deleteAction(): DeleteAction
     {
-        return DeleteAction::make()->after(
+        return DeleteAction::make()->modalDescription(__('help_actions.catalog.synonym_delete'))->after(
             fn (SearchSynonym $record) => app(SearchSynonymService::class)->record(AuditAction::SearchSynonymDeleted, $record),
         );
     }

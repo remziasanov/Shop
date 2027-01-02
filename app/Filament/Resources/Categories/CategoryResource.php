@@ -13,6 +13,7 @@ use App\Filament\Resources\Categories\Pages\EditCategory;
 use App\Filament\Resources\Categories\Pages\ListCategories;
 use App\Filament\Resources\Categories\Support\CategoryFiltersTab;
 use App\Filament\Resources\Products\Support\PhotoUpload;
+use App\Filament\Support\EmptyState;
 use App\Filament\Support\HomeBlocksSchema;
 use App\Filament\Support\MeasureFields;
 use App\Models\Category;
@@ -27,6 +28,7 @@ use App\Services\Media\CategoryImageImporter;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
@@ -198,7 +200,7 @@ class CategoryResource extends Resource
         /** @var array<int, int>|null $counts */
         $counts = null;
 
-        return $table
+        return EmptyState::apply($table, 'categories', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => self::orderByTree($query, $tree))
             ->paginated(false)
             ->columns([
@@ -289,7 +291,6 @@ class CategoryResource extends Resource
             ->toolbarActions([
                 self::bulkDeleteAction(),
             ])
-            ->emptyStateHeading(__('admin_categories.plural'))
             ->recordUrl(fn (Category $record): string => static::getUrl('edit', ['record' => $record]));
     }
 
@@ -329,9 +330,9 @@ class CategoryResource extends Resource
             ->modalHeading(fn (Category $record): string => self::hasContent($record)
                 ? __('admin_categories.actions.delete_moving')
                 : __('admin_categories.actions.delete_plain'))
-            ->modalDescription(function (Category $record): ?string {
+            ->modalDescription(function (Category $record): string {
                 if (! self::hasContent($record)) {
-                    return null;
+                    return __('help_actions.catalog.category_empty_delete');
                 }
 
                 if ($record->parent_id === null && self::productsIn($record) > 0) {
@@ -381,6 +382,7 @@ class CategoryResource extends Resource
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.catalog.category_bulk_delete'))
             ->deselectRecordsAfterCompletion()
             ->action(function (Collection $records): void {
                 $deleted = 0;

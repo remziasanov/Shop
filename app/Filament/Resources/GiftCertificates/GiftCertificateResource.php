@@ -10,6 +10,8 @@ use App\Filament\Resources\GiftCertificates\Pages\ListGiftCertificates;
 use App\Filament\Resources\GiftCertificates\Pages\ViewGiftCertificate;
 use App\Filament\Resources\GiftCertificates\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\GiftCertificates\RelationManagers\TransactionsRelationManager;
+use App\Filament\Resources\GiftCertificates\Support\CertificateActions;
+use App\Filament\Support\EmptyState;
 use App\Models\GiftCertificate;
 use App\Models\GiftCertificateBatch;
 use App\Support\Money;
@@ -136,7 +138,7 @@ class GiftCertificateResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'gift_certificates', [CertificateActions::issue()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['customer:id,name', 'batch:id,name', 'issuer:id,name']))
             ->columns([
                 TextColumn::make('number')->label(__('certificates.fields.number'))->searchable()->sortable(),

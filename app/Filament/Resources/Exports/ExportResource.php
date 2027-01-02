@@ -10,6 +10,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\ReviewStatus;
 use App\Filament\Resources\Exports\Pages\ListExports;
+use App\Filament\Support\EmptyState;
 use App\Models\Category;
 use App\Models\CustomerSegment;
 use App\Models\Export;
@@ -91,7 +92,7 @@ class ExportResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'exports')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['user:id,name', 'customer:id,name']))
             ->columns([
                 TextColumn::make('created_at')
@@ -140,7 +141,6 @@ class ExportResource extends Resource
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('exports.created_at')->orderByDesc('exports.id'))
             ->poll('10s')
-            ->emptyStateHeading(__('export.table.empty_heading'))
             ->recordActions([
                 Action::make('download')
                     ->label(__('export.resource.download'))

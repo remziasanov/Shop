@@ -9,6 +9,7 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\MySecurity;
 use App\Filament\Pages\MyTelegram;
+use App\Filament\Support\HelpSearchProvider;
 use App\Filament\Support\PageHelp;
 use App\Filament\Support\TwoFactorGraceBanner;
 use App\Http\Middleware\EnsureStaffSecurity;
@@ -68,6 +69,8 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Blue,
             ])
+            // HN-11: records as before, plus settings pages, functions and help articles.
+            ->globalSearch(HelpSearchProvider::class)
             // D-428: own theme, so the utilities of the shop's admin templates are compiled (built by Vite in CI).
             ->viteTheme('resources/css/filament/admin/theme.css')
             // Order of groups per AD-03.

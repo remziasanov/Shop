@@ -126,6 +126,7 @@ class ViewImport extends Page
                 ->icon(Heroicon::OutlinedXMark)
                 ->color('gray')
                 ->requiresConfirmation()
+                ->modalDescription(__('help_actions.imports.reject'))
                 ->visible(fn (): bool => ImportResource::canCreate() && $this->importRecord()->status === ImportStatus::AwaitingDecision)
                 ->action(fn () => $this->decide(false)),
             Action::make('download_errors')

@@ -8,6 +8,7 @@ use App\Enums\CarrierCode;
 use App\Enums\DeliveryRequestOperation;
 use App\Enums\DeliveryRequestOutcome;
 use App\Filament\Resources\DeliveryRequests\Pages\ListDeliveryRequests;
+use App\Filament\Support\EmptyState;
 use App\Models\DeliveryRequest;
 use App\Services\Delivery\Carriers\CarrierManager;
 use Filament\Resources\Resource;
@@ -47,7 +48,7 @@ class DeliveryRequestResource extends Resource
         $listed = app(CarrierManager::class)->listed();
         $carriers = array_combine(array_map(fn (CarrierCode $c): string => $c->value, $listed), array_map(fn (CarrierCode $c): string => $c->label(), $listed));
 
-        return $table
+        return EmptyState::apply($table, 'delivery_requests')
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('created_at')->label(__('delivery_journal.fields.created_at'))->dateTime('d.m.Y H:i:s'),

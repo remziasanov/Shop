@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CustomerSegments\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\CustomerSegments\CustomerSegmentResource;
 use App\Filament\Resources\CustomerSegments\Support\SegmentActions;
 use App\Models\User;
@@ -17,7 +18,14 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListCustomerSegments extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = CustomerSegmentResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_customer_segments';
+    }
 
     /** SG-04: when the figures were last calculated. */
     public function getSubheading(): string

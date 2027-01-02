@@ -6,7 +6,6 @@ namespace App\Services\Help;
 
 use App\Enums\FeatureArea;
 use Filament\Pages\Page;
-use Illuminate\Support\Str;
 use LogicException;
 use Spatie\LaravelSettings\Settings;
 
@@ -20,7 +19,6 @@ final class Feature
      * @param  class-string<Page>  $page  the settings page with the switch
      * @param  list<FeatureDependency>  $dependencies
      * @param  string|null  $tab  translation key of the tab label, null when the page has no tabs
-     * @param  bool  $tabInUrl  the page keeps the active tab in the query string, so the link can open it
      */
     public function __construct(
         public readonly string $key,
@@ -30,7 +28,6 @@ final class Feature
         public readonly string $page,
         public readonly array $dependencies = [],
         public readonly ?string $tab = null,
-        private readonly bool $tabInUrl = false,
     ) {}
 
     public function title(): string
@@ -76,14 +73,10 @@ final class Feature
         return $this->tab === null ? null : __($this->tab);
     }
 
+    /** The page, opened on the tab of the switch when it has tabs. */
     public function url(): string
     {
-        if (! $this->tabInUrl || $this->tab === null) {
-            return $this->page::getUrl();
-        }
-
-        // The key Filament gives a tab of a form with the `data` state path (see Tabs\Tab::setUp()).
-        return $this->page::getUrl(['tab' => Str::slug(Str::transliterate(__($this->tab), strict: true)).'::data::tab']);
+        return SettingsTabs::url($this->page, $this->tab);
     }
 
     /** «Настройки → Доставка, вкладка «Зоны и тарифы»». */

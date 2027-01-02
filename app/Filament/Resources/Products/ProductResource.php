@@ -12,9 +12,11 @@ use App\Filament\Resources\Products\RelationManagers\StockMovementsRelationManag
 use App\Filament\Resources\Products\RelationManagers\VariantsRelationManager;
 use App\Filament\Resources\Products\Schemas\ProductForm;
 use App\Filament\Resources\Products\Tables\ProductsTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Product;
 use App\Support\Money;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -56,7 +58,7 @@ class ProductResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return ProductsTable::configure($table);
+        return EmptyState::apply(ProductsTable::configure($table), 'products', [CreateAction::make()]);
     }
 
     public static function getRelations(): array

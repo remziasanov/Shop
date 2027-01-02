@@ -10,6 +10,7 @@ use App\Filament\Resources\Attributes\Pages\CreateAttribute;
 use App\Filament\Resources\Attributes\Pages\EditAttribute;
 use App\Filament\Resources\Attributes\Pages\ListAttributes;
 use App\Filament\Resources\Attributes\RelationManagers\ValuesRelationManager;
+use App\Filament\Support\EmptyState;
 use App\Models\Attribute;
 use App\Models\ProductAttributeValue;
 use App\Models\User;
@@ -19,6 +20,7 @@ use App\Services\Catalog\CategoryTree;
 use App\Services\Users\PermissionService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -120,7 +122,7 @@ class AttributeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'attributes', [CreateAction::make()])
             // Counts as subqueries of the page query: no query per row (FL-17).
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->select('attributes.*')
@@ -235,10 +237,10 @@ class AttributeResource extends Resource
     public static function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
-            ->modalDescription(function (Attribute $record): ?string {
+            ->modalDescription(function (Attribute $record): string {
                 $count = self::usage($record);
 
-                return $count > 0 ? AttributeException::inUse($count)->getMessage() : null;
+                return $count > 0 ? AttributeException::inUse($count)->getMessage() : __('help_actions.catalog.attribute_delete');
             })
             ->using(function (Attribute $record): bool {
                 try {

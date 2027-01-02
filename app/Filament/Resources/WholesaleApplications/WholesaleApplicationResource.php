@@ -8,6 +8,7 @@ use App\Filament\Resources\WholesaleApplications\Pages\ListWholesaleApplications
 use App\Filament\Resources\WholesaleApplications\Pages\ViewWholesaleApplication;
 use App\Filament\Resources\WholesaleApplications\Schemas\WholesaleApplicationInfolist;
 use App\Filament\Resources\WholesaleApplications\Tables\WholesaleApplicationsTable;
+use App\Filament\Support\EmptyState;
 use App\Models\WholesaleApplication;
 use App\Services\Customers\WholesaleApplicationService;
 use BackedEnum;
@@ -96,7 +97,7 @@ class WholesaleApplicationResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return WholesaleApplicationsTable::configure($table);
+        return EmptyState::apply(WholesaleApplicationsTable::configure($table), 'wholesale_applications');
     }
 
     public static function getPages(): array

@@ -223,9 +223,7 @@ final class CustomersTable
                 ]),
             ])
             ->defaultSort('created_at', 'desc')
-            ->recordUrl(fn (Customer $record): string => CustomerResource::getUrl('view', ['record' => $record]))
-            ->emptyStateHeading(__('customers.table.empty_heading'))
-            ->emptyStateDescription(__('customers.table.empty_description'));
+            ->recordUrl(fn (Customer $record): string => CustomerResource::getUrl('view', ['record' => $record]));
     }
 
     /**
@@ -261,6 +259,7 @@ final class CustomersTable
         return BulkAction::make('change_group')
             ->label(__('customers.actions.change_group_bulk'))
             ->icon('heroicon-o-user-group')
+            ->modalDescription(__('help_actions.customers.change_group'))
             ->visible(fn (): bool => Gate::allows('changeGroupAny', Customer::class))
             ->schema([
                 Select::make('group_id')

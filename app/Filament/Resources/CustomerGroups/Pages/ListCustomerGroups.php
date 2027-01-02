@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CustomerGroups\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\CustomerGroups\CustomerGroupResource;
 use App\Models\CustomerGroup;
 use App\Services\Pricing\PriceListBuilder;
@@ -16,7 +17,14 @@ use Illuminate\Support\Facades\Gate;
 
 class ListCustomerGroups extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = CustomerGroupResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_customer_groups';
+    }
 
     protected function getHeaderActions(): array
     {

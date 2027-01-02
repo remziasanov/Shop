@@ -5,13 +5,21 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CookieConsents\Pages;
 
 use App\Enums\CookieConsentAction;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\CookieConsents\CookieConsentResource;
 use App\Models\CookieConsent;
 use Filament\Resources\Pages\ListRecords;
 
 class ListCookieConsents extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = CookieConsentResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_cookie_consents';
+    }
 
     /**
      * CK-15: the choices of the last 30 days.

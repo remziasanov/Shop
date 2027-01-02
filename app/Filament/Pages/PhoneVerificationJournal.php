@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Enums\PhoneVerificationMethod;
 use App\Enums\PhoneVerificationOutcome;
 use App\Enums\PhoneVerificationPurpose;
+use App\Filament\Support\EmptyState;
 use App\Models\PhoneVerification;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -64,7 +65,7 @@ class PhoneVerificationJournal extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'phone_verifications')
             // NF-189: the empty state reads «Не найдено подтверждений телефона».
             ->modelLabel(__('phone_verification.journal.model'))
             ->pluralModelLabel(__('phone_verification.journal.plural'))

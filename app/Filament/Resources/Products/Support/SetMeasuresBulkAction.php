@@ -33,6 +33,7 @@ class SetMeasuresBulkAction extends BulkAction
         $this->label(__('delivery.bulk.label'))
             ->icon(Heroicon::OutlinedScale)
             ->visible(fn (): bool => MeasureFields::visible() && Gate::allows('bulk', Product::class))
+            ->modalDescription(__('help_actions.products.bulk_measures'))
             ->schema([MeasureFields::weight('weight_g'), ...MeasureFields::dimensions()])
             ->deselectRecordsAfterCompletion()
             ->action(function (Collection $records, array $data): void {

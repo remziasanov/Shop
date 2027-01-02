@@ -77,6 +77,7 @@ class LoyaltyRelationManager extends RelationManager
             ->headerActions([
                 Action::make('adjust')
                     ->label(__('loyalty.admin.adjust'))
+                    ->modalDescription(__('help_actions.loyalty.points_adjust'))
                     ->visible(fn (): bool => auth()->user() instanceof User && app(LoyaltyAdjustments::class)->may(auth()->user()))
                     ->schema([
                         TextInput::make('points')->label(__('loyalty.admin.adjust_points'))->helperText(__('loyalty.admin.adjust_hint', ['max' => app(LoyaltySettings::class)->points_manual_max]))

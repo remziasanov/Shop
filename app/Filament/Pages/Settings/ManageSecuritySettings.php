@@ -45,7 +45,7 @@ class ManageSecuritySettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('security')->tabs([
+            Tabs::make('security')->persistTabInQueryString()->tabs([
                 Tab::make(__('security.tabs.two_factor'))->schema([
                     FeatureStatus::make('two_factor'),
                     Text::make(fn (): string => $this->overview()),

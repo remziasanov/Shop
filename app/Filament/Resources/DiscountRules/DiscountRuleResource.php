@@ -11,8 +11,10 @@ use App\Filament\Resources\DiscountRules\Pages\ViewDiscountRule;
 use App\Filament\Resources\DiscountRules\Schemas\DiscountRuleForm;
 use App\Filament\Resources\DiscountRules\Schemas\DiscountRuleInfolist;
 use App\Filament\Resources\DiscountRules\Tables\DiscountRulesTable;
+use App\Filament\Support\EmptyState;
 use App\Models\DiscountRule;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -61,7 +63,7 @@ class DiscountRuleResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return DiscountRulesTable::configure($table);
+        return EmptyState::apply(DiscountRulesTable::configure($table), 'discount_rules', [CreateAction::make()]);
     }
 
     public static function getPages(): array

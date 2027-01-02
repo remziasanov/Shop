@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\MySecurity;
 use App\Services\Certificates\CertificateGrants;
+use App\Settings\HelpSettings;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Support\A11yDom;
@@ -26,6 +27,10 @@ it('finds no markup problems on the own admin pages (AX-18)', function (): void 
     $order = $shop['customer']->orders()->firstOrFail();
     $this->actingAs($admin);
     app(CertificateGrants::class)->put($certificate->id, CertificateGrants::SCREEN, $admin->id, true);
+    // HN-15: while the help is on the cron page redirects to its article; the own page is linted with the help off.
+    $help = app(HelpSettings::class);
+    $help->center_enabled = false;
+    $help->save();
 
     $pages = [
         'cron help' => route('admin.help.cron'),

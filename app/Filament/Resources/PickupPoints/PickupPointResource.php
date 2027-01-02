@@ -7,6 +7,7 @@ namespace App\Filament\Resources\PickupPoints;
 use App\Enums\CarrierCode;
 use App\Enums\PickupPointType;
 use App\Filament\Resources\PickupPoints\Pages\ListPickupPoints;
+use App\Filament\Support\EmptyState;
 use App\Jobs\RebuildDeliveryCities;
 use App\Models\PickupPoint;
 use App\Services\Delivery\Carriers\CarrierManager;
@@ -60,7 +61,7 @@ class PickupPointResource extends Resource
         $carriers = array_combine(array_map(fn (CarrierCode $c): string => $c->value, $listed), array_map(fn (CarrierCode $c): string => $c->label(), $listed));
         $types = array_combine(array_map(fn (PickupPointType $t): string => $t->value, PickupPointType::cases()), array_map(fn (PickupPointType $t): string => __('pickup_points.type.'.$t->value), PickupPointType::cases()));
 
-        return $table
+        return EmptyState::apply($table, 'pickup_points')
             ->defaultSort('address')
             ->searchable()
             ->searchUsing(function (Builder $query, string $search): void {

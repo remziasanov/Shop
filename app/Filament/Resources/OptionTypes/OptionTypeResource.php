@@ -10,9 +10,11 @@ use App\Filament\Resources\OptionTypes\Pages\CreateOptionType;
 use App\Filament\Resources\OptionTypes\Pages\EditOptionType;
 use App\Filament\Resources\OptionTypes\Pages\ListOptionTypes;
 use App\Filament\Resources\OptionTypes\RelationManagers\ValuesRelationManager;
+use App\Filament\Support\EmptyState;
 use App\Models\OptionType;
 use App\Services\Variants\OptionService;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -99,7 +101,7 @@ class OptionTypeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'option_types', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount('values'))
             ->defaultSort('sort_order')
             ->columns([
@@ -160,10 +162,10 @@ class OptionTypeResource extends Resource
     public static function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
-            ->modalDescription(function (OptionType $record): ?string {
+            ->modalDescription(function (OptionType $record): string {
                 $count = app(OptionService::class)->typeUsage($record);
 
-                return $count > 0 ? OptionException::typeInUse($record->name, $count)->getMessage() : null;
+                return $count > 0 ? OptionException::typeInUse($record->name, $count)->getMessage() : __('help_actions.catalog.option_type_delete');
             })
             ->using(function (OptionType $record): bool {
                 try {

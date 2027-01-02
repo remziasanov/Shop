@@ -175,6 +175,7 @@ final class DiscountRulesTable
             ->icon('heroicon-o-archive-box')
             ->color('gray')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.promo.discount_archive'))
             ->visible(fn (DiscountRule $record): bool => $record->archived_at === null && Gate::allows('update', $record))
             ->action(function (DiscountRule $record): void {
                 abort_unless(Gate::allows('update', $record), 403);
@@ -189,6 +190,7 @@ final class DiscountRulesTable
             ->icon('heroicon-o-trash')
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.promo.discount_delete'))
             ->visible(fn (DiscountRule $record): bool => Gate::allows('delete', $record))
             ->action(function (DiscountRule $record): void {
                 abort_unless(Gate::allows('delete', $record), 403);

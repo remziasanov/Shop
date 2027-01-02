@@ -36,6 +36,7 @@ final class MailingActions
             ->icon('heroicon-o-paper-airplane')
             ->visible(fn (Mailing $record): bool => $record->status === MailingStatus::Draft && self::may('mailings.send'))
             ->modalHeading(__('mailings.actions.start'))
+            ->modalDescription(__('help_actions.marketing.mailing_start'))
             ->modalContent(function (Mailing $record): View {
                 $service = app(MailingService::class);
                 $summary = app(MailingRecipients::class)->summaryOnce($record);
@@ -134,6 +135,7 @@ final class MailingActions
             ->label(__('mailings.actions.delete'))
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.marketing.mailing_delete'))
             ->visible(fn (Mailing $record): bool => $record->status === MailingStatus::Draft && self::may('mailings.delete'))
             ->action(function (Action $action, Mailing $record): void {
                 self::guarded(function (User $actor) use ($action, $record): void {

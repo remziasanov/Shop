@@ -10,6 +10,7 @@ use App\Enums\ShipmentProblem;
 use App\Enums\ShipmentState;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Shipments\Pages\ListShipments;
+use App\Filament\Support\EmptyState;
 use App\Models\Shipment;
 use App\Services\Delivery\Carriers\CarrierManager;
 use BackedEnum;
@@ -56,7 +57,7 @@ class ShipmentResource extends Resource
         $listed = app(CarrierManager::class)->listed();
         $states = fn (array $cases): array => array_combine(array_map(fn ($c): string => $c->value, $cases), array_map(fn ($c): string => $c->label(), $cases));
 
-        return $table
+        return EmptyState::apply($table, 'shipments')
             ->defaultSort('id', 'desc')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('order:id,number'))
             ->recordUrl(fn (Shipment $record): string => OrderResource::getUrl('view', ['record' => $record->order_id]))

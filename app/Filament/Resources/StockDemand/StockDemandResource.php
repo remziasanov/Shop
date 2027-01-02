@@ -7,6 +7,7 @@ namespace App\Filament\Resources\StockDemand;
 use App\Filament\Pages\BackInStockCluster;
 use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Resources\StockDemand\Pages\ListStockDemand;
+use App\Filament\Support\EmptyState;
 use App\Models\ProductVariant;
 use App\Models\StockSubscription;
 use App\Services\Catalog\CategoryTree;
@@ -72,10 +73,9 @@ class StockDemandResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'stock_demand')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product', 'variant']))
             ->defaultSort('waiting', 'desc')
-            ->emptyStateHeading(__('back_in_stock.admin.empty'))
             ->recordUrl(fn (StockSubscription $record): ?string => $record->product !== null && Gate::allows('update', $record->product)
                 ? ProductResource::getUrl('edit', ['record' => $record->product_id])
                 : null)

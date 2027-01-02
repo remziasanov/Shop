@@ -81,7 +81,7 @@ class ManageDeliverySettings extends SettingsPage
     {
         return $schema->components([
             PolicySection::make(),
-            Tabs::make('delivery')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
+            Tabs::make('delivery')->persistTabInQueryString()->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

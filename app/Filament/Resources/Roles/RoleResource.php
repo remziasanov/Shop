@@ -9,11 +9,13 @@ use App\Filament\Resources\Roles\Pages\CreateRole;
 use App\Filament\Resources\Roles\Pages\EditRole;
 use App\Filament\Resources\Roles\Pages\ListRoles;
 use App\Filament\Resources\Roles\Schemas\RoleForm;
+use App\Filament\Support\EmptyState;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Users\RoleService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
@@ -64,7 +66,7 @@ class RoleResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'roles', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->withCount('users')
                 ->selectRaw('(select count(*) from role_permissions where role_permissions.role_id = roles.id) as permissions_count')
@@ -92,6 +94,7 @@ class RoleResource extends Resource
                 EditAction::make(),
                 self::duplicateAction(),
                 DeleteAction::make()
+                    ->modalDescription(__('help_actions.users.role_delete'))
                     ->using(fn (Role $record): bool => self::deleteRecord($record)),
             ])
             ->defaultSort('id');

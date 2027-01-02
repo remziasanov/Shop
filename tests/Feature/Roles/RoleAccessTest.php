@@ -68,7 +68,8 @@ describe('custom role «Контент-менеджер»', function (): void {
             ->assertSee(ProductResource::getPluralModelLabel())
             ->assertDontSee(__('admin_orders.plural'))
             ->assertDontSee(__('shop.navigation.settings'))
-            ->assertDontSee(__('shop.navigation.system'))
+            // The group «Система» holds only «Справка» for them (HN-10, D-433).
+            ->assertDontSee(__('system.title'))
             ->assertDontSee(__('roles.resource.plural'))
             ->assertDontSee(__('roles.audit.title'));
     });

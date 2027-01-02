@@ -9,6 +9,7 @@ use App\Filament\Resources\Reviews\Pages\ListReviews;
 use App\Filament\Resources\Reviews\Pages\ViewReview;
 use App\Filament\Resources\Reviews\Schemas\ReviewInfolist;
 use App\Filament\Resources\Reviews\Tables\ReviewsTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Review;
 use App\Services\Users\PermissionService;
 use App\Settings\ReviewSettings;
@@ -116,7 +117,7 @@ class ReviewResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return ReviewsTable::configure($table);
+        return EmptyState::apply(ReviewsTable::configure($table), 'reviews');
     }
 
     public static function getPages(): array

@@ -197,6 +197,7 @@ class ViewStocktake extends StocktakePage
                 ->icon(Heroicon::OutlinedTrash)
                 ->visible(fn (): bool => in_array($this->stocktake()->status, [StocktakeStatus::Draft, StocktakeStatus::Loading], true) && $may('delete'))
                 ->requiresConfirmation()
+                ->modalDescription(__('help_actions.warehouse.stocktake_delete'))
                 ->action(function (): void {
                     if ($this->attempt(function (): bool {
                         $this->service()->delete($this->stocktake(), $this->user());

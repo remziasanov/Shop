@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Imports\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Imports\ImportResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -11,7 +12,14 @@ use Filament\Support\Icons\Heroicon;
 
 class ListImports extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = ImportResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_imports';
+    }
 
     protected function getHeaderActions(): array
     {

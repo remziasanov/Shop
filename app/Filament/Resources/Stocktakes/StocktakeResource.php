@@ -10,6 +10,7 @@ use App\Filament\Resources\Stocktakes\Pages\CountStocktake;
 use App\Filament\Resources\Stocktakes\Pages\ListStocktakes;
 use App\Filament\Resources\Stocktakes\Pages\StocktakeDiscrepancies;
 use App\Filament\Resources\Stocktakes\Pages\ViewStocktake;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\EnsureStocktakingEnabled;
 use App\Models\Stocktake;
 use App\Services\Warehouse\StocktakeService;
@@ -68,7 +69,7 @@ class StocktakeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'stocktakes')
             ->modifyQueryUsing(fn ($query) => $query->with('createdBy:id,name'))
             ->columns([
                 TextColumn::make('number')->label(__('stocktaking.fields.number'))->searchable()->weight('bold'),
@@ -83,8 +84,7 @@ class StocktakeResource extends Resource
                 TextColumn::make('createdBy.name')->label(__('stocktaking.fields.created_by'))->placeholder('—')->visibleFrom('lg'),
             ])
             ->defaultSort('id', 'desc')
-            ->recordUrl(fn (Stocktake $record): string => self::getUrl('view', ['record' => $record]))
-            ->emptyStateHeading(__('stocktaking.empty'));
+            ->recordUrl(fn (Stocktake $record): string => self::getUrl('view', ['record' => $record]));
     }
 
     public static function getPages(): array

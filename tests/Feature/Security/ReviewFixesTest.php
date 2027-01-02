@@ -229,11 +229,12 @@ it('renders the login page and admin pages as on main while everything is off (N
 
     // The known differences: the settings pages the functions of stages 35 and 36 are switched on at, and the two
     // stage 37 pages of the admin hints, on after the update by the owner's decision D-429. The loading text stage 37
-    // translated (NF-189, «Загрузка…») is written into the fixture.
+    // translated (NF-189, «Загрузка…») and the «Как это работает» blocks of the lists (HN-12) are written into the
+    // fixtures; «Справка» of phase 2 (D-433) is a known difference of the menu.
     $menu = explode("\n", $outlines['menu']);
     $added = array_values(array_diff($menu, explode("\n", $baseline('menu'))));
 
-    expect($added)->toBe(['a href=/admin/features', 'a href=/admin/manage-security-settings', 'a href=/admin/manage-b2b-settings', 'a href=/admin/manage-integration-settings', 'a href=/admin/manage-help-settings'])
+    expect($added)->toBe(['a href=/admin/features', 'a href=/admin/manage-security-settings', 'a href=/admin/manage-b2b-settings', 'a href=/admin/manage-integration-settings', 'a href=/admin/manage-help-settings', 'a href=/admin/help'])
         ->and(implode("\n", array_values(array_diff($menu, $added))))->toBe($baseline('menu'));
 });
 

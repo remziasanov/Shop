@@ -12,11 +12,13 @@ use App\Filament\Resources\StockReceipts\RelationManagers\ReceiptItemsRelationMa
 use App\Filament\Resources\StockReceipts\Schemas\StockReceiptForm;
 use App\Filament\Resources\StockReceipts\Schemas\StockReceiptInfolist;
 use App\Filament\Resources\StockReceipts\Tables\StockReceiptsTable;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\RequireWarehouseFeature;
 use App\Models\StockReceipt;
 use App\Policies\StockReceiptPolicy;
 use App\Settings\WarehouseSettings;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -85,7 +87,7 @@ class StockReceiptResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return StockReceiptsTable::configure($table);
+        return EmptyState::apply(StockReceiptsTable::configure($table), 'stock_receipts', [CreateAction::make()->label(__('receiving.actions.create'))]);
     }
 
     public static function getRelations(): array

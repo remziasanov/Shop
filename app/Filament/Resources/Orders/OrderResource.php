@@ -10,6 +10,7 @@ use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Filament\Resources\Orders\Schemas\OrderInfolist;
 use App\Filament\Resources\Orders\Tables\OrdersTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Order;
 use App\Services\Orders\NewRequestsCounter;
 use App\Services\Orders\OrderQuery;
@@ -85,7 +86,7 @@ class OrderResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return OrdersTable::configure($table);
+        return EmptyState::apply(OrdersTable::configure($table), 'orders');
     }
 
     public static function getPages(): array

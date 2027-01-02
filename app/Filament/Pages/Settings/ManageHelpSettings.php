@@ -57,6 +57,9 @@ class ManageHelpSettings extends SettingsPage
                 Toggle::make('checklist_enabled')
                     ->label(__('help.settings.checklist_enabled'))
                     ->helperText(__('help.settings.checklist_enabled_hint')),
+                Toggle::make('center_enabled')
+                    ->label(__('help.settings.center_enabled'))
+                    ->helperText(__('help.settings.center_enabled_hint')),
             ]),
             Section::make(__('help.settings.checklist'))->schema([
                 Text::make(__('help.settings.hidden'))->visible(fn (): bool => app(HelpSettings::class)->checklist_hidden),

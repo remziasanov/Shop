@@ -58,7 +58,7 @@ class EditPage extends EditRecord
     {
         return [
             PageResource::openOnSiteAction(),
-            DeleteAction::make(),
+            DeleteAction::make()->modalDescription(__('help_actions.content.page_delete')),
         ];
     }
 

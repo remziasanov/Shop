@@ -63,6 +63,7 @@ final class PriceListAssignment
         return BulkAction::make('assign_price_list')
             ->label(__('b2b.price_lists.actions.assign_bulk'))
             ->icon(Heroicon::OutlinedDocumentCurrencyDollar)
+            ->modalDescription(__('help_actions.customers.assign_price_list'))
             ->visible(fn (): bool => self::mayAssign())
             ->schema([self::select()])
             ->deselectRecordsAfterCompletion()

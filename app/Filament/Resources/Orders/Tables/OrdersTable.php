@@ -367,16 +367,18 @@ final class OrdersTable
                     // D-051: deletion goes through the service so active requests give their stock back.
                     DeleteBulkAction::make()
                         // PS-05: warns when paid requests are among the selected ones.
-                        ->modalDescription(function (Collection $records): ?string {
+                        ->modalDescription(function (Collection $records): string {
                             $paid = 0;
 
                             foreach ($records as $record) {
                                 $paid += $record instanceof Order ? PaymentSummary::of($record)->paid : 0;
                             }
 
-                            return app(OrderDeskSettings::class)->payments_enabled && $paid > 0
+                            $warning = app(OrderDeskSettings::class)->payments_enabled && $paid > 0
                                 ? __('payments.warning_bulk', ['amount' => Money::format($paid)])
-                                : null;
+                                : '';
+
+                            return trim($warning.' '.__('help_actions.orders.delete_many'));
                         })
                         ->using(function (DeleteBulkAction $action, iterable $records): void {
                             $actor = Auth::user();
@@ -402,8 +404,7 @@ final class OrdersTable
                 ]),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('orders.created_at')->orderByDesc('orders.id'))
-            ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]))
-            ->emptyStateHeading(__('admin_orders.table.empty_heading'));
+            ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]));
     }
 
     /** «Мои» means the signed-in staff member; the export gets the id, because it may run in the queue. */

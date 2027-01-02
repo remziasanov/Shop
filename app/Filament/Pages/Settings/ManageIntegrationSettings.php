@@ -50,7 +50,7 @@ class ManageIntegrationSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('integrations')->tabs([
+            Tabs::make('integrations')->persistTabInQueryString()->tabs([
                 Tab::make(__('integrations.tabs.webhooks'))->schema([
                     // NF-173, HN-06: what the function still lacks.
                     FeatureStatus::make('webhooks', fn (): array => WebhookEndpoint::query()->where('is_active', true)->whereNull('disabled_at')->exists() ? [] : [__('integrations.state.no_endpoints')]),

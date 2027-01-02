@@ -4,6 +4,15 @@ a href=/admin/orders
 Обращения
 button type=button
 Экспорт в Excel
+button type=button
+Как это работает
+−
+Все обращения с сайта и внесённые вручную: заказы, брони и запросы.
+Открывайте обращение, меняйте его статус, выгружайте список в Excel.
+Покупатель видит статус своего заказа на сайте и получает письма о нём.
+Подробнее в справке:
+a href=/admin/help?article=orders-reports
+Заказы и отчёты
 input type=hidden
 button type=button
 Все

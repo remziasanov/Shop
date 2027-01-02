@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\GiftCertificates\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\GiftCertificateBatches\GiftCertificateBatchResource;
 use App\Filament\Resources\GiftCertificates\GiftCertificateResource;
 use App\Filament\Resources\GiftCertificates\Support\CertificateActions;
@@ -14,7 +15,14 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListGiftCertificates extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = GiftCertificateResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_gift_certificates';
+    }
 
     /**
      * GC-28: the liabilities (active and blocked certificates) and what of them ends within 30 days (one query).

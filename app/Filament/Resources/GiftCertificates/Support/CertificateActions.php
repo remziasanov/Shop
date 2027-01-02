@@ -178,6 +178,7 @@ final class CertificateActions
             ->visible(fn (GiftCertificate $record): bool => Gate::allows('reveal', $record) && filled($record->recipient_email)
                 && app(CertificateFeatures::class)->enabled() && in_array($record->status, [GiftCertificateStatus::Active, GiftCertificateStatus::Used], true))
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.loyalty.certificate_send'))
             ->action(function (GiftCertificate $record): void {
                 abort_unless(Gate::allows('reveal', $record), 403);
 
@@ -244,6 +245,7 @@ final class CertificateActions
             ->label(__('certificates.actions.adjust'))
             ->icon('heroicon-o-banknotes')
             ->color('gray')
+            ->modalDescription(__('help_actions.loyalty.certificate_adjust'))
             ->visible(fn (GiftCertificate $record): bool => Gate::allows('adjust', $record) && ! in_array($record->status, [GiftCertificateStatus::Voided, GiftCertificateStatus::Expired], true))
             ->fillForm(fn (GiftCertificate $record): array => ['version' => $record->version])
             ->schema([
@@ -314,6 +316,8 @@ final class CertificateActions
             ->label(__('certificates.actions.'.$name))
             ->icon($icon)
             ->color($color)
+            // HN-14: voiding cannot be undone; blocking can (there is «Разблокировать»).
+            ->modalDescription($name === 'void' ? __('help_actions.loyalty.certificate_void') : null)
             ->visible(fn (GiftCertificate $record): bool => Gate::allows($ability, $record) && in_array($record->status, $statuses, true))
             ->fillForm(fn (GiftCertificate $record): array => ['version' => $record->version])
             ->schema([

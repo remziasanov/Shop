@@ -8,6 +8,7 @@ use App\Enums\StockSubscriptionChannel;
 use App\Filament\Pages\BackInStockCluster;
 use App\Filament\Resources\StockDemand\StockDemandResource;
 use App\Filament\Resources\StockSubscriptions\Pages\ListStockSubscriptions;
+use App\Filament\Support\EmptyState;
 use App\Models\Customer;
 use App\Models\StockSubscription;
 use App\Services\Customers\EmailNormalizer;
@@ -59,10 +60,9 @@ class StockSubscriptionResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'stock_subscriptions')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product', 'variant', 'customer', 'telegramAccount']))
             ->defaultSort('id', 'desc')
-            ->emptyStateHeading(__('back_in_stock.admin.empty'))
             ->searchPlaceholder(__('back_in_stock.admin.filters.email'))
             ->columns([
                 TextColumn::make('created_at')
@@ -109,7 +109,7 @@ class StockSubscriptionResource extends Resource
                     ->options(fn (): array => collect(StockSubscriptionChannel::cases())->mapWithKeys(fn (StockSubscriptionChannel $case): array => [$case->value => $case->label()])->all()),
             ])
             ->recordActions([
-                DeleteAction::make()->after(fn (StockSubscription $record) => app(StockSubscriptionAdminService::class)->recordDeletion(1, $record->product_id)),
+                DeleteAction::make()->modalDescription(__('help_actions.catalog.stock_subscription_delete'))->after(fn (StockSubscription $record) => app(StockSubscriptionAdminService::class)->recordDeletion(1, $record->product_id)),
                 Action::make('delete_recipient')
                     ->label(__('back_in_stock.admin.actions.delete_recipient'))
                     ->color('danger')
@@ -123,7 +123,7 @@ class StockSubscriptionResource extends Resource
                     }),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make()->after(fn (Collection $records) => app(StockSubscriptionAdminService::class)->recordDeletion($records->count())),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.catalog.stock_subscription_delete_many'))->after(fn (Collection $records) => app(StockSubscriptionAdminService::class)->recordDeletion($records->count())),
             ]);
     }
 

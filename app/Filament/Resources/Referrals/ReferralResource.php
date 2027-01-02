@@ -9,6 +9,7 @@ use App\Exceptions\LoyaltyException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Referrals\Pages\ListReferrals;
+use App\Filament\Support\EmptyState;
 use App\Models\LoyaltyReferral;
 use App\Models\User;
 use App\Services\Loyalty\ReferralFeatures;
@@ -77,7 +78,7 @@ class ReferralResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'referrals')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['referrer:id,uuid,name', 'friend:id,uuid,name', 'order:id,uuid,number']))
             ->defaultSort('id', 'desc')
             ->columns([
@@ -111,6 +112,7 @@ class ReferralResource extends Resource
                     ->icon(Heroicon::OutlinedCheckCircle)
                     ->color('success')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.loyalty.referral_approve'))
                     ->visible(fn (LoyaltyReferral $record): bool => $record->status === ReferralStatus::Review && Gate::allows('decide', $record))
                     ->action(fn (LoyaltyReferral $record) => self::run(fn (ReferralModeration $moderation, User $actor) => $moderation->approve($actor, $record->id))),
                 Action::make('reject')
@@ -118,6 +120,7 @@ class ReferralResource extends Resource
                     ->icon(Heroicon::OutlinedXCircle)
                     ->color('danger')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.loyalty.referral_reject'))
                     ->visible(fn (LoyaltyReferral $record): bool => in_array($record->status, [ReferralStatus::Registered, ReferralStatus::Review, ReferralStatus::Qualified], true) && Gate::allows('decide', $record))
                     ->action(fn (LoyaltyReferral $record) => self::run(fn (ReferralModeration $moderation, User $actor) => $moderation->reject($actor, $record->id))),
             ]);

@@ -71,11 +71,25 @@ it('does not let the demo data touch the help settings (NF-188)', function (): v
 
 it('removes the help group when the settings migration is rolled back (NF-188)', function (): void {
     $migration = require database_path('settings/2027_01_27_000001_create_help_settings.php');
+    $center = require database_path('settings/2027_01_28_000001_add_help_center_setting.php');
     $count = fn (): int => DB::table('settings')->where('group', 'help')->count();
 
+    $center->down();
     $migration->down();
     expect($count())->toBe(0);
 
     $migration->up();
-    expect($count())->toBe(4);
+    $center->up();
+    expect($count())->toBe(5);
+});
+
+it('removes only its property when the «Справка» migration is rolled back (NF-188)', function (): void {
+    $migration = require database_path('settings/2027_01_28_000001_add_help_center_setting.php');
+    $has = fn (): bool => DB::table('settings')->where('group', 'help')->where('name', 'center_enabled')->exists();
+
+    expect($has())->toBeTrue();
+    $migration->down();
+    expect($has())->toBeFalse();
+    $migration->up();
+    expect($has())->toBeTrue();
 });

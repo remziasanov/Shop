@@ -9,6 +9,7 @@ use App\Enums\MarketingMessageKind;
 use App\Enums\MarketingMessageStatus;
 use App\Filament\Resources\MarketingMessages\Pages\ListMarketingMessages;
 use App\Filament\Resources\MarketingMessages\Tables\MarketingMessagesTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Mailing;
 use App\Models\MarketingMessage;
 use BackedEnum;
@@ -55,7 +56,8 @@ class MarketingMessageResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return MarketingMessagesTable::configure($table, withCustomer: true)
+        return EmptyState::apply(MarketingMessagesTable::configure($table, withCustomer: true), 'marketing_messages', [], ['period' => fn (array $state): bool => ($state['from'] ?? null) !== now()->subDays(7)->toDateString() && filled($state['from'] ?? null)
+                || filled($state['until'] ?? null)])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('customer:id,uuid,name,anonymized_at'))
             ->filters([
                 Filter::make('period')

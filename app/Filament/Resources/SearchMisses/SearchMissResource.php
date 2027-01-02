@@ -7,6 +7,7 @@ namespace App\Filament\Resources\SearchMisses;
 use App\Filament\Pages\SearchCluster;
 use App\Filament\Resources\SearchMisses\Pages\ListSearchMisses;
 use App\Filament\Resources\SearchSynonyms\SearchSynonymResource;
+use App\Filament\Support\EmptyState;
 use App\Models\SearchMiss;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -48,9 +49,8 @@ class SearchMissResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'search_misses')
             ->defaultSort('hits', 'desc')
-            ->emptyStateHeading(__('search_admin.misses.empty'))
             ->columns([
                 TextColumn::make('query')
                     ->label(__('search_admin.misses.table.query'))
@@ -70,10 +70,10 @@ class SearchMissResource extends Resource
                     ->icon(Heroicon::OutlinedPlus)
                     ->visible(fn (): bool => SearchSynonymResource::canCreate())
                     ->url(fn (SearchMiss $record): string => SearchSynonymResource::getUrl('create', ['word' => $record->query])),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.catalog.search_miss_delete')),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make(),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.catalog.search_miss_delete_many')),
             ]);
     }
 

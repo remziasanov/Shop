@@ -8,6 +8,7 @@ use App\Enums\BlockPlace;
 use App\Filament\Resources\Pages\Pages\CreatePage;
 use App\Filament\Resources\Pages\Pages\EditPage;
 use App\Filament\Resources\Pages\Pages\ListPages;
+use App\Filament\Support\EmptyState;
 use App\Filament\Support\HomeBlocksSchema;
 use App\Models\CustomerGroup;
 use App\Models\Page;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Services\Home\HomeHtmlBlocks;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -120,7 +122,7 @@ class PageResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'pages', [CreateAction::make()])
             ->defaultSort('title')
             ->columns([
                 TextColumn::make('title')
@@ -141,10 +143,10 @@ class PageResource extends Resource
             ->recordActions([
                 self::openOnSiteAction(),
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.content.page_delete')),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make(),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.content.page_delete_many')),
             ])
             ->recordUrl(fn (Page $record): string => static::getUrl('edit', ['record' => $record]));
     }

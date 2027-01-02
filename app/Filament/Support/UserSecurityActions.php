@@ -63,6 +63,7 @@ final class UserSecurityActions
             ->label(__('security.users.end_sessions'))
             ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
             ->color('gray')
+            ->modalDescription(__('help_actions.users.end_sessions'))
             ->visible(function (User $record): bool {
                 $settings = app(SecuritySettings::class);
 

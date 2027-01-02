@@ -6,6 +6,7 @@ namespace App\Filament\Resources\CookieConsents;
 
 use App\Enums\CookieConsentAction;
 use App\Filament\Resources\CookieConsents\Pages\ListCookieConsents;
+use App\Filament\Support\EmptyState;
 use App\Models\CookieConsent;
 use App\Models\CookieConsentText;
 use App\Services\Users\PermissionService;
@@ -86,7 +87,7 @@ class CookieConsentResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'cookie_consents')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('customer:id,name,email'))
             ->columns([
                 TextColumn::make('created_at')->label(__('cookies.journal.time'))->dateTime()->sortable(),

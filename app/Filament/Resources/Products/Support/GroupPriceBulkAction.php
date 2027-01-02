@@ -46,6 +46,7 @@ class GroupPriceBulkAction extends BulkAction
             ->icon(Heroicon::OutlinedUserGroup)
             ->visible(fn (): bool => Gate::allows('changePrices', Product::class))
             ->modalHeading(__('admin_group_prices.bulk.heading'))
+            ->modalDescription(__('help_actions.products.bulk_group_price'))
             ->modalSubmitActionLabel(__('admin_group_prices.bulk.apply'))
             ->fetchSelectedRecords(false)
             ->deselectRecordsAfterCompletion()
