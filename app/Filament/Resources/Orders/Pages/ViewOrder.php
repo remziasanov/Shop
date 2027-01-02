@@ -198,7 +198,7 @@ class ViewOrder extends ViewRecord
             ->fillForm(fn (): array => $this->trackingState())
             ->schema([
                 Select::make('status')
-                    ->label(__('admin_orders.actions.status'))
+                    ->label(__('admin_orders.actions.status'))->helperText(__('admin_orders.hints.status'))
                     ->options(fn (): array => collect($this->allowedStatuses())
                         ->mapWithKeys(fn (OrderStatus $status): array => [$status->value => $status->label($this->record->type)])
                         ->all())
@@ -222,7 +222,7 @@ class ViewOrder extends ViewRecord
                     ->color('warning')
                     ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->cancelsShipment()),
                 Checkbox::make('cancel_shipment')
-                    ->label(__('shipments.actions.cancel_with_order'))
+                    ->label(__('shipments.actions.cancel_with_order'))->helperText(__('admin_orders.hints.cancel_shipment'))
                     ->visible(fn (Get $get): bool => $get('status') === OrderStatus::Cancelled->value && $this->cancelsShipment()),
                 // TR-05: the service and the number at «Отправлен».
                 ...$this->trackingFields(fn (Get $get): bool => $get('status') === OrderStatus::Shipped->value, required: fn (): bool => $this->desk()->tracking_required),
@@ -281,7 +281,7 @@ class ViewOrder extends ViewRecord
                 && in_array($this->record->status, [OrderStatus::New, OrderStatus::Reserved], true))
             ->schema([
                 TextInput::make('hours')
-                    ->label(__('admin_orders.actions.extend_hours'))
+                    ->label(__('admin_orders.actions.extend_hours'))->helperText(__('admin_orders.hints.extend_hours'))
                     ->numeric()
                     ->integer()
                     ->minValue(1)
@@ -320,8 +320,8 @@ class ViewOrder extends ViewRecord
                 && CreditControls::mayManage())
             ->fillForm(fn (): array => ['date' => $this->record->payment_due_at?->toDateString()])
             ->schema([
-                DatePicker::make('date')->label(__('b2b.credit.due'))->required(),
-                Textarea::make('reason')->label(__('b2b.credit.reason'))->required()->maxLength(500),
+                DatePicker::make('date')->label(__('b2b.credit.due'))->helperText(__('admin_orders.hints.move_due_date'))->required(),
+                Textarea::make('reason')->label(__('b2b.credit.reason'))->helperText(__('admin_orders.hints.move_due_reason'))->required()->maxLength(500),
             ])
             ->action(function (array $data): void {
                 try {
@@ -355,7 +355,7 @@ class ViewOrder extends ViewRecord
             ->schema([
                 Hidden::make('version'),
                 Select::make('manager_id')
-                    ->label(__('order_desk.manager.field'))
+                    ->label(__('order_desk.manager.field'))->helperText(__('admin_orders.hints.manager'))
                     ->options(fn (): array => StaffOptions::assignable($this->record->manager_id))
                     ->placeholder(__('order_desk.manager.none'))
                     ->native(false),
@@ -394,7 +394,7 @@ class ViewOrder extends ViewRecord
             ->fillForm(fn (): array => ['manager_comment' => $this->record->manager_comment])
             ->schema([
                 Textarea::make('manager_comment')
-                    ->label(__('admin_orders.view.manager_comment'))
+                    ->label(__('admin_orders.view.manager_comment'))->helperText(__('order_edit.hints.manager_comment'))
                     ->maxLength(5000)
                     ->rows(5),
             ])
@@ -501,10 +501,10 @@ class ViewOrder extends ViewRecord
                 ])
                 ->schema([
                     Hidden::make('version'),
-                    $this->amountField(),
+                    $this->amountField()->helperText(__('payments.hints.amount')),
                     $this->paidAtField(),
                     Select::make('method')
-                        ->label(__('payments.fields.method'))
+                        ->label(__('payments.fields.method'))->helperText(__('payments.hints.method'))
                         ->options(fn (): array => $this->methodOptions() + [PaymentLedger::OTHER_METHOD => __('payments.other_method')])
                         ->live()
                         ->native(false),
@@ -513,8 +513,8 @@ class ViewOrder extends ViewRecord
                         ->maxLength(100)
                         ->required()
                         ->visible(fn (Get $get): bool => $get('method') === PaymentLedger::OTHER_METHOD),
-                    Textarea::make('comment')->label(__('payments.fields.comment'))->maxLength(255)->rows(2),
-                    Checkbox::make('allow_overpayment')->label(__('payments.fields.allow_overpayment')),
+                    Textarea::make('comment')->label(__('payments.fields.comment'))->helperText(__('payments.hints.comment'))->maxLength(255)->rows(2),
+                    Checkbox::make('allow_overpayment')->label(__('payments.fields.allow_overpayment'))->helperText(__('payments.hints.allow_overpayment')),
                     $this->notifyToggle([PaymentLedger::EVENT_PAID, PaymentLedger::EVENT_PARTIAL]),
                 ])
                 ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->recordPayment(
@@ -543,9 +543,9 @@ class ViewOrder extends ViewRecord
                 ])
                 ->schema([
                     Hidden::make('version'),
-                    $this->amountField(),
+                    $this->amountField()->helperText(__('payments.hints.refund_amount')),
                     $this->paidAtField(),
-                    Textarea::make('comment')->label(__('payments.fields.comment'))->required()->maxLength(255)->rows(2),
+                    Textarea::make('comment')->label(__('payments.fields.comment'))->helperText(__('payments.hints.refund_comment'))->required()->maxLength(255)->rows(2),
                     $this->creditReasonField(),
                     $this->notifyToggle([PaymentLedger::EVENT_REFUND]),
                 ])
@@ -571,13 +571,13 @@ class ViewOrder extends ViewRecord
                 ->schema([
                     Hidden::make('version'),
                     Select::make('operation')
-                        ->label(__('payments.fields.operation'))
+                        ->label(__('payments.fields.operation'))->helperText(__('payments.hints.operation'))
                         ->options(fn (): array => $this->record->payments->whereNull('voided_at')->mapWithKeys(fn (OrderPayment $row): array => [
                             $row->id => $row->paid_at->format('d.m.Y H:i').' · '.$row->kind->label().' · '.Money::format(Money::fromRubles($row->amount)),
                         ])->all())
                         ->required()
                         ->native(false),
-                    Textarea::make('reason')->label(__('payments.fields.reason'))->required()->maxLength(255)->rows(2),
+                    Textarea::make('reason')->label(__('payments.fields.reason'))->helperText(__('payments.hints.void_reason'))->required()->maxLength(255)->rows(2),
                     $this->creditReasonField(),
                 ])
                 ->action(fn (array $data) => $this->pay(fn (PaymentLedger $ledger, User $actor) => $ledger->void(
@@ -596,7 +596,7 @@ class ViewOrder extends ViewRecord
     private function creditReasonField(): TextInput
     {
         return TextInput::make('credit_reason')
-            ->label(__('b2b.credit.override_reason'))
+            ->label(__('b2b.credit.override_reason'))->helperText(__('admin_orders.hints.credit_reason'))
             ->maxLength(500)
             ->visible(fn (): bool => $this->record->credit_account_id !== null && app(CreditService::class)->enabled()
                 && app(PermissionService::class)->allowsCurrent('credit.override'));
@@ -617,6 +617,7 @@ class ViewOrder extends ViewRecord
     {
         return DateTimePicker::make('paid_at')
             ->label(__('payments.fields.paid_at'))
+            ->helperText(__('payments.hints.paid_at'))
             ->seconds(false)
             ->required()
             ->maxDate(now()->endOfMinute());
@@ -631,7 +632,7 @@ class ViewOrder extends ViewRecord
     {
         $enabled = fn (): bool => array_any($events, fn (string $event): bool => app(PaymentNotifier::class)->isEventEnabled($event));
 
-        return Checkbox::make('notify')->label(__('payments.fields.notify'))->visible($enabled);
+        return Checkbox::make('notify')->label(__('payments.fields.notify'))->helperText(__('payments.hints.notify'))->visible($enabled);
     }
 
     /**
@@ -699,6 +700,7 @@ class ViewOrder extends ViewRecord
                 ...$this->trackingFields(fn (): bool => true, required: fn (): bool => false),
                 Checkbox::make('notify')
                     ->label(__('order_desk.tracking.notify'))
+                    ->helperText(__('order_desk.hints.tracking_notify'))
                     ->visible(fn (): bool => $this->record->status === OrderStatus::Shipped),
             ])
             ->action(function (array $data): void {
@@ -742,11 +744,13 @@ class ViewOrder extends ViewRecord
                 ->visible($shown),
             TextInput::make('tracking_number')
                 ->label(__('order_desk.tracking.number'))
+                ->helperText(__('order_desk.hints.tracking_number'))
                 ->required($required)
                 ->maxLength(100)
                 ->visible($shown),
             TextInput::make('tracking_url')
                 ->label(__('order_desk.tracking.url'))
+                ->helperText(__('order_desk.hints.tracking_url'))
                 ->maxLength(500)
                 ->visible(fn (Get $get): bool => $shown($get) && filled($get('tracking_carrier')) && ! $carriers()->hasTemplate((string) $get('tracking_carrier'))),
         ];

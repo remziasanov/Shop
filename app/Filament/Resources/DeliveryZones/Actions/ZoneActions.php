@@ -62,7 +62,7 @@ final class ZoneActions
                 Select::make('region')->label(__('delivery.checkout.region'))->options(fn (): array => Regions::options())->searchable()->native(false)->required(),
                 TextInput::make('city')->label(__('delivery.checkout.city'))->required()->maxLength(Destination::MAX_CITY),
                 TextInput::make('postal')->label(__('delivery.checkout.postal'))->maxLength(6),
-                TextInput::make('weight')->label(__('delivery_zones.fields.weight'))->inputMode('decimal')->default('1'),
+                TextInput::make('weight')->label(__('delivery_zones.fields.weight'))->helperText(__('delivery_zones.hints.check_weight'))->inputMode('decimal')->default('1'),
             ])
             ->modalSubmitActionLabel(__('delivery_zones.actions.check'))
             ->action(function (array $data): void {

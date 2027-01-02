@@ -244,7 +244,7 @@ class EditOrderContents extends Page
                 Section::make(__('order_edit.page.items'))
                     ->schema([
                         Select::make('add_product')
-                            ->label(__('order_edit.page.add_product'))
+                            ->label(__('order_edit.page.add_product'))->helperText(__('order_edit.hints.add_product'))
                             ->placeholder(__('order_edit.page.add_product_placeholder'))
                             ->searchable()
                             ->live()
@@ -325,7 +325,7 @@ class EditOrderContents extends Page
                     ->columns(['default' => 1, 'md' => 2])
                     ->schema([
                         Select::make('delivery_method')
-                            ->label(__('admin_orders.view.delivery_method'))
+                            ->label(__('admin_orders.view.delivery_method'))->helperText(__('order_edit.hints.delivery_method'))
                             ->options(fn (): array => $this->deliveryOptions())
                             ->native(false)
                             ->live()
@@ -333,7 +333,7 @@ class EditOrderContents extends Page
                         ...DestinationFields::make(fn (Get $get): bool => $this->destinationOption($get('delivery_method')) !== null),
                         DestinationFields::pickup(fn (mixed $name): ?DeliveryOption => $this->destinationOption($name)),
                         TextInput::make('delivery_price')
-                            ->label(__('order_edit.fields.delivery_price'))
+                            ->label(__('order_edit.fields.delivery_price'))->helperText(__('order_edit.hints.delivery_price'))
                             ->numeric()
                             ->minValue(0)
                             ->step('0.01')
@@ -372,17 +372,17 @@ class EditOrderContents extends Page
                             ->disabled(! $canPrices),
                         // GC-20: offered only for an order with a usable certificate and to who may debit it; off by default.
                         Toggle::make('redeem_certificate')
-                            ->label(fn (): string => __('certificates.order.top_up', ['amount' => Money::format(Money::fromRubles($this->order()->giftCertificate->balance ?? '0'))]))
+                            ->label(fn (): string => __('certificates.order.top_up', ['amount' => Money::format(Money::fromRubles($this->order()->giftCertificate->balance ?? '0'))]))->helperText(__('order_edit.hints.redeem_certificate'))
                             ->visible(fn (): bool => $this->mayTopUpCertificate()),
                         // CR-08: into or out of deferred payment, only while the function is on.
                         Select::make('payment_method')
-                            ->label(__('admin_orders.view.payment_method'))
+                            ->label(__('admin_orders.view.payment_method'))->helperText(__('order_edit.hints.payment_method'))
                             ->placeholder(fn (): string => (string) ($this->order()->payment_method ?? '—'))
                             ->options(fn (): array => $this->creditMethodOptions())
                             ->native(false)
                             ->visible(fn (): bool => $this->creditMethodOptions() !== []),
                         TextInput::make('credit_reason')
-                            ->label(__('b2b.credit.override_reason'))
+                            ->label(__('b2b.credit.override_reason'))->helperText(__('admin_orders.hints.credit_reason'))
                             ->maxLength(500)
                             ->visible(fn (): bool => app(PermissionService::class)->allowsCurrent('credit.override') && $this->creditMethodOptions() !== []),
                         // LP-17: «Списать баллы покупателя»; a smaller number gives points back.
@@ -397,13 +397,17 @@ class EditOrderContents extends Page
                     ->columns(['default' => 1, 'md' => 3])
                     ->schema([
                         TextInput::make('customer_name')->label(__('admin_orders.view.name'))->required()->maxLength(255),
-                        TextInput::make('customer_phone')->label(__('admin_orders.view.phone'))->required()->maxLength(32),
-                        TextInput::make('customer_email')->label(__('admin_orders.view.email'))->email()->maxLength(255),
-                        Textarea::make('customer_comment')->label(__('admin_orders.view.customer_comment'))->rows(2)->maxLength(5000),
-                        Textarea::make('manager_comment')->label(__('admin_orders.view.manager_comment'))->rows(2)->maxLength(5000),
+                        TextInput::make('customer_phone')->label(__('admin_orders.view.phone'))->helperText(__('order_edit.hints.phone'))->required()->maxLength(32),
+                        TextInput::make('customer_email')->label(__('admin_orders.view.email'))->helperText(__('order_edit.hints.email'))->email()->maxLength(255),
+                        Textarea::make('customer_comment')->label(__('admin_orders.view.customer_comment'))->helperText(__('order_edit.hints.customer_comment'))->rows(2)->maxLength(5000),
+                        Textarea::make('manager_comment')->label(__('admin_orders.view.manager_comment'))->helperText(__('order_edit.hints.manager_comment'))->rows(2)->maxLength(5000),
                         Toggle::make('notify')
                             ->label(__('order_edit.page.notify'))
-                            ->helperText(fn (Get $get): ?string => filled($get('customer_email')) ? null : __('order_edit.hints.notify')),
+                            ->helperText(fn (Get $get): string => match (true) {
+                                filled($get('customer_email')) && $this->isInquiry() => __('order_edit.hints.notify_inquiry'),
+                                filled($get('customer_email')) => __('order_edit.hints.notify_changed'),
+                                default => __('order_edit.hints.notify'),
+                            }),
                     ]),
             ]);
     }

@@ -55,17 +55,17 @@ class ListStocktakes extends ListRecords
             ->tooltip(fn (): ?string => $this->service()->hasOpen() ? __('stocktaking.errors.open_exists') : null)
             ->modalSubmitActionLabel(__('stocktaking.actions.start'))
             ->schema([
-                Select::make('scope')->label(__('stocktaking.fields.scope'))
+                Select::make('scope')->label(__('stocktaking.fields.scope'))->helperText(__('stocktaking.hints.scope'))
                     ->options(StocktakeScope::options())->default(StocktakeScope::All->value)->required()->live(),
-                Select::make('category_ids')->label(__('stocktaking.fields.categories'))
+                Select::make('category_ids')->label(__('stocktaking.fields.categories'))->helperText(__('stocktaking.hints.categories'))
                     ->multiple()->required()
                     ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
                     ->visible(fn (Get $get): bool => $get('scope') === StocktakeScope::Categories->value),
-                Radio::make('uncounted')->label(__('stocktaking.fields.uncounted'))
+                Radio::make('uncounted')->label(__('stocktaking.fields.uncounted'))->helperText(__('stocktaking.hints.uncounted'))
                     ->options(StocktakeUncounted::options())->default(StocktakeUncounted::Skip->value)->required(),
-                Toggle::make('include_open_orders')->label(__('stocktaking.fields.include_open_orders'))
+                Toggle::make('include_open_orders')->label(__('stocktaking.fields.include_open_orders'))->helperText(__('stocktaking.hints.include_open_orders'))
                     ->default(fn (): bool => app(WarehouseSettings::class)->stocktaking_include_open_orders),
-                Toggle::make('hide_book_qty')->label(__('stocktaking.fields.hide_book_qty'))->default(false),
+                Toggle::make('hide_book_qty')->label(__('stocktaking.fields.hide_book_qty'))->helperText(__('stocktaking.hints.hide_book_qty'))->default(false),
                 Textarea::make('comment')->label(__('stocktaking.fields.comment'))->maxLength(500),
             ])
             ->action(function (array $data): void {

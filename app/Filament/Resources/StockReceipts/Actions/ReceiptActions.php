@@ -73,7 +73,7 @@ final class ReceiptActions
             ->visible(fn (StockReceipt $record): bool => $record->status === StockDocumentStatus::Posted && Gate::allows('post', $record))
             ->modalHeading(fn (StockReceipt $record): string => __('receiving.actions.cancel_heading', ['number' => $record->number]))
             ->modalDescription(__('receiving.actions.cancel_description'))
-            ->schema([Textarea::make('reason')->label(__('receiving.fields.cancel_reason'))->required()->maxLength(500)])
+            ->schema([Textarea::make('reason')->label(__('receiving.fields.cancel_reason'))->helperText(__('receiving.hints.cancel_reason'))->required()->maxLength(500)])
             ->action(function (StockReceipt $record, array $data): void {
                 $kept = self::run(fn (ReceivingService $service, User $user): array => $service->cancel($record->id, (string) $data['reason'], $record->version, $user));
 
