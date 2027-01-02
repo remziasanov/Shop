@@ -240,7 +240,7 @@ final class CheckFixes
     {
         return new FixLink(
             fn (): string => HelpCenter::getUrl(['article' => 'server']),
-            fn (): string => __('system.fix.server', ['article' => __('help_center.articles.server')]),
+            fn (): string => __('system.fix.server', ['article' => app(HelpArticles::class)->find('server')?->title() ?? '']),
             function (): bool {
                 $help = app(HelpArticles::class);
                 $article = $help->find('server');
