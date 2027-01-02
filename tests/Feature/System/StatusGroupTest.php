@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\CheckGroup;
 use App\Enums\CheckStatus;
+use App\Filament\Pages\HelpCenter;
 use App\Filament\Pages\Settings\ManageNotificationSettings;
 use App\Filament\Pages\SystemStatus;
 use App\Models\User;
@@ -14,6 +15,7 @@ use App\Services\System\CheckResult;
 use App\Services\System\EnvironmentChecker;
 use App\Services\System\Heartbeat;
 use App\Services\Telegram\TelegramDoctor;
+use App\Settings\HelpSettings;
 use App\Settings\IntegrationSettings;
 use Illuminate\Support\Facades\DB;
 
@@ -65,20 +67,37 @@ it('assigns every check to a group', function (): void {
     }
 });
 
-it('gives every check either a fix link or a reason why the hosting is where it is fixed', function (): void {
+it('gives every check a fix link: its page, or the help article «Хостинг и сервер» for the hosting rows', function (): void {
     $this->actingAs(User::factory()->admin()->create());
+    $server = HelpCenter::getUrl(['article' => 'server']);
 
     foreach (allCheckKeys() as $key) {
         $family = CheckFixes::family($key);
-        $linked = CheckFixes::link(problem($key)) !== null;
-        $hosting = array_key_exists($family, CheckFixes::HOSTING);
+        $fix = CheckFixes::link(problem($key));
 
-        expect($linked xor $hosting)->toBeTrue("{$key} needs a link or a hosting reason, not both");
+        expect($fix)->not->toBeNull("{$key} needs a fix link or a hosting reason");
+
+        if (array_key_exists($family, CheckFixes::HOSTING)) {
+            expect($fix->url())->toBe($server, $key);
+        } else {
+            expect($fix->url())->not->toBe($server, "{$key} is fixed in the admin panel, not in the hosting");
+        }
     }
 
     foreach (array_keys(CheckFixes::HOSTING) as $key) {
         expect(CheckFixes::group($key === 'extension' ? 'ext_gd' : $key))->not->toBeNull("stale hosting entry {$key}");
     }
+});
+
+it('hides the hosting link while the help is off', function (): void {
+    $this->actingAs(User::factory()->admin()->create());
+    $help = app(HelpSettings::class);
+    $help->center_enabled = false;
+    $help->save();
+
+    expect(CheckFixes::link(problem('php_version'))?->allowed())->toBeFalse();
+
+    $this->get(SystemStatus::getUrl())->assertOk()->assertDontSee(HelpCenter::getUrl(['article' => 'server']), false);
 });
 
 it('links nothing from a row that is fine', function (): void {
@@ -99,7 +118,7 @@ it('opens every fix link for the Administrator', function (): void {
         }
 
         expect($fix->allowed())->toBeTrue("{$key} is hidden from the Administrator");
-        expect($this->get($fix->url())->status())->toBe(200, $key.': '.$fix->url());
+        expect($this->followingRedirects()->get($fix->url())->status())->toBe(200, $key.': '.$fix->url());
     }
 
     $never = new CheckResult('feed_build', 'x', CheckStatus::Warning, __('system.values.never'));

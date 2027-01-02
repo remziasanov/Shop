@@ -374,7 +374,7 @@ it('offers «Выгрузить сейчас» to those with both rights and sho
 
     $clerk = staffWith(['exchange.view', 'exchange.manage', 'orders.export', 'exports.view']);
     $this->actingAs($clerk);
-    Livewire::test(ListExchangeSources::class)->callAction('export_orders')->assertNotified('Выгрузка поставлена в очередь: файл появится в разделе «Выгрузки».');
+    Livewire::test(ListExchangeSources::class)->callAction('export_orders')->assertNotified('Выгрузка поставлена в очередь: файл появится в разделе «Экспорт».');
 
     $export = Export::query()->sole();
     expect($export->user_id)->toBe($clerk->id)->and(exportedNumbers($export))->toBe([$order->number]);

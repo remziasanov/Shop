@@ -10,7 +10,7 @@ shop-account-orders: 11
 action-checkout: 41
 action-status: 9
 action-stock: 4
-admin-users: 10
+admin-users: 11
 admin-orders: 7
 admin-order: 15
 admin-customers: 6

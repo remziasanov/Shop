@@ -6,6 +6,7 @@ namespace App\Services\System;
 
 use App\Enums\CheckGroup;
 use App\Enums\CheckStatus;
+use App\Filament\Pages\HelpCenter;
 use App\Filament\Pages\Settings\FeatureOverview;
 use App\Filament\Pages\Settings\ManageB2bSettings;
 use App\Filament\Pages\Settings\ManageContentSettings;
@@ -36,6 +37,7 @@ use App\Filament\Resources\Stocktakes\StocktakeResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\WebhookEndpointResource;
 use App\Models\User;
+use App\Services\Help\HelpArticles;
 use App\Services\Telegram\TelegramDoctor;
 use App\Services\Users\PermissionService;
 use Filament\Pages\Page;
@@ -50,8 +52,7 @@ final class CheckFixes
 {
     /**
      * Rows that cannot be fixed in the admin panel, with the reason: the hosting control panel, `.env`, the command line
-     * or the server itself. They have no fix link yet; the help article `server` (written next to this change) is to be
-     * linked here, in {@see link()}.
+     * or the server itself. They link to the help article `server` («Хостинг и сервер»), see {@see link()}.
      *
      * @var array<string, string>
      */
@@ -152,7 +153,8 @@ final class CheckFixes
     }
 
     /**
-     * The place where a row that is not «OK» is fixed; null for an «OK» row and for a row of {@see HOSTING}.
+     * The place where a row that is not «OK» is fixed; null for an «OK» row. A row of {@see HOSTING} links to the help
+     * article `server`, shown only while the help is on (HN-10) and the article is visible.
      */
     public static function link(CheckResult $result): ?FixLink
     {
@@ -166,6 +168,10 @@ final class CheckFixes
         if (in_array($family, self::CRON, true)
             || ($family === 'feed_build' && $result->value === __('system.values.never'))) {
             return self::cron();
+        }
+
+        if (array_key_exists($family, self::HOSTING)) {
+            return self::serverArticle();
         }
 
         $targets = self::targets()[$family] ?? [];
@@ -228,6 +234,20 @@ final class CheckFixes
             'telegram' => [ManageTelegramSettings::class],
             'phone_verification' => [ManagePhoneVerificationSettings::class],
         ];
+    }
+
+    private static function serverArticle(): FixLink
+    {
+        return new FixLink(
+            fn (): string => HelpCenter::getUrl(['article' => 'server']),
+            fn (): string => __('system.fix.server', ['article' => __('help_center.articles.server')]),
+            function (): bool {
+                $help = app(HelpArticles::class);
+                $article = $help->find('server');
+
+                return $help->enabled() && $article !== null && $help->canSee($article);
+            },
+        );
     }
 
     private static function cron(): FixLink

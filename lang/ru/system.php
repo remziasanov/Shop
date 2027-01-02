@@ -19,6 +19,7 @@ return [
     ],
     'fix' => [
         'open' => 'Открыть: :place',
+        'server' => 'Справка: «:article»',
         'settings_page' => 'Настройки → :page',
     ],
     'status' => [

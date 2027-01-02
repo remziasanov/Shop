@@ -4,6 +4,15 @@ a href=/admin/products
 Товары
 a href=/admin/products/create
 Создать
+button type=button
+Как это работает
+−
+Все товары магазина: цены, остатки, фото и описания.
+Добавляйте и меняйте товары по одному или несколько сразу.
+Покупатель видит включённые товары в каталоге и по ссылке на их страницу.
+Подробнее в справке:
+a href=/admin/help?article=bundles
+Комплекты и «Купите вместе»
 input type=hidden
 button type=button
 button type=button
