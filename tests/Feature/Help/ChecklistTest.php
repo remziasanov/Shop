@@ -86,7 +86,8 @@ it('gives every step texts, existing rights and a link that resolves', function 
 
         $path = (string) parse_url($step->url(), PHP_URL_PATH);
         expect(Route::getRoutes()->match(request()->create($path)))->not->toBeNull();
-        $this->actingAs($admin)->get($step->url())->assertOk();
+        // The cron step leads to its help article (HN-15).
+        $this->actingAs($admin)->followingRedirects()->get($step->url())->assertOk();
     }
 });
 
