@@ -88,7 +88,7 @@ class ManageSalesSettings extends SettingsPage
                     ->required(),
                 Toggle::make('reservation_via_cart')
                     ->label(__('shop.settings.sales.fields.reservation_via_cart'))
-                    ->helperText(__('shop.settings.sales.fields.reservation_via_cart_help')),
+                    ->helperText(__('shop.settings.sales.hints.reservation_via_cart')),
                 TextInput::make('reservation_max_items')
                     ->label(__('shop.settings.sales.fields.reservation_max_items'))
                     ->helperText(__('shop.settings.sales.hints.reservation_max_items'))
@@ -234,7 +234,7 @@ class ManageSalesSettings extends SettingsPage
                     ->maxLength(2000),
                 TextInput::make('thanks_link_days')
                     ->label(__('shop.settings.sales.fields.thanks_link_days'))
-                    ->helperText(__('shop.settings.sales.fields.thanks_link_days_hint'))
+                    ->helperText(__('shop.settings.sales.hints.thanks_link_days'))
                     ->numeric()
                     ->integer()
                     ->required()

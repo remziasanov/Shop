@@ -76,7 +76,7 @@ class ManageNotificationSettings extends SettingsPage
                     ->label(__('shop.settings.notifications.fields.notify_customer_order_changed')),
                 TextInput::make('order_discount_warning_percent')
                     ->label(__('shop.settings.notifications.fields.order_discount_warning_percent'))
-                    ->helperText(__('shop.settings.notifications.fields.order_discount_warning_percent_help'))
+                    ->helperText(__('shop.hints.order_discount_warning_percent'))
                     ->numeric()
                     ->integer()
                     ->minValue(0)

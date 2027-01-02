@@ -86,7 +86,7 @@ class UserResource extends Resource
                 ->native(false)
                 ->disabled(fn (?User $record): bool => static::isLocked($record))
                 ->dehydrated(fn (?User $record): bool => ! static::isLocked($record))
-                ->helperText(fn (?User $record): ?string => static::isLocked($record) ? __('shop.users.locked_hint') : null),
+                ->helperText(fn (?User $record): ?string => static::isLocked($record) ? __('shop.hints.role_id_locked') : null),
             Toggle::make('is_active')
                 ->label(__('shop.users.fields.is_active'))
                 ->default(true)
@@ -101,8 +101,8 @@ class UserResource extends Resource
                 ->confirmed()
                 ->dehydrated(fn (?string $state): bool => filled($state))
                 ->helperText(fn (string $operation): string => $operation === 'edit'
-                    ? __('shop.users.password_hint_edit')
-                    : __('shop.users.password_hint')),
+                    ? __('shop.hints.password_edit')
+                    : __('shop.hints.password')),
             TextInput::make('password_confirmation')
                 ->label(__('shop.users.fields.password_confirmation'))
                 ->password()
