@@ -228,8 +228,8 @@ final class ReturnActions
         return $split === null ? [] : [
             TextInput::make('certificate_refund')
                 ->label(__('returns.tender.field'))
-                ->helperText(__('returns.tender.field_hint', ['min' => Money::format($split['min']), 'max' => Money::format($split['max'])])
-                    .(app(CertificatePayments::class)->returnBurns($return->order) ? ' '.__('returns.tender.burns') : ''))
+                ->helperText(__('returns.hints.certificate_refund', ['min' => Money::format($split['min']), 'max' => Money::format($split['max'])])
+                    .(app(CertificatePayments::class)->returnBurns($return->order) ? ' '.__('returns.hints.certificate_refund_burns') : ''))
                 ->required()
                 ->numeric()
                 ->step('0.01'),

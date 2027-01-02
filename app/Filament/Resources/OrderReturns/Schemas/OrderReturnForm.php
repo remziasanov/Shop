@@ -84,7 +84,7 @@ final class OrderReturnForm
                     ->minValue(0)
                     ->step('0.01')
                     ->suffix('₽')
-                    ->helperText(fn (Get $get): string => __('returns.form.delivery_hint', ['amount' => self::deliveryLeft((int) $get('order_id'))])),
+                    ->helperText(fn (Get $get): string => __('returns.hints.delivery_refund', ['amount' => self::deliveryLeft((int) $get('order_id'))])),
             ]),
             Section::make(__('returns.form.section_lines'))->schema([
                 // Plain inputs in one view: a component per field would cost seconds and most of the memory of the
@@ -96,7 +96,7 @@ final class OrderReturnForm
                 // RT-05: a position beyond the first MAX_LINES of a long order is found here and added to the list.
                 Select::make('add_line')
                     ->label(__('returns.form.add_line'))
-                    ->helperText(__('returns.form.add_line_hint'))
+                    ->helperText(__('returns.hints.add_line'))
                     ->searchable()
                     ->native(false)
                     ->live()
