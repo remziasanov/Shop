@@ -115,7 +115,7 @@ class MenuItemResource extends Resource
                 ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Collection),
             TextInput::make('url')
                 ->label(__('admin_content.menu.fields.url'))
-                ->helperText(__('admin_content.menu.fields.url_hint'))
+                ->helperText(__('admin_content.hints.url'))
                 ->maxLength(500)
                 ->required(fn (Get $get): bool => self::type($get) === MenuLinkType::Url)
                 ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Url)

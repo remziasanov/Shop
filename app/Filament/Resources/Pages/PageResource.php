@@ -79,7 +79,7 @@ class PageResource extends Resource
                             ->maxLength(255),
                         TextInput::make('slug')
                             ->label(__('admin_content.pages.fields.slug'))
-                            ->helperText(__('admin_content.pages.fields.slug_hint'))
+                            ->helperText(__('admin_content.hints.slug'))
                             ->maxLength(240),
                         Toggle::make('is_active')
                             ->label(__('admin_content.pages.fields.is_active'))
