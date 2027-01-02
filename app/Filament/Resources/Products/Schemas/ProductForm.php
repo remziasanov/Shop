@@ -175,7 +175,7 @@ final class ProductForm
 
         $bundles = app(BundleGuard::class)->bundlesOfProducts([$record->id]);
 
-        return $bundles === [] ? null : __('bundles.admin.used_in').': '.BundleGuard::text($bundles);
+        return $bundles === [] ? null : __('bundles.hints.is_active').': '.BundleGuard::text($bundles);
     }
 
     /** BN-19: the explanation line of a saved bundle. */
