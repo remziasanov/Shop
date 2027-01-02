@@ -142,7 +142,7 @@ final class CustomerGroupForm
                     // LP-06, LP-31: only while points are on; hidden fields are not saved.
                     TextInput::make('loyalty_multiplier')
                         ->label(__('loyalty.group.multiplier'))
-                        ->helperText(__('loyalty.group.multiplier_hint'))
+                        ->helperText(__('loyalty.hints.loyalty_multiplier'))
                         ->inputMode('decimal')
                         ->default('1.00')
                         ->required()

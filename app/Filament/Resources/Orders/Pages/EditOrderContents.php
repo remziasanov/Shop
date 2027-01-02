@@ -388,7 +388,7 @@ class EditOrderContents extends Page
                         // LP-17: «Списать баллы покупателя»; a smaller number gives points back.
                         TextInput::make('points')
                             ->label(__('loyalty.order.staff_field'))
-                            ->helperText(fn (): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $this->order()->customer_id)['balance']]))
+                            ->helperText(fn (): string => __('loyalty.hints.order_points', ['count' => app(LoyaltyPayments::class)->view((int) $this->order()->customer_id)['balance']]))
                             ->numeric()->integer()->minValue(0)
                             ->visible(fn (): bool => $this->maySpendPoints()),
                     ]),
