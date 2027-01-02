@@ -155,7 +155,7 @@ final class PriceRuleForm
                 ->schema([
                     Select::make('group_ids')
                         ->label(__('admin_group_prices.rules.groups'))
-                        ->helperText(__('admin_group_prices.rules.groups_hint'))
+                        ->helperText(__('admin_group_prices.hints.group_ids'))
                         ->placeholder(__('admin_group_prices.rules.groups_all'))
                         ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                         ->multiple()

@@ -75,15 +75,15 @@ class ManagePricingSettings extends SettingsPage
                 ->schema([
                     Toggle::make('group_prices_rounding')
                         ->label(__('admin_group_prices.settings.group_prices_rounding'))
-                        ->helperText(__('admin_group_prices.settings.group_prices_rounding_hint')),
+                        ->helperText(__('admin_group_prices.hints.group_prices_rounding')),
                     FeatureStatus::make('tier_hint'),
                     Toggle::make('tier_hint_enabled')
                         ->label(__('admin_group_prices.settings.tier_hint_enabled'))
-                        ->helperText(__('admin_group_prices.settings.tier_hint_enabled_hint'))
+                        ->helperText(__('admin_group_prices.hints.tier_hint_enabled'))
                         ->live(),
                     TextInput::make('tier_hint_percent')
                         ->label(__('admin_group_prices.settings.tier_hint_percent'))
-                        ->helperText(__('admin_group_prices.settings.tier_hint_percent_hint'))
+                        ->helperText(__('admin_group_prices.hints.tier_hint_percent'))
                         ->numeric()
                         ->integer()
                         ->minValue(1)
@@ -93,7 +93,7 @@ class ManagePricingSettings extends SettingsPage
                         ->visible(fn (Get $get): bool => (bool) $get('tier_hint_enabled')),
                     TextInput::make('tier_hint_qty')
                         ->label(__('admin_group_prices.settings.tier_hint_qty'))
-                        ->helperText(__('admin_group_prices.settings.tier_hint_qty_hint'))
+                        ->helperText(__('admin_group_prices.hints.tier_hint_qty'))
                         ->numeric()
                         ->integer()
                         ->minValue(1)

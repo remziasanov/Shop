@@ -128,7 +128,7 @@ final class CustomerGroupForm
                     // GP-01: changing the discount queues the recalculation of the group prices (observer, GP-07).
                     TextInput::make('default_discount_percent')
                         ->label(__('admin_group_prices.group.discount'))
-                        ->helperText(__('admin_group_prices.group.discount_hint'))
+                        ->helperText(__('admin_group_prices.hints.default_discount_percent'))
                         ->inputMode('decimal')
                         ->suffix('%')
                         ->default('0')
@@ -137,7 +137,7 @@ final class CustomerGroupForm
                         ->rule(fn (): Closure => self::discountRule()),
                     Toggle::make('show_retail_price')
                         ->label(__('admin_group_prices.group.show_retail_price'))
-                        ->helperText(__('admin_group_prices.group.show_retail_price_hint'))
+                        ->helperText(__('admin_group_prices.hints.show_retail_price'))
                         ->default(false),
                     // LP-06, LP-31: only while points are on; hidden fields are not saved.
                     TextInput::make('loyalty_multiplier')

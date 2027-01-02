@@ -111,7 +111,7 @@ final class GroupPricesEditor
                 })->color('gray'),
                 Repeater::make($path)
                     ->label(__('admin_group_prices.editor.rows'))
-                    ->helperText(__('admin_group_prices.editor.rows_hint'))
+                    ->helperText(__('admin_group_prices.hints.group_prices'))
                     ->schema([
                         TextInput::make('min_qty')
                             ->label(__('admin_group_prices.editor.min_qty'))
