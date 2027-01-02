@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/../../Support/roles.php';
+
 use App\Enums\CheckGroup;
 use App\Enums\CheckStatus;
 use App\Filament\Pages\HelpCenter;
@@ -184,4 +186,16 @@ it('asks the database no more than before the groups (NF-190)', function (): voi
 
     // The count of the same page before the groups and the fix links were added.
     expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(19);
+});
+
+it('asks the database no more than before the groups for a role with a few rights, whose links check access (NF-190)', function (): void {
+    $this->actingAs(staffWith(['system.view', 'dashboard.view', 'settings.delivery.view', 'settings.delivery.update', 'settings.marketing.view', 'settings.marketing.update', 'products.view']));
+    $this->get(SystemStatus::getUrl())->assertOk();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $this->get(SystemStatus::getUrl())->assertOk();
+
+    // 18 on main for the same role: the rights are cached, so the access checks of the links cost nothing.
+    expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(18);
 });

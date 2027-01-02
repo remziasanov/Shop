@@ -38,7 +38,6 @@ php artisan shop:demo               # demo catalog (stage 1+)
 - Business logic lives in `app/Services/*` (DI, unit-tested) — never in Blade, controllers or Filament resources.
 - Validation via Form Requests / Filament rules; no mass-assignment holes (`$fillable` explicit).
 - All UI texts via `lang/ru` translation files (`__('shop.…')`). Code, comments, commits — English.
-- Exception (D-433): admin help articles are Markdown files in `resources/help/ru/*.md`; their titles and the rest of the help page stay in `lang/ru`. A stage's «README для администратора» item now means a help article.
 - Migrations: portable syntax only (SQLite + MySQL 5.7/8.0), utf8mb4, explicit foreign keys, reversible `down()`.
 - Roles: until stage 8 `users.role` (`admin`, `manager`) + Laravel policies; no role packages. From stage 8 (TZ v2.0, D-074) staff roles are configurable: `roles` / `role_permissions` tables, checks only via `PermissionService`, `users.role` is deprecated and removed by the stage 8 migration. Default Manager matrix — TZ 6.13 / 25.4. Customers live in a separate `customers` table with the `customer` guard (D-071), never in `users`.
 - Цвета, шрифты и скругления витрины задаются только токенами темы (`--shop-*`, раздел 34 ТЗ); палитра Tailwind и hex в шаблонах витрины запрещены (тест TH-06).
