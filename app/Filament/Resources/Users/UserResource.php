@@ -214,7 +214,7 @@ class UserResource extends Resource
                         Notification::make()->success()->title(__('telegram_staff.users.unlinked'))->send();
                     }),
                 ...UserSecurityActions::make(),
-                DeleteAction::make()->using(fn (User $record) => static::deleteRecord($record)),
+                DeleteAction::make()->modalDescription(__('help_actions.users.delete'))->using(fn (User $record) => static::deleteRecord($record)),
             ])
             ->defaultSort('name');
     }

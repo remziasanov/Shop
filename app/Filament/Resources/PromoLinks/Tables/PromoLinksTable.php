@@ -89,7 +89,7 @@ final class PromoLinksTable
                 PromoLinkActions::qr(),
                 PromoLinkActions::check(),
                 PromoLinkActions::preview(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.promo.link_delete')),
             ])
             ->defaultSort('id', 'desc')
             ->recordUrl(fn (PromoLink $record): string => PromoLinkResource::getUrl(PromoLinkResource::canEdit($record) ? 'edit' : 'view', ['record' => $record]));

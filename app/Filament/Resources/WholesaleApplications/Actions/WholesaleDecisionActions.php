@@ -66,6 +66,7 @@ final class WholesaleDecisionActions
             ->color('danger')
             ->visible(fn (WholesaleApplication $record): bool => $record->isNew() && Gate::allows('decide', $record))
             ->modalHeading(__('wholesale.actions.reject_heading'))
+            ->modalDescription(__('help_actions.customers.wholesale_reject'))
             ->schema([
                 Textarea::make('reason')
                     ->label(__('wholesale.actions.reject_reason'))

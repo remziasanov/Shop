@@ -96,7 +96,7 @@ class BlogRubricResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.content.rubric_delete')),
             ]);
     }
 

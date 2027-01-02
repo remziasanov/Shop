@@ -6,6 +6,7 @@ namespace App\Services\System;
 
 use App\Enums\BlogPostStatus;
 use App\Enums\CarrierCheckResult;
+use App\Enums\CheckGroup;
 use App\Enums\CheckStatus;
 use App\Enums\CompanyMemberStatus;
 use App\Enums\CompanyRole;
@@ -369,10 +370,13 @@ class EnvironmentChecker
     private function safely(string $key, Closure $check): CheckResult
     {
         try {
-            return $check();
+            $result = $check();
         } catch (Throwable $e) {
-            return $this->result($key, CheckStatus::Error, $e->getMessage());
+            $result = $this->result($key, CheckStatus::Error, $e->getMessage());
         }
+
+        // HN-13: the group of the row and where it is fixed; building the link is lazy, so it costs nothing here.
+        return $result->placed(CheckFixes::group($key) ?? CheckGroup::Server, CheckFixes::link($result));
     }
 
     private function result(string $key, CheckStatus $status, string $value, ?string $hint = null): CheckResult

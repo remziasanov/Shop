@@ -93,6 +93,7 @@ class MyTelegram extends Page
                 ->label(__('telegram.staff.disconnect'))
                 ->color('danger')
                 ->requiresConfirmation()
+                ->modalDescription(__('help_actions.users.telegram_disconnect'))
                 ->visible(fn (): bool => $this->isLinked())
                 ->action(function (): void {
                     app(TelegramLinkService::class)->unlinkStaff($this->user());

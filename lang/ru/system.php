@@ -11,6 +11,16 @@ return [
         'value' => 'Значение',
         'hint' => 'Подсказка',
     ],
+    'table_caption' => 'Проверки раздела «:group»',
+    'groups' => [
+        'server' => 'Сервер',
+        'shop' => 'Магазин',
+        'features' => 'Функции',
+    ],
+    'fix' => [
+        'open' => 'Открыть: :place',
+        'settings_page' => 'Настройки → :page',
+    ],
     'status' => [
         'ok' => 'ОК',
         'warning' => 'Внимание',

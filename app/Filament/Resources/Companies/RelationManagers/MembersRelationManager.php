@@ -110,6 +110,7 @@ class MembersRelationManager extends RelationManager
                     ->color('danger')
                     ->visible(fn (): bool => $this->mayUpdate())
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.customers.member_remove'))
                     ->action(fn (CompanyMember $record) => $this->run(fn (CompanyMemberService $service, User $actor) => $service->remove($actor, $this->company()->id, $record->id))),
             ]);
     }

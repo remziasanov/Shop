@@ -77,7 +77,7 @@ final class CollectionsTable
                         Notification::make()->success()->title(__('collections.admin.duplicated'))->send();
                     }),
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.content.collection_delete')),
             ])
             ->recordUrl(fn (Collection $record): string => CollectionResource::getUrl('edit', ['record' => $record]));
     }

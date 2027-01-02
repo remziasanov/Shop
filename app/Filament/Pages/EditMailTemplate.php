@@ -126,6 +126,7 @@ class EditMailTemplate extends Page
                 ->label(__('mail_templates.actions.revert'))
                 ->color('gray')
                 ->requiresConfirmation()
+                ->modalDescription(__('help_actions.content.mail_revert'))
                 ->visible(fn (): bool => $this->mayUpdate() && $this->row()?->previous !== null)
                 ->action(function (): void {
                     $this->guarded(function (User $actor, MailTemplateKey $key): void {
@@ -138,6 +139,7 @@ class EditMailTemplate extends Page
                 ->label(__('mail_templates.actions.reset'))
                 ->color('danger')
                 ->requiresConfirmation()
+                ->modalDescription(__('help_actions.content.mail_reset'))
                 ->visible(fn (): bool => $this->mayUpdate() && $this->row() !== null)
                 ->action(function (): void {
                     $this->guarded(function (User $actor, MailTemplateKey $key): void {

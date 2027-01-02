@@ -108,7 +108,7 @@ class SearchSynonymResource extends Resource
                 self::deleteAction(),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make()->after(fn (Collection $records) => $records->each(
+                DeleteBulkAction::make()->modalDescription(__('help_actions.catalog.synonym_delete_many'))->after(fn (Collection $records) => $records->each(
                     fn (SearchSynonym $record) => app(SearchSynonymService::class)->record(AuditAction::SearchSynonymDeleted, $record),
                 )),
             ]);
@@ -116,7 +116,7 @@ class SearchSynonymResource extends Resource
 
     public static function deleteAction(): DeleteAction
     {
-        return DeleteAction::make()->after(
+        return DeleteAction::make()->modalDescription(__('help_actions.catalog.synonym_delete'))->after(
             fn (SearchSynonym $record) => app(SearchSynonymService::class)->record(AuditAction::SearchSynonymDeleted, $record),
         );
     }

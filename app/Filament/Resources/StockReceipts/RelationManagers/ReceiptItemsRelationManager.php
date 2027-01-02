@@ -260,6 +260,7 @@ class ReceiptItemsRelationManager extends RelationManager
             ->color('danger')
             ->visible(fn (): bool => $this->editable())
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.warehouse.receipt_lines'))
             ->action(fn (StockReceiptItem $record) => $this->write(fn (ReceivingService $service, User $user): StockReceipt => $service->removeLines($this->receipt()->id, [$record->id], $this->version, $user)));
     }
 
@@ -270,6 +271,7 @@ class ReceiptItemsRelationManager extends RelationManager
             ->color('danger')
             ->visible(fn (): bool => $this->editable())
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.warehouse.receipt_lines'))
             ->action(fn (Collection $records) => $this->write(fn (ReceivingService $service, User $user): StockReceipt => $service->removeLines($this->receipt()->id, $records->modelKeys(), $this->version, $user)));
     }
 

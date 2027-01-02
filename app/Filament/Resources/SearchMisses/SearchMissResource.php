@@ -70,10 +70,10 @@ class SearchMissResource extends Resource
                     ->icon(Heroicon::OutlinedPlus)
                     ->visible(fn (): bool => SearchSynonymResource::canCreate())
                     ->url(fn (SearchMiss $record): string => SearchSynonymResource::getUrl('create', ['word' => $record->query])),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.catalog.search_miss_delete')),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make(),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.catalog.search_miss_delete_many')),
             ]);
     }
 

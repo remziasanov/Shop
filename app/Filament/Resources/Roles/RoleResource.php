@@ -94,6 +94,7 @@ class RoleResource extends Resource
                 EditAction::make(),
                 self::duplicateAction(),
                 DeleteAction::make()
+                    ->modalDescription(__('help_actions.users.role_delete'))
                     ->using(fn (Role $record): bool => self::deleteRecord($record)),
             ])
             ->defaultSort('id');

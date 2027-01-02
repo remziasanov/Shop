@@ -45,6 +45,7 @@ final class ReceiptActions
             ->color('success')
             ->visible(fn (StockReceipt $record): bool => $record->status === StockDocumentStatus::Draft && Gate::allows('post', $record))
             ->modalHeading(fn (StockReceipt $record): string => __('receiving.actions.post_heading', ['number' => $record->number]))
+            ->modalDescription(__('help_actions.warehouse.receipt_post'))
             ->modalWidth('5xl')
             ->modalSubmitActionLabel(__('receiving.actions.post'))
             ->mountUsing(function (Action $action, StockReceipt $record) use ($prepare): void {
@@ -93,6 +94,7 @@ final class ReceiptActions
             ->color('danger')
             ->visible(fn (StockReceipt $record): bool => Gate::allows('delete', $record))
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.warehouse.receipt_delete'))
             ->action(function (StockReceipt $record): void {
                 self::run(function (ReceivingService $service, User $user) use ($record): bool {
                     $service->delete($record->id, $record->fresh()->version ?? $record->version, $user);

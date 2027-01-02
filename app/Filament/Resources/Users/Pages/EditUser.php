@@ -22,7 +22,7 @@ class EditUser extends EditRecord
     {
         return [
             ...UserSecurityActions::make(),
-            DeleteAction::make()->using(fn (User $record): bool => UserResource::deleteRecord($record)),
+            DeleteAction::make()->modalDescription(__('help_actions.users.delete'))->using(fn (User $record): bool => UserResource::deleteRecord($record)),
         ];
     }
 

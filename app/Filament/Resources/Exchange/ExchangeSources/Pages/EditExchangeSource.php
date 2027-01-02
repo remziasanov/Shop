@@ -61,6 +61,7 @@ class EditExchangeSource extends EditRecord
             ExchangeSourceResource::resumeAction(),
             DeleteAction::make()
                 ->modalHeading(__('integrations.exchange.delete_title'))
+                ->modalDescription(__('help_actions.imports.source_delete'))
                 ->disabled(fn (ExchangeSource $record): bool => app(ExchangeSources::class)->isImporting($record))
                 ->tooltip(fn (ExchangeSource $record): ?string => app(ExchangeSources::class)->isImporting($record) ? __('integrations.exchange.errors.delete_running') : null)
                 ->using(function (ExchangeSource $record, DeleteAction $action): bool {

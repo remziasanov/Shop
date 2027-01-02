@@ -62,6 +62,7 @@ final class SegmentActions
             ->icon('heroicon-o-trash')
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.customers.segment_delete'))
             ->visible(fn (): bool => self::may('segments.delete'))
             ->action(function (Action $action, CustomerSegment $record): void {
                 self::guarded(function (User $actor) use ($action, $record): void {

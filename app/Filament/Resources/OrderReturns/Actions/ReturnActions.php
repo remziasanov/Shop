@@ -58,6 +58,7 @@ final class ReturnActions
             ->color('success')
             ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Draft && Gate::allows('post', $record))
             ->modalHeading(fn (OrderReturn $record): string => __('returns.actions.post_heading', ['number' => $record->number]))
+            ->modalDescription(__('help_actions.warehouse.return_post'))
             ->modalWidth('4xl')
             ->modalSubmitActionLabel(__('returns.actions.post'))
             ->fillForm(fn (OrderReturn $record): array => [
@@ -151,6 +152,7 @@ final class ReturnActions
             ->color('danger')
             ->visible(fn (OrderReturn $record): bool => Gate::allows('delete', $record))
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.warehouse.return_delete'))
             // The version the person saw goes with the confirmation, as for posting and cancelling.
             ->fillForm(fn (OrderReturn $record): array => ['version' => $record->refresh()->version])
             ->schema([Hidden::make('version')])
