@@ -188,7 +188,7 @@ class AutomationRuleResource extends Resource
             ->authorize(fn (AutomationRule $record): bool => Gate::allows('view', $record))
             ->visible(fn (AutomationRule $record): bool => in_array($record->trigger, [AutomationTrigger::OrderCreated, AutomationTrigger::OrderStatusChanged, AutomationTrigger::OrderTotalReached], true)
                 && app(PermissionService::class)->allowsCurrent('orders.view'))
-            ->schema([TextInput::make('number')->label(__('automation.rules.check_number'))->required()->maxLength(32)])
+            ->schema([TextInput::make('number')->label(__('automation.rules.check_number'))->helperText(__('automation.hints.number'))->required()->maxLength(32)])
             ->action(function (AutomationRule $record, array $data): void {
                 $order = Order::query()->where('number', trim((string) $data['number']))->first();
 
@@ -365,7 +365,8 @@ class AutomationRuleResource extends Resource
                 ->required()
                 ->visible($is(...$notify)),
             Select::make('user_id')
-                ->label(__('automation.fields.staff'))->helperText(__('automation.hints.user_id'))
+                ->label(__('automation.fields.staff'))
+                ->helperText(fn (Get $get): string => (string) $get('type') === AutomationAction::AssignManager->value ? __('automation.hints.user_id_assign') : __('automation.hints.user_id'))
                 ->options($staff)
                 ->required()
                 ->visible(fn (Get $get): bool => ((string) $get('type') === AutomationAction::NotifyTelegram->value && $get('to') === 'staff')
