@@ -86,7 +86,7 @@ class PageResource extends Resource
                             ->default(true),
                         Select::make('visible_group_ids')
                             ->label(__('customer_groups.fields.visible_group_ids'))
-                            ->helperText(__('customer_groups.fields.visible_group_ids_hint'))
+                            ->helperText(__('customer_groups.hints.visible_group_ids'))
                             ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                             ->multiple()
                             ->searchable()

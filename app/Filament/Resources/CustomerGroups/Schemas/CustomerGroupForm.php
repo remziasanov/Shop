@@ -52,7 +52,7 @@ final class CustomerGroupForm
                         ->maxLength(255),
                     TextInput::make('code')
                         ->label(__('customer_groups.fields.code'))
-                        ->helperText(__('customer_groups.fields.code_hint'))
+                        ->helperText(__('customer_groups.hints.code'))
                         ->required()
                         ->maxLength(32)
                         ->regex(self::CODE_PATTERN)
@@ -80,14 +80,14 @@ final class CustomerGroupForm
                     // CX-10: the cabinet button «Скачать бланк заказа (PDF)».
                     Toggle::make('allow_order_blank')
                         ->label(__('customer_groups.fields.allow_order_blank'))
-                        ->helperText(__('customer_groups.fields.allow_order_blank_hint'))
+                        ->helperText(__('customer_groups.hints.allow_order_blank'))
                         ->default(false),
                 ])->columns(2),
 
                 Tab::make(__('customer_groups.tabs.access'))->schema([
                     CheckboxList::make('visible_sections')
                         ->label(__('customer_groups.fields.visible_sections'))
-                        ->helperText(__('customer_groups.fields.visible_sections_hint'))
+                        ->helperText(__('customer_groups.hints.visible_sections'))
                         ->options(StorefrontSection::options())
                         ->default(StorefrontSection::defaults())
                         ->columns(2)
@@ -101,7 +101,7 @@ final class CustomerGroupForm
                         ->native(false),
                     Select::make('category_ids')
                         ->label(__('customer_groups.fields.categories'))
-                        ->helperText(__('customer_groups.fields.categories_hint'))
+                        ->helperText(__('customer_groups.hints.category_ids'))
                         ->options(fn (): array => app(CategoryTree::class)->options())
                         ->multiple()
                         ->searchable()
@@ -114,7 +114,7 @@ final class CustomerGroupForm
                 Tab::make(__('customer_groups.tabs.prices'))->schema([
                     Select::make('price_display')
                         ->label(__('customer_groups.fields.price_display'))
-                        ->helperText(__('customer_groups.fields.price_display_hint'))
+                        ->helperText(__('customer_groups.hints.price_display'))
                         ->options(self::priceDisplayOptions())
                         ->default(PriceDisplayMode::Show->value)
                         ->required()
@@ -166,11 +166,11 @@ final class CustomerGroupForm
                         ]),
                     Toggle::make('require_login_to_order')
                         ->label(__('customer_groups.fields.require_login_to_order'))
-                        ->helperText(__('customer_groups.fields.require_login_to_order_hint'))
+                        ->helperText(__('customer_groups.hints.require_login_to_order'))
                         ->columnSpanFull(),
                     TextInput::make('min_order_amount')
                         ->label(__('customer_groups.fields.min_order_amount'))
-                        ->helperText(__('customer_groups.fields.min_order_amount_hint'))
+                        ->helperText(__('customer_groups.hints.min_order_amount'))
                         ->inputMode('decimal')
                         ->rule(new RublesAmount)
                         ->suffix('₽'),
