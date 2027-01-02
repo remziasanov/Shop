@@ -79,7 +79,7 @@ final class SegmentForm
             Select::make('group_ids')->label(__('segments.fields.groups'))->multiple()->required()->native(false)
                 ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                 ->visible($for(SegmentConditionType::Group))->columnSpan(2),
-            Select::make('registered_mode')->label(__('segments.fields.mode'))->required()->native(false)->live()
+            Select::make('registered_mode')->label(__('segments.fields.mode'))->helperText(__('segments.hints.registered_mode'))->required()->native(false)->live()
                 ->options(['within' => __('segments.modes.registered_within'), 'before' => __('segments.modes.registered_before'), 'between' => __('segments.modes.registered_between')])
                 ->visible($for(SegmentConditionType::Registered)),
             $days('registered_days', __('segments.fields.days'))->helperText(__('segments.hints.registered_days'))->required()
@@ -92,7 +92,7 @@ final class SegmentForm
             $count('count_to', __('segments.fields.to'))->helperText(__('segments.hints.count_to')),
             $amount('total_from', __('segments.fields.from'))->helperText(__('segments.hints.total_from')),
             $amount('total_to', __('segments.fields.to'))->helperText(__('segments.hints.total_to')),
-            Select::make('last_mode')->label(__('segments.fields.mode'))->required()->native(false)
+            Select::make('last_mode')->label(__('segments.fields.mode'))->helperText(__('segments.hints.last_mode'))->required()->native(false)
                 ->options(['within' => __('segments.modes.last_within'), 'before' => __('segments.modes.last_before')])
                 ->visible($for(SegmentConditionType::LastOrder)),
             $days('last_days', __('segments.fields.days'))->helperText(__('segments.hints.last_days'))->required()->visible($for(SegmentConditionType::LastOrder)),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__.'/../../Support/payments.php';
 require_once __DIR__.'/../../Support/order_edit.php';
 require_once __DIR__.'/../../Support/tracking.php';
+require_once __DIR__.'/../../Support/roles.php';
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
@@ -22,6 +23,7 @@ use App\Filament\Resources\StockReceipts\Pages\EditStockReceipt;
 use App\Filament\Resources\StockReceipts\Pages\ViewStockReceipt;
 use App\Filament\Resources\StockReceipts\RelationManagers\ReceiptItemsRelationManager;
 use App\Filament\Resources\Stocktakes\Pages\ListStocktakes;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\Warehouse\ReceivingService;
 use Filament\Actions\Testing\TestAction;
@@ -167,10 +169,32 @@ it('hints the fields of the order editor (HN-17)', function (): void {
         'credit_reason' => 'admin_orders.hints.credit_reason',
         'customer_phone' => 'order_edit.hints.phone',
         'customer_email' => 'order_edit.hints.email',
+        'delivery_address' => 'order_edit.hints.delivery_address',
         'customer_comment' => 'order_edit.hints.customer_comment',
         'manager_comment' => 'order_edit.hints.manager_comment',
-        'notify' => ['order_edit.hints.notify', 'order_edit.hints.notify_changed'],
+        'notify' => 'order_edit.hints.notify_no_email',
     ]);
+});
+
+it('says who may change the discount to a person without the right (HN-17)', function (): void {
+    $order = editableOrder([[sellable(), 1, '100.00']]);
+    $this->actingAs(staffWith(['orders.view', 'orders.update', 'orders.edit_items']));
+
+    expectOpsHints(opsHints(Livewire::test(EditOrderContents::class, ['record' => $order->uuid])), [
+        'manual_discount' => 'order_edit.hints.manual_discount_forbidden',
+    ]);
+});
+
+it('says what «Уведомить покупателя» does for an inquiry and with no email (HN-17)', function (): void {
+    $edit = fn (Order $order): array => opsHints(Livewire::test(EditOrderContents::class, ['record' => $order->uuid]));
+    $order = fn (OrderType $type, ?string $email): Order => editableOrder([[sellable(), 1, '100.00']], $type, [
+        'status' => OrderStatus::New, 'customer_email' => $email,
+    ]);
+
+    expectOpsHints($edit($order(OrderType::Order, 'buyer@example.com')), ['notify' => 'order_edit.hints.notify_changed']);
+    expectOpsHints($edit($order(OrderType::Inquiry, 'buyer@example.com')), ['notify' => 'order_edit.hints.notify_inquiry']);
+    expectOpsHints($edit($order(OrderType::Inquiry, null)), ['notify' => 'order_edit.hints.notify']);
+    expectOpsHints($edit($order(OrderType::Order, null)), ['notify' => 'order_edit.hints.notify_no_email']);
 });
 
 it('hints the actions of the order card (HN-17)', function (): void {
@@ -186,11 +210,13 @@ it('hints the actions of the order card (HN-17)', function (): void {
         'status' => 'admin_orders.hints.status',
         'reserved_until' => 'admin_orders.hints.reserved_until',
         'cancel_shipment' => 'admin_orders.hints.cancel_shipment',
+        'tracking_carrier' => 'order_desk.hints.tracking_carrier',
         'tracking_number' => 'order_desk.hints.tracking_number',
         'tracking_url' => 'order_desk.hints.tracking_url',
         'comment' => 'admin_orders.hints.comment',
     ]);
     expectOpsHints(opsHints($card()->mountAction('tracking'), null), [
+        'tracking_carrier' => 'order_desk.hints.tracking_carrier',
         'tracking_number' => 'order_desk.hints.tracking_number',
         'tracking_url' => 'order_desk.hints.tracking_url',
         'notify' => 'order_desk.hints.tracking_notify',
@@ -249,6 +275,7 @@ it('hints the fields of a shipment (HN-17)', function (): void {
     $page = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->mountAction('create_shipment');
 
     expectOpsHints(opsHints($page, null), [
+        'carrier' => 'shipments.hints.carrier',
         'service' => 'shipments.hints.service',
         'tariff' => 'shipments.hints.tariff',
         'region' => 'shipments.hints.region',
@@ -352,11 +379,13 @@ it('hints the fields of a delivery zone and of the address check (HN-17)', funct
         'is_active' => 'delivery_zones.hints.is_active',
         'is_default' => 'delivery_zones.hints.is_default',
         'places.type' => 'delivery_zones.hints.place_type',
+        'places.region_code' => 'delivery_zones.hints.region_code',
         'places.value' => ['delivery_zones.hints.city', 'delivery_zones.hints.prefix'],
         'rates.method_code' => 'delivery_zones.hints.method',
         'rates.weight_to' => 'delivery_zones.hints.weight_to',
         'rates.price' => 'delivery_zones.hints.price',
         'rates.days_min' => 'delivery_zones.hints.days',
+        'rates.days_max' => 'delivery_zones.hints.days_max',
         'rates.extra_per_kg' => 'delivery_zones.hints.extra_per_kg',
     ]);
 

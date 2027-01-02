@@ -88,6 +88,7 @@ final class DiscountRuleForm
                         ->default(PromoScope::All->value)->required()->native(false)->live()->helperText(__('discounts.admin.hints.scope')),
                     Select::make('category_ids')
                         ->label(__('promo_admin.codes.fields.categories'))
+                        ->helperText(__('discounts.admin.hints.category_ids'))
                         ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
                         ->multiple()->searchable()->native(false)
                         ->visible(fn (Get $get): bool => $get('scope') === PromoScope::Categories->value),

@@ -40,6 +40,7 @@ final class DeliveryZoneForm
                         Select::make('type')->label(__('delivery_zones.fields.place_type'))->helperText(__('delivery_zones.hints.place_type'))->options(ZonePlaceType::options())->required()->live()->native(false),
                         Select::make('region_code')
                             ->label(__('delivery.checkout.region'))
+                            ->helperText(__('delivery_zones.hints.region_code'))
                             ->options(fn (): array => Regions::options())
                             ->searchable()
                             ->native(false)
@@ -65,7 +66,7 @@ final class DeliveryZoneForm
                             ->helperText(fn (): string => $weightOff() ? __('delivery_zones.hints.weight_off') : __('delivery_zones.hints.weight_to')),
                         TextInput::make('price')->label(__('delivery_zones.fields.price'))->helperText(__('delivery_zones.hints.price'))->inputMode('decimal')->suffix('₽')->required(),
                         TextInput::make('days_min')->label(__('delivery_zones.fields.days_min'))->helperText(__('delivery_zones.hints.days'))->numeric()->integer()->minValue(0)->maxValue(999),
-                        TextInput::make('days_max')->label(__('delivery_zones.fields.days_max'))->numeric()->integer()->minValue(0)->maxValue(999),
+                        TextInput::make('days_max')->label(__('delivery_zones.fields.days_max'))->helperText(__('delivery_zones.hints.days_max'))->numeric()->integer()->minValue(0)->maxValue(999),
                         TextInput::make('extra_per_kg')->label(__('delivery_zones.fields.extra_per_kg'))->helperText(__('delivery_zones.hints.extra_per_kg'))->inputMode('decimal')->suffix('₽')->readOnly($weightOff),
                     ]),
             ])->columnSpanFull(),

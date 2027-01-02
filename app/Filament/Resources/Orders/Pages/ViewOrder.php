@@ -737,6 +737,7 @@ class ViewOrder extends ViewRecord
         return [
             Select::make('tracking_carrier')
                 ->label(__('order_desk.tracking.carrier'))
+                ->helperText(__('order_desk.hints.tracking_carrier'))
                 ->options(fn (): array => $carriers()->options($this->record->shipping_carrier))
                 ->required($required)
                 ->live()

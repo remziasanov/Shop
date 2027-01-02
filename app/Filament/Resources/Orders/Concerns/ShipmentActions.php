@@ -247,7 +247,7 @@ trait ShipmentActions
         $pickup = fn (Get $get): bool => $get('service') === CarrierService::Pickup->value;
 
         return [
-            Select::make('carrier')->label(__('shipments.fields.carrier'))->options(fn (): array => app(ShipmentService::class)->creatingCarriers())->required()->live()->native(false),
+            Select::make('carrier')->label(__('shipments.fields.carrier'))->helperText(__('shipments.hints.carrier'))->options(fn (): array => app(ShipmentService::class)->creatingCarriers())->required()->live()->native(false),
             Select::make('service')->label(__('shipments.fields.service'))->helperText(__('shipments.hints.service'))->options(array_combine(array_column(CarrierService::cases(), 'value'), array_map(fn (CarrierService $s): string => $s->label(), CarrierService::cases())))->required()->live()->native(false),
             TextInput::make('tariff')->label(__('shipments.fields.tariff'))->helperText(__('shipments.hints.tariff'))->maxLength(40),
             Select::make('region')->label(__('shipments.fields.region'))->helperText(__('shipments.hints.region'))->options(fn (): array => Regions::options())->searchable()->native(false)->live()->visible($types),
