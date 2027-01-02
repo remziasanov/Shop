@@ -346,7 +346,7 @@ class EditOrderContents extends Page
                             ->visible(fn (): bool => $this->unconfirmedDelivery())
                             ->columnSpanFull(),
                         Textarea::make('delivery_address')
-                            ->label(__('admin_orders.view.delivery_address'))
+                            ->label(__('admin_orders.view.delivery_address'))->helperText(__('order_edit.hints.delivery_address'))
                             ->rows(2)
                             ->maxLength(2000)
                             ->columnSpanFull(),
@@ -406,7 +406,8 @@ class EditOrderContents extends Page
                             ->helperText(fn (Get $get): string => match (true) {
                                 filled($get('customer_email')) && $this->isInquiry() => __('order_edit.hints.notify_inquiry'),
                                 filled($get('customer_email')) => __('order_edit.hints.notify_changed'),
-                                default => __('order_edit.hints.notify'),
+                                $this->isInquiry() => __('order_edit.hints.notify'),
+                                default => __('order_edit.hints.notify_no_email'),
                             }),
                     ]),
             ]);
