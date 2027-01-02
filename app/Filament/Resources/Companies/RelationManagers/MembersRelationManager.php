@@ -69,7 +69,7 @@ class MembersRelationManager extends RelationManager
                     // The search shows names and e-mails of all customers: it needs `customers.view` too.
                     ->visible(fn (): bool => $this->mayUpdate() && Gate::allows('viewAny', Customer::class))
                     ->schema([
-                        Select::make('customer_id')->label(__('b2b.companies.admin.customer'))->required()->searchable()
+                        Select::make('customer_id')->label(__('b2b.companies.admin.customer'))->helperText(__('b2b.companies.hints.customer_id'))->required()->searchable()
                             ->getSearchResultsUsing(function (string $search): array {
                                 $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
 
@@ -79,7 +79,7 @@ class MembersRelationManager extends RelationManager
                                     ->mapWithKeys(fn (Customer $customer): array => [$customer->id => $customer->name.' · '.$customer->email])->all();
                             })
                             ->getOptionLabelUsing(fn ($value): ?string => Customer::query()->find($value)?->name),
-                        Select::make('role')->label(__('b2b.companies.fields.role'))->options(CompanyRole::options())->default(CompanyRole::Buyer->value)->required(),
+                        Select::make('role')->label(__('b2b.companies.fields.role'))->options(CompanyRole::options())->helperText(__('b2b.companies.hints.role'))->default(CompanyRole::Buyer->value)->required(),
                     ])
                     ->action(fn (array $data) => $this->run(fn (CompanyMemberService $service, User $actor) => $service->add(
                         $actor, $this->company()->id, Customer::query()->findOrFail((int) $data['customer_id']), CompanyRole::from((string) $data['role']),
@@ -91,9 +91,9 @@ class MembersRelationManager extends RelationManager
                     ->visible(fn (CompanyMember $record): bool => $this->mayUpdate() && $record->status !== CompanyMemberStatus::Invited)
                     ->fillForm(fn (CompanyMember $record): array => ['role' => $record->role->value, 'order_limit' => $record->order_limit, 'sees_all_orders' => $record->sees_all_orders])
                     ->schema([
-                        Select::make('role')->label(__('b2b.companies.fields.role'))->options(CompanyRole::options())->required(),
-                        TextInput::make('order_limit')->label(__('b2b.companies.fields.order_limit'))->maxLength(20),
-                        Toggle::make('sees_all_orders')->label(__('b2b.companies.fields.sees_all_orders')),
+                        Select::make('role')->label(__('b2b.companies.fields.role'))->options(CompanyRole::options())->helperText(__('b2b.companies.hints.role'))->required(),
+                        TextInput::make('order_limit')->label(__('b2b.companies.fields.order_limit'))->maxLength(20)->helperText(__('b2b.companies.hints.order_limit')),
+                        Toggle::make('sees_all_orders')->label(__('b2b.companies.fields.sees_all_orders'))->helperText(__('b2b.companies.hints.sees_all_orders')),
                     ])
                     ->action(fn (CompanyMember $record, array $data) => $this->run(fn (CompanyMemberService $service, User $actor) => $service->update($actor, $this->company()->id, $record->id, [
                         'role' => CompanyRole::from((string) $data['role']),

@@ -101,14 +101,14 @@ class WebhookEndpointResource extends Resource
                 ->required(fn (string $operation): bool => $operation === 'create'),
             CheckboxList::make('events')
                 ->label(__('integrations.webhooks.events'))
-                ->options(self::eventOptions(WebhookEndpoints::SELECTABLE_EVENTS))
+                ->options(self::eventOptions(WebhookEndpoints::SELECTABLE_EVENTS))->helperText(__('integrations.hints.events'))
                 ->required(),
             CheckboxList::make('request_types')
                 ->label(__('integrations.webhooks.request_types'))
-                ->options(OrderType::options())
+                ->options(OrderType::options())->helperText(__('integrations.hints.request_types'))
                 ->default([OrderType::Order->value])
                 ->required(),
-            Toggle::make('is_active')->label(__('integrations.webhooks.is_active'))->default(true),
+            Toggle::make('is_active')->label(__('integrations.webhooks.is_active'))->default(true)->helperText(__('integrations.hints.is_active')),
         ])->columns(1);
     }
 

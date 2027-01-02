@@ -82,24 +82,24 @@ final class SegmentForm
             Select::make('registered_mode')->label(__('segments.fields.mode'))->required()->native(false)->live()
                 ->options(['within' => __('segments.modes.registered_within'), 'before' => __('segments.modes.registered_before'), 'between' => __('segments.modes.registered_between')])
                 ->visible($for(SegmentConditionType::Registered)),
-            $days('registered_days', __('segments.fields.days'))->required()
+            $days('registered_days', __('segments.fields.days'))->helperText(__('segments.hints.registered_days'))->required()
                 ->visible(fn (Get $get): bool => $get('type') === SegmentConditionType::Registered->value && $get('registered_mode') !== 'between'),
-            DatePicker::make('date_from')->label(__('segments.fields.date_from'))->required()
+            DatePicker::make('date_from')->label(__('segments.fields.date_from'))->helperText(__('segments.hints.date_from'))->required()
                 ->visible(fn (Get $get): bool => $get('type') === SegmentConditionType::Registered->value && $get('registered_mode') === 'between'),
-            DatePicker::make('date_to')->label(__('segments.fields.date_to'))->required()
+            DatePicker::make('date_to')->label(__('segments.fields.date_to'))->helperText(__('segments.hints.date_to'))->required()
                 ->visible(fn (Get $get): bool => $get('type') === SegmentConditionType::Registered->value && $get('registered_mode') === 'between'),
-            $count('count_from', __('segments.fields.from')),
+            $count('count_from', __('segments.fields.from'))->helperText(__('segments.hints.count_from')),
             $count('count_to', __('segments.fields.to'))->helperText(__('segments.hints.count_to')),
-            $amount('total_from', __('segments.fields.from')),
-            $amount('total_to', __('segments.fields.to')),
+            $amount('total_from', __('segments.fields.from'))->helperText(__('segments.hints.total_from')),
+            $amount('total_to', __('segments.fields.to'))->helperText(__('segments.hints.total_to')),
             Select::make('last_mode')->label(__('segments.fields.mode'))->required()->native(false)
                 ->options(['within' => __('segments.modes.last_within'), 'before' => __('segments.modes.last_before')])
                 ->visible($for(SegmentConditionType::LastOrder)),
-            $days('last_days', __('segments.fields.days'))->required()->visible($for(SegmentConditionType::LastOrder)),
-            Select::make('category_ids')->label(__('segments.fields.categories'))->multiple()->searchable()->native(false)->required()
+            $days('last_days', __('segments.fields.days'))->helperText(__('segments.hints.last_days'))->required()->visible($for(SegmentConditionType::LastOrder)),
+            Select::make('category_ids')->label(__('segments.fields.categories'))->helperText(__('segments.hints.category_ids'))->multiple()->searchable()->native(false)->required()
                 ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
                 ->visible($for(SegmentConditionType::BoughtCategory)),
-            Select::make('product_ids')->label(__('segments.fields.products'))->multiple()->searchable()->native(false)->required()
+            Select::make('product_ids')->label(__('segments.fields.products'))->helperText(__('segments.hints.product_ids'))->multiple()->searchable()->native(false)->required()
                 ->maxItems(SegmentConditions::MAX_PRODUCTS)
                 ->getSearchResultsUsing(function (string $search): array {
                     $like = '%'.app(SearchNormalizer::class)->escapeLike($search).'%';
@@ -112,16 +112,16 @@ final class SegmentForm
                 ->visible($for(SegmentConditionType::BoughtProduct)),
             $days('period_days', __('segments.fields.period_days'))->helperText(__('segments.hints.period_days'))
                 ->visible($for(SegmentConditionType::BoughtCategory, SegmentConditionType::BoughtProduct)),
-            Select::make('channels')->label(__('segments.fields.channels'))->multiple()->required()->native(false)
+            Select::make('channels')->label(__('segments.fields.channels'))->helperText(__('segments.hints.channels'))->multiple()->required()->native(false)
                 ->options(array_combine(
                     array_map(fn (OrderChannel $channel): string => $channel->value, SegmentConditions::CHANNELS),
                     array_map(fn (OrderChannel $channel): string => $channel->label(), SegmentConditions::CHANNELS),
                 ))
                 ->visible($for(SegmentConditionType::Channel))->columnSpan(2),
-            Select::make('telegram_value')->label(__('segments.fields.value'))->required()->native(false)
+            Select::make('telegram_value')->label(__('segments.fields.value'))->helperText(__('segments.hints.telegram_value'))->required()->native(false)
                 ->options(['1' => __('segments.values.yes'), '0' => __('segments.values.no')])
                 ->visible($for(SegmentConditionType::HasTelegram)),
-            Select::make('consent_value')->label(__('segments.fields.value'))->required()->native(false)
+            Select::make('consent_value')->label(__('segments.fields.value'))->helperText(__('segments.hints.consent_value'))->required()->native(false)
                 ->options(array_combine(SegmentConditions::CONSENT_VALUES, array_map(fn (string $value): string => __('segments.values.consent_'.$value), SegmentConditions::CONSENT_VALUES)))
                 ->visible($for(SegmentConditionType::Consent)),
         ];
