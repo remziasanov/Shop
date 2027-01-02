@@ -105,7 +105,7 @@ class ApiTokenResource extends Resource
                     : [])
                 ->required(),
             Select::make('days')
-                ->label(__('integrations.api.term'))
+                ->label(__('integrations.api.term'))->helperText(__('integrations.hints.days'))
                 ->options(collect(IntegrationSettingsWriter::API_TOKEN_DAYS)
                     ->mapWithKeys(fn (int $days): array => [$days => __('integrations.options.api_token_days.'.$days)])->all())
                 ->default(fn (): int => app(IntegrationSettings::class)->api_token_days)

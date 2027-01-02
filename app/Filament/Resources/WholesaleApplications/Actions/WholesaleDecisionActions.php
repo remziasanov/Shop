@@ -38,7 +38,7 @@ final class WholesaleDecisionActions
             ->modalDescription(__('wholesale.actions.approve_description'))
             ->schema([
                 Select::make('group_id')
-                    ->label(__('wholesale.actions.group'))
+                    ->label(__('wholesale.actions.group'))->helperText(__('wholesale.hints.group_id'))
                     ->options(fn (): array => self::assignableGroups())
                     ->default(fn (): ?int => self::defaultGroupId())
                     ->required()
@@ -96,7 +96,7 @@ final class WholesaleDecisionActions
             ->modalDescription(__('wholesale.actions.return_description'))
             ->schema([
                 Textarea::make('comment')
-                    ->label(__('wholesale.actions.return_comment'))
+                    ->label(__('wholesale.actions.return_comment'))->helperText(__('wholesale.hints.comment'))
                     ->required()
                     ->maxLength(1000)
                     ->rows(3),

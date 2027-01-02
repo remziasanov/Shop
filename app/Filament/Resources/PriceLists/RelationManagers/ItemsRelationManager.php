@@ -117,8 +117,8 @@ class ItemsRelationManager extends RelationManager
                     ->getOptionLabelUsing(fn (mixed $value): ?string => self::unitTitle((string) $value))
                     ->disabled($edit)
                     ->required(),
-                TextInput::make('min_qty')->label(__('b2b.price_lists.columns.qty'))->integer()->minValue(1)->maxValue(PriceListRows::MAX_QTY)->disabled($edit)->required(),
-                TextInput::make('price')->label(__('b2b.price_lists.columns.price'))->required()->maxLength(16),
+                TextInput::make('min_qty')->label(__('b2b.price_lists.columns.qty'))->integer()->minValue(1)->maxValue(PriceListRows::MAX_QTY)->helperText(__('b2b.price_lists.hints.min_qty'))->disabled($edit)->required(),
+                TextInput::make('price')->label(__('b2b.price_lists.columns.price'))->helperText(__('b2b.price_lists.hints.price'))->required()->maxLength(16),
             ])
             ->action(function (array $data, ?PriceListItem $record, Action $action): void {
                 /** @var PriceList $list */

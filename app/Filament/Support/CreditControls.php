@@ -82,10 +82,10 @@ final class CreditControls
                     'is_active' => $account->is_active ?? true, 'note' => $account?->note];
             })
             ->schema([
-                TextInput::make('credit_limit')->label(__('b2b.credit.limit'))->numeric()->minValue(0)->step('0.01')->suffix('₽')->required(),
-                TextInput::make('term_days')->label(__('b2b.credit.term'))->integer()->minValue(1)->maxValue(365)->required(),
-                Toggle::make('is_active')->label(__('b2b.credit.active')),
-                Textarea::make('note')->label(__('b2b.credit.note'))->maxLength(1000)->rows(2),
+                TextInput::make('credit_limit')->label(__('b2b.credit.limit'))->helperText(__('b2b.credit.hints.credit_limit'))->numeric()->minValue(0)->step('0.01')->suffix('₽')->required(),
+                TextInput::make('term_days')->label(__('b2b.credit.term'))->helperText(__('b2b.credit.hints.term_days'))->integer()->minValue(1)->maxValue(365)->required(),
+                Toggle::make('is_active')->label(__('b2b.credit.active'))->helperText(__('b2b.credit.hints.is_active')),
+                Textarea::make('note')->label(__('b2b.credit.note'))->helperText(__('b2b.credit.hints.note'))->maxLength(1000)->rows(2),
             ])
             ->action(function (array $data) use ($owner): void {
                 $actor = auth()->user();
