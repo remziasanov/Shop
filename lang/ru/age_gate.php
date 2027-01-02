@@ -21,13 +21,6 @@ return [
         'confirm_required' => 'Подтвердите, что вам исполнилось :age лет: в заказе есть товары с возрастным ограничением.',
     ],
 
-    'hint' => [
-        'none' => 'Действует: без ограничения',
-        'own' => 'Действует: :level (задано у товара)',
-        'own_category' => 'Действует: :level (задано у категории)',
-        'from_category' => 'Действует: :level (из категории «:category»)',
-    ],
-
     'admin' => [
         'field' => 'Возрастное ограничение',
         'column' => 'Возраст',
@@ -72,5 +65,12 @@ return [
             'products_link' => 'Показать товары',
             'categories_link' => 'Показать категории',
         ],
+    ],
+
+    'hints' => [
+        'age_restriction_none' => 'Действует: без ограничения',
+        'age_restriction_from_category' => 'Действует: :level (из категории «:category»)',
+        'age_restriction_own_category' => 'Действует: :level (задано у категории)',
+        'age_restriction_own' => 'Действует: :level (задано у товара)',
     ],
 ];
