@@ -75,7 +75,7 @@ class ManageContentSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('content')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
+            Tabs::make('content')->persistTabInQueryString()->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

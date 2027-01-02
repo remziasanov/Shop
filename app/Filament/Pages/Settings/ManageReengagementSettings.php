@@ -91,7 +91,7 @@ class ManageReengagementSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('reengagement')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
+            Tabs::make('reengagement')->persistTabInQueryString()->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

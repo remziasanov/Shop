@@ -45,7 +45,7 @@ class ManageLoyaltySettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('loyalty')->tabs([
+            Tabs::make('loyalty')->persistTabInQueryString()->tabs([
                 Tab::make(__('certificates.settings.tab'))->schema($this->certificateFields()),
                 Tab::make(__('loyalty.settings.points_tab'))->schema($this->pointFields()),
                 Tab::make(__('loyalty.settings.referral_tab'))->schema($this->referralFields()),

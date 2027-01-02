@@ -101,12 +101,15 @@ class Dashboard extends BaseDashboard
     {
         $panelUrl = rtrim((string) url((string) config('shop.admin_path')), '/');
         $self = static::getUrl();
+        // «Справка» is there for every staff member (D-433): it is not a section to land on, so with nothing else the
+        // 403 stays.
+        $help = HelpCenter::getUrl();
 
         foreach (Filament::getNavigation() as $group) {
             foreach ($group->getItems() as $item) {
                 $url = $item->getUrl();
 
-                if (is_string($url) && $url !== $self && str_starts_with($url, $panelUrl.'/')) {
+                if (is_string($url) && $url !== $self && $url !== $help && str_starts_with($url, $panelUrl.'/')) {
                     return $url;
                 }
             }

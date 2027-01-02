@@ -201,7 +201,8 @@ it('renders the cron instructions with both lines and requires authentication', 
 
     actingAs(User::factory()->manager()->create());
 
-    $this->get(route('admin.help.cron'))
+    // HN-15: the instructions are the help article; the old address leads to it.
+    $this->followingRedirects()->get(route('admin.help.cron'))
         ->assertOk()
         ->assertSee('artisan schedule:run', false)
         ->assertSee('artisan queue:work --stop-when-empty --max-time=50 --tries=3', false)

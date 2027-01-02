@@ -17,6 +17,7 @@ use App\Settings\DeliverySettings;
 use App\Settings\HelpSettings;
 use App\Settings\ReviewSettings;
 use App\Settings\SalesSettings;
+use Filament\Schemas\Components\Tabs;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Livewire\Livewire;
@@ -126,7 +127,7 @@ it('opens the page and the tab of every entry (HN-09)', function () {
 
         parse_str((string) parse_url($feature->url(), PHP_URL_QUERY), $query);
         $component = Livewire::withQueryParams($query)->test($feature->page);
-        $tabs = $component->instance()->getSchema('form')->getComponents()[0];
+        $tabs = collect($component->instance()->getSchema('form')->getComponents())->whereInstanceOf(Tabs::class)->first();
         $active = array_values($tabs->getChildSchema()->getComponents())[$tabs->getActiveTab() - 1];
 
         expect($active->getLabel())->toBe($feature->tabLabel(), $key);

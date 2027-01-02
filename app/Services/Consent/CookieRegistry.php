@@ -15,7 +15,7 @@ use App\Services\Wishlist\WishlistCookie;
 
 /**
  * CK-11: every cookie the shop sets, with its category. The one source of the table of the «Настройки cookie» page, of
- * the privacy policy template and of the README. A new cookie of the project must be listed here (architecture test).
+ * the privacy policy template and of the help article «cookie» (resources/help/ru). A new cookie of the project must be listed here (architecture test).
  */
 final class CookieRegistry
 {

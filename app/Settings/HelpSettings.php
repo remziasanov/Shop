@@ -18,6 +18,9 @@ class HelpSettings extends Settings
     // HN-01, HN-02: the «Запуск магазина» checklist on the dashboard.
     public bool $checklist_enabled;
 
+    // HN-10: «Справка», «Подробнее» links and help results of the header search.
+    public bool $center_enabled;
+
     /**
      * HN-03: keys of the checklist steps ticked by hand («Проверил»).
      *

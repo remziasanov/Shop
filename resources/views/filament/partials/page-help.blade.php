@@ -32,4 +32,13 @@
             <li>{{ $line }}</li>
         @endforeach
     </ul>
+
+    @if ($links !== [])
+        <p class="mt-2 text-gray-700 dark:text-gray-300" x-show="open" x-cloak>
+            {{ __('help_center.more') }}:
+            @foreach ($links as $link)
+                <a href="{{ $link['url'] }}" class="font-medium text-primary-600 hover:underline dark:text-primary-400">{{ $link['title'] }}</a>@if (! $loop->last), @endif
+            @endforeach
+        </p>
+    @endif
 </section>

@@ -21,6 +21,7 @@ it('refuses the import template to an inactive staff member', function (): void 
 it('shows the cron instructions only to staff with the dashboard or the system status page', function (): void {
     $this->actingAs(staffWith(['products.view']))->get(route('admin.help.cron'))->assertForbidden();
 
-    $this->actingAs(staffWith(['dashboard.view']))->get(route('admin.help.cron'))->assertOk();
-    $this->actingAs(staffWith(['system.view']))->get(route('admin.help.cron'))->assertOk();
+    // HN-15: allowed staff are led to the help article.
+    $this->actingAs(staffWith(['dashboard.view']))->get(route('admin.help.cron'))->assertRedirect();
+    $this->actingAs(staffWith(['system.view']))->get(route('admin.help.cron'))->assertRedirect();
 });
