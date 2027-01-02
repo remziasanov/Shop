@@ -214,7 +214,7 @@ class ManageSalesSettings extends SettingsPage
             Section::make(__('promo_admin.settings.section'))->schema([
                 Toggle::make('promo_release_on_cancel')
                     ->label(__('promo_admin.settings.release_on_cancel'))
-                    ->helperText(__('promo_admin.settings.release_on_cancel_hint')),
+                    ->helperText(__('promo_admin.hints.promo_release_on_cancel')),
             ]),
             Section::make(__('shop.settings.sales.sections.thanks'))->schema([
                 Textarea::make('thanks_order_text')
