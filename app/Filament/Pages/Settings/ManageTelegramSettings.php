@@ -164,7 +164,7 @@ class ManageTelegramSettings extends SettingsPage
                     fn (CustomerTelegramEvent $event): Toggle => Toggle::make($event->settingName())
                         ->label($event->label())
                         ->visible(fn (): bool => $event->featureEnabled())
-                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.admin.export_ready_help') : null),
+                        ->helperText($event === CustomerTelegramEvent::ExportReady ? __('telegram_notify.hints.export_ready') : null),
                     CustomerTelegramEvent::cases(),
                 ))
                 ->columns(2),
