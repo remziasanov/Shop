@@ -49,6 +49,11 @@ const HINT_SHARED_KEYS = [
     'mailings.errors.no_test' => 'the reason the mailing cannot be sent, the same sentence MailingService reports',
 ];
 
+/** `->hint(...)` lines that are not field hints: «file:field» => the only key they may show. */
+const HINT_NOTE_CALLS = [
+    'app/Filament/Resources/Orders/Pages/EditOrderContents.php:price' => 'order_edit.page.was_price',
+];
+
 /** Keys ending in `_hint` or `_help` that are not field hints: reason => keys. */
 const HINT_LIKE_KEYS = [
     'storefront, cabinet and other page texts (Blade views, Livewire, services): not form fields' => [
@@ -199,7 +204,7 @@ function hintKeyBranches(Node\Expr $key): array
     return [$literal];
 }
 
-/** @return list<array{file: string, field: string, keys: list<string>}> every `->helperText(...)` of app/ */
+/** @return list<array{file: string, field: string, keys: list<string>}> every `->helperText(...)` of app/ and `->hint(...)` of app/Filament/ */
 function hintCalls(): array
 {
     static $calls = null;
@@ -213,12 +218,15 @@ function hintCalls(): array
     $calls = [];
 
     foreach (hintSources(['app']) as $file => $code) {
-        if (! str_contains($code, 'helperText')) {
+        // Outside the panel `hint()` is something else (the discount engine has one).
+        $methods = str_starts_with($file, 'app/Filament/') ? ['helperText', 'hint'] : ['helperText'];
+
+        if (! str_contains($code, 'helperText') && ! str_contains($code, '->hint(')) {
             continue;
         }
 
         $found = $finder->find($parser->parse($code) ?? [], fn (Node $node): bool => ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall)
-            && $node->name instanceof Node\Identifier && $node->name->name === 'helperText');
+            && $node->name instanceof Node\Identifier && in_array($node->name->name, $methods, true));
 
         foreach ($found as $call) {
             $component = $call->var;
@@ -336,7 +344,8 @@ it('takes every field hint from a hints. key (HN-16)', function (): void {
 
     foreach (hintCalls() as $call) {
         foreach ($call['keys'] as $key) {
-            if (! str_contains($key, '.hints.') && ! array_key_exists($key, HINT_SHARED_KEYS)) {
+            if (! str_contains($key, '.hints.') && ! array_key_exists($key, HINT_SHARED_KEYS)
+                && (HINT_NOTE_CALLS[$call['file'].':'.$call['field']] ?? null) !== $key) {
                 $wrong[] = $call['file'].':'.$call['field'].' -> '.$key;
             }
         }
@@ -344,6 +353,11 @@ it('takes every field hint from a hints. key (HN-16)', function (): void {
 
     expect(count(hintCalls()))->toBeGreaterThan(400)
         ->and($wrong)->toBe([]);
+
+    // An exception whose call is gone leaves the list.
+    $calls = array_map(fn (array $call): string => $call['file'].':'.$call['field'], hintCalls());
+
+    expect(array_values(array_diff(array_keys(HINT_NOTE_CALLS), $calls)))->toBe([]);
 });
 
 it('does not let the list of calls without a visible key grow (NF-191)', function (): void {
