@@ -81,7 +81,7 @@ class ManageAppearanceSettings extends SettingsPage
                             ->label(__('themes.admin.colors.'.$key))
                             ->regex(self::HEX_COLOR_PATTERN)
                             ->validationMessages(['regex' => __('shop.settings.appearance.errors.color_format')])
-                            ->helperText(fn (): string => __('themes.admin.theme_value', ['value' => $this->themeColor($key)])),
+                            ->helperText(fn (): string => __('themes.admin.hints.ov_colors', ['value' => $this->themeColor($key)])),
                         ThemeResolver::OVERRIDABLE_COLORS,
                     ),
                     Select::make('ov_fonts.display')
@@ -133,11 +133,11 @@ class ManageAppearanceSettings extends SettingsPage
             Section::make(__('themes.a11y.section'))
                 ->description(__('themes.a11y.section_hint'))
                 ->schema([
-                    Toggle::make('a11y_high_contrast')->label(__('themes.a11y.high_contrast'))->helperText(__('themes.a11y.high_contrast_hint')),
+                    Toggle::make('a11y_high_contrast')->label(__('themes.a11y.high_contrast'))->helperText(__('themes.hints.a11y_high_contrast')),
                     View::make('filament.settings.a11y-contrast')->viewData(fn (): array => $this->contrastReport()),
-                    Toggle::make('a11y_underline_links')->label(__('themes.a11y.underline_links'))->helperText(__('themes.a11y.underline_links_hint')),
-                    Toggle::make('a11y_strong_focus')->label(__('themes.a11y.strong_focus'))->helperText(__('themes.a11y.strong_focus_hint')),
-                    Toggle::make('a11y_slider_pause')->label(__('themes.a11y.slider_pause'))->helperText(__('themes.a11y.slider_pause_hint')),
+                    Toggle::make('a11y_underline_links')->label(__('themes.a11y.underline_links'))->helperText(__('themes.hints.a11y_underline_links')),
+                    Toggle::make('a11y_strong_focus')->label(__('themes.a11y.strong_focus'))->helperText(__('themes.hints.a11y_strong_focus')),
+                    Toggle::make('a11y_slider_pause')->label(__('themes.a11y.slider_pause'))->helperText(__('themes.hints.a11y_slider_pause')),
                 ])
                 ->columnSpanFull(),
             // MB-24: «Приложение на телефоне».
