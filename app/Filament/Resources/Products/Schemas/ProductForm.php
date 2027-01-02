@@ -292,7 +292,7 @@ final class ProductForm
                     // VR-24: with variants the figure is the sum over them and cannot be edited here.
                     TextInput::make('stock_qty')
                         ->label(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.stock.sum_label') : __('admin_products.fields.stock_qty'))
-                        ->helperText(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.stock.sum_hint') : __('admin_products.hints.stock_qty'))
+                        ->helperText(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.hints.stock_qty_sum') : __('admin_products.hints.stock_qty'))
                         ->numeric()
                         ->integer()
                         ->minValue(0)
@@ -373,7 +373,7 @@ final class ProductForm
             ->schema([
                 Toggle::make('has_variants')
                     ->label(__('admin_variants.tab.has_variants'))
-                    ->helperText(__('admin_variants.tab.has_variants_hint'))
+                    ->helperText(__('admin_variants.hints.has_variants'))
                     ->disabled()
                     ->dehydrated(false),
                 Text::make(fn (?Model $record): string => self::variantsSummary($record)),

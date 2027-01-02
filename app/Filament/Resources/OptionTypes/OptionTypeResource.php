@@ -72,11 +72,11 @@ class OptionTypeResource extends Resource
                 ->maxLength(100),
             TextInput::make('slug')
                 ->label(__('admin_variants.options.fields.slug'))
-                ->helperText(__('admin_variants.options.fields.slug_hint'))
+                ->helperText(__('admin_variants.hints.options.slug'))
                 ->maxLength(100),
             Select::make('display_type')
                 ->label(__('admin_variants.options.fields.display_type'))
-                ->helperText(__('admin_variants.options.fields.display_type_hint'))
+                ->helperText(__('admin_variants.hints.display_type'))
                 ->options(OptionDisplayType::options())
                 ->default(OptionDisplayType::Select->value)
                 ->required()
@@ -84,14 +84,14 @@ class OptionTypeResource extends Resource
                 ->selectablePlaceholder(false),
             TextInput::make('sort_order')
                 ->label(__('admin_variants.options.fields.sort_order'))
-                ->helperText(__('admin_variants.options.fields.sort_order_hint'))
+                ->helperText(__('admin_variants.hints.sort_order'))
                 ->numeric()
                 ->integer()
                 ->minValue(0)
                 ->maxValue(1_000_000),
             Toggle::make('is_filterable')
                 ->label(__('admin_variants.options.fields.is_filterable'))
-                ->helperText(__('admin_variants.options.fields.is_filterable_hint'))
+                ->helperText(__('admin_variants.hints.is_filterable'))
                 ->default(false),
             Toggle::make('is_active')
                 ->label(__('admin_variants.options.fields.is_active'))

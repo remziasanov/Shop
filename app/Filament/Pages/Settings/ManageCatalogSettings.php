@@ -82,12 +82,12 @@ class ManageCatalogSettings extends SettingsPage
                             ->helperText(__('shop.settings.catalog.hints.create_attributes_on_import')),
                         Toggle::make('create_options_on_import')
                             ->label(__('admin_variants.settings.create_options_on_import'))
-                            ->helperText(__('admin_variants.settings.create_options_on_import_hint')),
+                            ->helperText(__('admin_variants.hints.create_options_on_import')),
                     ]),
                     Section::make(__('admin_variants.settings.section'))->schema([
                         TextInput::make('max_variants_per_product')
                             ->label(__('admin_variants.settings.max_variants_per_product'))
-                            ->helperText(__('admin_variants.settings.max_variants_per_product_hint'))
+                            ->helperText(__('admin_variants.hints.max_variants_per_product'))
                             ->numeric()->integer()->minValue(1)->maxValue(100)->required(),
                     ]),
                     // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
