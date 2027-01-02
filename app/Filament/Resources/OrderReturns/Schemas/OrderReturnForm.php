@@ -49,7 +49,7 @@ final class OrderReturnForm
                     ->visible(fn (Get $get): bool => self::warning((int) $get('order_id')) !== null)
                     ->columnSpanFull(),
                 Select::make('reason')
-                    ->label(__('returns.fields.reason'))
+                    ->label(__('returns.fields.reason'))->helperText(__('returns.hints.reason'))
                     ->options(ReturnReason::options())
                     ->required()
                     ->native(false)
@@ -75,7 +75,7 @@ final class OrderReturnForm
                         $set('lines', $lines);
                     }),
                 Textarea::make('reason_comment')
-                    ->label(__('returns.fields.reason_comment'))
+                    ->label(__('returns.fields.reason_comment'))->helperText(__('returns.hints.reason_comment'))
                     ->maxLength(500)
                     ->required(fn (Get $get): bool => $get('reason') === ReturnReason::Other->value),
                 TextInput::make('delivery_refund')

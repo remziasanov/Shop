@@ -25,6 +25,7 @@ final class MeasureFields
     {
         return TextInput::make($name)
             ->label(__('delivery.fields.weight'))
+            ->helperText(__('delivery.hints.weight_unit'))
             ->inputMode('decimal')
             ->maxLength(12)
             ->rules([self::rule(Measure::gramsFromKg(...), __('delivery.errors.weight_value'))])
@@ -48,6 +49,8 @@ final class MeasureFields
 
             return TextInput::make($name)
                 ->label(__($label))
+                // One line for the three sides: under the first of them.
+                ->helperText($name === $names[0] ? __('delivery.hints.side_unit') : null)
                 ->inputMode('decimal')
                 ->maxLength(8)
                 ->requiredWith(implode(',', $others))

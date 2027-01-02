@@ -78,7 +78,7 @@ final class ReturnActions
                 ...self::certificateFields($record),
                 ...self::refundFields($record),
                 Checkbox::make('notify')
-                    ->label(__('returns.fields.notify'))
+                    ->label(__('returns.fields.notify'))->helperText(__('returns.hints.notify'))
                     ->visible(fn (): bool => app(WarehouseSettings::class)->returns_notify_customer),
             ])
             ->action(function (OrderReturn $record, array $data): void {
@@ -106,7 +106,7 @@ final class ReturnActions
                 app(ReturnService::class)->creditWarning($record),
             ])))
             ->fillForm(fn (OrderReturn $record): array => ['version' => $record->refresh()->version])
-            ->schema([Hidden::make('version'), Textarea::make('reason')->label(__('returns.fields.cancel_reason'))->required()->maxLength(500)])
+            ->schema([Hidden::make('version'), Textarea::make('reason')->label(__('returns.fields.cancel_reason'))->helperText(__('returns.hints.cancel_reason'))->required()->maxLength(500)])
             ->action(function (OrderReturn $record, array $data): void {
                 self::run(fn (ReturnService $service, User $user): OrderReturn => $service->cancel(
                     $record->id, (string) $data['reason'], (int) ($data['version'] ?? 0), $user,
@@ -132,7 +132,7 @@ final class ReturnActions
             ->schema([
                 Hidden::make('version'),
                 ...self::moneyFields(),
-                Checkbox::make('notify')->label(__('payments.fields.notify'))
+                Checkbox::make('notify')->label(__('payments.fields.notify'))->helperText(__('returns.hints.notify_money'))
                     ->visible(fn (): bool => app(PaymentNotifier::class)->isEventEnabled(PaymentLedger::EVENT_REFUND)),
             ])
             ->action(function (OrderReturn $record, array $data): void {
@@ -206,7 +206,7 @@ final class ReturnActions
         }
 
         return [
-            Checkbox::make('mark_refunded')->label(__('returns.fields.mark_refunded'))->live(),
+            Checkbox::make('mark_refunded')->label(__('returns.fields.mark_refunded'))->helperText(__('returns.hints.mark_refunded'))->live(),
             ...array_map(fn (Field $field): Field => $field->visible(fn (Get $get): bool => (bool) $get('mark_refunded')), self::moneyFields()),
         ];
     }
@@ -268,9 +268,9 @@ final class ReturnActions
         $methods = array_map(fn ($option): string => $option->name, app(CheckoutMethods::class)->allPayments());
 
         return [
-            DateTimePicker::make('paid_at')->label(__('payments.fields.paid_at'))->seconds(false)->required()->maxDate(now()->endOfMinute()),
+            DateTimePicker::make('paid_at')->label(__('payments.fields.paid_at'))->helperText(__('returns.hints.paid_at'))->seconds(false)->required()->maxDate(now()->endOfMinute()),
             Select::make('method')
-                ->label(__('payments.fields.method'))
+                ->label(__('payments.fields.method'))->helperText(__('returns.hints.method'))
                 ->options(array_combine($methods, $methods) + [self::OTHER => __('payments.other_method')])
                 ->live()
                 ->native(false),

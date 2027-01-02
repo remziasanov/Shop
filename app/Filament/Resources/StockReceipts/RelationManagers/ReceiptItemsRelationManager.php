@@ -130,13 +130,13 @@ class ReceiptItemsRelationManager extends RelationManager
             ->visible(fn (): bool => $this->editable())
             ->schema([
                 Select::make('unit')
-                    ->label(__('receiving.fields.unit'))
+                    ->label(__('receiving.fields.unit'))->helperText(__('receiving.hints.unit'))
                     ->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => app(UnitSearch::class)->search($search))
                     ->getOptionLabelUsing(fn (mixed $value): ?string => app(UnitSearch::class)->title((string) $value))
                     ->required(),
                 TextInput::make('qty')->label(__('receiving.table.qty'))->numeric()->integer()->minValue(1)->maxValue(ReceivingService::MAX_QTY)->default(1)->required(),
-                TextInput::make('price')->label(__('receiving.table.price'))->inputMode('decimal'),
+                TextInput::make('price')->label(__('receiving.table.price'))->helperText(__('receiving.hints.price'))->inputMode('decimal'),
             ])
             ->action(function (array $data): void {
                 $unit = app(UnitSearch::class)->find((string) $data['unit']);

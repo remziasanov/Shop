@@ -106,33 +106,33 @@ final class AdjustStockAction
         return [
             ...($pickUnit ? [
                 Select::make('unit')
-                    ->label(__('stock_journal.adjust.unit'))
+                    ->label(__('stock_journal.adjust.unit'))->helperText(__('stock_journal.hints.unit'))
                     ->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => app(UnitSearch::class)->search($search))
                     ->getOptionLabelUsing(fn (mixed $value): ?string => app(UnitSearch::class)->title((string) $value))
                     ->required(),
             ] : []),
             Radio::make('mode')
-                ->label(__('stock_journal.adjust.mode'))
+                ->label(__('stock_journal.adjust.mode'))->helperText(__('stock_journal.hints.mode'))
                 ->options(['change' => __('stock_journal.adjust.modes.change'), 'set' => __('stock_journal.adjust.modes.set')])
                 ->default('change')
                 ->inline()
                 ->live()
                 ->required(),
             TextInput::make('value')
-                ->label(fn (Get $get): string => __('stock_journal.adjust.value.'.($get('mode') === 'set' ? 'set' : 'change')))
+                ->label(fn (Get $get): string => __('stock_journal.adjust.value.'.($get('mode') === 'set' ? 'set' : 'change')))->helperText(fn (Get $get): string => $get('mode') === 'set' ? __('stock_journal.hints.value_set') : __('stock_journal.hints.value_change'))
                 ->numeric()->integer()
                 ->minValue(fn (Get $get): int => $get('mode') === 'set' ? 0 : -2_000_000_000)
                 ->maxValue(2_000_000_000)
                 ->required(),
             Select::make('reason')
-                ->label(__('stock_journal.adjust.reason'))
+                ->label(__('stock_journal.adjust.reason'))->helperText(__('stock_journal.hints.reason'))
                 ->options(fn (): array => array_combine(app(WarehouseSettings::class)->adjustment_reasons, app(WarehouseSettings::class)->adjustment_reasons))
                 ->live()
                 ->native(false)
                 ->required(),
             Textarea::make('comment')
-                ->label(__('stock_journal.adjust.comment'))
+                ->label(__('stock_journal.adjust.comment'))->helperText(__('stock_journal.hints.comment'))
                 ->maxLength(StockAdjuster::MAX_COMMENT)
                 ->required(fn (Get $get): bool => app(StockAdjuster::class)->needsComment($get('reason'))),
         ];
