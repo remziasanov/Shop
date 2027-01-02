@@ -234,7 +234,7 @@ final class CollectionForm
                         'new' => __('storefront.labels.new'),
                     ]),
                     TextInput::make('rule_new_days')->label(__('collections.admin.fields.new_days'))->numeric()->integer()->minValue(1)->maxValue(365),
-                    Toggle::make('rule_discounted')->label(__('collections.admin.fields.discounted'))->helperText(__('collections.admin.fields.discounted_hint')),
+                    Toggle::make('rule_discounted')->label(__('collections.admin.fields.discounted'))->helperText(__('collections.admin.hints.rule_discounted')),
                     Toggle::make('rule_in_stock')->label(__('collections.admin.fields.in_stock')),
                     Select::make('preview_group_id')
                         ->label(__('collections.admin.preview_group'))
