@@ -75,17 +75,17 @@ it('writes the list headings in sentence case', function (): void {
 
 it('names every empty list and journal with its own phrase', function (): void {
     foreach ([
-        AutomationRuleResource::class => 'automation.rules.empty_list',
-        AutomationRunResource::class => 'automation.rules.runs_empty',
-        WebhookEndpointResource::class => 'integrations.webhooks.empty_list',
-        WebhookDeliveryResource::class => 'integrations.webhooks.journal_empty',
-        ExchangeSourceResource::class => 'integrations.exchange.empty_list',
-        ExchangeRunResource::class => 'integrations.exchange.runs_empty',
-        ApiTokenResource::class => 'integrations.api.empty_list',
-        ApiRequestResource::class => 'integrations.api.journal_empty',
-        PriceListResource::class => 'b2b.price_lists.empty_list',
-        TagResource::class => 'automation.tags.empty_list',
-        CompanyResource::class => 'b2b.companies.admin.empty_list',
+        AutomationRuleResource::class => 'help_lists.automation_rules.heading',
+        AutomationRunResource::class => 'help_lists.automation_runs.heading',
+        WebhookEndpointResource::class => 'help_lists.webhook_endpoints.heading',
+        WebhookDeliveryResource::class => 'help_lists.webhook_deliveries.heading',
+        ExchangeSourceResource::class => 'help_lists.exchange_sources.heading',
+        ExchangeRunResource::class => 'help_lists.exchange_runs.heading',
+        ApiTokenResource::class => 'help_lists.api_tokens.heading',
+        ApiRequestResource::class => 'help_lists.api_requests.heading',
+        PriceListResource::class => 'help_lists.price_lists.heading',
+        TagResource::class => 'help_lists.tags.heading',
+        CompanyResource::class => 'help_lists.companies.heading',
     ] as $resource => $key) {
         expect(__($key))->not->toBe($key);
         $this->get($resource::getUrl('index'))->assertOk()->assertSee(__($key))->assertDontSee('Не найдено ');

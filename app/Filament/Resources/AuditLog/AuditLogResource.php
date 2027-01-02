@@ -7,6 +7,7 @@ namespace App\Filament\Resources\AuditLog;
 use App\Enums\AuditAction;
 use App\Enums\StatusChangeSource;
 use App\Filament\Resources\AuditLog\Pages\ListAuditLog;
+use App\Filament\Support\EmptyState;
 use App\Models\AdminAuditEntry;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -68,7 +69,7 @@ class AuditLogResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'audit_log')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('user:id,name'))
             ->columns([
                 TextColumn::make('created_at')

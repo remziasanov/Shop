@@ -9,6 +9,7 @@ use App\Enums\MenuLocation;
 use App\Filament\Resources\MenuItems\Pages\CreateMenuItem;
 use App\Filament\Resources\MenuItems\Pages\EditMenuItem;
 use App\Filament\Resources\MenuItems\Pages\ListMenuItems;
+use App\Filament\Support\EmptyState;
 use App\Models\BlogRubric;
 use App\Models\Collection;
 use App\Models\CustomerGroup;
@@ -16,6 +17,7 @@ use App\Models\MenuItem;
 use App\Models\Page;
 use App\Services\Catalog\CategoryTree;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -146,7 +148,7 @@ class MenuItemResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'menu_items', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['category', 'page', 'blogRubric', 'collection']))
             ->defaultSort('sort_order')
             ->reorderable('sort_order')

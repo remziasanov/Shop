@@ -11,8 +11,10 @@ use App\Filament\Resources\PromoCodes\Pages\ViewPromoCode;
 use App\Filament\Resources\PromoCodes\Schemas\PromoCodeForm;
 use App\Filament\Resources\PromoCodes\Schemas\PromoCodeInfolist;
 use App\Filament\Resources\PromoCodes\Tables\PromoCodesTable;
+use App\Filament\Support\EmptyState;
 use App\Models\PromoCode;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -61,7 +63,7 @@ class PromoCodeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return PromoCodesTable::configure($table);
+        return EmptyState::apply(PromoCodesTable::configure($table), 'promo_codes', [CreateAction::make()]);
     }
 
     public static function getPages(): array

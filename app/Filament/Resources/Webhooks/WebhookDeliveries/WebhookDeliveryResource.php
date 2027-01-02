@@ -8,6 +8,7 @@ use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookEvent;
 use App\Filament\Resources\Webhooks\WebhookDeliveries\Pages\ListWebhookDeliveries;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\WebhookEndpointResource;
+use App\Filament\Support\EmptyState;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Services\Integrations\Webhooks\WebhookEndpoints;
@@ -92,8 +93,7 @@ class WebhookDeliveryResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.webhooks.journal_empty'))
+        return EmptyState::apply($table, 'webhook_deliveries')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['order:id,number', 'endpoint:id,name']))
             ->defaultSort('id', 'desc')
             ->defaultPaginationPageOption(50)

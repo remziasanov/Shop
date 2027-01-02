@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Api\ApiTokens\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Api\ApiTokens\ApiTokenResource;
 use App\Services\Integrations\Api\ApiFeatures;
 use App\Services\Integrations\Api\ApiTokens;
@@ -14,7 +15,14 @@ use Filament\Support\Icons\Heroicon;
 
 class ListApiTokens extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = ApiTokenResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_api_tokens';
+    }
 
     public function getSubheading(): string
     {

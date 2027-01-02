@@ -10,9 +10,11 @@ use App\Filament\Resources\PriceRules\Pages\ListPriceRules;
 use App\Filament\Resources\PriceRules\Pages\ViewPriceRule;
 use App\Filament\Resources\PriceRules\Schemas\PriceRuleForm;
 use App\Filament\Resources\PriceRules\Tables\PriceRulesTable;
+use App\Filament\Support\EmptyState;
 use App\Models\PriceRule;
 use App\Services\Pricing\PriceRuleSaver;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -60,7 +62,7 @@ class PriceRuleResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return PriceRulesTable::configure($table);
+        return EmptyState::apply(PriceRulesTable::configure($table), 'price_rules', [CreateAction::make()]);
     }
 
     public static function getPages(): array

@@ -9,6 +9,7 @@ use App\Filament\Resources\PromoCodeBatches\Pages\ListPromoCodeBatches;
 use App\Filament\Resources\PromoCodeBatches\Pages\ViewPromoCodeBatch;
 use App\Filament\Resources\PromoCodeBatches\Support\PromoBatchActions;
 use App\Filament\Resources\PromoCodes\PromoCodeResource;
+use App\Filament\Support\EmptyState;
 use App\Models\PromoCodeBatch;
 use App\Models\User;
 use BackedEnum;
@@ -101,7 +102,7 @@ class PromoCodeBatchResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'promo_code_batches', [PromoBatchActions::generate()])
             ->columns([
                 TextColumn::make('name')
                     ->label(__('promo_admin.batches.fields.name'))

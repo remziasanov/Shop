@@ -9,6 +9,7 @@ use App\Filament\Resources\CustomerGroups\Pages\CreateCustomerGroup;
 use App\Filament\Resources\CustomerGroups\Pages\EditCustomerGroup;
 use App\Filament\Resources\CustomerGroups\Pages\ListCustomerGroups;
 use App\Filament\Resources\CustomerGroups\Schemas\CustomerGroupForm;
+use App\Filament\Support\EmptyState;
 use App\Models\Customer;
 use App\Models\CustomerGroup;
 use App\Models\User;
@@ -17,6 +18,7 @@ use App\Services\Access\ViewerPreview;
 use App\Services\Loyalty\LoyaltyFeatures;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -72,7 +74,7 @@ class CustomerGroupResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'customer_groups', [CreateAction::make()])
             ->defaultSort('sort_order')
             ->columns([
                 TextColumn::make('name')

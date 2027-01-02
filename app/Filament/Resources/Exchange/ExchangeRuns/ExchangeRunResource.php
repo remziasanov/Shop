@@ -8,6 +8,7 @@ use App\Enums\ExchangeDirection;
 use App\Enums\ExchangeRunState;
 use App\Filament\Resources\Exchange\ExchangeRuns\Pages\ListExchangeRuns;
 use App\Filament\Resources\Imports\ImportResource;
+use App\Filament\Support\EmptyState;
 use App\Models\ExchangeRun;
 use App\Services\Export\ExportManager;
 use App\Services\Integrations\Exchange\ExchangeFeatures;
@@ -60,8 +61,7 @@ class ExchangeRunResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.exchange.runs_empty'))
+        return EmptyState::apply($table, 'exchange_runs')
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('started_at')->label(__('integrations.exchange.journal.started'))->dateTime()->sortable(),

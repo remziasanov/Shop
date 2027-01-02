@@ -9,6 +9,7 @@ use App\Enums\WebhookEvent;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\CreateWebhookEndpoint;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\EditWebhookEndpoint;
 use App\Filament\Resources\Webhooks\WebhookEndpoints\Pages\ListWebhookEndpoints;
+use App\Filament\Support\EmptyState;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Integrations\Webhooks\SendResult;
@@ -19,6 +20,7 @@ use App\Services\Users\PermissionService;
 use App\Settings\IntegrationSettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\TextInput;
@@ -112,8 +114,7 @@ class WebhookEndpointResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.webhooks.empty_list'))
+        return EmptyState::apply($table, 'webhook_endpoints', [CreateAction::make()])
             ->defaultSort('id')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.webhooks.name'))->searchable(),

@@ -8,6 +8,7 @@ use App\Enums\StockSubscriptionChannel;
 use App\Filament\Pages\BackInStockCluster;
 use App\Filament\Resources\StockDemand\StockDemandResource;
 use App\Filament\Resources\StockSubscriptions\Pages\ListStockSubscriptions;
+use App\Filament\Support\EmptyState;
 use App\Models\Customer;
 use App\Models\StockSubscription;
 use App\Services\Customers\EmailNormalizer;
@@ -59,10 +60,9 @@ class StockSubscriptionResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'stock_subscriptions')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['product', 'variant', 'customer', 'telegramAccount']))
             ->defaultSort('id', 'desc')
-            ->emptyStateHeading(__('back_in_stock.admin.empty'))
             ->searchPlaceholder(__('back_in_stock.admin.filters.email'))
             ->columns([
                 TextColumn::make('created_at')

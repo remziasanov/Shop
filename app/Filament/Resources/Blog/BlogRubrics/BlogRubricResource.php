@@ -7,10 +7,12 @@ namespace App\Filament\Resources\Blog\BlogRubrics;
 use App\Filament\Resources\Blog\BlogRubrics\Pages\CreateBlogRubric;
 use App\Filament\Resources\Blog\BlogRubrics\Pages\EditBlogRubric;
 use App\Filament\Resources\Blog\BlogRubrics\Pages\ListBlogRubrics;
+use App\Filament\Support\EmptyState;
 use App\Models\BlogRubric;
 use App\Services\Blog\BlogCache;
 use App\Settings\ContentSettings;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Textarea;
@@ -80,7 +82,7 @@ class BlogRubricResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'blog_rubrics', [CreateAction::make()])
             ->modifyQueryUsing(fn ($query) => $query->withCount('posts'))
             ->defaultSort('sort_order')
             ->reorderable('sort_order')

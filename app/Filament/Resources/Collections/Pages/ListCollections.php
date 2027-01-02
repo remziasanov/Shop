@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Collections\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Collections\CollectionResource;
 use App\Models\Collection;
 use App\Services\Access\CatalogAccess;
@@ -14,7 +15,14 @@ use Illuminate\Contracts\Pagination\Paginator;
 
 class ListCollections extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = CollectionResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_collections';
+    }
 
     /** @var array<int, int>|null */
     private ?array $guestCounts = null;

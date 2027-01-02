@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Api\ApiRequests;
 
 use App\Filament\Resources\Api\ApiRequests\Pages\ListApiRequests;
 use App\Filament\Resources\Api\ApiTokens\ApiTokenResource;
+use App\Filament\Support\EmptyState;
 use App\Models\ApiRequest;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -86,8 +87,7 @@ class ApiRequestResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.api.journal_empty'))
+        return EmptyState::apply($table, 'api_requests')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('token:id,name'))
             ->defaultSort('id', 'desc')
             ->defaultPaginationPageOption(50)

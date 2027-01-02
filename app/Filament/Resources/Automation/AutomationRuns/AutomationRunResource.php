@@ -8,6 +8,7 @@ use App\Enums\AutomationRunResult;
 use App\Enums\AutomationTrigger;
 use App\Filament\Resources\Automation\AutomationRules\AutomationRuleResource;
 use App\Filament\Resources\Automation\AutomationRuns\Pages\ListAutomationRuns;
+use App\Filament\Support\EmptyState;
 use App\Models\AutomationRule;
 use App\Models\AutomationRun;
 use App\Services\Automation\AutomationFeatures;
@@ -69,8 +70,7 @@ class AutomationRunResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('automation.rules.runs_empty'))
+        return EmptyState::apply($table, 'automation_runs')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('rule:id,name'))
             ->defaultSort('id', 'desc')
             ->columns([

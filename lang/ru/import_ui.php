@@ -27,7 +27,6 @@ return [
         'errors' => 'Ошибок',
         'warnings' => 'Предупр.',
         'duration' => 'Время',
-        'empty_heading' => 'Импортов пока не было',
         'dry_run' => 'пробный',
     ],
 

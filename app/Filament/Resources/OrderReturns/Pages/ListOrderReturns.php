@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\OrderReturns\Pages;
 
 use App\Enums\ExportType;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\OrderReturns\OrderReturnResource;
 use App\Models\OrderReturn;
@@ -18,7 +19,14 @@ use Illuminate\Support\Facades\Gate;
 
 class ListOrderReturns extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = OrderReturnResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_order_returns';
+    }
 
     protected function getHeaderActions(): array
     {

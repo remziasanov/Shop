@@ -9,10 +9,12 @@ use App\Enums\ImportStatus;
 use App\Filament\Resources\Imports\Pages\CreateImport;
 use App\Filament\Resources\Imports\Pages\ListImports;
 use App\Filament\Resources\Imports\Pages\ViewImport;
+use App\Filament\Support\EmptyState;
 use App\Models\Import;
 use App\Services\Import\ImportProgress;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
@@ -66,7 +68,11 @@ class ImportResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'imports', [
+            CreateAction::make()
+                ->label(__('import_ui.resource.new'))
+                ->icon(Heroicon::OutlinedArrowUpTray),
+        ])
             ->columns([
                 TextColumn::make('created_at')
                     ->label(__('import_ui.table.created_at'))
@@ -123,7 +129,6 @@ class ImportResource extends Resource
             ])
             ->recordUrl(fn (Import $record): string => static::getUrl('view', ['record' => $record]))
             ->poll('10s')
-            ->emptyStateHeading(__('import_ui.table.empty_heading'))
             ->recordActions([
                 Action::make('open')
                     ->label(__('import_ui.resource.open'))

@@ -10,6 +10,7 @@ use App\Filament\Resources\Companies\Pages\ViewCompany;
 use App\Filament\Resources\Companies\RelationManagers\MembersRelationManager;
 use App\Filament\Resources\Companies\RelationManagers\OrdersRelationManager;
 use App\Filament\Support\CreditControls;
+use App\Filament\Support\EmptyState;
 use App\Models\CustomerCompany;
 use App\Models\PriceList;
 use App\Services\Pricing\ContractPrices;
@@ -110,8 +111,7 @@ class CompanyResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('b2b.companies.admin.empty_list'))
+        return EmptyState::apply($table, 'companies')
             ->columns([
                 TextColumn::make('name')->label(__('account.company.fields.name'))->searchable()->sortable()->wrap(),
                 TextColumn::make('inn')->label(__('account.company.fields.inn'))->searchable()->placeholder('—'),

@@ -15,6 +15,7 @@ use App\Filament\Resources\Customers\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\Customers\RelationManagers\WholesaleApplicationsRelationManager;
 use App\Filament\Resources\Customers\Schemas\CustomerInfolist;
 use App\Filament\Resources\Customers\Tables\CustomersTable;
+use App\Filament\Support\EmptyState;
 use App\Models\Customer;
 use App\Services\Customers\CustomerAdminService;
 use BackedEnum;
@@ -91,7 +92,7 @@ class CustomerResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return CustomersTable::configure($table);
+        return EmptyState::apply(CustomersTable::configure($table), 'customers');
     }
 
     public static function getRelations(): array

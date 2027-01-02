@@ -50,7 +50,7 @@ it('writes the second word of a menu item in lower case (NF-189)', function (): 
 
 it('names the records of the phone verification journal in Russian (NF-189)', function (): void {
     $this->get(PhoneVerificationJournal::getUrl())->assertOk()
-        ->assertSee('Не найдено подтверждений телефона')
+        ->assertSee(__('help_lists.phone_verifications.heading'))
         ->assertDontSee('phone verifications');
 });
 

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Help\Feature;
 use App\Services\Help\FeatureCatalog;
 use App\Settings\HelpSettings;
+use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
@@ -66,8 +67,13 @@ it('has the «Как это работает» block on every settings page (HN-
             ->assertSee($lines[0]);
     }
 
-    // No text without a page.
-    expect(array_keys(trans('help_pages')))->toEqualCanonicalizing([...$ids, 'title']);
+    // No text without a page: the rest are the list pages (HN-12, ListHelpTest).
+    $lists = array_map(
+        fn (string $resource): string => $resource::getPages()['index']->getPage()::helpPageId(),
+        Filament::getPanel('admin')->getResources(),
+    );
+
+    expect(array_keys(trans('help_pages')))->toEqualCanonicalizing([...$ids, ...array_values($lists), 'title']);
 });
 
 it('is a keyboard button that remembers the state in the browser (NF-186)', function () {

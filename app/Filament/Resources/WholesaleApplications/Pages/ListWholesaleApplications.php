@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\WholesaleApplications\Pages;
 
 use App\Enums\WholesaleApplicationStatus;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\WholesaleApplications\WholesaleApplicationResource;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -12,7 +13,14 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ListWholesaleApplications extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = WholesaleApplicationResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_wholesale_applications';
+    }
 
     /**
      * «Новые» (the default), «Одобренные», «Отклонённые» and «Все».

@@ -6,6 +6,7 @@ namespace App\Filament\Resources\StaffSignIns\Pages;
 
 use App\Enums\AuditAction;
 use App\Enums\StaffSignInResult;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\StaffSignIns\StaffSignInResource;
 use App\Jobs\TrimSignInAddresses;
 use App\Models\StaffSignIn;
@@ -17,7 +18,14 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListStaffSignIns extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = StaffSignInResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_staff_sign_ins';
+    }
 
     /**
      * LJ-06: the summary of the last 24 hours.
