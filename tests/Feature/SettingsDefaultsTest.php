@@ -106,7 +106,7 @@ it('loads defaults of every settings group after migrations', function () {
 
     // HN-01, D-429: the hints and the checklist are on after the update, nothing is ticked or hidden.
     $help = app(HelpSettings::class);
-    expect([$help->hints_enabled, $help->checklist_enabled])->each->toBeTrue()
+    expect([$help->hints_enabled, $help->checklist_enabled, $help->center_enabled])->each->toBeTrue()
         ->and($help->checklist_checked)->toBe([])
         ->and($help->checklist_hidden)->toBeFalse();
 });

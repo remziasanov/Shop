@@ -40,13 +40,15 @@ it('saves the two switches and writes the journal', function (): void {
     Livewire::test(ManageHelpSettings::class)
         ->assertSee('Подсказки на страницах настроек')
         ->assertSee('Чек-лист «Запуск магазина»')
-        ->fillForm(['hints_enabled' => false, 'checklist_enabled' => false])
+        ->assertSee('Справка')
+        ->fillForm(['hints_enabled' => false, 'checklist_enabled' => false, 'center_enabled' => false])
         ->call('save')
         ->assertHasNoFormErrors();
 
     app()->forgetInstance(HelpSettings::class);
     expect(app(HelpSettings::class)->hints_enabled)->toBeFalse()
         ->and(app(HelpSettings::class)->checklist_enabled)->toBeFalse()
+        ->and(app(HelpSettings::class)->center_enabled)->toBeFalse()
         ->and(AdminAuditEntry::query()->where('action', 'help.settings_changed')->count())->toBe(1);
 });
 

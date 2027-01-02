@@ -89,6 +89,7 @@ final class FeatureCatalog
         TelegramSettings::class.'::autologin_enabled' => 'Part of the Mini App: signing in without a password.',
         HelpSettings::class.'::hints_enabled' => 'A help aid of the admin panel, switched on the «Подсказки» page, not a function of the shop.',
         HelpSettings::class.'::checklist_enabled' => 'A help aid of the admin panel, switched on the «Подсказки» page, not a function of the shop.',
+        HelpSettings::class.'::center_enabled' => 'A help aid of the admin panel, switched on the «Подсказки» page, not a function of the shop.',
     ];
 
     /** @var array<string, Feature>|null */
@@ -199,7 +200,7 @@ final class FeatureCatalog
         $page = ManageCatalogSettings::class;
         $general = 'shop.settings.catalog.tabs.general';
         $bundles = 'bundles.settings.tab';
-        $tabbed = fn (string $key, string $property, string $tab, array $dependencies = []): Feature => new Feature($key, CatalogSettings::class, $property, FeatureArea::Catalog, $page, $dependencies, $tab, true);
+        $tabbed = fn (string $key, string $property, string $tab, array $dependencies = []): Feature => new Feature($key, CatalogSettings::class, $property, FeatureArea::Catalog, $page, $dependencies, $tab);
         $bundlesOn = $this->need('bundles', fn (): bool => app(CatalogSettings::class)->bundles_enabled);
 
         return [
