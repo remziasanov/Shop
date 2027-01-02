@@ -8,11 +8,13 @@ use App\Filament\Resources\PriceLists\Pages\CreatePriceList;
 use App\Filament\Resources\PriceLists\Pages\EditPriceList;
 use App\Filament\Resources\PriceLists\Pages\ListPriceLists;
 use App\Filament\Resources\PriceLists\RelationManagers\ItemsRelationManager;
+use App\Filament\Support\EmptyState;
 use App\Models\PriceList;
 use App\Models\User;
 use App\Services\B2b\PriceLists\PriceListService;
 use App\Services\Pricing\ContractPrices;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
@@ -82,8 +84,7 @@ class PriceListResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('b2b.price_lists.empty_list'))
+        return EmptyState::apply($table, 'price_lists', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount(['items', 'customers']))
             ->defaultSort('name')
             ->description(__('b2b.price_lists.hints.sorting'))

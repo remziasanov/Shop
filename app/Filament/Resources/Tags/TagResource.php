@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Tags;
 use App\Enums\TagKind;
 use App\Enums\TagTone;
 use App\Filament\Resources\Tags\Pages\ManageTags;
+use App\Filament\Support\EmptyState;
 use App\Models\Tag;
 use App\Models\User;
 use App\Services\Tags\TagFeatures;
@@ -88,8 +89,7 @@ class TagResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('automation.tags.empty_list'))
+        return EmptyState::apply($table, 'tags')
             ->defaultSort('position')
             ->columns([
                 TextColumn::make('name')->label(__('automation.tags.name'))->badge()->color(fn (Tag $record): string => $record->tone->value)->searchable(),

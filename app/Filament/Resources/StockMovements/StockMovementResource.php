@@ -9,6 +9,7 @@ use App\Enums\StockDocumentType;
 use App\Enums\StockMovementReason;
 use App\Filament\Resources\StockMovements\Pages\ListStockMovements;
 use App\Filament\Resources\StockMovements\Tables\StockMovementsTable;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\RequireWarehouseFeature;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -86,14 +87,13 @@ class StockMovementResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return StockMovementsTable::configure($table, withProduct: true)
+        return EmptyState::apply(StockMovementsTable::configure($table, withProduct: true), 'stock_movements', [], ['period' => fn (array $state): bool => ($state['preset'] ?? StockMovementQuery::DEFAULT_PRESET) !== StockMovementQuery::DEFAULT_PRESET])
             ->defaultSort(fn (Builder $query, ListStockMovements $livewire): Builder => StockMovementQuery::newestFirst($query, $livewire->movementParams()))
             ->modifyQueryUsing(function (Builder $query, ListStockMovements $livewire): Builder {
                 /** @var Builder<StockMovement> $query */
                 return StockMovementQuery::apply(StockMovementsTable::eagerLoad($query, true), $livewire->movementParams());
             })
-            ->filters(self::filters())
-            ->emptyStateHeading(__('stock_journal.table.empty'));
+            ->filters(self::filters());
     }
 
     /**

@@ -12,9 +12,11 @@ use App\Filament\Resources\CustomerSegments\RelationManagers\MembersRelationMana
 use App\Filament\Resources\CustomerSegments\Schemas\SegmentForm;
 use App\Filament\Resources\CustomerSegments\Schemas\SegmentInfolist;
 use App\Filament\Resources\CustomerSegments\Tables\SegmentsTable;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\EnsureSegmentsEnabled;
 use App\Models\CustomerSegment;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -72,7 +74,7 @@ class CustomerSegmentResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return SegmentsTable::configure($table);
+        return EmptyState::apply(SegmentsTable::configure($table), 'customer_segments', [CreateAction::make()]);
     }
 
     public static function getRelations(): array

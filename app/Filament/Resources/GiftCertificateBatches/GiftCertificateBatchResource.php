@@ -10,6 +10,7 @@ use App\Exceptions\CertificateException;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\GiftCertificateBatches\Pages\ListGiftCertificateBatches;
 use App\Filament\Resources\GiftCertificates\GiftCertificateResource;
+use App\Filament\Support\EmptyState;
 use App\Models\GiftCertificateBatch;
 use App\Models\User;
 use App\Services\Certificates\CertificateBatchService;
@@ -70,7 +71,7 @@ class GiftCertificateBatchResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'gift_certificate_batches')
             ->columns([
                 TextColumn::make('name')->label(__('certificates.fields.batch_name'))->searchable()->wrap(),
                 TextColumn::make('amount')->label(__('certificates.fields.amount'))->formatStateUsing(fn (string $state): string => GiftCertificateResource::money($state)),

@@ -11,9 +11,11 @@ use App\Filament\Resources\Mailings\Pages\ViewMailing;
 use App\Filament\Resources\Mailings\Schemas\MailingForm;
 use App\Filament\Resources\Mailings\Schemas\MailingInfolist;
 use App\Filament\Resources\Mailings\Tables\MailingsTable;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\EnsureMailingsEnabled;
 use App\Models\Mailing;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -71,7 +73,7 @@ class MailingResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return MailingsTable::configure($table);
+        return EmptyState::apply(MailingsTable::configure($table), 'mailings', [CreateAction::make()]);
     }
 
     public static function getPages(): array

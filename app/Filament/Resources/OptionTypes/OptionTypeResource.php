@@ -10,9 +10,11 @@ use App\Filament\Resources\OptionTypes\Pages\CreateOptionType;
 use App\Filament\Resources\OptionTypes\Pages\EditOptionType;
 use App\Filament\Resources\OptionTypes\Pages\ListOptionTypes;
 use App\Filament\Resources\OptionTypes\RelationManagers\ValuesRelationManager;
+use App\Filament\Support\EmptyState;
 use App\Models\OptionType;
 use App\Services\Variants\OptionService;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -99,7 +101,7 @@ class OptionTypeResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'option_types', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withCount('values'))
             ->defaultSort('sort_order')
             ->columns([

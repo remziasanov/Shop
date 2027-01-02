@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Orders\Pages;
 use App\Enums\AdminTable;
 use App\Enums\ExportType;
 use App\Enums\OrderType;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Concerns\HasSavedViews;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Orders\OrderResource;
@@ -23,6 +24,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -32,9 +34,15 @@ use Illuminate\Support\Facades\Gate;
  */
 class ListOrders extends ListRecords
 {
+    use HasPageHelp;
     use HasSavedViews;
 
     protected static string $resource = OrderResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_orders';
+    }
 
     /**
      * Tabs «Все / Заказы / Резервы / Заявки» with the count of new requests in each (OR-01).
@@ -109,16 +117,17 @@ class ListOrders extends ListRecords
         return AdminTable::Orders;
     }
 
+    public function table(Table $table): Table
+    {
+        return parent::table($table)->emptyStateActions([$this->createOrderAction()]);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
             ...$this->savedViewActions(),
             // DO-01: only while «Заказ вручную» is on and the permission is held.
-            Action::make('create_order')
-                ->label(__('order_desk.manual.button'))
-                ->icon(Heroicon::OutlinedPlus)
-                ->visible(fn (): bool => Gate::allows('create', Order::class))
-                ->url(fn (): string => OrderResource::getUrl('create')),
+            $this->createOrderAction(),
             Action::make('export_excel')
                 ->label(__('admin_orders.actions.export'))
                 ->icon(Heroicon::OutlinedArrowDownTray)
@@ -183,5 +192,15 @@ class ListOrders extends ListRecords
             ] : []),
             'search' => filled($this->tableSearch) ? trim((string) $this->tableSearch) : null,
         ], fn (mixed $value): bool => filled($value));
+    }
+
+    /** HN-12: the first action of the list, offered in the header and on the empty table. */
+    private function createOrderAction(): Action
+    {
+        return Action::make('create_order')
+            ->label(__('order_desk.manual.button'))
+            ->icon(Heroicon::OutlinedPlus)
+            ->visible(fn (): bool => Gate::allows('create', Order::class))
+            ->url(fn (): string => OrderResource::getUrl('create'));
     }
 }

@@ -9,6 +9,7 @@ use App\Exceptions\LoyaltyException;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Referrals\Pages\ListReferrals;
+use App\Filament\Support\EmptyState;
 use App\Models\LoyaltyReferral;
 use App\Models\User;
 use App\Services\Loyalty\ReferralFeatures;
@@ -77,7 +78,7 @@ class ReferralResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'referrals')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['referrer:id,uuid,name', 'friend:id,uuid,name', 'order:id,uuid,number']))
             ->defaultSort('id', 'desc')
             ->columns([

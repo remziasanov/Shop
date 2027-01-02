@@ -9,6 +9,7 @@ use App\Exceptions\StaffAccessException;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Filament\Support\EmptyState;
 use App\Filament\Support\UserSecurityActions;
 use App\Models\Role;
 use App\Models\User;
@@ -20,6 +21,7 @@ use App\Services\Users\StaffTwoFactor;
 use App\Settings\SecuritySettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -148,7 +150,7 @@ class UserResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'users', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['role:id,name', 'telegramAccount:id,user_id,username,first_name']))
             ->columns([
                 TextColumn::make('name')

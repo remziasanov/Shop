@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Products\Pages;
 
 use App\Enums\AdminTable;
 use App\Enums\ProductKind;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Concerns\HasSavedViews;
 use App\Filament\Resources\Products\ProductResource;
 use App\Models\Product;
@@ -17,9 +18,15 @@ use Illuminate\Support\Facades\Gate;
 
 class ListProducts extends ListRecords
 {
+    use HasPageHelp;
     use HasSavedViews;
 
     protected static string $resource = ProductResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_products';
+    }
 
     public function savedViewsTable(): AdminTable
     {

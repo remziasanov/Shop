@@ -11,6 +11,7 @@ use App\Filament\Resources\Blog\BlogPosts\Pages\EditBlogPost;
 use App\Filament\Resources\Blog\BlogPosts\Pages\ListBlogPosts;
 use App\Filament\Resources\Blog\BlogPosts\Pages\ViewBlogPost;
 use App\Filament\Resources\Products\Support\PhotoUpload;
+use App\Filament\Support\EmptyState;
 use App\Filament\Support\HomeBlocksSchema;
 use App\Models\BlogPost;
 use App\Models\BlogRubric;
@@ -24,6 +25,7 @@ use App\Settings\ContentSettings;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -186,7 +188,7 @@ class BlogPostResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'blog_posts', [CreateAction::make()])
             ->defaultSort('published_at', 'desc')
             ->columns([
                 ImageColumn::make('cover')

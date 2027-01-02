@@ -15,6 +15,7 @@ use App\Filament\Resources\Exchange\ExchangeSources\Pages\CreateExchangeSource;
 use App\Filament\Resources\Exchange\ExchangeSources\Pages\EditExchangeSource;
 use App\Filament\Resources\Exchange\ExchangeSources\Pages\ListExchangeSources;
 use App\Filament\Resources\Imports\ImportResource;
+use App\Filament\Support\EmptyState;
 use App\Jobs\FetchExchangeFile;
 use App\Models\ExchangeSource;
 use App\Models\Import;
@@ -25,6 +26,7 @@ use App\Services\Integrations\Exchange\ExchangeSources;
 use App\Services\Users\PermissionService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -154,8 +156,7 @@ class ExchangeSourceResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.exchange.empty_list'))
+        return EmptyState::apply($table, 'exchange_sources', [CreateAction::make()])
             ->defaultSort('id')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.exchange.fields.name')),

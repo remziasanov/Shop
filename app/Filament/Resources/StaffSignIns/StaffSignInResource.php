@@ -7,6 +7,7 @@ namespace App\Filament\Resources\StaffSignIns;
 use App\Enums\StaffSignInChannel;
 use App\Enums\StaffSignInResult;
 use App\Filament\Resources\StaffSignIns\Pages\ListStaffSignIns;
+use App\Filament\Support\EmptyState;
 use App\Models\StaffSignIn;
 use App\Models\User;
 use App\Services\Users\PermissionService;
@@ -91,7 +92,7 @@ class StaffSignInResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'staff_sign_ins')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('user:id,name,email,role_id'))
             ->columns([
                 TextColumn::make('created_at')->label(__('security.journal.time'))->dateTime()->sortable(),

@@ -9,6 +9,7 @@ use App\Filament\Resources\Api\ApiTokens\Pages\ApiConnectGuide;
 use App\Filament\Resources\Api\ApiTokens\Pages\CreateApiToken;
 use App\Filament\Resources\Api\ApiTokens\Pages\EditApiToken;
 use App\Filament\Resources\Api\ApiTokens\Pages\ListApiTokens;
+use App\Filament\Support\EmptyState;
 use App\Models\ApiToken;
 use App\Models\User;
 use App\Services\Integrations\Api\ApiFeatures;
@@ -19,6 +20,7 @@ use App\Services\Users\PermissionService;
 use App\Settings\IntegrationSettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
@@ -119,8 +121,7 @@ class ApiTokenResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('integrations.api.empty_list'))
+        return EmptyState::apply($table, 'api_tokens', [CreateAction::make()])
             ->defaultSort('id', 'desc')
             ->columns([
                 TextColumn::make('name')->label(__('integrations.api.name'))->searchable(),

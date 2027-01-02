@@ -9,8 +9,10 @@ use App\Filament\Resources\DeliveryZones\Pages\CreateDeliveryZone;
 use App\Filament\Resources\DeliveryZones\Pages\EditDeliveryZone;
 use App\Filament\Resources\DeliveryZones\Pages\ListDeliveryZones;
 use App\Filament\Resources\DeliveryZones\Schemas\DeliveryZoneForm;
+use App\Filament\Support\EmptyState;
 use App\Models\DeliveryZone;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -58,7 +60,10 @@ class DeliveryZoneResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'delivery_zones', [
+            CreateAction::make(),
+            ZoneActions::upload(),
+        ])
             ->defaultSort('sort_order')
             ->columns([
                 TextColumn::make('name')->label(__('delivery_zones.fields.name'))->searchable()->wrap(),

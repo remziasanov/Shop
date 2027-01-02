@@ -30,7 +30,6 @@ return [
         'created_at' => 'Создано',
         'reserved_until' => 'Резерв до',
         'related' => 'связан с :number',
-        'empty_heading' => 'Обращений пока нет',
     ],
 
     'filters' => [

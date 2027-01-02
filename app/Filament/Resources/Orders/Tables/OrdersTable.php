@@ -402,8 +402,7 @@ final class OrdersTable
                 ]),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('orders.created_at')->orderByDesc('orders.id'))
-            ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]))
-            ->emptyStateHeading(__('admin_orders.table.empty_heading'));
+            ->recordUrl(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]));
     }
 
     /** «Мои» means the signed-in staff member; the export gets the id, because it may run in the queue. */

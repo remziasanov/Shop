@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Automation\AutomationRules\Pages;
 
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Automation\AutomationRules\AutomationRuleResource;
 use App\Models\AutomationRule;
 use App\Services\Automation\AutomationFeatures;
@@ -17,7 +18,14 @@ use Illuminate\Support\Facades\Gate;
 
 class ListAutomationRules extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = AutomationRuleResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_automation_rules';
+    }
 
     public function getSubheading(): ?string
     {

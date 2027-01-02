@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Reviews\Pages;
 
 use App\Enums\ExportType;
 use App\Enums\ReviewStatus;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Exports\Pages\ListExports;
 use App\Filament\Resources\Reviews\ReviewResource;
 use App\Filament\Resources\Reviews\Tables\ReviewsTable;
@@ -23,7 +24,14 @@ use Illuminate\Support\Facades\Gate;
 
 class ListReviews extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = ReviewResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_reviews';
+    }
 
     /**
      * «На проверке» (the default, with the count), «Опубликованные», «Отклонённые», «Скрытые», «Все».

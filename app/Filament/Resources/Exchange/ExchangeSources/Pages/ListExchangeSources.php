@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Exchange\ExchangeSources\Pages;
 
 use App\Enums\ExchangeDirection;
 use App\Enums\ExchangeRunState;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Exchange\ExchangeRuns\ExchangeRunResource;
 use App\Filament\Resources\Exchange\ExchangeSources\ExchangeSourceResource;
 use App\Models\ExchangeRun;
@@ -29,7 +30,14 @@ use Illuminate\Validation\ValidationException;
 
 class ListExchangeSources extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = ExchangeSourceResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_exchange_sources';
+    }
 
     public function getSubheading(): ?string
     {

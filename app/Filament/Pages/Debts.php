@@ -8,6 +8,7 @@ use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Customers\CustomerResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Support\CreditControls;
+use App\Filament\Support\EmptyState;
 use App\Models\CreditAccount;
 use App\Services\B2b\Credit\CreditDebt;
 use App\Services\B2b\Credit\DebtsExport;
@@ -84,7 +85,7 @@ class Debts extends Page implements HasTable
     {
         $money = fn (mixed $state): string => Money::format(CreditDebt::kopecks($state));
 
-        return $table
+        return EmptyState::apply($table, 'debts')
             ->query(self::debtors())
             ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('sums.overdue')->orderByDesc('sums.debt')->orderBy('credit_accounts.id'))
             ->columns([
@@ -110,8 +111,7 @@ class Debts extends Page implements HasTable
                 Action::make('orders')->label(__('b2b.credit.debts.orders'))->icon(Heroicon::OutlinedShoppingBag)
                     ->visible(fn (): bool => OrderResource::canViewAny())
                     ->url(fn (CreditAccount $record): string => OrderResource::getUrl('index', ['filters' => ['credit_account' => ['value' => $record->id]]])),
-            ])
-            ->emptyStateHeading(__('b2b.credit.debts.empty'));
+            ]);
     }
 
     protected function getHeaderActions(): array

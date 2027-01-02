@@ -12,6 +12,7 @@ use App\Filament\Resources\OrderReturns\Pages\ViewOrderReturn;
 use App\Filament\Resources\OrderReturns\Schemas\OrderReturnForm;
 use App\Filament\Resources\OrderReturns\Schemas\OrderReturnInfolist;
 use App\Filament\Resources\OrderReturns\Tables\OrderReturnsTable;
+use App\Filament\Support\EmptyState;
 use App\Http\Middleware\RequireWarehouseFeature;
 use App\Models\OrderReturn;
 use App\Policies\OrderReturnPolicy;
@@ -85,7 +86,7 @@ class OrderReturnResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return OrderReturnsTable::configure($table);
+        return EmptyState::apply(OrderReturnsTable::configure($table), 'order_returns');
     }
 
     public static function getPages(): array

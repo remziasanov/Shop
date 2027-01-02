@@ -7,6 +7,7 @@ namespace App\Filament\Resources\PriceHistory;
 use App\Enums\PriceChangeSource;
 use App\Filament\Resources\PriceHistory\Pages\ListPriceHistory;
 use App\Filament\Resources\Products\ProductResource;
+use App\Filament\Support\EmptyState;
 use App\Models\CustomerGroup;
 use App\Models\PriceHistory;
 use App\Models\Product;
@@ -80,7 +81,7 @@ class PriceHistoryResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
+        return EmptyState::apply($table, 'price_history')
             ->modifyQueryUsing(fn (Builder $query): Builder => self::visibleRows($query)->with(['product:id,name,sku', 'user:id,name', 'group:id,name', 'apiToken:id,name', 'priceList:id,name'])
                 // IX-10: the source of an automatic import; nothing is read while the exchange was never on.
                 ->when(app(ExchangeFeatures::class)->seen(), fn (Builder $q): Builder => $q->with(['import:id,user_id,exchange_source_id', 'import.exchangeSource:id,name'])))

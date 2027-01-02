@@ -11,8 +11,10 @@ use App\Filament\Resources\PromoLinks\Pages\ViewPromoLink;
 use App\Filament\Resources\PromoLinks\Schemas\PromoLinkForm;
 use App\Filament\Resources\PromoLinks\Schemas\PromoLinkInfolist;
 use App\Filament\Resources\PromoLinks\Tables\PromoLinksTable;
+use App\Filament\Support\EmptyState;
 use App\Models\PromoLink;
 use BackedEnum;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -61,7 +63,7 @@ class PromoLinkResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return PromoLinksTable::configure($table);
+        return EmptyState::apply(PromoLinksTable::configure($table), 'promo_links', [CreateAction::make()], ['is_system' => fn (array $state): bool => in_array($state['value'] ?? null, [true, 1, '1'], true)]);
     }
 
     public static function getPages(): array

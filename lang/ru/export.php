@@ -44,7 +44,6 @@ return [
         'created_at' => 'Создан',
         'user' => 'Пользователь',
         'filters' => 'Параметры',
-        'empty_heading' => 'Экспортов пока нет',
         'expired' => 'Файл удалён',
         'filter_category' => 'Категория: :name',
         'filter_selected' => 'Выбрано товаров: :count',

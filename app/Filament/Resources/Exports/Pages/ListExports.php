@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Exports\Pages;
 
 use App\Enums\ExportStatus;
 use App\Enums\ExportType;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Exports\ExportResource;
 use App\Models\User;
 use App\Services\Catalog\CategoryTree;
@@ -17,13 +18,21 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
 
 class ListExports extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = ExportResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_exports';
+    }
 
     public const TAB_STAFF = 'staff';
 
@@ -54,41 +63,15 @@ class ListExports extends ListRecords
         return ExportResource::isAdministrator() ? self::TAB_STAFF : null;
     }
 
+    public function table(Table $table): Table
+    {
+        return parent::table($table)->emptyStateActions([$this->newExportAction()]);
+    }
+
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('new_export')
-                ->label(__('export.resource.new'))
-                ->icon(Heroicon::OutlinedArrowDownTray)
-                ->modalSubmitActionLabel(__('export.form.submit'))
-                ->modalDescription(__('export.resource.retention', ['days' => config('shop.export_retention_days')]))
-                ->schema([
-                    Select::make('category_id')
-                        ->label(__('export.form.category'))
-                        ->helperText(__('export.form.category_help'))
-                        ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
-                        ->placeholder(__('export.form.category_placeholder'))
-                        ->searchable()
-                        ->native(false),
-                    Select::make('active')
-                        ->label(__('export.form.active'))
-                        ->options([
-                            CatalogExporter::ACTIVE_ALL => __('export.form.active_all'),
-                            CatalogExporter::ACTIVE_ONLY => __('export.form.active_active'),
-                            CatalogExporter::INACTIVE_ONLY => __('export.form.active_inactive'),
-                        ])
-                        ->default(CatalogExporter::ACTIVE_ALL)
-                        ->required()
-                        ->native(false),
-                ])
-                ->action(function (array $data): void {
-                    $user = Auth::user();
-
-                    self::start([
-                        'category_id' => filled($data['category_id'] ?? null) ? (int) $data['category_id'] : null,
-                        'active' => (string) ($data['active'] ?? CatalogExporter::ACTIVE_ALL),
-                    ], $user instanceof User ? $user : null);
-                }),
+            $this->newExportAction(),
         ];
     }
 
@@ -129,5 +112,42 @@ class ListExports extends ListRecords
             ->title(__('export.notifications.queued'))
             ->body(__('export.notifications.queued_body', ['rows' => app(ExportManager::class)->count($type, $filters)]))
             ->send();
+    }
+
+    /** HN-12: the first action of the list, offered in the header and on the empty table. */
+    private function newExportAction(): Action
+    {
+        return Action::make('new_export')
+            ->label(__('export.resource.new'))
+            ->icon(Heroicon::OutlinedArrowDownTray)
+            ->modalSubmitActionLabel(__('export.form.submit'))
+            ->modalDescription(__('export.resource.retention', ['days' => config('shop.export_retention_days')]))
+            ->schema([
+                Select::make('category_id')
+                    ->label(__('export.form.category'))
+                    ->helperText(__('export.form.category_help'))
+                    ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
+                    ->placeholder(__('export.form.category_placeholder'))
+                    ->searchable()
+                    ->native(false),
+                Select::make('active')
+                    ->label(__('export.form.active'))
+                    ->options([
+                        CatalogExporter::ACTIVE_ALL => __('export.form.active_all'),
+                        CatalogExporter::ACTIVE_ONLY => __('export.form.active_active'),
+                        CatalogExporter::INACTIVE_ONLY => __('export.form.active_inactive'),
+                    ])
+                    ->default(CatalogExporter::ACTIVE_ALL)
+                    ->required()
+                    ->native(false),
+            ])
+            ->action(function (array $data): void {
+                $user = Auth::user();
+
+                self::start([
+                    'category_id' => filled($data['category_id'] ?? null) ? (int) $data['category_id'] : null,
+                    'active' => (string) ($data['active'] ?? CatalogExporter::ACTIVE_ALL),
+                ], $user instanceof User ? $user : null);
+            });
     }
 }

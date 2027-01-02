@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Blog\BlogPosts\Pages;
 
 use App\Enums\BlogPostStatus;
+use App\Filament\Concerns\HasPageHelp;
 use App\Filament\Resources\Blog\BlogPosts\BlogPostResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -13,7 +14,14 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ListBlogPosts extends ListRecords
 {
+    use HasPageHelp;
+
     protected static string $resource = BlogPostResource::class;
+
+    public static function helpPageId(): string
+    {
+        return 'list_blog_posts';
+    }
 
     protected function getHeaderActions(): array
     {

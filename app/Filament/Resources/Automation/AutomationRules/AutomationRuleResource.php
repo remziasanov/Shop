@@ -13,6 +13,7 @@ use App\Enums\TagKind;
 use App\Filament\Resources\Automation\AutomationRules\Pages\CreateAutomationRule;
 use App\Filament\Resources\Automation\AutomationRules\Pages\EditAutomationRule;
 use App\Filament\Resources\Automation\AutomationRules\Pages\ListAutomationRules;
+use App\Filament\Support\EmptyState;
 use App\Models\AutomationRule;
 use App\Models\CustomerGroup;
 use App\Models\Order;
@@ -29,6 +30,7 @@ use App\Services\Users\PermissionService;
 use App\Settings\SalesSettings;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
@@ -134,8 +136,7 @@ class AutomationRuleResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table
-            ->emptyStateHeading(__('automation.rules.empty_list'))
+        return EmptyState::apply($table, 'automation_rules', [CreateAction::make()])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('createdBy'))
             ->defaultSort('position')
             ->columns([
