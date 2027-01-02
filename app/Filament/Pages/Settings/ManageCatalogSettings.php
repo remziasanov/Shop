@@ -82,12 +82,12 @@ class ManageCatalogSettings extends SettingsPage
                             ->helperText(__('shop.settings.catalog.hints.create_attributes_on_import')),
                         Toggle::make('create_options_on_import')
                             ->label(__('admin_variants.settings.create_options_on_import'))
-                            ->helperText(__('admin_variants.settings.create_options_on_import_hint')),
+                            ->helperText(__('admin_variants.hints.create_options_on_import')),
                     ]),
                     Section::make(__('admin_variants.settings.section'))->schema([
                         TextInput::make('max_variants_per_product')
                             ->label(__('admin_variants.settings.max_variants_per_product'))
-                            ->helperText(__('admin_variants.settings.max_variants_per_product_hint'))
+                            ->helperText(__('admin_variants.hints.max_variants_per_product'))
                             ->numeric()->integer()->minValue(1)->maxValue(100)->required(),
                     ]),
                     // NF-68: the version 3.1 features; all on by default. A switch is hidden until its feature exists (the stored
@@ -136,17 +136,17 @@ class ManageCatalogSettings extends SettingsPage
                     Toggle::make('bundle_show_on_parts')->label(__('bundles.settings.show_on_parts')),
                     Toggle::make('bundle_counts_as_discounted')
                         ->label(__('bundles.settings.counts_as_discounted'))
-                        ->helperText(__('bundles.settings.counts_as_discounted_hint')),
+                        ->helperText(__('bundles.settings.hints.bundle_counts_as_discounted')),
                     // BN-30: bundles stay out of the feed unless asked for.
                     Toggle::make('bundle_feed_enabled')
                         ->label(__('bundles.settings.feed'))
-                        ->helperText(__('bundles.settings.feed_hint')),
+                        ->helperText(__('bundles.settings.hints.bundle_feed_enabled')),
                     // BN-56, NF-159: off after an update; the switch is locked until part 2 of 3.6.1.
                     Section::make(__('bundles.choice.settings.section'))->schema([
                         FeatureStatus::make('bundle_choice'),
                         Toggle::make('bundle_choice_enabled')
                             ->label(__('bundles.choice.settings.enabled'))
-                            ->helperText(__('bundles.choice.settings.enabled_hint'))
+                            ->helperText(__('bundles.choice.settings.hints.bundle_choice_enabled'))
                             ->disabled(fn (Get $get): bool => ! BundleFeatures::choiceSwitchAvailable() || ! $get('bundles_enabled')),
                         Select::make('bundle_choice_price_base')
                             ->label(__('bundles.choice.settings.price_base'))
@@ -176,8 +176,8 @@ class ManageCatalogSettings extends SettingsPage
                         Toggle::make('together_enabled')
                             ->label(__('bundles.settings.together'))
                             ->helperText(fn (): HtmlString => new HtmlString(
-                                e(__(app(DiscountSettings::class)->enabled ? 'bundles.settings.discounts_on' : 'bundles.settings.discounts_off'))
-                                .' <a class="underline" href="'.e(ManageDiscountSettings::getUrl()).'">'.e(__('bundles.settings.discounts_link')).'</a>'
+                                e(__(app(DiscountSettings::class)->enabled ? 'bundles.settings.hints.together_enabled_on' : 'bundles.settings.hints.together_enabled_off'))
+                                .' <a class="underline" href="'.e(ManageDiscountSettings::getUrl()).'">'.e(__('bundles.settings.hints.together_enabled_link')).'</a>'
                             )),
                         TextInput::make('together_card_limit')
                             ->label(__('bundles.settings.together_limit'))

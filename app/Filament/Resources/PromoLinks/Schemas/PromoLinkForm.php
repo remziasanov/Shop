@@ -49,7 +49,7 @@ final class PromoLinkForm
                             ->maxLength(255),
                         TextInput::make('slug')
                             ->label(__('promo_admin.links.fields.slug'))
-                            ->helperText(__('promo_admin.links.fields.slug_hint', ['base' => rtrim((string) config('app.url'), '/')]))
+                            ->helperText(__('promo_admin.hints.slug', ['base' => rtrim((string) config('app.url'), '/')]))
                             ->required()
                             ->maxLength(64)
                             ->rules([fn (?Model $record): Closure => self::slugRule($record instanceof PromoLink ? $record : null)]),
@@ -116,14 +116,14 @@ final class PromoLinkForm
                         ->visible(fn (Get $get): bool => $type($get) === PromoLinkTargetType::Collection),
                     Select::make('filter_category_id')
                         ->label(__('promo_admin.links.fields.filter_category'))
-                        ->helperText(__('promo_admin.links.fields.filter_category_hint'))
+                        ->helperText(__('promo_admin.hints.filter_category_id'))
                         ->options(fn (): array => app(CategoryTree::class)->indentedOptions())
                         ->searchable()
                         ->native(false)
                         ->visible(fn (Get $get): bool => $type($get) === PromoLinkTargetType::CatalogFilter),
                     TextInput::make('filter_query')
                         ->label(__('promo_admin.links.fields.filter_query'))
-                        ->helperText(__('promo_admin.links.fields.filter_query_hint'))
+                        ->helperText(__('promo_admin.hints.filter_query'))
                         ->maxLength(400)
                         ->rules([fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                             if (filled($value) && ! PromoLinkSaver::validQuery((string) $value)) {
@@ -133,7 +133,7 @@ final class PromoLinkForm
                         ->visible(fn (Get $get): bool => $type($get) === PromoLinkTargetType::CatalogFilter),
                     TextInput::make('target_url')
                         ->label(__('promo_admin.links.fields.target_url'))
-                        ->helperText(__('promo_admin.links.fields.target_url_hint'))
+                        ->helperText(__('promo_admin.hints.target_url'))
                         ->maxLength(PromoLinkResolver::MAX_URL)
                         ->required()
                         ->rules([fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
@@ -148,7 +148,7 @@ final class PromoLinkForm
                 ->schema([
                     Select::make('promo_code_id')
                         ->label(__('promo_admin.links.fields.promo_code'))
-                        ->helperText(__('promo_admin.links.fields.promo_code_hint'))
+                        ->helperText(__('promo_admin.hints.promo_code_id'))
                         ->searchable()
                         ->native(false)
                         ->getSearchResultsUsing(function (string $search): array {

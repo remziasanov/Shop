@@ -30,14 +30,14 @@ final class DestinationFields
     {
         return [
             Select::make('delivery_region')
-                ->label(__('delivery.checkout.region'))
+                ->label(__('delivery.checkout.region'))->helperText(__('delivery.hints.destination_region'))
                 ->options(fn (): array => Regions::options())
                 ->searchable()
                 ->native(false)
                 ->live()
                 ->visible($visible),
             self::city($visible),
-            TextInput::make('delivery_postal')->label(__('delivery.checkout.postal'))->maxLength(6)->visible($visible),
+            TextInput::make('delivery_postal')->label(__('delivery.checkout.postal'))->helperText(__('delivery.hints.destination_postal'))->maxLength(6)->visible($visible),
         ];
     }
 
@@ -81,7 +81,7 @@ final class DestinationFields
         };
 
         return Select::make('delivery_pickup')
-            ->label(__('delivery.editor.pickup_point'))
+            ->label(__('delivery.editor.pickup_point'))->helperText(__('delivery.hints.destination_pickup'))
             ->searchable()
             ->native(false)
             ->options(fn (Get $get): array => $options($get, ''))

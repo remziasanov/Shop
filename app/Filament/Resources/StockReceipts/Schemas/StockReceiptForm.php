@@ -21,8 +21,8 @@ final class StockReceiptForm
     {
         return $schema->components([
             Section::make(__('receiving.sections.document'))->columns(3)->columnSpanFull()->schema([
-                TextInput::make('supplier')->label(__('receiving.fields.supplier'))->maxLength(150),
-                TextInput::make('supplier_doc_number')->label(__('receiving.fields.supplier_doc_number'))->maxLength(60),
+                TextInput::make('supplier')->label(__('receiving.fields.supplier'))->helperText(__('receiving.hints.supplier'))->maxLength(150),
+                TextInput::make('supplier_doc_number')->label(__('receiving.fields.supplier_doc_number'))->helperText(__('receiving.hints.supplier_doc_number'))->maxLength(60),
                 DatePicker::make('supplier_doc_date')->label(__('receiving.fields.supplier_doc_date'))->maxDate(now()),
                 Textarea::make('comment')->label(__('receiving.fields.comment'))->maxLength(500)->columnSpanFull(),
                 Toggle::make('update_costs')

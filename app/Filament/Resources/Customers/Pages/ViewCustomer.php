@@ -97,7 +97,7 @@ class ViewCustomer extends ViewRecord
                     ->required()
                     ->live()
                     // LP-31.
-                    ->helperText(fn (Get $get): ?string => app(LoyaltyFeatures::class)->enabled() && LoyaltyFeatures::multiplier(CustomerGroup::query()->find((int) $get('group_id'))) === 0 ? __('loyalty.group.zero_warning') : null)
+                    ->helperText(fn (Get $get): ?string => app(LoyaltyFeatures::class)->enabled() && LoyaltyFeatures::multiplier(CustomerGroup::query()->find((int) $get('group_id'))) === 0 ? __('loyalty.hints.group_id') : null)
                     ->native(false),
             ])
             ->action(fn (array $data) => $this->run(function (CustomerAdminService $service, User $actor) use ($data): void {

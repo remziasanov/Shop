@@ -28,7 +28,7 @@
                     <tbody class="divide-y divide-gray-200 dark:divide-white/10">
                         @foreach ($groups->get($group->value) as $result)
                             <tr wire:key="check-{{ $result->key }}" data-check="{{ $result->key }}">
-                                <td class="px-3 py-2 whitespace-nowrap">
+                                <td class="min-w-28 px-3 py-2 whitespace-nowrap">
                                     <x-filament::badge :color="$result->status->color()">
                                         {{ $result->status->label() }}
                                     </x-filament::badge>

@@ -70,6 +70,7 @@ final class TagControls
                 Select::make('tag_ids')
                     ->label(__('automation.tags.field'))
                     ->multiple()
+                    ->helperText(__('automation.hints.tag_ids'))
                     ->options(fn (): array => app(Tags::class)->options($kind))
                     ->required(),
             ])
@@ -110,6 +111,7 @@ final class TagControls
                 Select::make('tag_ids')
                     ->label(__('automation.tags.field'))
                     ->multiple()
+                    ->helperText(__('automation.hints.tag_ids'))
                     ->options(fn (): array => app(Tags::class)->options($kind)),
             ])
             ->action(function (Order|Customer $record, array $data): void {

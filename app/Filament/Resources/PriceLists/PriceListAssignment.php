@@ -75,7 +75,7 @@ final class PriceListAssignment
     private static function select(): Select
     {
         return Select::make('price_list_id')
-            ->label(__('b2b.price_lists.fields.price_list'))
+            ->label(__('b2b.price_lists.fields.price_list'))->helperText(__('b2b.price_lists.hints.price_list_id'))
             ->placeholder(__('b2b.price_lists.none_assigned'))
             ->options(fn (): array => PriceList::query()->orderBy('name')->pluck('name', 'id')->all())
             ->searchable();

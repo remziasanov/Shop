@@ -62,7 +62,7 @@ class SearchSynonymResource extends Resource
         return $schema->components([
             TagsInput::make('words')
                 ->label(__('search_admin.synonyms.fields.words'))
-                ->helperText(__('search_admin.synonyms.fields.words_hint'))
+                ->helperText(__('search_admin.hints.words'))
                 ->placeholder(__('search_admin.synonyms.fields.words_placeholder'))
                 ->splitKeys(['Tab', ','])
                 ->required()

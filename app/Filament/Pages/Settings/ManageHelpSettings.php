@@ -53,13 +53,13 @@ class ManageHelpSettings extends SettingsPage
             Section::make(__('help.settings.section'))->schema([
                 Toggle::make('hints_enabled')
                     ->label(__('help.settings.hints_enabled'))
-                    ->helperText(__('help.settings.hints_enabled_hint')),
+                    ->helperText(__('help.hints.hints_enabled')),
                 Toggle::make('checklist_enabled')
                     ->label(__('help.settings.checklist_enabled'))
-                    ->helperText(__('help.settings.checklist_enabled_hint')),
+                    ->helperText(__('help.hints.checklist_enabled')),
                 Toggle::make('center_enabled')
                     ->label(__('help.settings.center_enabled'))
-                    ->helperText(__('help.settings.center_enabled_hint')),
+                    ->helperText(__('help.hints.center_enabled')),
             ]),
             Section::make(__('help.settings.checklist'))->schema([
                 Text::make(__('help.settings.hidden'))->visible(fn (): bool => app(HelpSettings::class)->checklist_hidden),

@@ -67,7 +67,7 @@ class GroupPriceBulkAction extends BulkAction
                             ->live(),
                         TextInput::make('value')
                             ->label(__('admin_group_prices.bulk.value'))
-                            ->helperText(__('admin_group_prices.bulk.value_hint'))
+                            ->helperText(__('admin_group_prices.hints.value'))
                             ->suffix('%')
                             ->inputMode('decimal')
                             ->maxLength(20)

@@ -112,7 +112,7 @@ final class ProductForm
                         ->unique(table: 'products', column: 'sku', ignoreRecord: true),
                     TextInput::make('slug')
                         ->label(__('admin_products.fields.slug'))
-                        ->helperText(__('admin_products.fields.slug_hint'))
+                        ->helperText(__('admin_products.hints.slug'))
                         ->maxLength(255),
                     Select::make('category_id')
                         ->label(__('admin_products.fields.category'))
@@ -175,7 +175,7 @@ final class ProductForm
 
         $bundles = app(BundleGuard::class)->bundlesOfProducts([$record->id]);
 
-        return $bundles === [] ? null : __('bundles.admin.used_in').': '.BundleGuard::text($bundles);
+        return $bundles === [] ? null : __('bundles.hints.is_active').': '.BundleGuard::text($bundles);
     }
 
     /** BN-19: the explanation line of a saved bundle. */
@@ -201,7 +201,7 @@ final class ProductForm
                         self::moneyInput('cost_price')->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         self::moneyInput('compare_at_price')->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         self::moneyInput('fixed_price')
-                            ->helperText(__('admin_products.fields.fixed_price_hint'))
+                            ->helperText(__('admin_products.hints.fixed_price'))
                             ->hidden(fn (?Model $record, LivewireComponent $livewire): bool => BundleFields::isBundle($record, $livewire)),
                         Toggle::make('price_on_request')
                             ->label(__('admin_products.fields.price_on_request'))
@@ -292,7 +292,7 @@ final class ProductForm
                     // VR-24: with variants the figure is the sum over them and cannot be edited here.
                     TextInput::make('stock_qty')
                         ->label(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.stock.sum_label') : __('admin_products.fields.stock_qty'))
-                        ->helperText(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.stock.sum_hint') : __('admin_products.fields.stock_qty_hint'))
+                        ->helperText(fn (?Model $record): string => self::hasVariants($record) ? __('admin_variants.hints.stock_qty_sum') : __('admin_products.hints.stock_qty'))
                         ->numeric()
                         ->integer()
                         ->minValue(0)
@@ -355,7 +355,7 @@ final class ProductForm
     {
         $measure = app(ItemMeasures::class)->for($record instanceof Product ? $record : null);
 
-        return __('delivery.fields.in_use.'.$measure->weightSource->value, [
+        return __('delivery.hints.weight_g.'.$measure->weightSource->value, [
             'weight' => Measure::formatWeight($measure->weightG),
             'category' => (string) $measure->weightCategory,
         ]);
@@ -373,7 +373,7 @@ final class ProductForm
             ->schema([
                 Toggle::make('has_variants')
                     ->label(__('admin_variants.tab.has_variants'))
-                    ->helperText(__('admin_variants.tab.has_variants_hint'))
+                    ->helperText(__('admin_variants.hints.has_variants'))
                     ->disabled()
                     ->dehydrated(false),
                 Text::make(fn (?Model $record): string => self::variantsSummary($record)),
@@ -385,7 +385,7 @@ final class ProductForm
     {
         [$value, $source] = app(LowStockThreshold::class)->resolve($record instanceof Product ? $record : new Product);
 
-        return __('admin_products.fields.low_stock_threshold_hint', ['value' => $value, 'source' => __('admin_products.fields.low_stock_source.'.$source)]);
+        return __('admin_products.hints.low_stock_threshold', ['value' => $value, 'source' => __('admin_products.fields.low_stock_source.'.$source)]);
     }
 
     private static function hasVariants(?Model $record): bool
@@ -481,7 +481,7 @@ final class ProductForm
     {
         return Repeater::make('specs')
             ->label(__('admin_products.fields.attributes'))
-            ->helperText(__('admin_products.fields.attributes_hint'))
+            ->helperText(__('admin_products.hints.specs'))
             ->schema([
                 TextInput::make('name')
                     ->label(__('admin_products.fields.attribute_name'))
@@ -508,7 +508,7 @@ final class ProductForm
 
         return Repeater::make('typed_specs')
             ->label(__('admin_products.fields.attributes'))
-            ->helperText(__('admin_attributes.product.hint'))
+            ->helperText(__('admin_attributes.hints.typed_specs'))
             ->schema([
                 Select::make('attribute_id')
                     ->label(__('admin_attributes.product.attribute'))
@@ -532,7 +532,7 @@ final class ProductForm
                     }),
                 TagsInput::make('list')
                     ->label(__('admin_attributes.product.values'))
-                    ->helperText(__('admin_attributes.product.values_hint'))
+                    ->helperText(__('admin_attributes.hints.list'))
                     ->suggestions(fn (Get $get): array => $editor->valueSuggestions($get('attribute_id')))
                     ->visible(fn (Get $get): bool => $editor->typeOf($get('attribute_id')) === AttributeType::List),
                 TextInput::make('number')

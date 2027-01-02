@@ -43,7 +43,7 @@ class ListAutomationRules extends ListRecords
                 ->schema([
                     CheckboxList::make('presets')
                         ->label(__('automation.rules.presets_field'))
-                        ->helperText(__('automation.rules.presets_hint'))
+                        ->helperText(__('automation.hints.presets'))
                         ->options(fn (): array => collect(app(AutomationRules::class)->availablePresets())->mapWithKeys(fn (string $preset): array => [$preset => __('automation.presets.'.$preset)])->all())
                         ->required(),
                 ])

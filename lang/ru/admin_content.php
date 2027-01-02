@@ -10,7 +10,6 @@ return [
         'fields' => [
             'title' => 'Заголовок',
             'slug' => 'Slug (адрес)',
-            'slug_hint' => 'Можно оставить пустым: адрес будет создан автоматически из заголовка. Страница доступна по адресу /page/{slug}.',
             'content' => 'Содержимое',
             'is_active' => 'Активна',
             'meta_title' => 'SEO title',
@@ -57,7 +56,6 @@ return [
             'blog_rubric' => 'Рубрика',
             'collection' => 'Подборка',
             'url' => 'URL',
-            'url_hint' => 'http(s)://…, путь на сайте (/catalog), tel: или mailto:.',
             'url_invalid' => 'Допустимы только адреса http(s)://…, пути вида /catalog, tel: и mailto:.',
             'sort_order' => 'Порядок',
             'is_active' => 'Активен',
@@ -71,4 +69,8 @@ return [
         ],
     ],
 
+    'hints' => [
+        'url' => 'http(s)://…, путь на сайте (/catalog), tel: или mailto:.',
+        'slug' => 'Можно оставить пустым: адрес будет создан автоматически из заголовка. Страница доступна по адресу /page/{slug}.',
+    ],
 ];

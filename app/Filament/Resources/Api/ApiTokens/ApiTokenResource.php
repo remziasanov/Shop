@@ -97,7 +97,7 @@ class ApiTokenResource extends Resource
             TextInput::make('name')->label(__('integrations.api.name'))->required()->maxLength(ApiTokens::MAX_NAME),
             CheckboxList::make('abilities')
                 ->label(__('integrations.api.abilities_label'))
-                ->helperText(__('integrations.api.abilities_hint'))
+                ->helperText(__('integrations.hints.abilities'))
                 ->options(fn (?ApiToken $record): array => self::abilityOptions($record))
                 ->disableOptionWhen(fn (string $value, ?ApiToken $record): bool => self::contactsLocked($value, $record))
                 ->descriptions(fn (?ApiToken $record): array => self::contactsLocked(ApiAbility::OrdersContacts->value, $record)
@@ -105,7 +105,7 @@ class ApiTokenResource extends Resource
                     : [])
                 ->required(),
             Select::make('days')
-                ->label(__('integrations.api.term'))
+                ->label(__('integrations.api.term'))->helperText(__('integrations.hints.days'))
                 ->options(collect(IntegrationSettingsWriter::API_TOKEN_DAYS)
                     ->mapWithKeys(fn (int $days): array => [$days => __('integrations.options.api_token_days.'.$days)])->all())
                 ->default(fn (): int => app(IntegrationSettings::class)->api_token_days)
@@ -114,7 +114,7 @@ class ApiTokenResource extends Resource
                 ->visibleOn('create'),
             TagsInput::make('allowed_ips')
                 ->label(__('integrations.api.allowed_ips'))
-                ->helperText(__('integrations.api.allowed_ips_hint', ['limit' => ApiTokens::MAX_IPS]))
+                ->helperText(__('integrations.hints.allowed_ips', ['limit' => ApiTokens::MAX_IPS]))
                 ->splitKeys(['Tab', ',', ' ']),
         ])->columns(1);
     }

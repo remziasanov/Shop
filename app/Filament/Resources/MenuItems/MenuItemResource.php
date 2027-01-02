@@ -115,7 +115,7 @@ class MenuItemResource extends Resource
                 ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Collection),
             TextInput::make('url')
                 ->label(__('admin_content.menu.fields.url'))
-                ->helperText(__('admin_content.menu.fields.url_hint'))
+                ->helperText(__('admin_content.hints.url'))
                 ->maxLength(500)
                 ->required(fn (Get $get): bool => self::type($get) === MenuLinkType::Url)
                 ->visible(fn (Get $get): bool => self::type($get) === MenuLinkType::Url)
@@ -137,7 +137,7 @@ class MenuItemResource extends Resource
                 ->default(true),
             Select::make('visible_group_ids')
                 ->label(__('customer_groups.fields.visible_group_ids'))
-                ->helperText(__('customer_groups.fields.visible_group_ids_hint'))
+                ->helperText(__('customer_groups.hints.visible_group_ids'))
                 ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                 ->multiple()
                 ->searchable()

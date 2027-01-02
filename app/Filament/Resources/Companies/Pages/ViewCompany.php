@@ -53,9 +53,9 @@ class ViewCompany extends ViewRecord
                 ->fillForm(fn (): array => $this->record->only(['name', 'inn', 'kpp', 'ogrn', 'legal_address']))
                 ->schema([
                     TextInput::make('name')->label(__('account.company.fields.name'))->required()->maxLength(255),
-                    TextInput::make('inn')->label(__('account.company.fields.inn'))->required()->maxLength(12)->rules([new Inn]),
-                    TextInput::make('kpp')->label(__('account.company.fields.kpp'))->maxLength(9)->rules([new Kpp]),
-                    TextInput::make('ogrn')->label(__('account.company.fields.ogrn'))->maxLength(15)->rules([new Ogrn]),
+                    TextInput::make('inn')->label(__('account.company.fields.inn'))->helperText(__('b2b.companies.hints.inn'))->required()->maxLength(12)->rules([new Inn]),
+                    TextInput::make('kpp')->label(__('account.company.fields.kpp'))->helperText(__('b2b.companies.hints.kpp'))->maxLength(9)->rules([new Kpp]),
+                    TextInput::make('ogrn')->label(__('account.company.fields.ogrn'))->helperText(__('b2b.companies.hints.ogrn'))->maxLength(15)->rules([new Ogrn]),
                     Textarea::make('legal_address')->label(__('account.company.fields.legal_address'))->required()->maxLength(1000),
                 ])
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => $service->updateRequisites($actor, $this->record->id, $data))),
@@ -65,7 +65,7 @@ class ViewCompany extends ViewRecord
                 ->visible(fn (): bool => $this->mayUpdate())
                 ->fillForm(fn (): array => ['group_id' => $this->record->customer_group_id])
                 ->schema([
-                    Select::make('group_id')->label(__('b2b.companies.admin.group'))->placeholder(__('b2b.companies.admin.group_of_manager'))
+                    Select::make('group_id')->label(__('b2b.companies.admin.group'))->placeholder(__('b2b.companies.admin.group_of_manager'))->helperText(__('b2b.companies.hints.group_id'))
                         ->options(fn (): array => CustomerGroup::query()->where('code', '!=', CustomerGroup::GUEST)->orderBy('name')->pluck('name', 'id')->all()),
                 ])
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => $service->pinGroup($actor, $this->record->id, filled($data['group_id'] ?? null) ? (int) $data['group_id'] : null))),
@@ -75,7 +75,7 @@ class ViewCompany extends ViewRecord
                 ->visible(fn (): bool => PriceListAssignment::mayAssign() && app(B2bSettings::class)->companies_enabled)
                 ->fillForm(fn (): array => ['price_list_id' => $this->record->price_list_id])
                 ->schema([
-                    Select::make('price_list_id')->label(__('b2b.price_lists.fields.price_list'))->placeholder(__('b2b.price_lists.none_assigned'))
+                    Select::make('price_list_id')->label(__('b2b.price_lists.fields.price_list'))->placeholder(__('b2b.price_lists.none_assigned'))->helperText(__('b2b.companies.hints.price_list_id'))
                         ->options(fn (): array => PriceList::query()->orderBy('name')->pluck('name', 'id')->all())->searchable(),
                 ])
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => app(PriceListService::class)
@@ -93,7 +93,7 @@ class ViewCompany extends ViewRecord
                 ->color('danger')
                 ->visible(fn (): bool => $this->mayUpdate() && ! $this->record->is_blocked)
                 ->requiresConfirmation()
-                ->schema([Textarea::make('reason')->label(__('b2b.companies.admin.blocked_reason'))->maxLength(1000)])
+                ->schema([Textarea::make('reason')->label(__('b2b.companies.admin.blocked_reason'))->maxLength(1000)->helperText(__('b2b.companies.hints.reason'))])
                 ->action(fn (array $data) => $this->run(fn (CompanyAdminService $service, User $actor) => $service->block($actor, $this->record->id, $data['reason'] ?? null))),
             Action::make('unblock')
                 ->label(__('b2b.companies.admin.unblock'))

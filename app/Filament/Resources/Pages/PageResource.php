@@ -79,14 +79,14 @@ class PageResource extends Resource
                             ->maxLength(255),
                         TextInput::make('slug')
                             ->label(__('admin_content.pages.fields.slug'))
-                            ->helperText(__('admin_content.pages.fields.slug_hint'))
+                            ->helperText(__('admin_content.hints.slug'))
                             ->maxLength(240),
                         Toggle::make('is_active')
                             ->label(__('admin_content.pages.fields.is_active'))
                             ->default(true),
                         Select::make('visible_group_ids')
                             ->label(__('customer_groups.fields.visible_group_ids'))
-                            ->helperText(__('customer_groups.fields.visible_group_ids_hint'))
+                            ->helperText(__('customer_groups.hints.visible_group_ids'))
                             ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                             ->multiple()
                             ->searchable()

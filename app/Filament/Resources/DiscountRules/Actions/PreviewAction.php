@@ -77,8 +77,8 @@ final class PreviewAction
                 Grid::make(['default' => 1, 'md' => 4])->schema([
                     Select::make('group_id')->label(__('discounts.preview.group'))->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())->native(false)->live(),
                     Select::make('channel')->label(__('discounts.preview.channel'))->options(collect(OrderChannel::cases())->mapWithKeys(fn (OrderChannel $c): array => [$c->value => $c->label()])->all())->native(false)->live(),
-                    DateTimePicker::make('at')->label(__('discounts.preview.at'))->seconds(false)->live(onBlur: true),
-                    TextInput::make('code')->label(__('discounts.preview.code'))->maxLength(64)->live(onBlur: true),
+                    DateTimePicker::make('at')->label(__('discounts.preview.at'))->helperText(__('discounts.preview.hints.at'))->seconds(false)->live(onBlur: true),
+                    TextInput::make('code')->label(__('discounts.preview.code'))->helperText(__('discounts.preview.hints.code'))->maxLength(64)->live(onBlur: true),
                 ]),
                 View::make('filament.discounts.preview-result')->viewData(fn (Get $get): array => self::result($get, $draft)),
             ]);

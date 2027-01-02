@@ -95,20 +95,20 @@ class WebhookEndpointResource extends Resource
             TextInput::make('name')->label(__('integrations.webhooks.name'))->required()->maxLength(255),
             TextInput::make('url')
                 ->label(__('integrations.webhooks.url'))
-                ->helperText(__('integrations.webhooks.url_hint'))
+                ->helperText(__('integrations.hints.url'))
                 ->maxLength(2048)
                 ->autocomplete(false)
                 ->required(fn (string $operation): bool => $operation === 'create'),
             CheckboxList::make('events')
                 ->label(__('integrations.webhooks.events'))
-                ->options(self::eventOptions(WebhookEndpoints::SELECTABLE_EVENTS))
+                ->options(self::eventOptions(WebhookEndpoints::SELECTABLE_EVENTS))->helperText(__('integrations.hints.events'))
                 ->required(),
             CheckboxList::make('request_types')
                 ->label(__('integrations.webhooks.request_types'))
-                ->options(OrderType::options())
+                ->options(OrderType::options())->helperText(__('integrations.hints.request_types'))
                 ->default([OrderType::Order->value])
                 ->required(),
-            Toggle::make('is_active')->label(__('integrations.webhooks.is_active'))->default(true),
+            Toggle::make('is_active')->label(__('integrations.webhooks.is_active'))->default(true)->helperText(__('integrations.hints.is_active')),
         ])->columns(1);
     }
 

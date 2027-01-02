@@ -54,7 +54,7 @@ final class VariantSwitchActions
                 self::axesSelect(),
                 Toggle::make('from_current')
                     ->label(__('admin_variants.switch.from_current'))
-                    ->helperText(__('admin_variants.switch.from_current_hint'))
+                    ->helperText(__('admin_variants.hints.from_current'))
                     ->default(false)
                     ->live(),
                 self::currentValue(1),
@@ -168,7 +168,7 @@ final class VariantSwitchActions
     {
         return Select::make('axes')
             ->label(__('admin_variants.switch.axes_label'))
-            ->helperText(__('admin_variants.switch.axes_hint'))
+            ->helperText(__('admin_variants.hints.axes'))
             ->multiple()
             ->options(fn (): array => OptionType::query()->where('is_active', true)->orderBy('sort_order')->orderBy('id')->pluck('name', 'id')->all())
             ->minItems(1)

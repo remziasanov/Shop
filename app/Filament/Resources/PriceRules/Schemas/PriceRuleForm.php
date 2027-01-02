@@ -72,7 +72,7 @@ final class PriceRuleForm
                             ->live(onBlur: true),
                         TextInput::make('priority')
                             ->label(__('admin_pricing.rules.fields.priority'))
-                            ->helperText(__('admin_pricing.rules.fields.priority_hint'))
+                            ->helperText(__('admin_pricing.hints.priority'))
                             ->numeric()
                             ->integer()
                             ->minValue(-1_000_000)
@@ -84,12 +84,12 @@ final class PriceRuleForm
                             ->default(true),
                         Toggle::make('show_as_discount')
                             ->label(__('admin_pricing.rules.fields.show_as_discount'))
-                            ->helperText(__('admin_pricing.rules.fields.show_as_discount_hint'))
+                            ->helperText(__('admin_pricing.hints.show_as_discount'))
                             ->default(false)
                             ->visible(fn (Get $get): bool => PriceRuleAction::tryFrom((string) $get('action'))?->isDiscount() === true),
                         Toggle::make('stop_processing')
                             ->label(__('admin_pricing.rules.fields.stop_processing'))
-                            ->helperText(__('admin_pricing.rules.fields.stop_processing_hint'))
+                            ->helperText(__('admin_pricing.hints.stop_processing'))
                             ->default(false),
                     ]),
                 ]),
@@ -139,7 +139,7 @@ final class PriceRuleForm
                         ->visible(fn (Get $get): bool => $get('scope') === PriceRuleScope::Products->value),
                     TagsInput::make('brands')
                         ->label(__('admin_pricing.rules.fields.brands'))
-                        ->helperText(__('admin_pricing.rules.fields.brands_hint'))
+                        ->helperText(__('admin_pricing.hints.brands'))
                         ->suggestions(fn (): array => self::brands())
                         ->required()
                         ->visible(fn (Get $get): bool => $get('scope') === PriceRuleScope::Brands->value),
@@ -155,7 +155,7 @@ final class PriceRuleForm
                 ->schema([
                     Select::make('group_ids')
                         ->label(__('admin_group_prices.rules.groups'))
-                        ->helperText(__('admin_group_prices.rules.groups_hint'))
+                        ->helperText(__('admin_group_prices.hints.group_ids'))
                         ->placeholder(__('admin_group_prices.rules.groups_all'))
                         ->options(fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all())
                         ->multiple()
@@ -258,8 +258,8 @@ final class PriceRuleForm
 
         return match (true) {
             $case === null => '',
-            $case->isPercent() => __('admin_pricing.rules.fields.value_hint_percent'),
-            default => __('admin_pricing.rules.fields.value_hint_rubles'),
+            $case->isPercent() => __('admin_pricing.hints.value_percent'),
+            default => __('admin_pricing.hints.value_rubles'),
         };
     }
 

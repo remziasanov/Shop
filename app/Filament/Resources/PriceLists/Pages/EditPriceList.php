@@ -75,13 +75,13 @@ class EditPriceList extends EditRecord
             ->modalDescription(__('b2b.price_lists.hints.import', ['rows' => PriceListImporter::MAX_FILE_ROWS]))
             ->schema([
                 FileUpload::make('file')
-                    ->label(__('b2b.price_lists.fields.file'))
+                    ->label(__('b2b.price_lists.fields.file'))->helperText(__('b2b.price_lists.hints.file'))
                     ->storeFiles(false)
                     ->maxSize(self::MAX_KILOBYTES)
                     ->rules(['extensions:xlsx,csv'])
                     ->required(),
                 Select::make('mode')
-                    ->label(__('b2b.price_lists.fields.mode'))
+                    ->label(__('b2b.price_lists.fields.mode'))->helperText(__('b2b.price_lists.hints.mode'))
                     ->options([
                         PriceListImporter::MODE_UPSERT => __('b2b.price_lists.modes.upsert'),
                         PriceListImporter::MODE_REPLACE => __('b2b.price_lists.modes.replace'),

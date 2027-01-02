@@ -28,10 +28,10 @@ final class StocktakingTab
                 FeatureStatus::make('stocktaking'),
                 Toggle::make('stocktaking_enabled')
                     ->label(__('stocktaking.settings.enabled'))
-                    ->helperText(__('stocktaking.settings.enabled_hint')),
+                    ->helperText(__('stocktaking.hints.stocktaking_enabled')),
                 Toggle::make('stocktaking_include_open_orders')
                     ->label(__('stocktaking.settings.include_open_orders'))
-                    ->helperText(__('stocktaking.settings.include_open_orders_hint')),
+                    ->helperText(__('stocktaking.hints.stocktaking_include_open_orders')),
             ]);
     }
 }

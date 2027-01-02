@@ -51,20 +51,15 @@ return [
     'file' => [
         'heading' => 'Файл для импорта',
         'file' => 'Файл .xlsx или .csv',
-        'file_help' => 'Кодировка CSV определяется автоматически (UTF-8 или Windows-1251), разделитель — «;» или «,».',
         'limits' => 'Максимальный размер загружаемого файла: :size МБ (лимит сервера: upload_max_filesize :upload, post_max_size :post).',
         'template' => 'Скачать шаблон',
         'photos_heading' => 'Фотографии',
         'photos_source' => 'Откуда брать фото, указанные именами файлов',
-        'photos_source_help' => 'Ссылки http/https в колонке «Фото» работают всегда; архив нужен только для имён файлов.',
         'source_none' => 'Нет',
         'source_zip' => 'ZIP-архив',
         'source_server_dir' => 'Папка или архив на сервере',
         'zip' => 'ZIP-архив с фото',
-        'zip_help' => 'Для больших архивов используйте папку на сервере.',
         'server_entry' => 'Папка или ZIP на сервере',
-        'server_entry_help' => 'Загрузите архив или папку по SFTP в storage/app/import-media/ (для больших архивов, которые не проходят по лимиту загрузки).',
-        'server_entry_empty' => 'В storage/app/import-media/ пока ничего нет.',
         'server_entry_dir' => ':name (папка)',
         'server_entry_zip' => ':name (ZIP, :size)',
         'next' => 'Далее',
@@ -206,5 +201,13 @@ return [
     'process_endpoint' => [
         'failed' => 'Не удалось обработать пачку. Импорт остановлен.',
         'retry' => 'Временная ошибка сервера, повторяем попытку…',
+    ],
+
+    'hints' => [
+        'file' => 'Кодировка CSV определяется автоматически (UTF-8 или Windows-1251), разделитель — «;» или «,».',
+        'media_source' => 'Ссылки http/https в колонке «Фото» работают всегда; архив нужен только для имён файлов.',
+        'media_zip' => 'Для больших архивов используйте папку на сервере.',
+        'media_server_entry' => 'Загрузите архив или папку по SFTP в storage/app/import-media/ (для больших архивов, которые не проходят по лимиту загрузки).',
+        'media_server_entry_empty' => 'В storage/app/import-media/ пока ничего нет.',
     ],
 ];

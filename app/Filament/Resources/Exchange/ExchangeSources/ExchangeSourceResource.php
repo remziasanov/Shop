@@ -107,7 +107,7 @@ class ExchangeSourceResource extends Resource
 
         return $schema->components([
             TextInput::make('name')->label(__('integrations.exchange.fields.name'))->required()->maxLength(255),
-            Select::make('kind')->label(__('integrations.exchange.fields.kind'))->options(self::options('kinds', ExchangeSourceKind::cases()))
+            Select::make('kind')->label(__('integrations.exchange.fields.kind'))->helperText(__('integrations.exchange.hints.kind'))->options(self::options('kinds', ExchangeSourceKind::cases()))
                 ->default(ExchangeSourceKind::Url->value)->selectablePlaceholder(false)->live()->required(),
             TextInput::make('url')
                 ->label(__('integrations.exchange.fields.url'))
@@ -116,7 +116,7 @@ class ExchangeSourceResource extends Resource
                 ->autocomplete(false)
                 ->visible($isUrl),
             Select::make('auth_header_name')
-                ->label(__('integrations.exchange.fields.auth_header_name'))
+                ->label(__('integrations.exchange.fields.auth_header_name'))->helperText(__('integrations.exchange.hints.auth_header_name'))
                 ->options(array_combine(ExchangeSources::HEADER_NAMES, ExchangeSources::HEADER_NAMES))
                 ->placeholder(__('integrations.exchange.hints.no_header'))
                 ->live()
@@ -132,24 +132,24 @@ class ExchangeSourceResource extends Resource
                 ? __('integrations.exchange.hints.folder', ['path' => app(ExchangePaths::class)->folder($record)])
                 : __('integrations.exchange.hints.folder_new'))
                 ->visible(fn (Get $get): bool => ! $isUrl($get)),
-            Select::make('format')->label(__('integrations.exchange.fields.format'))->options(self::options('formats', ExchangeFormat::cases()))
+            Select::make('format')->label(__('integrations.exchange.fields.format'))->helperText(__('integrations.exchange.hints.format'))->options(self::options('formats', ExchangeFormat::cases()))
                 ->default(ExchangeFormat::Xlsx->value)->selectablePlaceholder(false)->live()->required(),
             Text::make(__('integrations.exchange.hints.commerceml'))->visible(fn (Get $get): bool => self::value($get('format')) === ExchangeFormat::CommerceMl->value),
-            Select::make('mode')->label(__('integrations.exchange.fields.mode'))
+            Select::make('mode')->label(__('integrations.exchange.fields.mode'))->helperText(__('integrations.exchange.hints.mode'))
                 ->options([ImportMode::PricesStock->value => ImportMode::PricesStock->label(), ImportMode::CreateUpdate->value => ImportMode::CreateUpdate->label()])
                 ->default(ImportMode::PricesStock->value)->selectablePlaceholder(false)->required(),
-            Select::make('schedule')->label(__('integrations.exchange.fields.schedule'))->options(self::options('schedules', ExchangeSchedule::cases()))
+            Select::make('schedule')->label(__('integrations.exchange.fields.schedule'))->helperText(__('integrations.exchange.hints.schedule'))->options(self::options('schedules', ExchangeSchedule::cases()))
                 ->default(ExchangeSchedule::Hourly->value)->selectablePlaceholder(false)->live()->required(),
-            Select::make('daily_at')->label(__('integrations.exchange.fields.daily_at'))
+            Select::make('daily_at')->label(__('integrations.exchange.fields.daily_at'))->helperText(__('integrations.exchange.hints.daily_at'))
                 ->options(array_map(fn (int $hour): string => sprintf('%02d:00', $hour), range(0, 23)))
                 ->default(3)
                 ->visible(fn (Get $get): bool => self::value($get('schedule')) === ExchangeSchedule::Daily->value),
-            Select::make('missing_units')->label(__('integrations.exchange.fields.missing_units'))->options(self::options('missing_units', ExchangeMissingUnits::cases()))
+            Select::make('missing_units')->label(__('integrations.exchange.fields.missing_units'))->helperText(__('integrations.exchange.hints.missing_units'))->options(self::options('missing_units', ExchangeMissingUnits::cases()))
                 ->default(ExchangeMissingUnits::Keep->value)->selectablePlaceholder(false)->required(),
-            Select::make('empty_cell_policy')->label(__('integrations.exchange.fields.empty_cell_policy'))->options(EmptyCellPolicy::options())
+            Select::make('empty_cell_policy')->label(__('integrations.exchange.fields.empty_cell_policy'))->helperText(__('integrations.exchange.hints.empty_cell_policy'))->options(EmptyCellPolicy::options())
                 ->default(EmptyCellPolicy::Keep->value)->selectablePlaceholder(false)->required(),
             Toggle::make('stock_minus_open')->label(__('integrations.exchange.fields.stock_minus_open'))->helperText(__('integrations.exchange.hints.stock_minus_open')),
-            Toggle::make('is_active')->label(__('integrations.exchange.fields.is_active'))->default(true),
+            Toggle::make('is_active')->label(__('integrations.exchange.fields.is_active'))->helperText(__('integrations.exchange.hints.is_active'))->default(true),
             Text::make(__('integrations.exchange.hints.transports')),
         ])->columns(1);
     }

@@ -131,8 +131,8 @@ class ManageSeoSettings extends SettingsPage
         return Select::make($name)
             ->label(__($label))
             ->helperText(fn (Get $get): string => self::categoryValue($get($name)) === CookieCategory::Necessary->value
-                ? __('cookies.seo.necessary_warning')
-                : __('cookies.seo.category_hint'))
+                ? __('cookies.hints.code_category_necessary')
+                : __('cookies.hints.code_category'))
             ->options(CookieCategory::options())
             ->selectablePlaceholder(false)
             ->required()

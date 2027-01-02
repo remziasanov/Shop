@@ -69,7 +69,7 @@ class BlogRubricResource extends Resource
             TextInput::make('name')->label(__('blog.admin.rubric_fields.name'))->required()->maxLength(100),
             TextInput::make('slug')
                 ->label(__('blog.admin.rubric_fields.slug'))
-                ->helperText(__('blog.admin.fields.slug_hint'))
+                ->helperText(__('blog.hints.slug'))
                 ->regex('/^[a-z0-9]+(?:-[a-z0-9]+)*$/')
                 ->unique(ignoreRecord: true)
                 ->maxLength(240),

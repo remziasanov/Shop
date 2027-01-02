@@ -62,7 +62,7 @@ final class OrderReturnInfolist
                     ->state(fn (OrderReturn $record): string => app(OrderDeskSettings::class)->payments_enabled
                         ? ReturnPresenter::refundState($record)
                         : __('returns.money.to_return', ['amount' => Money::format(PaymentLedger::moneyPart($record))]))
-                    ->helperText(fn (): ?string => app(OrderDeskSettings::class)->payments_enabled ? null : __('returns.money.enable_hint'))
+                    ->helperText(fn (): ?string => app(OrderDeskSettings::class)->payments_enabled ? null : __('returns.hints.money'))
                     ->visible(fn (OrderReturn $record): bool => $record->status === StockDocumentStatus::Posted),
                 TextEntry::make('online_note')->hiddenLabel()->columnSpanFull()->color('gray')
                     ->state(__('returns.money.online_note'))

@@ -192,7 +192,7 @@ class CreateOrder extends Page
                     ->afterStateUpdated(fn () => $this->clearCustomer())
                     ->columnSpanFull(),
                 Select::make('customer_id')
-                    ->label(__('order_desk.manual.fields.customer'))
+                    ->label(__('order_desk.manual.fields.customer'))->helperText(__('order_desk.hints.customer'))
                     ->placeholder(__('order_desk.manual.fields.customer_placeholder'))
                     ->searchable()
                     ->live()
@@ -210,7 +210,7 @@ class CreateOrder extends Page
                     ->columnSpanFull(),
                 // CO-05: a member may be buying for one of their companies.
                 Select::make('company_id')
-                    ->label(__('order_desk.manual.fields.company'))
+                    ->label(__('order_desk.manual.fields.company'))->helperText(__('order_desk.hints.company'))
                     ->placeholder(__('b2b.companies.buying_self'))
                     ->options(fn (Get $get): array => $this->companyOptions($get('buyer_mode'), $get('customer_id')))
                     ->live()
@@ -224,15 +224,15 @@ class CreateOrder extends Page
                     })
                     ->columnSpanFull(),
                 Select::make('group_id')
-                    ->label(__('order_desk.manual.fields.group'))
+                    ->label(__('order_desk.manual.fields.group'))->helperText(__('order_desk.hints.group'))
                     ->placeholder(__('order_desk.manual.fields.group_guest'))
                     ->options(fn (): array => CustomerGroup::query()->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
                     ->live()
                     ->visible(fn (Get $get): bool => $this->canEditPrices() && $get('buyer_mode') !== 'existing')
                     ->columnSpanFull(),
                 TextInput::make('customer_name')->label(__('admin_orders.view.name'))->required()->maxLength(255),
-                TextInput::make('customer_phone')->label(__('admin_orders.view.phone'))->required()->maxLength(32),
-                TextInput::make('customer_email')->label(__('admin_orders.view.email'))->email()->maxLength(255),
+                TextInput::make('customer_phone')->label(__('admin_orders.view.phone'))->helperText(__('order_edit.hints.phone'))->required()->maxLength(32),
+                TextInput::make('customer_email')->label(__('admin_orders.view.email'))->helperText(__('order_edit.hints.email'))->email()->maxLength(255),
             ]);
     }
 
@@ -243,7 +243,7 @@ class CreateOrder extends Page
         return Section::make(__('order_edit.page.items'))
             ->schema([
                 Select::make('add_product')
-                    ->label(__('order_edit.page.add_product'))
+                    ->label(__('order_edit.page.add_product'))->helperText(__('order_edit.hints.add_product'))
                     ->placeholder(__('order_edit.page.add_product_placeholder'))
                     ->searchable()
                     ->live()
@@ -292,13 +292,13 @@ class CreateOrder extends Page
                 Text::make(__('order_desk.manual.hints.price_empty')),
                 // DS-20.
                 Toggle::make('apply_discounts')
-                    ->label(__('order_desk.manual.fields.apply_discounts'))
+                    ->label(__('order_desk.manual.fields.apply_discounts'))->helperText(__('order_desk.hints.apply_discounts'))
                     ->visible(fn (): bool => app(AutoDiscounts::class)->enabled()),
                 TextInput::make('promo_code')
-                    ->label(__('order_desk.manual.fields.promo_code'))
+                    ->label(__('order_desk.manual.fields.promo_code'))->helperText(__('order_desk.hints.promo_code'))
                     ->maxLength(64),
                 TextInput::make('manual_discount')
-                    ->label(__('order_edit.fields.manual_discount'))
+                    ->label(__('order_edit.fields.manual_discount'))->helperText($canPrices ? __('order_edit.hints.manual_discount') : __('order_edit.hints.manual_discount_forbidden'))
                     ->numeric()
                     ->minValue(0)
                     ->step('0.01')
@@ -307,7 +307,7 @@ class CreateOrder extends Page
                 // LP-17: the points of the chosen customer.
                 TextInput::make('points')
                     ->label(__('loyalty.order.staff_field'))
-                    ->helperText(fn (Get $get): string => __('loyalty.order.staff_hint', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
+                    ->helperText(fn (Get $get): string => __('loyalty.hints.order_points', ['count' => app(LoyaltyPayments::class)->view((int) $get('customer_id'))['balance']]))
                     ->numeric()->integer()->minValue(0)
                     ->visible(fn (Get $get): bool => $this->maySpendPoints($get('buyer_mode'), $get('customer_id'), $get('company_id'))),
                 Text::make(fn (): string => $this->certificateText())
@@ -325,7 +325,7 @@ class CreateOrder extends Page
             ->columns(['default' => 1, 'md' => 2])
             ->schema([
                 Select::make('delivery_method')
-                    ->label(__('admin_orders.view.delivery_method'))
+                    ->label(__('admin_orders.view.delivery_method'))->helperText(__('order_desk.hints.delivery_method'))
                     ->options(fn (): array => collect($methods->allDeliveries())->mapWithKeys(fn ($option): array => [$option->key => $option->name])->all())
                     ->required(fn (): bool => $methods->allDeliveries() !== [])
                     ->live()
@@ -341,7 +341,7 @@ class CreateOrder extends Page
                     ->suffix('₽')
                     ->placeholder(fn (Get $get): string => $this->deliveryRuleText($get)),
                 Select::make('address_id')
-                    ->label(__('order_desk.manual.fields.saved_address'))
+                    ->label(__('order_desk.manual.fields.saved_address'))->helperText(__('order_desk.hints.saved_address'))
                     ->options(fn (Get $get): array => $this->customer($get('customer_id'))?->addresses->mapWithKeys(fn ($address): array => [$address->id => $address->label.': '.$address->address])->all() ?? [])
                     ->live()
                     ->dehydrated(false)
@@ -349,23 +349,23 @@ class CreateOrder extends Page
                     ->afterStateUpdated(fn (mixed $state, Get $get, Set $set) => $set('delivery_address', $this->customer($get('customer_id'))?->addresses->firstWhere('id', (int) $state)?->address))
                     ->columnSpanFull(),
                 Textarea::make('delivery_address')
-                    ->label(__('admin_orders.view.delivery_address'))
+                    ->label(__('admin_orders.view.delivery_address'))->helperText(__('order_desk.hints.delivery_address'))
                     ->rows(2)
                     ->maxLength(2000)
                     ->columnSpanFull(),
                 Select::make('payment_method')
-                    ->label(__('admin_orders.view.payment_method'))
+                    ->label(__('admin_orders.view.payment_method'))->helperText(__('order_desk.hints.payment_method'))
                     ->options(fn (Get $get): array => collect($methods->allPayments())->mapWithKeys(fn ($option): array => [$option->key => $option->name])->all()
                         + $this->creditOption($get('buyer_mode'), $get('customer_id'), $get('company_id')))
                     ->live()
                     ->native(false),
                 // CR-08: a sum above the limit needs the right and a reason.
                 TextInput::make('credit_reason')
-                    ->label(__('b2b.credit.override_reason'))
+                    ->label(__('b2b.credit.override_reason'))->helperText(__('admin_orders.hints.credit_reason'))
                     ->maxLength(500)
                     ->visible(fn (Get $get): bool => $get('payment_method') === CreditService::KEY && app(PermissionService::class)->allowsCurrent('credit.override')),
                 Toggle::make('payment_received')
-                    ->label(__('payments.fields.received'))
+                    ->label(__('payments.fields.received'))->helperText(__('order_desk.hints.payment_received'))
                     ->live()
                     ->visible(fn (): bool => app(PaymentLedger::class)->mayManage($this->actor())),
                 TextInput::make('payment_amount')
@@ -377,7 +377,7 @@ class CreateOrder extends Page
                     ->suffix('₽')
                     ->visible(fn (Get $get): bool => (bool) $get('payment_received') && app(PaymentLedger::class)->mayManage($this->actor())),
                 DatePicker::make('desired_date')
-                    ->label(__('admin_orders.view.desired_date'))
+                    ->label(__('admin_orders.view.desired_date'))->helperText(__('order_desk.hints.desired_date'))
                     ->minDate(now()->startOfDay()),
             ]);
     }
@@ -388,12 +388,12 @@ class CreateOrder extends Page
             ->columns(['default' => 1, 'md' => 2])
             ->schema([
                 Select::make('source')
-                    ->label(__('order_desk.manual.fields.source'))
+                    ->label(__('order_desk.manual.fields.source'))->helperText(__('order_desk.hints.source'))
                     ->options(fn (): array => array_combine(app(OrderDeskSettings::class)->manual_order_sources, app(OrderDeskSettings::class)->manual_order_sources))
                     ->native(false),
-                Toggle::make('notify')->label(__('order_edit.page.notify')),
-                Textarea::make('customer_comment')->label(__('admin_orders.view.customer_comment'))->rows(2)->maxLength(5000),
-                Textarea::make('manager_comment')->label(__('admin_orders.view.manager_comment'))->rows(2)->maxLength(5000),
+                Toggle::make('notify')->label(__('order_edit.page.notify'))->helperText(__('order_desk.hints.notify')),
+                Textarea::make('customer_comment')->label(__('admin_orders.view.customer_comment'))->helperText(__('order_edit.hints.customer_comment'))->rows(2)->maxLength(5000),
+                Textarea::make('manager_comment')->label(__('admin_orders.view.manager_comment'))->helperText(__('order_edit.hints.manager_comment'))->rows(2)->maxLength(5000),
             ]);
     }
 
@@ -403,20 +403,20 @@ class CreateOrder extends Page
             ->schema([
                 Text::make(fn (): HtmlString => $this->consentText()),
                 Checkbox::make('consent')
-                    ->label(__('order_desk.manual.fields.consent'))
+                    ->label(__('order_desk.manual.fields.consent'))->helperText(__('order_desk.hints.consent'))
                     ->accepted()
                     ->validationMessages(['accepted' => __('order_desk.manual.errors.consent_required')]),
                 Select::make('consent_source')
-                    ->label(__('order_desk.manual.fields.consent_source'))
+                    ->label(__('order_desk.manual.fields.consent_source'))->helperText(__('order_desk.hints.consent_source'))
                     ->options(ConsentSource::staffOptions())
                     ->required()
                     ->native(false),
                 Checkbox::make('age_confirmed')
-                    ->label(fn (Get $get): string => __('order_desk.manual.fields.age_confirmed', ['age' => $this->ageLevel($get('items')) ?? '']))
+                    ->label(fn (Get $get): string => __('order_desk.manual.fields.age_confirmed', ['age' => $this->ageLevel($get('items')) ?? '']))->helperText(__('order_desk.hints.age_confirmed'))
                     ->visible(fn (Get $get): bool => $this->ageLevel($get('items')) !== null),
                 // RV-27: unticked by default, only while the reminders are on.
                 Checkbox::make('review_request')
-                    ->label(__('order_desk.manual.fields.review_request'))
+                    ->label(__('order_desk.manual.fields.review_request'))->helperText(__('order_desk.hints.review_request'))
                     ->visible(fn (): bool => app(ReviewSettings::class)->enabled && app(ReviewSettings::class)->requests_enabled),
             ]);
     }
@@ -622,7 +622,7 @@ class CreateOrder extends Page
             ->color('gray')
             ->visible(fn (): bool => $this->certificateId === null)
             ->modalHeading(__('certificates.order.manual_field'))
-            ->schema([TextInput::make('code')->label(__('certificates.find.label'))->required()->maxLength(100)->autocomplete(false)])
+            ->schema([TextInput::make('code')->label(__('certificates.find.label'))->helperText(__('order_desk.hints.certificate_code'))->required()->maxLength(100)->autocomplete(false)])
             ->action(function (array $data): void {
                 $order = new Order;
                 $order->type = OrderType::Order;

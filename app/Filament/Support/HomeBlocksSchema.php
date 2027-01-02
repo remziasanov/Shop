@@ -108,7 +108,7 @@ final class HomeBlocksSchema
             self::visible(),
             TextInput::make('title')->label(__('home.fields.title'))->maxLength(150),
             TextInput::make('subtitle')->label(__('home.fields.subtitle'))->maxLength(300),
-            TextInput::make('image_alt')->label(__('home.fields.image_alt'))->helperText(__('home.admin.image_alt_hint'))->maxLength(200),
+            TextInput::make('image_alt')->label(__('home.fields.image_alt'))->helperText(__('home.hints.image_alt'))->maxLength(200),
             ...self::imageFields('image', true),
             ...self::imageFields('image_mobile', false),
             ...self::buttonFields(),
@@ -119,7 +119,7 @@ final class HomeBlocksSchema
     {
         return self::block('slider', 'rectangle-stack', [
             self::visible(),
-            Toggle::make('autoplay')->label(__('home.fields.autoplay'))->helperText(__('home.admin.autoplay_a11y_hint'))->default(true),
+            Toggle::make('autoplay')->label(__('home.fields.autoplay'))->helperText(__('home.hints.autoplay'))->default(true),
             TextInput::make('interval')
                 ->label(__('home.fields.interval'))
                 ->numeric()->integer()->minValue(2)->maxValue(60)->default(5)->required(),
@@ -128,7 +128,7 @@ final class HomeBlocksSchema
                 ->schema([
                     TextInput::make('title')->label(__('home.fields.title'))->maxLength(150),
                     TextInput::make('subtitle')->label(__('home.fields.subtitle'))->maxLength(300),
-                    TextInput::make('image_alt')->label(__('home.fields.image_alt'))->helperText(__('home.admin.image_alt_hint'))->maxLength(200),
+                    TextInput::make('image_alt')->label(__('home.fields.image_alt'))->helperText(__('home.hints.image_alt'))->maxLength(200),
                     ...self::imageFields('image', true),
                     ...self::imageFields('image_mobile', false),
                     ...self::buttonFields(),
@@ -261,7 +261,7 @@ final class HomeBlocksSchema
             TextInput::make('caption')->label(__('blocks.admin.caption'))->maxLength(300),
             TextInput::make('link')
                 ->label(__('blocks.admin.link'))
-                ->helperText(__('home.admin.link_hint'))
+                ->helperText(__('home.hints.link'))
                 ->maxLength(500)
                 ->rule(fn (): Closure => self::linkRule()),
         ]);
@@ -363,7 +363,7 @@ final class HomeBlocksSchema
             self::visible(),
             Textarea::make('html')
                 ->label(__('home.fields.html'))
-                ->helperText(__('home.admin.html_hint'))
+                ->helperText(__('home.hints.html'))
                 ->required()
                 ->rows(12)
                 ->maxLength(20000)
@@ -427,7 +427,7 @@ final class HomeBlocksSchema
             TextInput::make('button_text')->label(__('home.fields.button_text'))->maxLength(60),
             TextInput::make('button_link')
                 ->label(__('home.fields.button_link'))
-                ->helperText(__('home.admin.link_hint'))
+                ->helperText(__('home.hints.link'))
                 ->maxLength(500)
                 ->rule(fn (): Closure => self::linkRule()),
         ];
@@ -463,7 +463,7 @@ final class HomeBlocksSchema
 
         $fields[] = FileUpload::make($field.'_upload')
             ->label($label)
-            ->helperText(__('home.admin.image_hint', ['size' => PhotoUpload::effectiveMaxLabel()]))
+            ->helperText(__('home.hints.image_upload', ['size' => PhotoUpload::effectiveMaxLabel()]))
             ->image()
             ->disk(HomeImages::TEMP_DISK)
             ->directory(HomeImages::TEMP_DIRECTORY)

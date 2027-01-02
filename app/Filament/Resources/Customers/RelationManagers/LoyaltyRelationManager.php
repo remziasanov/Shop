@@ -80,9 +80,9 @@ class LoyaltyRelationManager extends RelationManager
                     ->modalDescription(__('help_actions.loyalty.points_adjust'))
                     ->visible(fn (): bool => auth()->user() instanceof User && app(LoyaltyAdjustments::class)->may(auth()->user()))
                     ->schema([
-                        TextInput::make('points')->label(__('loyalty.admin.adjust_points'))->helperText(__('loyalty.admin.adjust_hint', ['max' => app(LoyaltySettings::class)->points_manual_max]))
+                        TextInput::make('points')->label(__('loyalty.admin.adjust_points'))->helperText(__('loyalty.hints.adjust_points', ['max' => app(LoyaltySettings::class)->points_manual_max]))
                             ->numeric()->integer()->required(),
-                        Textarea::make('reason')->label(__('loyalty.admin.reason'))->helperText(__('loyalty.admin.reason_hint'))->required()->maxLength(255),
+                        Textarea::make('reason')->label(__('loyalty.admin.reason'))->helperText(__('loyalty.hints.reason'))->required()->maxLength(255),
                     ])
                     ->action(function (array $data): void {
                         $user = auth()->user();

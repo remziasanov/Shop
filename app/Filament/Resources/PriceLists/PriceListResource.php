@@ -75,9 +75,9 @@ class PriceListResource extends Resource
         return $schema->components([
             TextInput::make('name')->label(__('b2b.price_lists.fields.name'))->required()->maxLength(255),
             TextInput::make('code')->label(__('b2b.price_lists.fields.code'))->helperText(__('b2b.price_lists.hints.code'))->required()->maxLength(64),
-            DatePicker::make('valid_from')->label(__('b2b.price_lists.fields.valid_from')),
-            DatePicker::make('valid_until')->label(__('b2b.price_lists.fields.valid_until')),
-            Toggle::make('is_active')->label(__('b2b.price_lists.fields.is_active'))->default(true),
+            DatePicker::make('valid_from')->label(__('b2b.price_lists.fields.valid_from'))->helperText(__('b2b.price_lists.hints.valid_from')),
+            DatePicker::make('valid_until')->label(__('b2b.price_lists.fields.valid_until'))->helperText(__('b2b.price_lists.hints.valid_until')),
+            Toggle::make('is_active')->label(__('b2b.price_lists.fields.is_active'))->default(true)->helperText(__('b2b.price_lists.hints.is_active')),
             Textarea::make('note')->label(__('b2b.price_lists.fields.note'))->maxLength(2000)->columnSpanFull(),
         ])->columns(2);
     }

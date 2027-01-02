@@ -73,7 +73,7 @@ class TagResource extends Resource
     {
         return $schema->components([
             Select::make('kind')
-                ->label(__('automation.tags.kind'))
+                ->label(__('automation.tags.kind'))->helperText(__('automation.hints.kind'))
                 ->options(fn (): array => self::kindOptions())
                 ->disabledOn('edit')
                 ->required(),
@@ -83,7 +83,7 @@ class TagResource extends Resource
                 ->options(fn (): array => collect(TagTone::cases())->mapWithKeys(fn (TagTone $tone): array => [$tone->value => __('automation.tags.tones.'.$tone->value)])->all())
                 ->default(TagTone::Gray->value)
                 ->required(),
-            TextInput::make('position')->label(__('automation.tags.position'))->integer()->minValue(0)->default(0),
+            TextInput::make('position')->label(__('automation.tags.position'))->helperText(__('automation.hints.position'))->integer()->minValue(0)->default(0),
         ])->columns(1);
     }
 

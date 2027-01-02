@@ -110,7 +110,7 @@ class AutomationRuleResource extends Resource
             TextInput::make('name')->label(__('automation.rules.name'))->required()->maxLength(255),
             Select::make('trigger')
                 ->label(__('automation.rules.trigger'))
-                ->options(fn (?AutomationRule $record): array => self::triggerOptions($record))
+                ->options(fn (?AutomationRule $record): array => self::triggerOptions($record))->helperText(__('automation.hints.trigger'))
                 ->live()
                 ->required(),
             Text::make(__('automation.rules.duplicate_notice'))
@@ -130,7 +130,7 @@ class AutomationRuleResource extends Resource
                 ->reorderable()
                 ->addActionLabel(__('automation.rules.add_action'))
                 ->required(),
-            Toggle::make('is_active')->label(__('automation.rules.is_active'))->default(false),
+            Toggle::make('is_active')->label(__('automation.rules.is_active'))->helperText(__('automation.hints.is_active'))->default(false),
         ])->columns(1);
     }
 
@@ -188,7 +188,7 @@ class AutomationRuleResource extends Resource
             ->authorize(fn (AutomationRule $record): bool => Gate::allows('view', $record))
             ->visible(fn (AutomationRule $record): bool => in_array($record->trigger, [AutomationTrigger::OrderCreated, AutomationTrigger::OrderStatusChanged, AutomationTrigger::OrderTotalReached], true)
                 && app(PermissionService::class)->allowsCurrent('orders.view'))
-            ->schema([TextInput::make('number')->label(__('automation.rules.check_number'))->required()->maxLength(32)])
+            ->schema([TextInput::make('number')->label(__('automation.rules.check_number'))->helperText(__('automation.hints.number'))->required()->maxLength(32)])
             ->action(function (AutomationRule $record, array $data): void {
                 $order = Order::query()->where('number', trim((string) $data['number']))->first();
 
@@ -286,6 +286,16 @@ class AutomationRuleResource extends Resource
             ->label(__('automation.fields.'.$key))
             ->multiple()
             ->options($options)
+            ->helperText(match ($key) {
+                'statuses' => __('automation.hints.statuses'),
+                'types' => __('automation.hints.types'),
+                'channels' => __('automation.hints.channels'),
+                'group_ids' => __('automation.hints.group_ids'),
+                'delivery_methods' => __('automation.hints.delivery_methods'),
+                'payment_methods' => __('automation.hints.payment_methods'),
+                'category_ids' => __('automation.hints.category_ids'),
+                default => null,
+            })
             ->visible(self::when($key));
 
         return [
@@ -293,20 +303,20 @@ class AutomationRuleResource extends Resource
             $multi('types', fn (): array => OrderType::options()),
             $multi('channels', fn (): array => OrderChannel::options(true)),
             $multi('group_ids', fn (): array => CustomerGroup::query()->ordered()->pluck('name', 'id')->all()),
-            TextInput::make('conditions.total_from')->label(__('automation.fields.total_from'))->maxLength(12)->visible(self::when('total_from'))
+            TextInput::make('conditions.total_from')->label(__('automation.fields.total_from'))->helperText(__('automation.hints.total_from'))->maxLength(12)->visible(self::when('total_from'))
                 ->required(fn (Get $get): bool => self::trigger($get('trigger')) === AutomationTrigger::OrderTotalReached),
-            TextInput::make('conditions.total_to')->label(__('automation.fields.total_to'))->maxLength(12)->visible(self::when('total_to')),
+            TextInput::make('conditions.total_to')->label(__('automation.fields.total_to'))->helperText(__('automation.hints.total_to'))->maxLength(12)->visible(self::when('total_to')),
             $multi('delivery_methods', fn (): array => self::methodNames(app(SalesSettings::class)->delivery_methods)),
             $multi('payment_methods', fn (): array => self::methodNames(app(SalesSettings::class)->payment_methods)),
             Select::make('conditions.has_company')
-                ->label(__('automation.fields.has_company'))
+                ->label(__('automation.fields.has_company'))->helperText(__('automation.hints.has_company'))
                 ->options(['yes' => __('automation.fields.has_company_yes'), 'no' => __('automation.fields.has_company_no')])
                 ->dehydrateStateUsing(fn (mixed $state): ?bool => blank($state) ? null : $state === 'yes')
                 ->visible(self::when('has_company')),
             $multi('category_ids', fn (): array => app(CategoryTree::class)->indentedOptions()),
-            Toggle::make('conditions.only_zero')->label(__('automation.fields.only_zero'))->visible(self::when('only_zero')),
+            Toggle::make('conditions.only_zero')->label(__('automation.fields.only_zero'))->helperText(__('automation.hints.only_zero'))->visible(self::when('only_zero')),
             Select::make('conditions.stage')
-                ->label(__('automation.fields.stage'))
+                ->label(__('automation.fields.stage'))->helperText(__('automation.hints.stage'))
                 ->options(['approved' => __('automation.fields.stages.approved'), 'submitted' => __('automation.fields.stages.submitted')])
                 ->default(RuleConditions::STAGE_APPROVED)
                 ->live()
@@ -342,12 +352,12 @@ class AutomationRuleResource extends Resource
 
         return [
             Select::make('type')
-                ->label(__('automation.fields.type'))
+                ->label(__('automation.fields.type'))->helperText(__('automation.hints.type'))
                 ->options(fn (Get $get, ?AutomationRule $record): array => self::actionOptions(self::trigger($get('../../trigger')), $record))
                 ->live()
                 ->required(),
             Select::make('to')
-                ->label(__('automation.fields.to'))
+                ->label(__('automation.fields.to'))->helperText(__('automation.hints.to'))
                 ->options(fn (Get $get): array => (string) $get('type') === AutomationAction::NotifyTelegram->value
                     ? ['chat' => __('automation.fields.to_chat'), 'staff' => __('automation.fields.to_staff')]
                     : ['shop' => __('automation.fields.to_shop'), 'staff' => __('automation.fields.to_staff')])
@@ -356,38 +366,39 @@ class AutomationRuleResource extends Resource
                 ->visible($is(...$notify)),
             Select::make('user_id')
                 ->label(__('automation.fields.staff'))
+                ->helperText(fn (Get $get): string => (string) $get('type') === AutomationAction::AssignManager->value ? __('automation.hints.user_id_assign') : __('automation.hints.user_id'))
                 ->options($staff)
                 ->required()
                 ->visible(fn (Get $get): bool => ((string) $get('type') === AutomationAction::NotifyTelegram->value && $get('to') === 'staff')
                     || ((string) $get('type') === AutomationAction::AssignManager->value && $get('mode') === 'user')),
             Select::make('mode')
-                ->label(__('automation.fields.mode'))
+                ->label(__('automation.fields.mode'))->helperText(__('automation.hints.mode'))
                 ->options(['user' => __('automation.fields.mode_user'), 'round_robin' => __('automation.fields.mode_round_robin')])
                 ->default('user')
                 ->selectablePlaceholder(false)
                 ->live()
                 ->visible($is(AutomationAction::AssignManager)),
             Select::make('user_ids')
-                ->label(__('automation.fields.staff_list'))
+                ->label(__('automation.fields.staff_list'))->helperText(__('automation.hints.user_ids'))
                 ->multiple()
                 ->options($staff)
                 ->required()
                 ->visible(fn (Get $get): bool => ((string) $get('type') === AutomationAction::NotifyEmail->value && $get('to') === 'staff')
                     || ((string) $get('type') === AutomationAction::AssignManager->value && $get('mode') === 'round_robin')),
-            Toggle::make('replace')->label(__('automation.fields.replace'))->default(false)->visible($is(AutomationAction::AssignManager)),
+            Toggle::make('replace')->label(__('automation.fields.replace'))->helperText(__('automation.hints.replace'))->default(false)->visible($is(AutomationAction::AssignManager)),
             Select::make('tag_id')
-                ->label(__('automation.fields.tag'))
+                ->label(__('automation.fields.tag'))->helperText(__('automation.hints.tag_id'))
                 ->options(fn (Get $get): array => self::tagOptions(self::trigger($get('../../trigger'))))
                 ->required()
                 ->visible($is(AutomationAction::AddTag)),
             Select::make('endpoint_id')
-                ->label(__('automation.fields.endpoint'))
+                ->label(__('automation.fields.endpoint'))->helperText(__('automation.hints.endpoint_id'))
                 ->options(fn (): array => WebhookEndpoint::query()->orderBy('id')->pluck('name', 'id')->all())
                 ->required()
                 ->visible($is(AutomationAction::SendWebhook)),
             Textarea::make('text')
                 ->label(__('automation.fields.text'))
-                ->helperText(__('automation.fields.text_hint'))
+                ->helperText(__('automation.hints.text'))
                 ->maxLength(AutomationRules::MAX_TEXT)
                 ->rows(2)
                 ->visible($is(...$notify)),
