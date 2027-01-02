@@ -70,7 +70,7 @@ final class WholesaleDecisionActions
             ->schema([
                 Textarea::make('reason')
                     ->label(__('wholesale.actions.reject_reason'))
-                    ->helperText(__('wholesale.actions.reject_reason_hint'))
+                    ->helperText(__('wholesale.hints.reason'))
                     ->required()
                     ->maxLength(1000)
                     ->rows(3),
