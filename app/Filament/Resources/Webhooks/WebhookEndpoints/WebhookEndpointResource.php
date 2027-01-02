@@ -95,7 +95,7 @@ class WebhookEndpointResource extends Resource
             TextInput::make('name')->label(__('integrations.webhooks.name'))->required()->maxLength(255),
             TextInput::make('url')
                 ->label(__('integrations.webhooks.url'))
-                ->helperText(__('integrations.webhooks.url_hint'))
+                ->helperText(__('integrations.hints.url'))
                 ->maxLength(2048)
                 ->autocomplete(false)
                 ->required(fn (string $operation): bool => $operation === 'create'),

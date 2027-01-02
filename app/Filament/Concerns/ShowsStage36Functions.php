@@ -21,7 +21,7 @@ trait ShowsStage36Functions
         return Toggle::make($name)
             ->label(__($page.'.settings.'.$name))
             ->disabled(! $available)
-            ->helperText($available ? __($page.'.hints.'.$name) : __($page.'.hints.'.$name).' '.__('integrations.unavailable'));
+            ->helperText($available ? __($page.'.hints.'.$name) : __($page.'.hints.'.$name).' '.__('integrations.hints.unavailable'));
     }
 
     /**

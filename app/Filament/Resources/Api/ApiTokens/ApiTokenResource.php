@@ -97,7 +97,7 @@ class ApiTokenResource extends Resource
             TextInput::make('name')->label(__('integrations.api.name'))->required()->maxLength(ApiTokens::MAX_NAME),
             CheckboxList::make('abilities')
                 ->label(__('integrations.api.abilities_label'))
-                ->helperText(__('integrations.api.abilities_hint'))
+                ->helperText(__('integrations.hints.abilities'))
                 ->options(fn (?ApiToken $record): array => self::abilityOptions($record))
                 ->disableOptionWhen(fn (string $value, ?ApiToken $record): bool => self::contactsLocked($value, $record))
                 ->descriptions(fn (?ApiToken $record): array => self::contactsLocked(ApiAbility::OrdersContacts->value, $record)
@@ -114,7 +114,7 @@ class ApiTokenResource extends Resource
                 ->visibleOn('create'),
             TagsInput::make('allowed_ips')
                 ->label(__('integrations.api.allowed_ips'))
-                ->helperText(__('integrations.api.allowed_ips_hint', ['limit' => ApiTokens::MAX_IPS]))
+                ->helperText(__('integrations.hints.allowed_ips', ['limit' => ApiTokens::MAX_IPS]))
                 ->splitKeys(['Tab', ',', ' ']),
         ])->columns(1);
     }
