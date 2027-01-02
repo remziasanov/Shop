@@ -99,7 +99,7 @@ it('opens every fix link for the Administrator', function (): void {
         }
 
         expect($fix->allowed())->toBeTrue("{$key} is hidden from the Administrator");
-        expect($this->get($fix->url())->status())->toBe(200, $key.": ".$fix->url());
+        expect($this->get($fix->url())->status())->toBe(200, $key.': '.$fix->url());
     }
 
     $never = new CheckResult('feed_build', 'x', CheckStatus::Warning, __('system.values.never'));

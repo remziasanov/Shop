@@ -174,10 +174,10 @@ class MenuItemResource extends Resource
             ])
             ->recordActions([
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.content.menu_delete')),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make(),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.content.menu_delete_many')),
             ])
             ->description(__('admin_content.menu.table.reorder_hint'))
             ->recordUrl(fn (MenuItem $record): string => static::getUrl('edit', ['record' => $record]));

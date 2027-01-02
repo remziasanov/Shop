@@ -124,7 +124,7 @@ class ViewOrder extends ViewRecord
             DeleteAction::make()
                 ->label(__('admin_orders.actions.delete'))
                 // PS-05: a paid request warns about the refund.
-                ->modalDescription(fn (): ?string => $this->paidWarning())
+                ->modalDescription(fn (): string => trim((string) $this->paidWarning().' '.__('help_actions.orders.delete')))
                 ->using(function (Order $record): bool {
                     try {
                         app(OrderService::class)->delete($record, $this->actor());
@@ -193,6 +193,7 @@ class ViewOrder extends ViewRecord
         return Action::make('change_status')
             ->label(__('admin_orders.actions.change_status'))
             ->icon(Heroicon::OutlinedArrowPath)
+            ->modalDescription(__('help_actions.orders.status'))
             ->visible(fn (): bool => Gate::allows('update', $this->record) && $this->allowedStatuses() !== [])
             ->fillForm(fn (): array => $this->trackingState())
             ->schema([
@@ -564,6 +565,7 @@ class ViewOrder extends ViewRecord
                 ->label(__('payments.actions.void'))
                 ->icon(Heroicon::OutlinedXCircle)
                 ->color('gray')
+                ->modalDescription(__('help_actions.orders.void_payment'))
                 ->visible(fn (): bool => $visible() && $this->record->payments->whereNull('voided_at')->isNotEmpty())
                 ->fillForm(fn (): array => ['version' => $this->record->version])
                 ->schema([

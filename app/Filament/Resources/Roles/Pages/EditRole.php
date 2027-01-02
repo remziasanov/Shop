@@ -23,7 +23,7 @@ class EditRole extends EditRecord
     {
         return [
             RoleResource::duplicateAction(),
-            DeleteAction::make()->using(fn (Role $record): bool => RoleResource::deleteRecord($record)),
+            DeleteAction::make()->modalDescription(__('help_actions.users.role_delete'))->using(fn (Role $record): bool => RoleResource::deleteRecord($record)),
         ];
     }
 

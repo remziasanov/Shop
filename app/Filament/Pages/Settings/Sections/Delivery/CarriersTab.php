@@ -151,6 +151,7 @@ final class CarriersTab
                     ->label(__('delivery_settings.actions.delete_keys'))
                     ->color('danger')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.delivery.carrier_forget'))
                     ->visible(fn (ManageDeliverySettings $livewire): bool => $livewire->canEdit() && app(CarrierManager::class)->secrets($code) !== [])
                     ->action(fn (ManageDeliverySettings $livewire) => $livewire->deleteCarrierKeys($code)),
             ])->columnSpanFull(),

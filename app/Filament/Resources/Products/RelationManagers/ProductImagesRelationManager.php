@@ -98,11 +98,11 @@ class ProductImagesRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.products.image_delete')),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()->modalDescription(__('help_actions.products.images_delete')),
                 ]),
             ]);
     }

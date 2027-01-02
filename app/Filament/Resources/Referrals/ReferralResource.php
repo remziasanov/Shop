@@ -111,6 +111,7 @@ class ReferralResource extends Resource
                     ->icon(Heroicon::OutlinedCheckCircle)
                     ->color('success')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.loyalty.referral_approve'))
                     ->visible(fn (LoyaltyReferral $record): bool => $record->status === ReferralStatus::Review && Gate::allows('decide', $record))
                     ->action(fn (LoyaltyReferral $record) => self::run(fn (ReferralModeration $moderation, User $actor) => $moderation->approve($actor, $record->id))),
                 Action::make('reject')
@@ -118,6 +119,7 @@ class ReferralResource extends Resource
                     ->icon(Heroicon::OutlinedXCircle)
                     ->color('danger')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.loyalty.referral_reject'))
                     ->visible(fn (LoyaltyReferral $record): bool => in_array($record->status, [ReferralStatus::Registered, ReferralStatus::Review, ReferralStatus::Qualified], true) && Gate::allows('decide', $record))
                     ->action(fn (LoyaltyReferral $record) => self::run(fn (ReferralModeration $moderation, User $actor) => $moderation->reject($actor, $record->id))),
             ]);

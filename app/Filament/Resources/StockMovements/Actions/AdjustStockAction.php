@@ -41,6 +41,7 @@ final class AdjustStockAction
             ->label(__('stock_journal.adjust.action'))
             ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
             ->color('gray')
+            ->modalDescription(__('help_actions.catalog.stock_adjust'))
             ->visible(function (?Model $record) use ($unit): bool {
                 if (! self::allowed()) {
                     return false;

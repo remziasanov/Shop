@@ -14,6 +14,6 @@ class EditMenuItem extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        return [DeleteAction::make()];
+        return [DeleteAction::make()->modalDescription(__('help_actions.content.menu_delete'))];
     }
 }

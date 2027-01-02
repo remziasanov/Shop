@@ -261,6 +261,7 @@ final class CustomersTable
         return BulkAction::make('change_group')
             ->label(__('customers.actions.change_group_bulk'))
             ->icon('heroicon-o-user-group')
+            ->modalDescription(__('help_actions.customers.change_group'))
             ->visible(fn (): bool => Gate::allows('changeGroupAny', Customer::class))
             ->schema([
                 Select::make('group_id')

@@ -64,9 +64,9 @@ class EditProduct extends EditRecord
                 }),
             DeleteAction::make()
                 // BN-07: a component may be deleted softly, but the staff member is told what it breaks.
-                ->modalDescription(fn (Product $record): string => BundleTable::warning([$record->id]) ?? __('filament-actions::delete.single.modal.description')),
+                ->modalDescription(fn (Product $record): string => trim((string) BundleTable::warning([$record->id]).' '.__('help_actions.products.delete'))),
             RestoreAction::make(),
-            BundleTable::guardForceDelete(ForceDeleteAction::make()),
+            BundleTable::guardForceDelete(ForceDeleteAction::make()->modalDescription(__('help_actions.products.force_delete'))),
         ];
     }
 

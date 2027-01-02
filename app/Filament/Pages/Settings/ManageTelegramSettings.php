@@ -107,6 +107,7 @@ class ManageTelegramSettings extends SettingsPage
                         ->label(__('telegram.admin.actions.disconnect'))
                         ->color('danger')
                         ->requiresConfirmation()
+                        ->modalDescription(__('help_actions.integrations.bot_disconnect'))
                         ->visible(fn (): bool => $this->canEdit() && app(TelegramBotSetup::class)->isConnected())
                         ->action(fn () => $this->disconnectBot()),
                     Action::make('sendWorkChatTest')

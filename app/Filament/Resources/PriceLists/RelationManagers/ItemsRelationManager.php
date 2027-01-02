@@ -89,6 +89,7 @@ class ItemsRelationManager extends RelationManager
                     ->icon(Heroicon::OutlinedTrash)
                     ->color('danger')
                     ->requiresConfirmation()
+                    ->modalDescription(__('help_actions.customers.price_row_delete'))
                     ->visible(fn (): bool => $this->editable())
                     ->action(fn (PriceListItem $record) => app(PriceListService::class)->removeRow(PriceListResource::actor(), $record)),
             ]);

@@ -130,6 +130,7 @@ class ImportResource extends Resource
                     ->icon(Heroicon::OutlinedEye)
                     ->url(fn (Import $record): string => static::getUrl('view', ['record' => $record])),
                 DeleteAction::make()
+                    ->modalDescription(__('help_actions.imports.delete'))
                     ->label(__('import_ui.resource.delete')),
             ])
             ->toolbarActions([]);

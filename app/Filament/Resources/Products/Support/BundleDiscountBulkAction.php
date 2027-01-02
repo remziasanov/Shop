@@ -34,6 +34,7 @@ class BundleDiscountBulkAction extends BulkAction
             ->label(__('bundles.admin.bulk_discount'))
             ->icon(Heroicon::OutlinedReceiptPercent)
             ->visible(fn (): bool => app(BundleFeatures::class)->enabled() && Gate::allows('changePrices', Product::class))
+            ->modalDescription(__('help_actions.products.bulk_bundle_discount'))
             ->fetchSelectedRecords(false)
             ->deselectRecordsAfterCompletion()
             ->schema([

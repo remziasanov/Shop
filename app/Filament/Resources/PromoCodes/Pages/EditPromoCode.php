@@ -27,7 +27,7 @@ class EditPromoCode extends EditRecord
     {
         return [
             ViewAction::make(),
-            DeleteAction::make(),
+            DeleteAction::make()->modalDescription(__('help_actions.promo.code_delete')),
         ];
     }
 

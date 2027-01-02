@@ -205,6 +205,7 @@ class ValuesRelationManager extends RelationManager
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.catalog.option_value_delete'))
             ->visible(fn (): bool => $this->canManage())
             ->action(function (OptionValue $record): void {
                 abort_unless($this->canManage(), 403);

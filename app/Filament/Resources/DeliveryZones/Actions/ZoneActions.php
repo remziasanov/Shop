@@ -45,7 +45,7 @@ final class ZoneActions
 
     public static function delete(): DeleteAction
     {
-        return DeleteAction::make()->using(function (DeliveryZone $record): bool {
+        return DeleteAction::make()->modalDescription(__('help_actions.delivery.zone_delete'))->using(function (DeliveryZone $record): bool {
             app(ZoneSaver::class)->delete($record, self::actor());
 
             return true;

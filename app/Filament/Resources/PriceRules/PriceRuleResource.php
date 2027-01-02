@@ -79,6 +79,7 @@ class PriceRuleResource extends Resource
     public static function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
+            ->modalDescription(__('help_actions.promo.price_rule_delete'))
             ->using(function (PriceRule $record): bool {
                 app(PriceRuleSaver::class)->delete($record);
 

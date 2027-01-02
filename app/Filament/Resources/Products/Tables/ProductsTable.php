@@ -527,11 +527,11 @@ final class ProductsTable
             GroupPriceBulkAction::make(),
             ExportSelectedAction::make(),
             DeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)
-                ->modalDescription(fn (DeleteBulkAction $action): string => BundleTable::selectionWarning($action)
-                    ?? __('filament-actions::delete.multiple.modal.description')),
+                ->modalDescription(fn (DeleteBulkAction $action): string => trim((string) BundleTable::selectionWarning($action)
+                    .' '.__('help_actions.products.delete_many'))),
             RestoreBulkAction::make()->chunkSelectedRecords(self::CHUNK),
             // Force deletion fires the model event that removes the photo files (AD-44).
-            BundleTable::guardForceDeleteBulk(ForceDeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)),
+            BundleTable::guardForceDeleteBulk(ForceDeleteBulkAction::make()->chunkSelectedRecords(self::CHUNK)->modalDescription(__('help_actions.products.force_delete_many'))),
         ];
     }
 
@@ -554,8 +554,12 @@ final class ProductsTable
             ->chunkSelectedRecords(self::CHUNK)
             ->deselectRecordsAfterCompletion()
             // BN-07: switching a component off is confirmed with the bundles it breaks named.
-            ->modalDescription(fn (BulkAction $action): string => ($name === 'deactivate' ? BundleTable::selectionWarning($action) : null)
-                ?? __('filament-actions::modal.confirmation'))
+            // HN-14: the overwriting actions say that the previous values are not kept.
+            ->modalDescription(fn (BulkAction $action): string => match ($name) {
+                'move', 'set_mode', 'set_age', 'set_flags' => __('help_actions.products.bulk_'.$name),
+                'deactivate' => BundleTable::selectionWarning($action) ?? __('filament-actions::modal.confirmation'),
+                default => __('filament-actions::modal.confirmation'),
+            })
             ->action(function (Enumerable $records, array $data) use ($changes, $affectsPrice): void {
                 abort_unless(Gate::allows('bulk', Product::class), 403);
 

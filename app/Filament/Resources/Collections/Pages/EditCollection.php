@@ -34,7 +34,7 @@ class EditCollection extends EditRecord
     {
         return [
             CollectionResource::openOnSiteAction(),
-            DeleteAction::make(),
+            DeleteAction::make()->modalDescription(__('help_actions.content.collection_delete')),
         ];
     }
 

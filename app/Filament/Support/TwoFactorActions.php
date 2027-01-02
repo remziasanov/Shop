@@ -93,6 +93,7 @@ final class TwoFactorActions
         return Action::make('regenerateRecoveryCodes')
             ->label(__('security.actions.regenerate'))
             ->color('gray')
+            ->modalDescription(__('help_actions.users.recovery_codes'))
             ->modalWidth(Width::Medium)
             ->visible(fn (): bool => self::featureOn() && self::configured())
             ->schema([

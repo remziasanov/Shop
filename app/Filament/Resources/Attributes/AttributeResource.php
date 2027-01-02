@@ -235,10 +235,10 @@ class AttributeResource extends Resource
     public static function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
-            ->modalDescription(function (Attribute $record): ?string {
+            ->modalDescription(function (Attribute $record): string {
                 $count = self::usage($record);
 
-                return $count > 0 ? AttributeException::inUse($count)->getMessage() : null;
+                return $count > 0 ? AttributeException::inUse($count)->getMessage() : __('help_actions.catalog.attribute_delete');
             })
             ->using(function (Attribute $record): bool {
                 try {

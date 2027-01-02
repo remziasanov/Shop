@@ -141,10 +141,10 @@ class PageResource extends Resource
             ->recordActions([
                 self::openOnSiteAction(),
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()->modalDescription(__('help_actions.content.page_delete')),
             ])
             ->toolbarActions([
-                DeleteBulkAction::make(),
+                DeleteBulkAction::make()->modalDescription(__('help_actions.content.page_delete_many')),
             ])
             ->recordUrl(fn (Page $record): string => static::getUrl('edit', ['record' => $record]));
     }

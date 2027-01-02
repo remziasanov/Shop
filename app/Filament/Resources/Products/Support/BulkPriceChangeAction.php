@@ -43,6 +43,7 @@ class BulkPriceChangeAction extends BulkAction
             ->icon(Heroicon::OutlinedCurrencyDollar)
             ->visible(fn (): bool => Gate::allows('changePrices', Product::class))
             ->modalHeading(__('admin_pricing.bulk.heading'))
+            ->modalDescription(__('help_actions.products.bulk_price'))
             ->modalSubmitActionLabel(__('admin_pricing.bulk.apply'))
             ->fetchSelectedRecords(false)
             ->deselectRecordsAfterCompletion()

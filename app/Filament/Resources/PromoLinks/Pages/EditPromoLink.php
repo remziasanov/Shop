@@ -28,7 +28,7 @@ class EditPromoLink extends EditRecord
             PromoLinkActions::qr(),
             PromoLinkActions::check(),
             PromoLinkActions::preview(),
-            DeleteAction::make(),
+            DeleteAction::make()->modalDescription(__('help_actions.promo.link_delete')),
         ];
     }
 

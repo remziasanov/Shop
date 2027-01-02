@@ -329,9 +329,9 @@ class CategoryResource extends Resource
             ->modalHeading(fn (Category $record): string => self::hasContent($record)
                 ? __('admin_categories.actions.delete_moving')
                 : __('admin_categories.actions.delete_plain'))
-            ->modalDescription(function (Category $record): ?string {
+            ->modalDescription(function (Category $record): string {
                 if (! self::hasContent($record)) {
-                    return null;
+                    return __('help_actions.catalog.category_empty_delete');
                 }
 
                 if ($record->parent_id === null && self::productsIn($record) > 0) {
@@ -381,6 +381,7 @@ class CategoryResource extends Resource
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->requiresConfirmation()
+            ->modalDescription(__('help_actions.catalog.category_bulk_delete'))
             ->deselectRecordsAfterCompletion()
             ->action(function (Collection $records): void {
                 $deleted = 0;

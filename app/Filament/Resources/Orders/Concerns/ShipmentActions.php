@@ -93,14 +93,14 @@ trait ShipmentActions
                     app(ShipmentService::class)->cancel($s, $actor);
 
                     return __('shipments.messages.cancelled');
-                })->requiresConfirmation()->color('danger'),
+                })->requiresConfirmation()->modalDescription(__('help_actions.orders.shipment_cancel'))->color('danger'),
             $this->shipmentStep('shipment_remove', 'remove', 'shipments.create',
                 fn (Shipment $s): bool => app(DeliveryFeatures::class)->shipments() && in_array($s->state, [ShipmentState::Draft, ShipmentState::Failed], true),
                 function (Shipment $s, User $actor): string {
                     app(ShipmentService::class)->remove($s, $actor);
 
                     return __('shipments.messages.removed');
-                })->requiresConfirmation(),
+                })->requiresConfirmation()->modalDescription(__('help_actions.orders.shipment_remove')),
         ])->label(__('shipments.singular'))->icon(Heroicon::OutlinedCube)->color('gray')->button();
     }
 
