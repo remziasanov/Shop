@@ -40,7 +40,7 @@ final class SegmentForm
         return $schema->columns(1)->components([
             Section::make()->columns(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('name')->label(__('segments.fields.name'))->required()->maxLength(SegmentService::NAME_LENGTH),
-                Toggle::make('is_active')->label(__('segments.fields.is_active'))->helperText(__('segments.fields.is_active_hint'))->default(true)->inline(false),
+                Toggle::make('is_active')->label(__('segments.fields.is_active'))->helperText(__('segments.hints.is_active'))->default(true)->inline(false),
                 Textarea::make('description')->label(__('segments.fields.description'))->maxLength(SegmentService::DESCRIPTION_LENGTH)->rows(2)->columnSpanFull(),
             ]),
             Section::make(__('segments.fields.conditions'))->description(__('segments.fields.conditions_hint'))->schema([
@@ -89,7 +89,7 @@ final class SegmentForm
             DatePicker::make('date_to')->label(__('segments.fields.date_to'))->required()
                 ->visible(fn (Get $get): bool => $get('type') === SegmentConditionType::Registered->value && $get('registered_mode') === 'between'),
             $count('count_from', __('segments.fields.from')),
-            $count('count_to', __('segments.fields.to'))->helperText(__('segments.fields.count_hint')),
+            $count('count_to', __('segments.fields.to'))->helperText(__('segments.hints.count_to')),
             $amount('total_from', __('segments.fields.from')),
             $amount('total_to', __('segments.fields.to')),
             Select::make('last_mode')->label(__('segments.fields.mode'))->required()->native(false)
@@ -110,7 +110,7 @@ final class SegmentForm
                 })
                 ->getOptionLabelsUsing(fn (array $values): array => self::productLabels(Product::withTrashed()->whereIn('id', $values)->get(['id', 'name', 'sku'])->all()))
                 ->visible($for(SegmentConditionType::BoughtProduct)),
-            $days('period_days', __('segments.fields.period_days'))->helperText(__('segments.fields.period_hint'))
+            $days('period_days', __('segments.fields.period_days'))->helperText(__('segments.hints.period_days'))
                 ->visible($for(SegmentConditionType::BoughtCategory, SegmentConditionType::BoughtProduct)),
             Select::make('channels')->label(__('segments.fields.channels'))->multiple()->required()->native(false)
                 ->options(array_combine(
