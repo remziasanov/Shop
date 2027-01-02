@@ -89,7 +89,7 @@ class ManageOrderDeskSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('order_desk')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
+            Tabs::make('order_desk')->persistTabInQueryString()->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

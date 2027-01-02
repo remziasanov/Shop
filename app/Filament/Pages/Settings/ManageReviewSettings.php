@@ -84,7 +84,7 @@ class ManageReviewSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('reviews')->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
+            Tabs::make('reviews')->persistTabInQueryString()->tabs(array_map(fn (string $tab): Tab => $tab::make(), self::TABS)),
         ])->columns(1);
     }
 

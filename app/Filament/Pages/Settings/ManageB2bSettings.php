@@ -45,7 +45,7 @@ class ManageB2bSettings extends SettingsPage
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Tabs::make('b2b')->tabs([
+            Tabs::make('b2b')->persistTabInQueryString()->tabs([
                 Tab::make(__('b2b.tabs.contract_prices'))->schema([
                     FeatureStatus::make('contract_prices'),
                     $this->functionToggle('contract_prices_enabled', 'b2b'),
